@@ -33,6 +33,7 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.
+- [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — design em andamento do Vendedor Consultivo Adaptativo.
 - [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
 - [`docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`](docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md) — especificação técnica da arquitetura aprovada.
 
