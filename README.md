@@ -34,7 +34,7 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.
 - [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — design em andamento do Vendedor Consultivo Adaptativo.
-- [`docs/product/BOT-SKELETON.md`](docs/product/BOT-SKELETON.md) — esqueleto padrão herdado por todos os bots gerados pelo motor.
+- [`docs/product/BOT-SKELETON.md`](docs/product/BOT-SKELETON.md) — esqueleto padrão herdado por todos os bots, incluindo o sistema Sales Brain Eval-Driven de evolução do vendedor.
 - [`docs/product/PLAYBOOK-SPECIALIZATION.md`](docs/product/PLAYBOOK-SPECIALIZATION.md) — processo de especialização do esqueleto com dados de cada contratante.
 - [`docs/templates/PLAYBOOK-COMERCIAL.md`](docs/templates/PLAYBOOK-COMERCIAL.md) — template padrão de Playbook para novos clientes.
 - [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
