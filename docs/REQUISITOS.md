@@ -2,7 +2,7 @@
 
 ## 1. Contexto
 
-Existem clientes interessados em chatbots principalmente para atendimento comercial via WhatsApp. O produto deve servir como uma base reutilizável e posteriormente ser personalizado para cada empresa, catálogo, serviço, tom de voz e processo de venda.
+Existem clientes interessados em atendimento comercial via WhatsApp. A função principal do produto é substituir a maior parte do trabalho de um vendedor no primeiro atendimento: responder imediatamente, entender a necessidade, esclarecer dúvidas, recomendar, contornar objeções, tentar avançar a venda e qualificar o contato. O produto deve existir como um motor reutilizável e ser especializado para cada empresa a partir de um modelo estruturado de configuração e conhecimento.
 
 ## 2. Atendimento humanizado
 
@@ -21,7 +21,7 @@ O chatbot deve:
 
 ## 3. Função comercial
 
-Além de atendimento, o chatbot deve atuar como assistente comercial.
+O bot deve atuar prioritariamente como vendedor virtual. Atendimento e esclarecimento de dúvidas existem para permitir que a conversa comercial avance com naturalidade.
 
 Ele deve ser capaz de:
 
@@ -94,7 +94,30 @@ O proprietário do negócio precisa conseguir:
 
 A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp ainda depende da arquitetura escolhida e está registrada em `DECISOES-PENDENTES.md`.
 
-## 7. Personalização por cliente
+
+## 7. Modelo de especialização por empresa
+
+O produto não terá um código ou bot independente para cada cliente. Existirá um único motor do Modelo Chat Bot, especializado por empresa por meio de um **Playbook Comercial**.
+
+O Playbook deverá concentrar, no mínimo, as informações aprovadas sobre:
+
+- identidade e posicionamento da empresa;
+- produtos e serviços;
+- preços e condições;
+- diferenciais;
+- público e necessidades comuns;
+- perguntas frequentes;
+- objeções e respostas aprovadas;
+- políticas;
+- entrega, agenda ou operação;
+- tom de voz;
+- limites do que o bot pode prometer;
+- objetivo comercial e próxima ação esperada;
+- situações de handoff para humano.
+
+A estrutura final do Playbook ainda será definida na revisão funcional.
+
+## 8. Personalização por cliente
 
 A base do chatbot deve permitir configurar por empresa:
 
@@ -110,7 +133,7 @@ A base do chatbot deve permitir configurar por empresa:
 - critérios adicionais de qualificação de leads;
 - situações que exigem transferência para humano.
 
-## 8. Princípios do produto
+## 9. Princípios do produto
 
 - Atendimento rápido.
 - Linguagem natural.

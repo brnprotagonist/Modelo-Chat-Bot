@@ -4,11 +4,11 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-Projeto em fase de design técnico. A arquitetura principal foi escolhida: WhatsApp Cloud API + backend próprio + IA + PostgreSQL/Supabase + painel próprio. Nenhuma implementação do chatbot foi iniciada ainda.
+Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend próprio em VPS + OpenAI GPT-5.6 Luna como modelo inicial + Supabase/PostgreSQL + Cloudflare na borda + painel próprio.
 
 ## Objetivo principal
 
-Criar uma base de chatbot que possa ser adaptada para diferentes clientes e negócios, com quatro responsabilidades centrais:
+Criar um vendedor virtual reutilizável que possa ser especializado para cada cliente/empresa a partir de um modelo estruturado, com quatro responsabilidades centrais:
 
 1. Responder o cliente imediatamente no WhatsApp.
 2. Sanar dúvidas de maneira natural e humanizada.
@@ -34,3 +34,5 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
 - [`docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`](docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md) — especificação técnica da arquitetura aprovada.
+
+- [`docs/research/2026-08-22-ai-provider-and-infrastructure.md`](docs/research/2026-08-22-ai-provider-and-infrastructure.md) — pesquisa e decisão inicial sobre IA, banco e infraestrutura.
