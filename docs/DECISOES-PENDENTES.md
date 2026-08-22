@@ -63,9 +63,11 @@ Ver `docs/product/QUOTE-APPROVAL.md`.
 
 ## 9. Motor comercial — PARCIALMENTE DECIDIDO
 
-Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Também estão decididos: recomendação ativa com fundamento no Playbook, perguntas enxutas, tratamento de objeção começando pela investigação da causa, persuasão somente com fatos reais e fechamento com próxima ação explícita.
+Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Também estão decididos: recomendação ativa com fundamento no Playbook, perguntas enxutas, personalidade de especialista próximo, espelhamento moderado, respostas curtas, protocolo AICRA para objeções, Next Best Action adaptativa, fechamento progressivo, uma única tentativa de recuperação após recusa e persuasão somente com fatos reais.
 
-O design ainda está em andamento para personalidade, protocolo completo de objeções, Next Best Action, follow-up e demais regras comportamentais.
+A Next Best Action não pode pular informações mínimas exigidas pelo Playbook para orçamento. Cliente que, após tentativa leve de recuperação, confirma que vai pensar/parar sem próximo passo deve cair para lead frio.
+
+O design ainda está em andamento para catálogo específico de objeções, follow-up, memória comercial e demais regras comportamentais.
 
 Ver `docs/product/SALES-ENGINE.md`.
 
