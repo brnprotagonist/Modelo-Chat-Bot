@@ -60,7 +60,16 @@ O caminho preferencial é **aprovar preço e devolver imediatamente a venda à I
 
 Ver `docs/product/QUOTE-APPROVAL.md`.
 
-## 9. Decisões funcionais ainda pendentes
+
+## 9. Motor comercial — PARCIALMENTE DECIDIDO
+
+Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Também estão decididos: recomendação ativa com fundamento no Playbook, perguntas enxutas, tratamento de objeção começando pela investigação da causa, persuasão somente com fatos reais e fechamento com próxima ação explícita.
+
+O design ainda está em andamento para personalidade, protocolo completo de objeções, Next Best Action, follow-up e demais regras comportamentais.
+
+Ver `docs/product/SALES-ENGINE.md`.
+
+## 10. Decisões funcionais ainda pendentes
 
 Antes de programar, ainda precisamos definir com precisão:
 
@@ -79,6 +88,6 @@ Antes de programar, ainda precisamos definir com precisão:
 13. regras de privacidade, retenção e exclusão por empresa;
 14. comportamento em falhas de IA, Meta API ou indisponibilidade temporária.
 
-## 10. Estado da implementação
+## 11. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
