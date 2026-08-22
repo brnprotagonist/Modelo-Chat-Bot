@@ -1,12 +1,19 @@
-# Decisões pendentes antes da implementação
+# Decisões de arquitetura
 
-## 1. Canal e integração com WhatsApp
+## 1. Arquitetura principal — DECIDIDA
 
-Definir se o produto usará prioritariamente:
+**Decisão aprovada em 22/08/2026:** seguir com a arquitetura da opção 1.
 
-- WhatsApp Business Platform / Cloud API oficial da Meta;
-- um BSP/inbox comercial;
-- ou uma integração baseada em WhatsApp Web, como Evolution API, apenas quando existir uma necessidade específica que justifique os riscos e limitações.
+Base oficial do produto:
+
+- **Canal:** WhatsApp Business Platform / Cloud API oficial da Meta.
+- **Backend:** aplicação própria, responsável por webhooks, regras de negócio, orquestração da IA e integrações.
+- **IA:** camada própria de orquestração para atendimento, vendas, memória e classificação.
+- **Dados:** PostgreSQL, com Supabase como opção preferencial de infraestrutura gerenciada no início.
+- **Painel:** dashboard próprio para conversas, leads, classificação, handoff e gestão por empresa.
+- **Estratégia:** arquitetura preparada para multiempresa, mantendo isolamento de dados e configuração por cliente.
+
+Integrações baseadas em WhatsApp Web, como Evolution API, não fazem parte da arquitetura principal e só serão consideradas futuramente se houver uma necessidade específica.
 
 ## 2. Onde a classificação do lead será exibida
 
