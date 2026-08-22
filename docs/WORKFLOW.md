@@ -669,6 +669,18 @@ Usar nas fronteiras de fase ou ao mover trabalho para outro ambiente/diretório/
 
 **Status: REVISÃO FUNCIONAL — PROGRAMAÇÃO PAUSADA.**
 
+Decisões já fechadas e que não precisam voltar ao Wayfinder sem nova evidência:
+
+- função principal: vendedor virtual especializado por empresa;
+- motor único + Playbook Comercial por empresa;
+- Meta WhatsApp Cloud API;
+- OpenAI GPT-5.6 Luna como modelo inicial do MVP;
+- Supabase/PostgreSQL;
+- VPS multiempresa;
+- Cloudflare na borda, com Tunnel como estratégia inicial;
+- painel próprio;
+- sem alta disponibilidade complexa no MVP.
+
 O PR de implementação `#5` permanece Draft e não deve ser mergeado nem receber novas funcionalidades até o Product Definition Gate ser concluído.
 
 ## Ordem recomendada das próximas sessões

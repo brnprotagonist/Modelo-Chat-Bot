@@ -1,7 +1,7 @@
 # Modelo Chat Bot — Design de Arquitetura
 
 Data: 22/08/2026  
-Status: aprovado em nível conceitual; aguardando revisão deste documento antes da implementação.
+Status: arquitetura-base aprovada; implementação pausada enquanto o comportamento funcional do vendedor virtual é revisado.
 
 ## 1. Objetivo
 
@@ -15,9 +15,11 @@ A solução oficial será composta por:
 
 - WhatsApp Business Platform / Cloud API da Meta como canal principal;
 - backend próprio para webhooks, regras de negócio, segurança e integrações;
-- camada própria de orquestração de IA;
-- PostgreSQL como banco principal, inicialmente gerenciado pelo Supabase;
+- OpenAI como provedor inicial de IA, começando por `gpt-5.6-luna`;
+- PostgreSQL como banco principal, gerenciado pelo Supabase;
 - painel web próprio para proprietários e atendentes;
+- backend hospedado inicialmente em uma VPS multiempresa;
+- Cloudflare na borda da VPS, com Cloudflare Tunnel como estratégia inicial de publicação segura;
 - armazenamento de conhecimento e busca semântica no mesmo ecossistema de dados quando adequado;
 - arquitetura multiempresa desde o modelo de dados.
 
@@ -203,7 +205,7 @@ Papéis:
 - **Qualificador:** extrai sinais e propõe score/temperatura;
 - **Supervisor:** avalia confiança, risco, ausência de informação e necessidade de handoff.
 
-A implementação deve usar uma interface de provedor, evitando acoplamento permanente a um único modelo de linguagem.
+O MVP usa OpenAI GPT-5.6 Luna. Não construir roteamento multi-modelo nem abstração complexa de providers antes de existir uma segunda implementação real; apenas manter o ponto de chamada concentrado o suficiente para permitir substituição futura sem espalhar SDK pelo domínio.
 
 ### 6.7 Lead Qualification
 
