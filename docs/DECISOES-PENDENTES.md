@@ -75,11 +75,22 @@ O design ainda está em andamento principalmente para adaptação final por Play
 
 Ver `docs/product/SALES-ENGINE.md`.
 
-## 10. Decisões funcionais ainda pendentes
+
+## 10. Esqueleto padrão + especialização por Playbook — DECIDIDA
+
+Todo bot nasce a partir do mesmo **Esqueleto Padrão do Motor**, que concentra comportamento comercial reutilizável: Vendedor Consultivo Adaptativo, AICRA, Next Best Action, qualificação, memória, orçamento, fechamento, reativação manual e handoff.
+
+A empresa contratante não recebe um código/bot redesenhado do zero. Suas respostas, materiais e regras alimentam um **Playbook Comercial**, que especializa o esqueleto com conhecimento e operação reais daquela empresa.
+
+Regra de produto: característica específica de um cliente permanece no Playbook; só vira capacidade do esqueleto quando for reutilizável de forma justificável.
+
+Ver `docs/product/BOT-SKELETON.md`, `docs/product/PLAYBOOK-SPECIALIZATION.md` e `docs/templates/PLAYBOOK-COMERCIAL.md`.
+
+## 11. Decisões funcionais ainda pendentes
 
 Antes de programar, ainda precisamos definir com precisão:
 
-1. formato completo do Playbook Comercial;
+1. validação final do template de Playbook após preencher os primeiros clientes reais;
 2. personalidade e linguagem do vendedor virtual;
 3. processo comercial e estágios da conversa;
 4. critérios específicos adicionais de frio/morno/quente por empresa, quando necessários;
@@ -94,6 +105,6 @@ Antes de programar, ainda precisamos definir com precisão:
 13. regras de privacidade, retenção e exclusão por empresa;
 14. comportamento em falhas de IA, Meta API ou indisponibilidade temporária.
 
-## 11. Estado da implementação
+## 12. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
