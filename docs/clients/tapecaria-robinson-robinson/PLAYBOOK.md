@@ -158,3 +158,19 @@ Não implementar score 0–100 por enquanto. Ponytail: temperatura + sinais expl
 ## 12. Próxima etapa obrigatória
 
 Entrevistar o proprietário usando `QUESTIONARIO-PROPRIETARIO.md` antes de transformar este playbook em prompt/base de produção.
+
+## 13. Orçamento e intervenção humana — proposta
+
+Quando o cliente pedir um valor concreto, o bot não deve estimar preço. Ele coleta o contexto necessário e cria uma Solicitação de Orçamento.
+
+Fluxo recomendado:
+
+```text
+bot coleta contexto -> orçamento pendente -> proprietário decide:
+  A) informar valor -> bot apresenta e continua a venda
+  B) assumir conversa -> IA fica silenciosa até devolução explícita
+```
+
+Detalhamento e controles anti-gargalo: `QUOTE-HANDOFF.md`.
+
+Esta seção permanece como proposta até validação funcional do proprietário.
