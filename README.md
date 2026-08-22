@@ -30,4 +30,5 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 ## Documentação
 
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
-- [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura que ainda precisam ser validadas antes da implementação.
+- [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
+- [`docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`](docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md) — especificação técnica da arquitetura aprovada.

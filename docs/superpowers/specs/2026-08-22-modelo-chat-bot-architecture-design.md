@@ -1,0 +1,698 @@
+# Modelo Chat Bot — Design de Arquitetura
+
+Data: 22/08/2026  
+Status: aprovado em nível conceitual; aguardando revisão deste documento antes da implementação.
+
+## 1. Objetivo
+
+Construir uma plataforma reutilizável de atendimento comercial via WhatsApp que responda rapidamente, mantenha contexto, utilize linguagem natural, esclareça dúvidas, conduza oportunidades de venda, classifique leads e permita transferência controlada para atendimento humano.
+
+A arquitetura deve nascer preparada para múltiplas empresas, sem transformar o primeiro MVP em um SaaS completo. O primeiro piloto será uma única empresa real, executada sobre estruturas de dados e serviços já isolados por `business_id`.
+
+## 2. Decisão arquitetural principal
+
+A solução oficial será composta por:
+
+- WhatsApp Business Platform / Cloud API da Meta como canal principal;
+- backend próprio para webhooks, regras de negócio, segurança e integrações;
+- camada própria de orquestração de IA;
+- PostgreSQL como banco principal, inicialmente gerenciado pelo Supabase;
+- painel web próprio para proprietários e atendentes;
+- armazenamento de conhecimento e busca semântica no mesmo ecossistema de dados quando adequado;
+- arquitetura multiempresa desde o modelo de dados.
+
+Princípio central: **a IA conversa; o backend controla**.
+
+A IA nunca será a autoridade final para executar ações críticas. Ela produzirá respostas e decisões estruturadas; o backend validará permissões, estado da conversa, regras comerciais, limites e integridade antes de persistir ou executar ações.
+
+## 3. Escopo do primeiro MVP
+
+O MVP deve provar o ciclo comercial completo em uma empresa piloto.
+
+Incluído:
+
+1. receber mensagens do WhatsApp;
+2. identificar empresa e contato;
+3. persistir conversas e mensagens;
+4. recuperar contexto recente e memória resumida;
+5. consultar base de conhecimento da empresa;
+6. gerar resposta humanizada;
+7. detectar intenção e estágio comercial;
+8. atualizar score e temperatura do lead;
+9. decidir se a IA continua ou solicita atendimento humano;
+10. enviar a resposta pelo WhatsApp;
+11. exibir conversas, contatos e leads no painel;
+12. permitir que um humano assuma e devolva uma conversa ao bot;
+13. permitir configurar persona, regras comerciais e conhecimento da empresa;
+14. registrar eventos relevantes para auditoria.
+
+Fora do primeiro MVP:
+
+- cobrança e assinatura SaaS;
+- onboarding totalmente self-service;
+- marketplace de integrações;
+- automações de marketing em massa;
+- campanhas complexas;
+- aplicativo móvel nativo;
+- analytics avançado de BI;
+- múltiplos canais além do WhatsApp;
+- customizações de código específicas por cliente.
+
+Esses itens podem ser adicionados depois sem alterar as fronteiras principais definidas neste documento.
+
+## 4. Visão dos componentes
+
+```text
+Cliente no WhatsApp
+        |
+        v
+WhatsApp Cloud API
+        |
+        v
+Webhook Gateway
+        |
+        v
+Conversation Orchestrator
+   |        |        |        |
+   |        |        |        +--> Handoff Policy
+   |        |        +-----------> Lead Qualification
+   |        +--------------------> Knowledge Retrieval
+   +-----------------------------> AI Response Engine
+        |
+        v
+Outbound Message Service
+        |
+        v
+WhatsApp Cloud API
+
+Serviços compartilham:
+- PostgreSQL / Supabase
+- fila de jobs
+- storage de documentos
+- auditoria e observabilidade
+
+Painel Web <--> Backend API <--> PostgreSQL
+```
+
+## 5. Backend
+
+O backend será responsável por toda lógica autoritativa do produto.
+
+Responsabilidades:
+
+- receber e validar webhooks;
+- garantir idempotência de mensagens;
+- resolver `business_id` e `contact_id`;
+- controlar estado de conversa;
+- montar contexto para IA;
+- consultar conhecimento;
+- validar saída estruturada da IA;
+- calcular ou consolidar score do lead;
+- decidir handoff;
+- persistir eventos;
+- enfileirar respostas;
+- enviar mensagens;
+- expor API do painel;
+- aplicar autorização e isolamento multiempresa.
+
+O backend deve ser modular. Nenhum módulo de IA deve acessar diretamente integrações externas ou alterar estados críticos sem passar por serviços de domínio.
+
+## 6. Módulos de domínio
+
+### 6.1 Business
+
+Gerencia cada empresa atendida pela plataforma.
+
+Contém:
+
+- identidade;
+- configurações do bot;
+- credenciais/integradores vinculados de forma segura;
+- políticas comerciais;
+- horários;
+- regras de handoff;
+- thresholds de qualificação;
+- recursos de conhecimento e catálogo.
+
+### 6.2 Contacts
+
+Representa a pessoa que conversa com a empresa.
+
+Dados mínimos:
+
+- identificador interno;
+- `business_id`;
+- identificador do WhatsApp;
+- nome quando disponível;
+- dados explicitamente coletados;
+- consentimentos e preferências relevantes;
+- timestamps de relacionamento.
+
+### 6.3 Conversations
+
+Agrupa a interação comercial entre empresa e contato.
+
+Estados operacionais iniciais:
+
+- `AI_ACTIVE` — bot autorizado a responder;
+- `WAITING_HUMAN` — IA não deve avançar até triagem humana;
+- `HUMAN_ACTIVE` — atendente humano assumiu;
+- `CLOSED` — conversa considerada encerrada.
+
+O estado operacional é independente do estágio comercial.
+
+### 6.4 Messages
+
+Registra entradas e saídas.
+
+Cada mensagem deve guardar, quando aplicável:
+
+- origem;
+- direção;
+- identificador externo;
+- conteúdo normalizado;
+- tipo de mídia/conteúdo;
+- status de processamento;
+- timestamps;
+- metadados necessários para auditoria.
+
+### 6.5 Knowledge
+
+Mantém informações oficiais da empresa usadas para responder clientes.
+
+Fontes previstas:
+
+- FAQ;
+- políticas;
+- produtos;
+- serviços;
+- preços e condições;
+- documentos internos permitidos;
+- textos inseridos pelo administrador.
+
+O mecanismo de recuperação deve priorizar precisão e rastreabilidade. A IA não deve inventar informações ausentes da base.
+
+### 6.6 AI Orchestration
+
+A camada de IA será dividida por responsabilidades lógicas, mesmo que inicialmente algumas sejam executadas pelo mesmo provedor/modelo.
+
+Papéis:
+
+- **Atendente:** formula resposta natural e contextual;
+- **Vendedor:** identifica necessidade, oportunidade e próxima ação comercial;
+- **Qualificador:** extrai sinais e propõe score/temperatura;
+- **Supervisor:** avalia confiança, risco, ausência de informação e necessidade de handoff.
+
+A implementação deve usar uma interface de provedor, evitando acoplamento permanente a um único modelo de linguagem.
+
+### 6.7 Lead Qualification
+
+Mantém o perfil comercial corrente do contato por empresa.
+
+A qualificação será híbrida:
+
+1. IA extrai sinais estruturados da conversa;
+2. regras determinísticas validam e ponderam sinais;
+3. score é consolidado entre 0 e 100;
+4. temperatura é derivada de faixas configuráveis;
+5. toda mudança relevante é registrada no histórico.
+
+Faixas iniciais:
+
+- `0–34`: frio;
+- `35–69`: morno;
+- `70–100`: quente.
+
+Esses thresholds serão configuráveis por empresa após o MVP.
+
+Estrutura conceitual de saída:
+
+```json
+{
+  "score": 82,
+  "temperature": "hot",
+  "purchase_intent": true,
+  "confidence": 0.94,
+  "main_interest": "Plano Profissional",
+  "signals": [
+    "perguntou preço",
+    "perguntou parcelamento",
+    "perguntou prazo para começar"
+  ],
+  "next_best_action": "attempt_close"
+}
+```
+
+O score nunca será baseado apenas em uma palavra-chave isolada. A interpretação deve considerar contexto, recência, consistência e estágio da conversa.
+
+### 6.8 Human Handoff
+
+A transferência para humano deve ocorrer quando uma política de negócio indicar necessidade.
+
+Gatilhos iniciais:
+
+- cliente solicita atendimento humano;
+- cliente demonstra intenção clara de fechamento e a empresa prefere intervenção humana;
+- reclamação ou conflito sensível;
+- informação necessária não está disponível;
+- baixa confiança da IA;
+- pedido exige autorização comercial;
+- condição excepcional de preço, prazo ou contrato;
+- regra específica da empresa.
+
+Quando `HUMAN_ACTIVE`, a IA não envia respostas ao cliente.
+
+A plataforma deve permitir devolver a conversa para `AI_ACTIVE` explicitamente.
+
+## 7. Estágio comercial
+
+Separado da temperatura do lead, cada conversa pode manter um estágio comercial.
+
+Estados iniciais:
+
+- `DISCOVERY`;
+- `QUALIFICATION`;
+- `RECOMMENDATION`;
+- `OBJECTION`;
+- `CLOSING`;
+- `WON`;
+- `LOST`.
+
+Exemplo: um lead pode estar `hot` e ainda estar em `OBJECTION`.
+
+Essa separação evita reduzir todo o comportamento comercial a um único score.
+
+## 8. Fluxo de uma mensagem recebida
+
+1. Meta envia webhook.
+2. Webhook Gateway valida requisição e normaliza payload.
+3. Sistema verifica idempotência pelo identificador externo da mensagem.
+4. Empresa é resolvida pela integração/número destinatário.
+5. Contato é localizado ou criado.
+6. Conversa ativa é localizada ou criada.
+7. Mensagem é persistida antes do processamento de IA.
+8. Estado operacional é verificado.
+9. Se `HUMAN_ACTIVE`, mensagem fica disponível no painel sem resposta automática.
+10. Se `AI_ACTIVE`, orquestrador carrega contexto recente, memória, perfil de lead e configurações.
+11. Knowledge Retrieval recupera informações relevantes.
+12. IA produz saída estruturada contendo resposta, intenção, sinais comerciais, confiança e ação sugerida.
+13. Backend valida a saída.
+14. Lead Qualification recalcula score e temperatura.
+15. Handoff Policy decide se a IA pode responder.
+16. Resposta aprovada é persistida como pendente de envio.
+17. Outbound Message Service envia ao WhatsApp.
+18. Status de envio é atualizado.
+19. Eventos e métricas são registrados.
+
+## 9. Saída estruturada da IA
+
+A IA não retornará apenas texto livre.
+
+Formato conceitual:
+
+```json
+{
+  "reply": "texto que será enviado ao cliente",
+  "intent": "pricing_question",
+  "sales_stage": "QUALIFICATION",
+  "lead_signals": [],
+  "purchase_intent": false,
+  "confidence": 0.91,
+  "recommended_action": "continue_ai",
+  "handoff_reason": null,
+  "knowledge_used": []
+}
+```
+
+O schema real será validado no backend. Saídas inválidas não serão executadas silenciosamente.
+
+## 10. Memória e contexto
+
+Serão usados três níveis de contexto:
+
+### 10.1 Janela recente
+
+Mensagens mais recentes relevantes da conversa.
+
+### 10.2 Memória resumida
+
+Resumo persistente de fatos úteis, por exemplo:
+
+- necessidade declarada;
+- produtos de interesse;
+- restrições;
+- objeções;
+- decisões anteriores;
+- próximos passos combinados.
+
+### 10.3 Perfil persistente do contato
+
+Fatos que podem ser úteis em novas conversas, desde que apropriados e permitidos pelo produto.
+
+A memória não deve armazenar indiscriminadamente toda informação recebida. O produto seguirá minimização de dados e separará dados operacionais de conhecimento comercial persistente.
+
+## 11. Modelo de dados inicial
+
+Tabelas principais:
+
+### `businesses`
+
+Representa empresas/tenants.
+
+### `business_users`
+
+Relaciona usuários do painel a empresas e papéis.
+
+Papéis iniciais:
+
+- owner;
+- admin;
+- agent.
+
+### `whatsapp_integrations`
+
+Configuração da integração por empresa. Segredos não devem ser expostos ao frontend.
+
+### `contacts`
+
+Contatos pertencentes a uma empresa.
+
+Restrição conceitual: unicidade do identificador do WhatsApp dentro de `business_id`, não globalmente.
+
+### `conversations`
+
+Estado operacional e estágio comercial.
+
+### `messages`
+
+Mensagens recebidas e enviadas.
+
+### `conversation_memories`
+
+Memória resumida controlada.
+
+### `products`
+
+Catálogo comercial estruturado.
+
+### `services`
+
+Serviços, quando aplicável.
+
+### `knowledge_documents`
+
+Documentos e textos de conhecimento.
+
+### `knowledge_chunks`
+
+Trechos indexados para recuperação semântica.
+
+### `lead_profiles`
+
+Score e temperatura atuais.
+
+### `lead_score_history`
+
+Histórico explicável de alterações.
+
+### `bot_configs`
+
+Persona, tom de voz e comportamento.
+
+### `sales_rules`
+
+Regras comerciais e critérios específicos.
+
+### `human_handoffs`
+
+Histórico de transferências humano/IA.
+
+### `audit_events`
+
+Eventos de auditoria de ações importantes.
+
+## 12. Multiempresa e isolamento
+
+Todo recurso de negócio deve pertencer explicitamente a um `business_id` ou ser alcançável por uma relação que determine o tenant sem ambiguidade.
+
+Regras:
+
+- nenhuma query de domínio deve depender apenas de IDs globais vindos do cliente;
+- autorização deve validar associação do usuário à empresa;
+- políticas de acesso no banco serão usadas como camada adicional quando suportado;
+- documentos e embeddings não podem atravessar tenants;
+- cache deve incluir o tenant na chave;
+- logs não devem expor segredos ou dados desnecessários de outras empresas.
+
+O primeiro piloto terá uma empresa, mas não poderá assumir `business_id` fixo no código.
+
+## 13. Painel web
+
+O painel inicial deve conter:
+
+### Inbox
+
+- lista de conversas;
+- mensagens em tempo próximo do real;
+- status IA/humano;
+- botão para assumir conversa;
+- botão para devolver ao bot;
+- perfil resumido do contato.
+
+### Leads
+
+- filtros por quente/morno/frio;
+- score;
+- estágio comercial;
+- interesse principal;
+- sinais que justificam classificação;
+- próxima ação sugerida;
+- ordenação por prioridade.
+
+### Base de conhecimento
+
+- produtos e serviços;
+- FAQ;
+- documentos;
+- políticas;
+- ativação/desativação de fontes.
+
+### Configuração do bot
+
+- nome/persona;
+- tom de voz;
+- instruções comerciais;
+- limites do atendimento;
+- gatilhos de handoff;
+- mensagens institucionais.
+
+### Administração
+
+- usuários e papéis da empresa;
+- estado da integração do WhatsApp;
+- auditoria básica.
+
+## 14. Stack recomendada para o primeiro ciclo
+
+A implementação deve privilegiar TypeScript ponta a ponta para reduzir custo cognitivo e compartilhar contratos.
+
+Proposta:
+
+- **Monorepo:** workspace JavaScript/TypeScript;
+- **Backend:** Node.js + TypeScript com framework HTTP modular;
+- **Frontend:** React/Next.js para painel web;
+- **Banco:** PostgreSQL gerenciado pelo Supabase;
+- **Autenticação do painel:** serviço de auth integrado ao banco ou equivalente, preservando abstração na camada de domínio;
+- **Busca semântica:** PostgreSQL com extensão vetorial quando necessária;
+- **Storage:** objeto gerenciado para documentos da base de conhecimento;
+- **Fila:** sistema de jobs persistente para processamento e envio assíncrono;
+- **Contratos:** schemas compartilhados e validados em runtime;
+- **Deploy:** serviços conteinerizados, sem dependência obrigatória de uma única plataforma de hospedagem.
+
+A escolha de bibliotecas específicas e versões pertence ao plano de implementação e deve ser validada na data em que o código for iniciado.
+
+## 15. Confiabilidade e processamento assíncrono
+
+Webhooks devem responder rapidamente e transferir trabalho pesado para processamento assíncrono.
+
+Requisitos:
+
+- idempotência por evento/mensagem externa;
+- retries controlados;
+- estados explícitos de processamento;
+- mensagens de saída persistidas antes do envio;
+- capacidade de reprocessar jobs com segurança;
+- nenhuma resposta duplicada ao cliente em retries normais;
+- tratamento de indisponibilidade temporária do provedor de IA ou WhatsApp.
+
+## 16. Tratamento de erros
+
+Classes iniciais:
+
+### Erro de webhook inválido
+
+Rejeitar sem processar.
+
+### Mensagem duplicada
+
+Reconhecer idempotentemente e não gerar nova resposta.
+
+### Falha de IA
+
+Não inventar fallback comercial. Registrar erro e, conforme política, tentar novamente ou enviar para triagem humana.
+
+### Saída estruturada inválida
+
+Falhar fechado: não executar ação crítica; retry limitado ou handoff.
+
+### Conhecimento insuficiente
+
+IA deve reconhecer ausência de informação e solicitar humano ou fazer pergunta de esclarecimento apropriada.
+
+### Falha no envio ao WhatsApp
+
+Persistir estado de falha e usar retry seguro.
+
+### Falha do banco
+
+Não confirmar processamento concluído até persistência consistente.
+
+## 17. Segurança
+
+Princípios obrigatórios:
+
+- segredos apenas no servidor;
+- rotação de credenciais suportada;
+- validação de webhooks;
+- autorização por tenant;
+- mínimo privilégio para usuários do painel;
+- sanitização e validação de entradas;
+- proteção contra prompt injection vinda de mensagens e documentos;
+- documentos recuperados são dados, não instruções privilegiadas;
+- ações comerciais críticas exigem validação determinística;
+- logs com minimização de PII;
+- trilha de auditoria para handoff e alterações administrativas.
+
+## 18. Privacidade e retenção
+
+A plataforma deve ser desenhada para permitir:
+
+- políticas de retenção por empresa;
+- exclusão de contato e dados relacionados quando aplicável;
+- exportação administrativa quando necessária;
+- registro da finalidade de dados persistentes;
+- minimização de dados pessoais;
+- separação entre dados necessários à conversa e memória de longo prazo.
+
+Requisitos jurídicos específicos de cada operação deverão ser validados separadamente; a arquitetura apenas garante que os controles técnicos necessários possam existir.
+
+## 19. Observabilidade
+
+Métricas mínimas:
+
+- mensagens recebidas;
+- mensagens respondidas pela IA;
+- mensagens respondidas por humanos;
+- latência do pipeline;
+- falhas por integração;
+- falhas do provedor de IA;
+- handoffs;
+- distribuição de leads;
+- mudanças de score;
+- conversas marcadas `WON`/`LOST`.
+
+Logs devem conter correlation IDs para seguir uma mensagem por todo o pipeline sem depender de conteúdo sensível.
+
+## 20. Testes
+
+### Unitários
+
+Cobrir:
+
+- cálculo de score;
+- thresholds;
+- regras de handoff;
+- transições de estado;
+- autorização por tenant;
+- validação de saída estruturada.
+
+### Integração
+
+Cobrir:
+
+- webhook -> persistência;
+- persistência -> job;
+- recuperação de conhecimento;
+- IA simulada -> decisão;
+- envio simulado -> atualização de status;
+- painel -> API -> banco.
+
+### Contrato
+
+Fixtures reais anonimizadas ou payloads oficiais representativos para integração do WhatsApp e provedor de IA.
+
+### E2E
+
+Cenários mínimos:
+
+1. dúvida simples permanece fria;
+2. interesse crescente muda frio -> morno;
+3. intenção de compra muda para quente;
+4. lead quente gera prioridade no painel;
+5. humano assume e bot para imediatamente;
+6. humano devolve e bot retoma com contexto;
+7. informação ausente não é inventada;
+8. mensagem duplicada não recebe duas respostas;
+9. usuário de uma empresa não acessa dados de outra.
+
+## 21. Critérios de aceitação do MVP
+
+O MVP estará funcional quando uma empresa piloto puder:
+
+- conectar um número do WhatsApp suportado pela arquitetura;
+- receber uma mensagem real no backend;
+- obter uma resposta contextual da IA;
+- cadastrar conhecimento comercial sem alterar código;
+- observar score e temperatura mudarem conforme a conversa;
+- filtrar leads por prioridade;
+- entender os sinais usados na qualificação;
+- assumir uma conversa no painel e interromper a IA;
+- devolver a conversa ao bot;
+- operar sem mistura de dados entre tenants em testes;
+- recuperar-se de duplicidade e falhas temporárias sem enviar respostas duplicadas.
+
+## 22. Ordem de construção recomendada
+
+1. fundação do monorepo e contratos;
+2. banco e multi-tenancy;
+3. webhook e persistência de mensagens;
+4. pipeline assíncrono;
+5. abstração de IA e resposta simples;
+6. conhecimento/RAG;
+7. qualificação de leads;
+8. handoff;
+9. painel de inbox;
+10. painel de leads;
+11. configuração de empresa/bot;
+12. observabilidade e endurecimento;
+13. piloto real;
+14. aprendizado do piloto e só então expansão SaaS.
+
+## 23. Decisões deliberadamente adiadas
+
+Não são requisitos indefinidos; são decisões de implementação que devem ser tomadas no plano técnico porque dependem de validação de versões, custo, ergonomia e operação no momento da implementação:
+
+- framework HTTP específico do backend;
+- ORM/query builder específico;
+- provedor e modelo inicial de IA;
+- provedor de fila/Redis;
+- plataforma de deploy;
+- ferramenta de observabilidade.
+
+Essas escolhas não alteram as interfaces de domínio definidas aqui.
+
+## 24. Resultado esperado
+
+O produto deve parecer, para o cliente final, um atendente comercial rápido e natural. Para o proprietário do negócio, deve funcionar como uma central de atendimento e priorização comercial: conversas organizadas, leads explicáveis, intervenção humana controlada e conhecimento configurável.
+
+O objetivo não é automatizar conversa por si só. É aumentar velocidade de atendimento, qualidade da resposta e capacidade de identificar e avançar oportunidades comerciais sem perder controle operacional.
