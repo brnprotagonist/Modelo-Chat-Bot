@@ -1,7 +1,9 @@
 # Fluxo de orçamento e handoff — Robinson & Robinson
 
-Status: **proposta recomendada, aguardando aprovação funcional**
+Status: **APROVADO como aplicação do fluxo padrão do motor**
 Data: 22/08/2026
+
+> Esta empresa usa a capacidade genérica descrita em `docs/product/QUOTE-APPROVAL.md`. Este documento mantém somente o detalhamento e exemplos específicos da Robinson & Robinson.
 
 ## Objetivo
 

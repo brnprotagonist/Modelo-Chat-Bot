@@ -159,7 +159,7 @@ Não implementar score 0–100 por enquanto. Ponytail: temperatura + sinais expl
 
 Entrevistar o proprietário usando `QUESTIONARIO-PROPRIETARIO.md` antes de transformar este playbook em prompt/base de produção.
 
-## 13. Orçamento e intervenção humana — proposta
+## 13. Orçamento e intervenção humana — aprovado
 
 Quando o cliente pedir um valor concreto, o bot não deve estimar preço. Ele coleta o contexto necessário e cria uma Solicitação de Orçamento.
 
@@ -173,4 +173,4 @@ bot coleta contexto -> orçamento pendente -> proprietário decide:
 
 Detalhamento e controles anti-gargalo: `QUOTE-HANDOFF.md`.
 
-Esta seção permanece como proposta até validação funcional do proprietário.
+Este fluxo foi aprovado como aplicação do padrão do motor. As regras específicas de dados obrigatórios, condições e ADM ainda devem ser preenchidas com a empresa.

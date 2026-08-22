@@ -95,7 +95,28 @@ O proprietário do negócio precisa conseguir:
 A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp ainda depende da arquitetura escolhida e está registrada em `DECISOES-PENDENTES.md`.
 
 
-## 7. Modelo de especialização por empresa
+
+## 7. Orçamento com aprovação humana
+
+O motor deve oferecer como função padrão um fluxo de orçamento em que a IA continua responsável pela venda, mas uma decisão humana de preço pode ser solicitada quando o serviço não possuir valor fixo aprovado.
+
+Por serviço, o Playbook deve indicar se o preço é:
+
+- **fixo aprovado:** a IA pode informar diretamente quando as condições forem satisfeitas;
+- **orçamento humano:** a IA coleta o contexto mínimo, cria uma Solicitação de Orçamento e aguarda aprovação do ADM.
+
+Quando o orçamento humano for necessário, o proprietário pode:
+
+1. informar apenas valor/condições e devolver imediatamente a condução da venda para a IA; ou
+2. assumir a conversa, deixando a IA silenciosa até uma devolução explícita ao bot.
+
+O caminho padrão deve ser **ADM informa o valor -> IA continua a venda**, reduzindo a carga operacional do proprietário.
+
+O motor deve impedir respostas simultâneas de humano e IA, correlacionar cada aprovação ao orçamento correto, registrar histórico e exigir nova aprovação quando houver mudança relevante de escopo.
+
+Ver `docs/product/QUOTE-APPROVAL.md`.
+
+## 8. Modelo de especialização por empresa
 
 O produto não terá um código ou bot independente para cada cliente. Existirá um único motor do Modelo Chat Bot, especializado por empresa por meio de um **Playbook Comercial**.
 
@@ -117,7 +138,7 @@ O Playbook deverá concentrar, no mínimo, as informações aprovadas sobre:
 
 A estrutura final do Playbook ainda será definida na revisão funcional.
 
-## 8. Personalização por cliente
+## 9. Personalização por cliente
 
 A base do chatbot deve permitir configurar por empresa:
 
@@ -133,7 +154,7 @@ A base do chatbot deve permitir configurar por empresa:
 - critérios adicionais de qualificação de leads;
 - situações que exigem transferência para humano.
 
-## 9. Princípios do produto
+## 10. Princípios do produto
 
 - Atendimento rápido.
 - Linguagem natural.

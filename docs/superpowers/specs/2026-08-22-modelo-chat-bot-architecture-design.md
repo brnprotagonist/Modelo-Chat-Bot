@@ -157,7 +157,7 @@ Agrupa a interação comercial entre empresa e contato.
 Estados operacionais iniciais:
 
 - `AI_ACTIVE` — bot autorizado a responder;
-- `WAITING_HUMAN` — IA não deve avançar até triagem humana;
+- `WAITING_HUMAN` — IA não deve avançar até triagem humana ou decisão comercial pendente;
 - `HUMAN_ACTIVE` — atendente humano assumiu;
 - `CLOSED` — conversa considerada encerrada.
 
@@ -265,6 +265,19 @@ Gatilhos iniciais:
 Quando `HUMAN_ACTIVE`, a IA não envia respostas ao cliente.
 
 A plataforma deve permitir devolver a conversa para `AI_ACTIVE` explicitamente.
+
+#### Aprovação humana sem takeover completo
+
+Uma autorização comercial não exige necessariamente que o humano assuma toda a conversa. Para serviços com preço não determinístico, o fluxo padrão é:
+
+1. IA coleta o contexto mínimo definido no Playbook;
+2. sistema cria uma Solicitação de Orçamento;
+3. ADM informa valor/condições aprovadas;
+4. IA apresenta a proposta e continua a venda.
+
+O ADM também pode optar por assumir a conversa; somente nesse caso a conversa entra em `HUMAN_ACTIVE`. Estados do orçamento devem ser mantidos separados do estado operacional da conversa.
+
+Ver `docs/product/QUOTE-APPROVAL.md`.
 
 ## 7. Estágio comercial
 
