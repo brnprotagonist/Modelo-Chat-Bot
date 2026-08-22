@@ -5,6 +5,14 @@ Data: 22/08/2026
 
 > Esta empresa usa a capacidade genérica descrita em `docs/product/QUOTE-APPROVAL.md`. Este documento mantém somente o detalhamento e exemplos específicos da Robinson & Robinson.
 
+## Regra de preço da Robinson & Robinson
+
+Para esta empresa, **todos os serviços usam orçamento humano**. Não existe caminho de preço fixo aprovado no Playbook da tapeçaria.
+
+A função genérica de preço fixo continua existindo no motor para outras empresas, mas fica desativada nesta configuração.
+
+---
+
 ## Objetivo
 
 O vendedor virtual atende normalmente até o momento em que o cliente pede um preço/orçamento concreto, por exemplo:

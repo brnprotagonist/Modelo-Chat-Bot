@@ -174,3 +174,26 @@ bot coleta contexto -> orçamento pendente -> proprietário decide:
 Detalhamento e controles anti-gargalo: `QUOTE-HANDOFF.md`.
 
 Este fluxo foi aprovado como aplicação do padrão do motor. As regras específicas de dados obrigatórios, condições e ADM ainda devem ser preenchidas com a empresa.
+
+
+## 14. Política de preço — DECIDIDA
+
+A Robinson & Robinson **não utilizará preços fixos no chatbot**.
+
+Todos os serviços serão tratados como **orçamento humano**, porque o valor pode variar conforme fatores como:
+
+- tipo e estado da peça;
+- quantidade;
+- medidas;
+- material/revestimento escolhido;
+- acabamento;
+- complexidade da reforma;
+- necessidade de estrutura, espuma, costura ou reparos adicionais;
+- retirada, entrega e localização;
+- outras particularidades do projeto.
+
+Quando o cliente pedir preço, o bot deve coletar o contexto necessário, abrir uma Solicitação de Orçamento e encaminhar ao ADM.
+
+O bot **nunca informa preço fixo, faixa de preço ou estimativa** para a Robinson & Robinson sem aprovação humana explícita daquele orçamento.
+
+Após o ADM aprovar valor e condições, a IA pode apresentar a proposta e continuar a venda conforme o fluxo padrão do motor em `docs/product/QUOTE-APPROVAL.md`.
