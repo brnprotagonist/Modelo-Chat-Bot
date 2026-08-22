@@ -7,7 +7,7 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "tsc -b apps/api packages/contracts packages/database",
+    "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "format:check": "prettier --check ."
   },

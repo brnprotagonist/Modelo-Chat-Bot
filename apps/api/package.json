@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "pnpm --dir ../.. exec vitest run --project api",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "fastify": "5.12.1",

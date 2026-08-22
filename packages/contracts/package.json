@@ -7,6 +7,9 @@
   },
   "scripts": {
     "test": "pnpm --dir ../.. exec vitest run --project contracts",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
   }
 }

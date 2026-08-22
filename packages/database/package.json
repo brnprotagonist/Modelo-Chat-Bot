@@ -7,6 +7,6 @@
   },
   "scripts": {
     "test": "pnpm --dir ../.. exec vitest run --project database",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }
