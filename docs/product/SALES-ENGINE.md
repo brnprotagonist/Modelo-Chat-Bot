@@ -1,6 +1,6 @@
 # Motor Comercial — Vendedor Consultivo Adaptativo
 
-Status: **DESIGN EM ANDAMENTO — Rodadas 1 e 2 aprovadas em 22/08/2026**
+Status: **DESIGN EM ANDAMENTO — Rodadas 1, 2 e 3 aprovadas em 22/08/2026**
 
 Este documento registra apenas decisões funcionais já aprovadas. As próximas rodadas ainda definirão personalidade, protocolo completo de objeções, fechamento, Next Best Action, memória comercial e adaptação por temperatura.
 
@@ -117,11 +117,9 @@ Evitar encerrar oportunidades claras com mensagens passivas como “qualquer dú
 
 Ainda pendentes dentro deste design:
 
-- catálogo de objeções específicas e estratégias por tipo;
-- comportamento completo por temperatura do lead;
-- follow-up;
 - memória comercial;
-- adaptação por Playbook;
+- cadência e conteúdo de follow-up por tipo de negócio;
+- adaptação final por Playbook;
 - limites finais de proatividade em casos sensíveis.
 
 ## 10. Pesquisa de base
@@ -242,3 +240,162 @@ Quando houver uma recusa clara:
 > **Não tente vender antes de gerar valor, mas não deixe de pedir a venda quando o cliente estiver pronto.**
 
 O objetivo é evitar os dois extremos: bot passivo que só responde e bot agressivo que força fechamento o tempo todo.
+
+
+## 12. Rodada 3 — objeções específicas, temperatura e follow-up — DECIDIDA
+
+### 12.1 Objeção de preço — “está caro”
+
+O bot aplica AICRA e primeiro identifica a causa real.
+
+Possíveis causas:
+
+- preço acima do orçamento mental do cliente;
+- comparação com concorrente;
+- falta de percepção de valor;
+- condição de pagamento;
+- tentativa de obter desconto;
+- falta de confiança;
+- mudança de prioridade.
+
+Depois de entender a causa, responde apenas com argumentos e condições reais do Playbook. O bot **não concede desconto por conta própria** fora de regra expressamente autorizada.
+
+### 12.2 Concorrente com preço menor
+
+Quando o cliente disser que recebeu proposta mais barata:
+
+- não atacar concorrente;
+- não afirmar que o outro serviço é inferior sem evidência;
+- perguntar o que está incluído na outra proposta quando isso for relevante;
+- comparar somente diferenças reais conhecidas, como material, garantia, acabamento, prazo ou escopo;
+- voltar ao valor para o cliente, não a uma disputa entre empresas.
+
+### 12.3 Outro decisor — esposa, marido, sócio ou responsável
+
+Quando o cliente disser que precisa consultar outra pessoa, o lead **permanece morno inicialmente**.
+
+O bot pode ajudar a decisão com uma pergunta leve, por exemplo:
+
+```text
+“Claro! Tem alguma informação que eu possa te passar para facilitar essa decisão com ele(a)?”
+```
+
+Se a conversa depois ficar sem intenção ou próximo passo, a temperatura pode cair dinamicamente.
+
+### 12.4 Falta de condição financeira
+
+Quando o cliente disser que não possui dinheiro/condição naquele momento:
+
+1. verificar somente parcelamento ou condição já autorizada;
+2. apresentar se houver;
+3. se ainda não houver possibilidade real de avançar, parar de pressionar;
+4. classificar como **frio naquele momento**, preservando o interesse histórico para eventual follow-up permitido.
+
+### 12.5 Objeção de confiança
+
+Perguntas como “vocês são confiáveis?”, “tem garantia?” ou “já fizeram isso antes?” formam uma categoria própria.
+
+O motor procura evidência real no Playbook ou fonte operacional aprovada, como:
+
+- avaliações;
+- fotos/cases;
+- projetos anteriores;
+- garantia;
+- endereço;
+- histórico da empresa;
+- credenciais válidas.
+
+Se não houver evidência cadastrada, o bot não improvisa credencial nem inventa prova social.
+
+### 12.6 Pedido de desconto
+
+O bot pode entender o motivo e conversar sobre a condição, mas só oferece desconto quando houver regra objetiva aprovada no Playbook.
+
+Sem regra aprovada, desconto vira decisão humana.
+
+### 12.7 Urgência do cliente
+
+Urgência aumenta o sinal de intenção comercial, mas **não autoriza promessa de prazo**.
+
+O bot:
+
+- reconhece a urgência;
+- verifica disponibilidade/regra real;
+- chama humano quando necessário;
+- nunca inventa capacidade ou agenda.
+
+### 12.8 Cliente pede preço na primeira mensagem
+
+O bot não desvia com perguntas irrelevantes como nome ou apresentação longa.
+
+Se o preço exigir orçamento, ele explica brevemente que o valor depende do caso e começa imediatamente a coletar as informações mínimas definidas pelo Playbook.
+
+### 12.9 Cliente manda apenas “oi”
+
+Resposta curta e aberta. Exemplo:
+
+```text
+“Oi! Tudo bem? 😊 Como posso te ajudar?”
+```
+
+Nada de mensagem institucional longa antes de conhecer a intenção.
+
+### 12.10 Qualificação sem score numérico — DECIDIDA PARA O MVP
+
+O MVP **não usará score de 0 a 100**.
+
+Cada lead terá:
+
+- **temperatura atual:** frio, morno ou quente;
+- **sinais observados:** evidências concretas da conversa;
+- **motivo da classificação:** explicação curta e auditável;
+- **Next Best Action:** próxima ação comercial recomendada.
+
+Exemplo:
+
+```text
+Temperatura: QUENTE
+Sinais:
+- pediu orçamento
+- enviou as informações necessárias
+- perguntou forma de pagamento
+Motivo: intenção clara de avançar
+Next Best Action: solicitar aprovação do orçamento
+```
+
+A temperatura representa intenção **atual**, não uma etiqueta permanente do contato.
+
+### 12.11 Temperatura dinâmica
+
+A classificação pode mudar em qualquer direção conforme a conversa:
+
+```text
+FRIO → MORNO → QUENTE
+QUENTE → MORNO → FRIO
+FRIO → MORNO
+```
+
+Exemplos aprovados:
+
+- pediu para pensar e, após uma tentativa leve de recuperação, confirmou que quer parar sem próximo passo → **frio**;
+- precisa consultar outro decisor, mas continua interessado → **morno**;
+- pediu orçamento, enviou os dados necessários e pergunta pagamento/prazo → **quente**;
+- não tem condição financeira atual e não pode avançar → **frio naquele momento**.
+
+O histórico de sinais permanece registrado mesmo quando a temperatura muda.
+
+### 12.12 Follow-up — capacidade do motor, política do Playbook
+
+O motor deve suportar follow-up, mas **não haverá cadência universal** para todas as empresas.
+
+Cada Playbook define:
+
+- em quais situações follow-up é permitido;
+- após quanto tempo;
+- quantas tentativas;
+- qual tipo de mensagem pode ser enviada;
+- quando nunca fazer follow-up.
+
+Princípio obrigatório: uma pessoa que disse claramente “não quero” não recebe follow-up comercial automático apenas porque o sistema quer recuperar venda.
+
+Casos como orçamento enviado sem resposta podem ter follow-up específico quando a empresa aprovar essa política.
