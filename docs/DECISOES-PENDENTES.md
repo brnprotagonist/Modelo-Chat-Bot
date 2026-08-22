@@ -44,7 +44,23 @@ Cloudflare ficará na borda da VPS para DNS/TLS/proteção e publicação segura
 
 O produto terá painel próprio para o proprietário/atendente visualizar conversas e leads e assumir atendimento. O escopo exato do painel ainda precisa ser fechado no Product Definition Gate.
 
-## 8. Decisões funcionais ainda pendentes
+
+## 8. Orçamento com aprovação humana — DECIDIDA
+
+O motor terá uma capacidade padrão reutilizável para serviços que não possuem preço determinístico.
+
+- o bot coleta o contexto necessário antes de envolver humano;
+- cada solicitação possui identificação própria;
+- o ADM pode apenas informar valor/condições e deixar a IA continuar a venda;
+- alternativamente, o ADM pode assumir a conversa e silenciar a IA;
+- o retorno da conversa à IA é explícito;
+- cada Playbook define quais serviços usam preço fixo ou aprovação humana e quais dados são necessários antes de orçar.
+
+O caminho preferencial é **aprovar preço e devolver imediatamente a venda à IA**, para minimizar trabalho manual do proprietário.
+
+Ver `docs/product/QUOTE-APPROVAL.md`.
+
+## 9. Decisões funcionais ainda pendentes
 
 Antes de programar, ainda precisamos definir com precisão:
 
@@ -52,17 +68,17 @@ Antes de programar, ainda precisamos definir com precisão:
 2. personalidade e linguagem do vendedor virtual;
 3. processo comercial e estágios da conversa;
 4. critérios exatos de frio/morno/quente e se score 0–100 realmente é necessário;
-5. regras de handoff e retorno para IA;
+5. gatilhos adicionais de handoff além do fluxo de orçamento já definido;
 6. memória de curto e longo prazo;
 7. fontes e atualização da base de conhecimento;
 8. tratamento de áudio, imagens e documentos no MVP;
-9. até onde o bot pode concluir uma venda (orçamento, link, pedido, pagamento, agendamento etc.);
+9. até onde o bot pode concluir a venda após o orçamento (link, pedido, pagamento, agendamento etc.);
 10. conteúdo mínimo do painel;
 11. métricas de sucesso do piloto;
 12. empresa ou perfil de negócio que será usado como piloto;
 13. regras de privacidade, retenção e exclusão por empresa;
 14. comportamento em falhas de IA, Meta API ou indisponibilidade temporária.
 
-## 9. Estado da implementação
+## 10. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

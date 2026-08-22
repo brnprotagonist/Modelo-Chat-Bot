@@ -680,6 +680,7 @@ Decisões já fechadas e que não precisam voltar ao Wayfinder sem nova evidênc
 - Cloudflare na borda, com Tunnel como estratégia inicial;
 - painel próprio;
 - sem alta disponibilidade complexa no MVP.
+- fluxo padrão de orçamento: IA coleta contexto -> ADM aprova preço ou assume -> IA retoma quando autorizado;
 
 O PR de implementação `#5` permanece Draft e não deve ser mergeado nem receber novas funcionalidades até o Product Definition Gate ser concluído.
 
