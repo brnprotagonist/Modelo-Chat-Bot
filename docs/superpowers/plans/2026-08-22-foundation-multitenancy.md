@@ -73,7 +73,7 @@ Modelo-Chat-Bot/
 ├── pnpm-workspace.yaml
 ├── prettier.config.mjs
 ├── tsconfig.base.json
-└── vitest.workspace.ts
+└── vitest.config.ts
 ```
 
 Responsibilities:
@@ -94,7 +94,7 @@ Responsibilities:
 - Create: `tsconfig.base.json`
 - Create: `eslint.config.mjs`
 - Create: `prettier.config.mjs`
-- Create: `vitest.workspace.ts`
+- Create: `vitest.config.ts`
 - Create: `.gitignore`
 - Create: `.env.example`
 - Create: `apps/web/README.md`
@@ -154,11 +154,11 @@ Root `package.json`:
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc -b",
-    "test": "vitest run --workspace vitest.workspace.ts",
+    "test": "vitest run",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@eslint/js": "^9.0.0",
+    "@eslint/js": "10.0.1",
     "@types/node": "^24.0.0",
     "eslint": "10.9.0",
     "prettier": "3.9.6",
@@ -216,7 +216,7 @@ Expected: PASS em todos os comandos.
 ```bash
 rm scripts/verify-workspace.mjs
 rmdir scripts 2>/dev/null || true
-git add package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json eslint.config.mjs prettier.config.mjs vitest.workspace.ts .gitignore .env.example apps packages
+git add package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json eslint.config.mjs prettier.config.mjs vitest.config.ts .gitignore .env.example apps packages
 git commit -m "chore: bootstrap typescript monorepo"
 ```
 
@@ -232,7 +232,7 @@ git commit -m "chore: bootstrap typescript monorepo"
 - Create: `apps/api/src/modules/health/health.routes.ts`
 - Create: `apps/api/tests/health.test.ts`
 - Modify: `apps/api/package.json`
-- Modify: `vitest.workspace.ts`
+- Modify: `vitest.config.ts`
 
 **Interfaces:**
 - Consumes: configuração TypeScript e Vitest da Task 1.
@@ -307,7 +307,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add apps/api vitest.workspace.ts
+git add apps/api vitest.config.ts
 git commit -m "feat(api): add health endpoint and env validation"
 ```
 
