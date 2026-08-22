@@ -1,0 +1,9 @@
+{
+  "name": "@modelo-chat-bot/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b"
+  }
+}
