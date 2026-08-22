@@ -120,3 +120,14 @@ Especialização final: pendente das respostas
 ```
 
 Enquanto o proprietário não responde, o esqueleto do motor pode continuar sendo definido. Quando as respostas chegarem, voltamos ao Playbook da empresa e substituímos hipóteses por conhecimento confirmado.
+
+Próximo fluxo acordado:
+
+```text
+respostas do proprietário
+→ consolidar e validar o Playbook da Robinson & Robinson
+→ criar/ajustar Client Evals específicos
+→ revisar o Product Definition Gate e pendências restantes
+→ revisar spec e tickets verticais
+→ retomar a integração do bot com o código
+```
