@@ -202,7 +202,7 @@ Papéis:
 
 - **Atendente:** formula resposta natural e contextual;
 - **Vendedor:** identifica necessidade, oportunidade e próxima ação comercial;
-- **Qualificador:** extrai sinais e propõe score/temperatura;
+- **Qualificador:** extrai sinais, propõe temperatura e justifica a classificação;
 - **Supervisor:** avalia confiança, risco, ausência de informação e necessidade de handoff.
 
 O MVP usa OpenAI GPT-5.6 Luna. Não construir roteamento multi-modelo nem abstração complexa de providers antes de existir uma segunda implementação real; apenas manter o ponto de chamada concentrado o suficiente para permitir substituição futura sem espalhar SDK pelo domínio.
@@ -211,41 +211,34 @@ O MVP usa OpenAI GPT-5.6 Luna. Não construir roteamento multi-modelo nem abstra
 
 Mantém o perfil comercial corrente do contato por empresa.
 
-A qualificação será híbrida:
+A qualificação do MVP será explicável e sem score numérico:
 
 1. IA extrai sinais estruturados da conversa;
-2. regras determinísticas validam e ponderam sinais;
-3. score é consolidado entre 0 e 100;
-4. temperatura é derivada de faixas configuráveis;
-5. toda mudança relevante é registrada no histórico.
-
-Faixas iniciais:
-
-- `0–34`: frio;
-- `35–69`: morno;
-- `70–100`: quente.
-
-Esses thresholds serão configuráveis por empresa após o MVP.
+2. regras e contexto validam a interpretação;
+3. temperatura atual é definida como `cold`, `warm` ou `hot`;
+4. o motivo da classificação é registrado em linguagem auditável;
+5. a Next Best Action é proposta separadamente;
+6. toda mudança relevante é registrada no histórico.
 
 Estrutura conceitual de saída:
 
 ```json
 {
-  "score": 82,
   "temperature": "hot",
   "purchase_intent": true,
   "confidence": 0.94,
   "main_interest": "Plano Profissional",
   "signals": [
-    "perguntou preço",
-    "perguntou parcelamento",
-    "perguntou prazo para começar"
+    "pediu orçamento",
+    "enviou os dados necessários",
+    "perguntou forma de pagamento"
   ],
-  "next_best_action": "attempt_close"
+  "reason": "intenção clara de avançar",
+  "next_best_action": "request_quote_approval"
 }
 ```
 
-O score nunca será baseado apenas em uma palavra-chave isolada. A interpretação deve considerar contexto, recência, consistência e estágio da conversa.
+A temperatura é dinâmica e representa a intenção atual. Não existe score `0–100` no MVP; ele só deve ser reconsiderado se pilotos reais provarem utilidade adicional.
 
 ### 6.8 Human Handoff
 

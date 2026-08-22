@@ -82,6 +82,15 @@ ou, quando houver perda de intenção:
 
 O sistema deve registrar os sinais que justificaram a classificação para permitir auditoria e ajustes futuros.
 
+No MVP, a qualificação **não utiliza score numérico de 0 a 100**. A representação padrão é:
+
+- temperatura atual;
+- sinais observados;
+- motivo da classificação;
+- próxima ação comercial recomendada.
+
+A temperatura representa a intenção atual e pode subir ou cair conforme a conversa. Consultar outro decisor mantendo interesse tende a permanecer morno; ausência real de condição para avançar ou confirmação de que irá parar/pensar sem próximo passo pode levar a frio; orçamento com dados completos e intenção de fechamento tende a quente.
+
 ## 6. Visibilidade para o proprietário
 
 O proprietário do negócio precisa conseguir:
