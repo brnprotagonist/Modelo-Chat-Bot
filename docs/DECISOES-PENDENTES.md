@@ -86,7 +86,18 @@ Regra de produto: característica específica de um cliente permanece no Playboo
 
 Ver `docs/product/BOT-SKELETON.md`, `docs/product/PLAYBOOK-SPECIALIZATION.md` e `docs/templates/PLAYBOOK-COMERCIAL.md`.
 
-## 11. Decisões funcionais ainda pendentes
+
+## 11. Evolução do agente por evals — DECIDIDA
+
+A estratégia oficial será **Sales Brain Eval-Driven**. O produto utilizará Core Sales Evals para o esqueleto e Client Evals derivados do Playbook de cada empresa. Conversas reais, takeovers humanos e motivos de ganho/perda alimentam sugestões de melhoria, mas nenhuma alteração entra automaticamente em produção.
+
+Também foram aprovados como comportamentos do vendedor: **Value Mirror, Friction Killer, Trust Stack, Buyer Control Check, Curiosity Signal e No Price Dodging**. Context Pack é a direção de design para fornecer somente conhecimento relevante a cada resposta.
+
+Fine-tuning fica fora do MVP e só será reconsiderado com volume real, falha recorrente e eval que prove ganho. A otimização deve buscar **vendas boas e cumpríveis**, não conversão bruta a qualquer custo.
+
+Ver `docs/product/BOT-SKELETON.md` e `docs/research/2026-08-22-sales-ai-training-and-conversion.md`.
+
+## 12. Decisões funcionais ainda pendentes
 
 Antes de programar, ainda precisamos definir com precisão:
 
@@ -105,6 +116,6 @@ Antes de programar, ainda precisamos definir com precisão:
 13. regras de privacidade, retenção e exclusão por empresa;
 14. comportamento em falhas de IA, Meta API ou indisponibilidade temporária.
 
-## 12. Estado da implementação
+## 13. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

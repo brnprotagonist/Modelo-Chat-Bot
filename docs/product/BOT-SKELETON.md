@@ -279,3 +279,191 @@ Uma necessidade específica de um cliente só deve virar função do esqueleto q
 Caso contrário, permanece como configuração/regra do Playbook daquela empresa.
 
 Isso evita transformar o motor em uma coleção de exceções de clientes.
+
+
+## 5. Sistema oficial de evolução do agente — DECIDIDO
+
+O esqueleto será evoluído com uma estratégia **Sales Brain Eval-Driven**.
+
+Princípio:
+
+> O agente não melhora porque se autoaltera em produção. Ele melhora porque conversas reais geram evidência, falhas viram testes e somente mudanças aprovadas que melhoram os evals entram no esqueleto.
+
+### 5.1 Sales Dojo
+
+Antes de promover mudanças relevantes no vendedor, o motor deve poder ser testado em cenários multi-turno simulados, incluindo objeções, preço, urgência, concorrência, indecisão, confiança, desconto, mudança de escopo, handoff e retorno de cliente.
+
+O Sales Dojo terá dois níveis:
+
+- **Core Sales Evals:** validam o comportamento global do esqueleto;
+- **Client Evals:** validam se o bot especializado segue corretamente o Playbook daquela empresa.
+
+### 5.2 Aprendizado a partir de conversas reais
+
+Conversas reais podem gerar candidatos a melhoria, como:
+
+- nova objeção;
+- nova pergunta frequente;
+- regra ausente;
+- informação de Playbook faltante;
+- argumento comercial usado por humano;
+- erro recorrente do agente;
+- exemplo positivo de conversa.
+
+Nenhuma dessas descobertas altera automaticamente o esqueleto ou o Playbook. Elas passam por revisão humana, teste e aprovação.
+
+### 5.3 Takeover humano como fonte de aprendizado
+
+Quando um ADM assume uma conversa e resolve algo que a IA não conseguiu, o sistema pode registrar aquilo como **sugestão de aprendizado**.
+
+A sugestão pode virar:
+
+- atualização do Playbook;
+- novo exemplo de conversa;
+- novo eval;
+- regra global do esqueleto, somente se for realmente reutilizável.
+
+### 5.4 Motivos de ganho e perda
+
+O produto deve permitir registrar resultados comerciais de oportunidades, como:
+
+- `WON`;
+- `LOST_PRICE`;
+- `LOST_TIMING`;
+- `LOST_COMPETITOR`;
+- `LOST_TRUST`;
+- `LOST_NO_FIT`;
+- `LOST_NO_BUDGET`;
+- `LOST_NO_RESPONSE`;
+- `LOST_UNAVAILABLE`;
+- `LOST_DECISION_MAKER`;
+- `LOST_OTHER`.
+
+A taxonomia pode evoluir com os pilotos, mas o princípio de registrar **por que ganhou ou perdeu** está decidido.
+
+### 5.5 Value Mirror — DECIDIDO
+
+O bot deve reutilizar prioridades declaradas pelo próprio cliente para construir a recomendação e o valor da solução.
+
+Exemplo:
+
+```text
+Cliente: “Tenho dois cachorros e quero algo que dure.”
+Bot depois: “Como sua prioridade é durabilidade por causa dos cachorros, eu iria de X...”
+```
+
+Usar a prioridade real do cliente é preferível a argumentos genéricos.
+
+### 5.6 Friction Killer — DECIDIDO
+
+O vendedor deve procurar remover etapas desnecessárias da compra.
+
+Exemplos:
+
+- não pedir nome antes de responder uma dúvida simples;
+- não repetir informação já válida;
+- pedir foto quando ela substitui várias perguntas;
+- confirmar um dado em vez de pedir redigitação;
+- não gerar handoff completo quando só falta uma decisão pontual do humano;
+- não continuar discovery quando o cliente já está pronto para avançar;
+- uma CTA principal por vez.
+
+### 5.7 Trust Stack — DECIDIDO
+
+Quando o cliente demonstrar desconfiança, o bot deve utilizar somente evidências reais e selecionar as mais relevantes para o contexto.
+
+Possíveis elementos:
+
+- avaliações;
+- cases;
+- antes/depois;
+- garantia;
+- processo;
+- endereço;
+- experiência;
+- clientes atendidos;
+- políticas de ajuste/retrabalho;
+- parceiros e credenciais válidas.
+
+Não despejar toda prova social disponível. Priorizar 1–2 evidências que respondam à preocupação atual.
+
+### 5.8 Buyer Control Check — DECIDIDO
+
+O bot deve recomendar com segurança sem retirar a sensação de autonomia do cliente.
+
+Exemplo:
+
+```text
+“Pelo que você me contou, eu iria de X por causa de Y. Se sua prioridade for Z, B pode fazer mais sentido. Quer que eu compare as duas?”
+```
+
+### 5.9 Curiosity Signal — DECIDIDO
+
+Perguntas específicas do comprador podem indicar intenção de decisão e devem influenciar temperatura e Next Best Action.
+
+Exemplos de curiosidade de decisão:
+
+- garantia;
+- parcelamento;
+- prazo;
+- logística;
+- material recomendado para um uso concreto;
+- disponibilidade;
+- próximos passos.
+
+O contexto continua obrigatório; nenhuma pergunta isolada determina a temperatura sozinha.
+
+### 5.10 No Price Dodging — DECIDIDO
+
+Quando o cliente perguntar preço:
+
+- se houver preço fixo aprovado e aplicável, responder;
+- se exigir orçamento, explicar brevemente que o valor depende do caso e coletar imediatamente os dados mínimos;
+- quando um valor humano for aprovado, apresentá-lo com clareza e segurança;
+- não esconder preço atrás de perguntas irrelevantes;
+- não enviar uma defesa longa do valor logo após informar o preço.
+
+### 5.11 Context Pack — DECIDIDO COMO DIREÇÃO DE DESIGN
+
+Cada resposta deve receber somente o contexto de alta relevância para aquele momento, combinando quando necessário:
+
+```text
+Esqueleto comercial
++ regras relevantes do Playbook
++ conhecimento necessário para a dúvida atual
++ resumo da oportunidade
++ mensagens recentes
++ dados ainda faltantes
++ estado de orçamento/handoff
+```
+
+Evitar despejar indiscriminadamente todo o Playbook e todo o histórico em cada chamada.
+
+### 5.12 Fine-tuning — FORA DO MVP
+
+Fine-tuning não será usado como mecanismo inicial para ensinar serviços, preços, políticas ou conhecimento mutável de empresas.
+
+Só volta à discussão quando:
+
+- houver volume real de conversas aprovadas;
+- comportamento-base estiver estável;
+- existir falha recorrente não resolvida adequadamente por instruções/contexto;
+- houver eval capaz de demonstrar ganho antes/depois;
+- custo e complexidade forem justificados.
+
+### 5.13 Otimização por venda boa e cumprível
+
+O agente não deve ser otimizado somente por quantidade bruta de vendas.
+
+Uma venda de qualidade precisa combinar:
+
+- conversão;
+- informação correta;
+- condição comercial autorizada;
+- recomendação adequada;
+- promessa operacional cumprível;
+- ausência de desconto/preço inventado;
+- respeito a handoff e políticas;
+- boa experiência do cliente.
+
+Uma venda obtida por promessa falsa, desconto não autorizado ou produto inadequado é considerada falha do agente.
