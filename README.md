@@ -4,7 +4,7 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-Projeto em fase de definição de produto e arquitetura. Nenhuma implementação do chatbot foi iniciada ainda.
+Projeto em fase de design técnico. A arquitetura principal foi escolhida: WhatsApp Cloud API + backend próprio + IA + PostgreSQL/Supabase + painel próprio. Nenhuma implementação do chatbot foi iniciada ainda.
 
 ## Objetivo principal
 
