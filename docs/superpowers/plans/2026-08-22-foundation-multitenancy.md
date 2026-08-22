@@ -6,7 +6,7 @@
 
 **Architecture:** O primeiro incremento cria um monorepo com `apps/api`, `apps/web` e pacotes compartilhados, mas somente a API e a camada de dados terão comportamento funcional neste ciclo. O backend será a autoridade de regras e acesso; o banco armazenará entidades de tenant e aplicará isolamento por `business_id`, com testes automatizados provando que dados de uma empresa não podem ser acessados por outra.
 
-**Tech Stack:** Node.js 22 LTS, TypeScript 5.x, pnpm workspaces, Fastify 5.x, Zod 4.x, PostgreSQL 17, Supabase CLI para ambiente local, Vitest 3.x, ESLint 9.x, Prettier 3.x, Docker Compose quando necessário para serviços auxiliares.
+**Tech Stack:** Node.js 24.19.0 LTS, TypeScript 6.0.3, pnpm 11.22.0 workspaces, Fastify 5.12.1, Zod 4.4.3, PostgreSQL 17, Supabase CLI 2.115.0 para ambiente local, Vitest 4.1.11, ESLint 10.9.0, typescript-eslint 8.67.0, Prettier 3.9.6 e postgres 3.4.9; Docker/engine compatível para o Supabase local.
 
 **Spec:** `docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`
 
@@ -149,8 +149,8 @@ Root `package.json`:
 {
   "name": "modelo-chat-bot",
   "private": true,
-  "packageManager": "pnpm@10.15.0",
-  "engines": { "node": ">=22 <23" },
+  "packageManager": "pnpm@11.22.0",
+  "engines": { "node": ">=24 <25" },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc -b",
@@ -159,12 +159,12 @@ Root `package.json`:
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
-    "@types/node": "^22.0.0",
-    "eslint": "^9.0.0",
-    "prettier": "^3.0.0",
-    "typescript": "^5.0.0",
-    "typescript-eslint": "^8.0.0",
-    "vitest": "^3.0.0"
+    "@types/node": "^24.0.0",
+    "eslint": "10.9.0",
+    "prettier": "3.9.6",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.67.0",
+    "vitest": "4.1.11"
   }
 }
 ```
@@ -809,8 +809,8 @@ Expected: FAIL.
 Workflow deve:
 
 1. checkout;
-2. setup Node 22;
-3. setup pnpm 10.15.0;
+2. setup Node 24.19.0;
+3. setup pnpm 11.22.0;
 4. `pnpm install --frozen-lockfile`;
 5. iniciar Supabase CLI/local dependencies conforme documentação oficial validada no momento da implementação;
 6. aplicar migrations limpas;
