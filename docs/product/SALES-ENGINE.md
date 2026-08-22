@@ -1,6 +1,6 @@
 # Motor Comercial — Vendedor Consultivo Adaptativo
 
-Status: **DESIGN EM ANDAMENTO — Rodadas 1, 2 e 3 aprovadas em 22/08/2026**
+Status: **DESIGN EM ANDAMENTO — Rodadas 1, 2, 3 e 4 aprovadas em 22/08/2026**
 
 Este documento registra apenas decisões funcionais já aprovadas. As próximas rodadas ainda definirão personalidade, protocolo completo de objeções, fechamento, Next Best Action, memória comercial e adaptação por temperatura.
 
@@ -117,10 +117,9 @@ Evitar encerrar oportunidades claras com mensagens passivas como “qualquer dú
 
 Ainda pendentes dentro deste design:
 
-- memória comercial;
-- cadência e conteúdo de follow-up por tipo de negócio;
 - adaptação final por Playbook;
-- limites finais de proatividade em casos sensíveis.
+- limites finais de proatividade em casos sensíveis;
+- política detalhada de privacidade/retenção e exclusão.
 
 ## 10. Pesquisa de base
 
@@ -289,7 +288,7 @@ Quando o cliente disser que não possui dinheiro/condição naquele momento:
 1. verificar somente parcelamento ou condição já autorizada;
 2. apresentar se houver;
 3. se ainda não houver possibilidade real de avançar, parar de pressionar;
-4. classificar como **frio naquele momento**, preservando o interesse histórico para eventual follow-up permitido.
+4. classificar como **frio naquele momento**, preservando o interesse histórico para eventual reativação manual autorizada.
 
 ### 12.5 Objeção de confiança
 
@@ -384,18 +383,206 @@ Exemplos aprovados:
 
 O histórico de sinais permanece registrado mesmo quando a temperatura muda.
 
-### 12.12 Follow-up — capacidade do motor, política do Playbook
+### 12.12 Follow-up — refinado pela Rodada 4
 
-O motor deve suportar follow-up, mas **não haverá cadência universal** para todas as empresas.
+A ideia de follow-up automático foi refinada posteriormente: no MVP, **reativação comercial só acontece mediante disparo manual de ADM autorizado**, com prévia e confirmação antes do envio.
 
-Cada Playbook define:
+Ver seção 13.10 em diante.
 
-- em quais situações follow-up é permitido;
-- após quanto tempo;
-- quantas tentativas;
-- qual tipo de mensagem pode ser enviada;
-- quando nunca fazer follow-up.
 
-Princípio obrigatório: uma pessoa que disse claramente “não quero” não recebe follow-up comercial automático apenas porque o sistema quer recuperar venda.
+## 13. Rodada 4 — memória comercial e reativação manual — DECIDIDA
 
-Casos como orçamento enviado sem resposta podem ter follow-up específico quando a empresa aprovar essa política.
+### 13.1 Memória entre conversas
+
+O motor deve lembrar informações comerciais úteis quando o mesmo contato voltar em outra conversa, desde que estejam dentro da finalidade aprovada para aquela empresa.
+
+Exemplos:
+
+- nome e dados operacionais relevantes;
+- produto/serviço de interesse;
+- preferências declaradas;
+- último orçamento;
+- objeções anteriores;
+- decisões já tomadas;
+- próximo passo combinado.
+
+O objetivo é continuar a venda do ponto certo, não obrigar o cliente a recomeçar do zero.
+
+### 13.2 Não repetir perguntas
+
+Antes de perguntar algo, o bot verifica contexto recente, memória comercial e dados válidos já coletados.
+
+Quando uma informação pode ter mudado, deve confirmar em vez de assumir.
+
+Exemplo:
+
+```text
+“Da última vez você estava pensando no courino cinza. Continua sendo essa ideia?”
+```
+
+### 13.3 Fato declarado e inferência são diferentes
+
+A memória deve distinguir claramente:
+
+- **fato declarado/confirmado:** informação realmente fornecida pelo cliente ou fonte operacional confiável;
+- **inferência comercial:** interpretação da IA usada para orientar atendimento.
+
+Uma inferência nunca é promovida silenciosamente a fato.
+
+Exemplo:
+
+```text
+Fato: cliente informou que tem cachorro.
+Inferência: durabilidade provavelmente é prioridade.
+```
+
+### 13.4 Objeções anteriores ficam como contexto silencioso
+
+O motor pode usar objeções anteriores para raciocinar quando o cliente retornar, mas não precisa expô-las de forma desnecessária.
+
+Exemplo: se a venda anterior parou por preço, o bot pode considerar condição financeira e valor percebido, mas não deve abrir a nova conversa dizendo “da última vez você achou caro” sem que isso seja relevante.
+
+### 13.5 Histórico de orçamento
+
+Cada orçamento permanece registrado com:
+
+- escopo/contexto;
+- valor aprovado;
+- condições;
+- data;
+- responsável pela aprovação;
+- resultado comercial.
+
+Orçamento antigo é histórico, **não preço atual**. Reutilização de valor exige regra válida ou nova aprovação.
+
+### 13.6 Contato e oportunidade são conceitos diferentes
+
+A mesma pessoa pode ter várias oportunidades comerciais ao longo do tempo.
+
+Exemplo:
+
+```text
+Contato: João
+├── Oportunidade 1: reforma de sofá — encerrada
+└── Oportunidade 2: reforma de cadeiras — ativa
+```
+
+Quando o contato retorna, o motor decide pelo contexto se está continuando uma oportunidade existente ou iniciando outra.
+
+### 13.7 Isolamento absoluto por empresa
+
+Memória comercial pertence à empresa/tenant que coletou o dado.
+
+Se a mesma pessoa conversar com duas empresas clientes do Modelo Chat Bot, dados comerciais de uma empresa **não atravessam** para a outra.
+
+### 13.8 Minimização de dados
+
+O bot não guarda tudo “para talvez usar depois”. Persistem somente dados com finalidade operacional/comercial aprovada e compatíveis com as regras de privacidade do produto e da empresa.
+
+### 13.9 Resumo comercial vivo
+
+Além do histórico bruto, cada oportunidade deve possuir um resumo comercial atualizado para orientar o vendedor.
+
+Exemplo conceitual:
+
+```text
+Interesse atual: reforma de sofá
+Material: courino cinza
+Medida: 2,10 m
+Região: Centro
+Último orçamento: R$ 850 (histórico; não assumir como preço atual)
+Status do orçamento: enviado
+Objeção atual: nenhuma
+Temperatura: quente
+Next Best Action: confirmar fechamento
+```
+
+O resumo deve carregar informação suficiente para continuidade sem depender de reler toda a conversa a cada mensagem.
+
+### 13.10 Reativação de leads — SOMENTE POR DISPARO MANUAL
+
+**Não haverá follow-up comercial automático por padrão no MVP.**
+
+A reativação ocorre somente quando um ADM autorizado pedir explicitamente, por exemplo:
+
+```text
+“mande mensagem para todos os leads que ficaram de fechar e não fecharam”
+```
+
+O motor interpreta isso como uma **Campanha de Reativação Manual**, nunca como permissão permanente para disparos futuros.
+
+A seleção deve considerar oportunidade e histórico, não apenas temperatura atual.
+
+Exemplos de filtros possíveis:
+
+- orçamento enviado e não fechado;
+- oportunidade aguardando decisão;
+- lead que demonstrou intenção e ficou sem próximo passo;
+- período específico.
+
+### 13.11 Prévia obrigatória antes do disparo
+
+Antes de enviar qualquer campanha manual, o sistema deve mostrar ao ADM pelo menos:
+
+- critério usado para selecionar os leads;
+- quantidade de destinatários elegíveis;
+- quantidade excluída por regras de bloqueio/opt-out/inadequação;
+- mensagem ou template que será utilizado;
+- categoria/regra de envio aplicável quando conhecida;
+- aviso de que o envio pode gerar cobrança da Meta conforme a política vigente.
+
+Depois disso, exige **confirmação explícita** do ADM para enviar.
+
+Exemplo conceitual:
+
+```text
+Encontrados: 18 leads elegíveis
+Excluídos: 3
+Mensagem: “Oi, João! ...”
+
+Confirmar envio para 18 contatos?
+```
+
+Sem confirmação, nenhuma mensagem é enviada.
+
+### 13.12 Mensagem de reativação deve usar contexto real
+
+Evitar mensagens genéricas como:
+
+```text
+“Olá, percebemos que você não respondeu.”
+```
+
+Preferir mensagem conectada à oportunidade real, por exemplo:
+
+```text
+“Oi, João! Queria saber se você conseguiu avaliar aquele orçamento da reforma do sofá. Se quiser, posso continuar de onde paramos.”
+```
+
+A personalização só usa fatos existentes na memória daquela empresa.
+
+### 13.13 Quem recusou claramente não entra automaticamente
+
+Leads com recusa comercial clara, pedido para não receber mensagens ou outro bloqueio aplicável não devem entrar numa reativação genérica só porque “não fecharam”.
+
+A campanha deve respeitar as regras vigentes da WhatsApp Business Platform, inclusive uso de templates quando exigido fora da janela aplicável.
+
+### 13.14 Sem cadência automática universal
+
+A aprovação desta rodada substitui a ideia anterior de follow-up por cadência automática configurável no Playbook para o MVP.
+
+No MVP:
+
+- o motor mantém memória e identifica oportunidades paradas;
+- o ADM pode pedir uma reativação manual;
+- o sistema prepara a audiência e a mensagem;
+- o ADM revisa e confirma;
+- somente então ocorre o envio.
+
+Automação recorrente de follow-up fica fora do MVP até existir necessidade real e decisão explícita sobre custo, política e frequência.
+
+### 13.15 Encerramento de oportunidade
+
+Quando uma venda for concluída, perdida ou abandonada, a oportunidade pode ser encerrada sem apagar seu histórico.
+
+Se o cliente voltar, o motor usa o histórico permitido para decidir se reabre a oportunidade ou cria uma nova.

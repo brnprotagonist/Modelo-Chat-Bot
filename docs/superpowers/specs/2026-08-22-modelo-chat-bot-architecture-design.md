@@ -336,28 +336,39 @@ O schema real será validado no backend. Saídas inválidas não serão executad
 
 ## 10. Memória e contexto
 
-Serão usados três níveis de contexto:
+Serão usados níveis distintos de contexto e memória, sempre isolados por empresa/tenant.
 
 ### 10.1 Janela recente
 
 Mensagens mais recentes relevantes da conversa.
 
-### 10.2 Memória resumida
+### 10.2 Resumo comercial da oportunidade
 
-Resumo persistente de fatos úteis, por exemplo:
-
-- necessidade declarada;
-- produtos de interesse;
-- restrições;
-- objeções;
-- decisões anteriores;
-- próximos passos combinados.
+Resumo vivo da oportunidade atual, contendo somente o necessário para continuidade comercial, como interesse, preferências, restrições, objeções, orçamento relevante, temperatura, sinais e Next Best Action.
 
 ### 10.3 Perfil persistente do contato
 
 Fatos que podem ser úteis em novas conversas, desde que apropriados e permitidos pelo produto.
 
-A memória não deve armazenar indiscriminadamente toda informação recebida. O produto seguirá minimização de dados e separará dados operacionais de conhecimento comercial persistente.
+### 10.4 Fato x inferência
+
+Informações declaradas/confirmadas e inferências da IA devem ser armazenadas de forma distinguível. Uma inferência não pode virar fato silenciosamente.
+
+### 10.5 Contato x oportunidade
+
+Um contato pode possuir múltiplas oportunidades ao longo do tempo. O histórico de uma oportunidade encerrada não obriga a próxima conversa a reutilizar preço, escopo ou decisão antiga.
+
+### 10.6 Histórico de orçamento
+
+Orçamentos permanecem auditáveis como histórico. Valor antigo nunca é assumido como preço atual sem regra válida ou nova aprovação.
+
+### 10.7 Minimização e isolamento
+
+A memória não deve armazenar indiscriminadamente toda informação recebida. O produto seguirá minimização de dados, separará dados operacionais de conhecimento comercial persistente e nunca compartilhará memória comercial entre empresas diferentes.
+
+### 10.8 Reativação manual
+
+O MVP não executa follow-up comercial automático por cadência. Reativação de oportunidades paradas exige pedido explícito de ADM autorizado, montagem de audiência, prévia de quantidade/mensagem e confirmação final antes de qualquer envio. A execução deve respeitar as regras vigentes da WhatsApp Business Platform.
 
 ## 11. Modelo de dados inicial
 
