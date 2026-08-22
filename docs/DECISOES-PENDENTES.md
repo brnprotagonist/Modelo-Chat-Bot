@@ -97,24 +97,21 @@ Fine-tuning fica fora do MVP e só será reconsiderado com volume real, falha re
 
 Ver `docs/product/BOT-SKELETON.md` e `docs/research/2026-08-22-sales-ai-training-and-conversion.md`.
 
-## 12. Decisões funcionais ainda pendentes
+## 12. Bloqueios reais antes da implementação
 
-Antes de programar, ainda precisamos definir com precisão:
+Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
-1. validação final do template de Playbook após preencher os primeiros clientes reais;
-2. personalidade e linguagem do vendedor virtual;
-3. processo comercial e estágios da conversa;
-4. critérios específicos adicionais de frio/morno/quente por empresa, quando necessários;
-5. gatilhos adicionais de handoff além do fluxo de orçamento já definido;
-6. regras finais de privacidade, retenção e exclusão da memória comercial;
-7. fontes e atualização da base de conhecimento;
-8. tratamento de áudio, imagens e documentos no MVP;
-9. até onde o bot pode concluir a venda após o orçamento (link, pedido, pagamento, agendamento etc.);
-10. conteúdo mínimo do painel;
-11. métricas de sucesso do piloto;
-12. empresa ou perfil de negócio que será usado como piloto;
-13. regras de privacidade, retenção e exclusão por empresa;
-14. comportamento em falhas de IA, Meta API ou indisponibilidade temporária.
+Antes de liberar a integração funcional com o código, ainda precisamos fechar:
+
+1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
+2. **Base de conhecimento e mídias do MVP** — definir fontes oficiais, atualização do conhecimento e tratamento de imagem, áudio e documentos.
+3. **Pós-orçamento / conclusão da venda** — definir até onde o bot pode ir depois do valor aprovado: pagamento, sinal, link, pedido, agendamento, retirada/entrega etc.
+4. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
+5. **Regras operacionais finais** — privacidade/retenção/exclusão, comportamento em falhas de IA/Meta/banco e métricas de sucesso do piloto.
+6. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
+7. **Client Evals + spec/tickets** — criar/ajustar os evals específicos da Tapeçaria, revisar a spec e os tickets verticais antes de retomar implementação.
+
+Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
 ## 13. Estado da implementação
 
