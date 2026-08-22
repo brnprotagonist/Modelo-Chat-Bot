@@ -105,7 +105,39 @@ A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp a
 
 
 
-## 7. Orçamento com aprovação humana
+## 7. Memória comercial e oportunidades
+
+O produto deve manter memória comercial útil entre conversas sem tratar toda mensagem como dado permanente.
+
+Requisitos:
+
+- não repetir perguntas quando a informação válida já existe;
+- diferenciar fatos declarados de inferências da IA;
+- manter histórico de orçamentos sem tratá-los automaticamente como preços atuais;
+- separar **Contato** de **Oportunidade**, permitindo múltiplas oportunidades para a mesma pessoa;
+- manter resumo comercial vivo da oportunidade atual;
+- isolar memória por empresa/tenant;
+- aplicar minimização de dados e regras de retenção ainda a serem fechadas.
+
+## 8. Reativação manual de leads
+
+No MVP, **não haverá follow-up comercial automático por padrão**.
+
+Um proprietário/ADM autorizado pode solicitar manualmente uma campanha para um conjunto de oportunidades, por exemplo leads com orçamento enviado que não fecharam.
+
+Antes do envio, o sistema deve:
+
+1. montar a audiência elegível;
+2. excluir contatos bloqueados ou que não devam receber a mensagem;
+3. mostrar a quantidade de destinatários;
+4. mostrar a mensagem/template proposto;
+5. alertar que pode haver cobrança conforme política vigente da Meta;
+6. exigir confirmação explícita do ADM.
+
+A campanha deve respeitar as regras vigentes da WhatsApp Business Platform e nunca transformar um pedido manual em autorização para disparos automáticos futuros.
+
+
+## 9. Orçamento com aprovação humana
 
 O motor deve oferecer como função padrão um fluxo de orçamento em que a IA continua responsável pela venda, mas uma decisão humana de preço pode ser solicitada quando o serviço não possuir valor fixo aprovado.
 
@@ -125,7 +157,7 @@ O motor deve impedir respostas simultâneas de humano e IA, correlacionar cada a
 
 Ver `docs/product/QUOTE-APPROVAL.md`.
 
-## 8. Modelo de especialização por empresa
+## 10. Modelo de especialização por empresa
 
 O produto não terá um código ou bot independente para cada cliente. Existirá um único motor do Modelo Chat Bot, especializado por empresa por meio de um **Playbook Comercial**.
 
@@ -147,7 +179,7 @@ O Playbook deverá concentrar, no mínimo, as informações aprovadas sobre:
 
 A estrutura final do Playbook ainda será definida na revisão funcional.
 
-## 9. Personalização por cliente
+## 11. Personalização por cliente
 
 A base do chatbot deve permitir configurar por empresa:
 
@@ -163,7 +195,7 @@ A base do chatbot deve permitir configurar por empresa:
 - critérios adicionais de qualificação de leads;
 - situações que exigem transferência para humano.
 
-## 10. Princípios do produto
+## 12. Princípios do produto
 
 - Atendimento rápido.
 - Linguagem natural.

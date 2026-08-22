@@ -65,11 +65,13 @@ Ver `docs/product/QUOTE-APPROVAL.md`.
 
 Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Também estão decididos: recomendação ativa com fundamento no Playbook, perguntas enxutas, personalidade de especialista próximo, espelhamento moderado, respostas curtas, protocolo AICRA, Next Best Action adaptativa, fechamento progressivo, uma única tentativa de recuperação após recusa e persuasão somente com fatos reais.
 
-A Rodada 3 fechou os tratamentos para preço alto, concorrente mais barato, outro decisor, falta de condição financeira, confiança, desconto, urgência, pedido de preço imediato e saudação simples. A qualificação do MVP será **frio/morno/quente + sinais + motivo + Next Best Action**, sem score `0–100`. A temperatura é dinâmica. Follow-up será capacidade do motor, mas a política/cadência pertence ao Playbook de cada empresa.
+A Rodada 3 fechou os tratamentos para preço alto, concorrente mais barato, outro decisor, falta de condição financeira, confiança, desconto, urgência, pedido de preço imediato e saudação simples. A qualificação do MVP será **frio/morno/quente + sinais + motivo + Next Best Action**, sem score `0–100`. A temperatura é dinâmica.
+
+A Rodada 4 fechou a **memória comercial**: fatos separados de inferências, contato separado de oportunidade, resumo comercial vivo, histórico de orçamento sem reutilização automática de preço e isolamento absoluto por empresa. Também decidiu que o MVP **não terá follow-up comercial automático por cadência**. Reativações serão campanhas manuais disparadas por ADM, com audiência, prévia da mensagem/quantidade e confirmação explícita antes do envio para controlar custo e risco operacional.
 
 A Next Best Action não pode pular informações mínimas exigidas pelo Playbook para orçamento.
 
-O design ainda está em andamento principalmente para memória comercial, detalhes finais de follow-up e adaptação por Playbook.
+O design ainda está em andamento principalmente para adaptação final por Playbook, privacidade/retenção e demais limites operacionais.
 
 Ver `docs/product/SALES-ENGINE.md`.
 
@@ -82,7 +84,7 @@ Antes de programar, ainda precisamos definir com precisão:
 3. processo comercial e estágios da conversa;
 4. critérios específicos adicionais de frio/morno/quente por empresa, quando necessários;
 5. gatilhos adicionais de handoff além do fluxo de orçamento já definido;
-6. memória de curto e longo prazo;
+6. regras finais de privacidade, retenção e exclusão da memória comercial;
 7. fontes e atualização da base de conhecimento;
 8. tratamento de áudio, imagens e documentos no MVP;
 9. até onde o bot pode concluir a venda após o orçamento (link, pedido, pagamento, agendamento etc.);
