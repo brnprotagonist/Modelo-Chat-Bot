@@ -1,7 +1,7 @@
 # Playbook Comercial — Robinson & Robinson Tapeçaria
 
 Versão: 0.1 — pesquisa pública
-Status: rascunho; ainda não autorizado para uso em produção
+Status: aguardando respostas do proprietário para fechar informações operacionais e comerciais; não autorizado para produção
 
 ## 1. Papel do vendedor virtual
 
@@ -157,7 +157,9 @@ Não implementar score 0–100 por enquanto. Ponytail: temperatura + sinais expl
 
 ## 12. Próxima etapa obrigatória
 
-Entrevistar o proprietário usando `QUESTIONARIO-PROPRIETARIO.md` antes de transformar este playbook em prompt/base de produção.
+**PENDENTE EXTERNO:** questionário enviado ao proprietário em 22/08/2026. Aguardar respostas antes de fechar serviços, materiais, logística, pagamento, diferenciais e demais regras específicas da empresa.
+
+Enquanto isso, o desenvolvimento funcional do **motor genérico** pode continuar normalmente. Quando as respostas chegarem, este Playbook deve ser atualizado antes de qualquer uso em produção.
 
 ## 13. Orçamento e intervenção humana — aprovado
 
