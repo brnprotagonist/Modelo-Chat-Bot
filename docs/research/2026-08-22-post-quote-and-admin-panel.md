@@ -483,3 +483,37 @@ Regra de produto:
 ```
 
 Para a Robinson & Robinson, não escolher pagamento/agendamento antes das respostas do proprietário. O esqueleto fica preparado para `HUMAN_FINALIZE`, `PAYMENT_LINK` e conclusão estruturada; o Playbook define qual caminho a empresa realmente usa.
+
+
+## 16. Direção preferida para pagamento no primeiro MVP — aguardando aprovação final
+
+Preferência definida durante o design:
+
+- **Pix** deve ser o meio padrão quando a empresa contratante trabalhar com ele;
+- **cartão de crédito, boleto ou outros meios** seguem para o ADM concluir a cobrança;
+- no primeiro MVP, o bot pode informar chave Pix/valor/sinal somente quando esses dados estiverem aprovados no Playbook;
+- uma mensagem "paguei" ou imagem de comprovante **não confirma pagamento automaticamente**;
+- sem integração bancária/PSP, o bot cria uma pendência para um ADM autorizado validar o recebimento;
+- após validação do ADM, o estado de pagamento pode mudar para confirmado e o Close Engine continua;
+- confirmação automática via webhook de provedor pode ser adicionada depois se um cliente real justificar a integração.
+
+Fluxo recomendado:
+
+```text
+cliente aceita orçamento
+→ Playbook exige Pix/sinal?
+   SIM
+   → bot informa valor + chave Pix aprovados
+   → cliente informa pagamento / envia comprovante
+   → PAYMENT_PENDING_VERIFICATION
+   → ADM verifica recebimento
+   → [Confirmar pagamento]
+   → PAYMENT_CONFIRMED
+   → Close Policy continua
+
+   NÃO / cartão / outro meio
+   → HANDOFF_PAYMENT
+   → ADM assume a cobrança
+```
+
+Essa direção evita construir gateway próprio e mantém o agente útil no meio de pagamento mais comum esperado para os primeiros clientes.
