@@ -108,14 +108,25 @@ Ficam fora do primeiro MVP: resposta em áudio padrão, clonagem de voz, geraç�
 
 Ver `docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`.
 
-## 13. Bloqueios reais antes da implementação
+
+## 13. Close Engine — cobrança Pix e verificação — DECIDIDA
+
+O primeiro MVP usará **Pix como caminho padrão de cobrança quando o Playbook da empresa autorizar**. O bot envia valor/sinal e dados Pix aprovados, pede comprovante e cria uma Solicitação de Verificação de Pagamento com contexto de cliente, oportunidade e orçamento.
+
+O comprovante nunca confirma pagamento automaticamente. O ADM autorizado recebe o comprovante com resumo do pedido e pode confirmar, apontar valor divergente, marcar como não localizado ou assumir a conversa. Cartão, boleto e outros meios seguem para `HANDOFF_PAYMENT` e são conduzidos pelo ADM.
+
+Uma integração bancária/PSP futura poderá substituir a confirmação manual por webhook confiável sem alterar o restante do fluxo.
+
+Ver `docs/product/CLOSE-ENGINE.md`.
+
+## 14. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
 1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
-2. **Pós-orçamento / conclusão da venda** — definir até onde o bot pode ir depois do valor aprovado: pagamento, sinal, link, pedido, agendamento, retirada/entrega etc.
+2. **Conclusão pós-pagamento / regra de WON** — o fluxo Pix já está fechado; ainda falta definir a Close Policy genérica para marcar venda concluída e tratar agendamento, retirada, entrega ou reserva quando aplicáveis.
 3. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
 4. **Regras operacionais finais** — fechar a política concreta de privacidade/retenção por empresa e métricas de sucesso do piloto; o comportamento técnico de falhas já possui direção aprovada na arquitetura e no Multimodal Sales Core.
 5. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
@@ -123,6 +134,6 @@ Antes de liberar a integração funcional com o código, ainda precisamos fechar
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
-## 14. Estado da implementação
+## 15. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
