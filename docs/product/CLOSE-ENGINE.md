@@ -155,6 +155,29 @@ Se um cliente real justificar integração bancária ou PSP, a confirmação `CO
 
 
 
+## Critério oficial de `WON` — DECIDIDO
+
+Para o primeiro MVP, a oportunidade passa oficialmente para `WON` quando a condição de pagamento exigida pela Close Policy for confirmada por uma fonte autorizada.
+
+No fluxo Pix aprovado:
+
+```text
+cliente aceita o orçamento
+→ bot realiza a cobrança Pix
+→ cliente envia comprovante
+→ ADM confirma que o pagamento entrou
+→ PAYMENT_CONFIRMED
+→ oportunidade = WON
+→ contato = CLIENTE
+→ ADM é notificado
+→ conversa = HUMAN_ACTIVE
+→ IA encerra sua atuação naquela oportunidade
+```
+
+Não é necessário aguardar retirada, entrega, envio de fotos/vídeos ou conclusão física do serviço para marcar `WON`. Esses passos pertencem ao atendimento humano pós-venda.
+
+Também não basta o cliente dizer que aceita ou enviar comprovante. Sem confirmação autorizada do pagamento, a oportunidade ainda não é `WON`.
+
 ## Exemplo de oportunidade `WON`
 
 `WON` significa que a oportunidade cumpriu a regra comercial que a empresa definiu como venda concluída.
