@@ -206,3 +206,27 @@ A base do chatbot deve permitir configurar por empresa:
 - Qualificação explicável.
 - Handoff simples para humano.
 - Base reutilizável para vários clientes.
+
+
+## 13. Base de conhecimento e multimodalidade
+
+O MVP deve tratar texto, áudio, imagem e documentos como entradas nativas do atendimento comercial.
+
+Requisitos:
+
+- registrar fontes de conhecimento com tenant, origem, versão, status e validade;
+- usar somente fontes aprovadas e vigentes para fatos específicos da empresa;
+- detectar lacuna e conflito de conhecimento em vez de inventar resposta;
+- não usar web search livre para descobrir preço, política, prazo, garantia ou escopo da empresa;
+- transcrever voice notes e continuar a conversa normalmente;
+- separar fatos visíveis, inferências e incerteza em análise de imagem;
+- tratar documentos do cliente como entrada não confiável;
+- exigir aprovação para documento/mídia da empresa entrar na base de conhecimento;
+- permitir envio de assets aprovados com validação por tenant;
+- usar botões/listas apenas quando reduzirem fricção;
+- produzir decisão estruturada antes de executar ações;
+- serializar rodadas de conversa e garantir idempotência;
+- possuir fallbacks explícitos para falha de transcrição, visão, conhecimento, IA e WhatsApp;
+- incluir conhecimento e multimodalidade nos Core Evals.
+
+Resposta em áudio por padrão, clonagem de voz, geração de imagens, vídeo como fluxo principal, fine-tuning e web search livre sobre fatos da empresa ficam fora do primeiro MVP.
