@@ -130,20 +130,41 @@ Ver `docs/product/CLOSE-ENGINE.md`.
 
 A regra de `WON` também está aprovada: no fluxo do primeiro MVP, pagamento confirmado por fonte autorizada encerra a etapa comercial. A oportunidade vira `WON`, o contato passa a `CLIENTE`, o ADM é notificado e a conversa fica `HUMAN_ACTIVE` sem retorno automático da IA naquela oportunidade.
 
-## 15. Bloqueios reais antes da implementação
+
+## 15. Privacidade, retenção e métricas do piloto — DECIDIDAS
+
+Foi aprovada a estratégia **Lean Privacy + Outcome Metrics**.
+
+Defaults do primeiro MVP:
+
+- fotos, áudios e documentos brutos: 30 dias após encerramento da oportunidade;
+- mensagens e transcrições: 90 dias após encerramento;
+- memória comercial estruturada: 12 meses desde a última atividade;
+- logs técnicos comuns: 30 dias;
+- auditoria comercial crítica: 12 meses;
+- registros de incidentes: prazo regulatório aplicável.
+
+Também estão aprovados: minimização de dados, dados sensíveis fora da memória por padrão, aviso de privacidade simples, fluxo `PRIVACY_REQUEST` com decisão do ADM/controlador, isolamento por tenant e auditoria de ações críticas.
+
+A métrica principal do piloto será `QUOTE_TO_WON_RATE`. O scorecard inclui Conversation → Quote, tempo até Quote Ready, intervenções humanas antes de WON, motivos de perda, falhas críticas, knowledge gaps, handoffs inesperados, perguntas repetidas e custo por WON. Falhas críticas têm alvo zero e não podem ser compensadas por aumento de conversão.
+
+Não haverá meta percentual de crescimento inventada antes de baseline real. As primeiras 50–100 saídas/conversas relevantes do piloto terão revisão manual intensiva para alimentar os evals.
+
+Ver `docs/product/PRIVACY-RETENTION.md`, `docs/product/PILOT-METRICS.md` e `docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md`.
+
+## 16. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
 1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
-2. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
-3. **Regras operacionais finais** — fechar a política concreta de privacidade/retenção por empresa e métricas de sucesso do piloto; o comportamento técnico de falhas já possui direção aprovada na arquitetura e no Multimodal Sales Core.
-4. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
-5. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
+2. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP; por decisão do projeto, esta será a última grande rodada funcional.
+3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
+4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
-## 16. Estado da implementação
+## 17. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

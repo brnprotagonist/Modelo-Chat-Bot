@@ -34,6 +34,9 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.
 - [`docs/product/CLOSE-ENGINE.md`](docs/product/CLOSE-ENGINE.md) — fluxo pós-orçamento, cobrança Pix e verificação humana de pagamento.
+- [`docs/product/PRIVACY-RETENTION.md`](docs/product/PRIVACY-RETENTION.md) — política aprovada de minimização, retenção e pedidos de privacidade.
+- [`docs/product/PILOT-METRICS.md`](docs/product/PILOT-METRICS.md) — scorecard aprovado para medir resultado comercial, qualidade e custo do piloto.
+- [`docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md`](docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md) — design técnico aprovado para lifecycle de dados e medição do piloto.
 - [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — design em andamento do Vendedor Consultivo Adaptativo.
 - [`docs/product/BOT-SKELETON.md`](docs/product/BOT-SKELETON.md) — esqueleto padrão herdado por todos os bots, incluindo o sistema Sales Brain Eval-Driven de evolução do vendedor.
 - [`docs/product/PLAYBOOK-SPECIALIZATION.md`](docs/product/PLAYBOOK-SPECIALIZATION.md) — processo de especialização do esqueleto com dados de cada contratante.

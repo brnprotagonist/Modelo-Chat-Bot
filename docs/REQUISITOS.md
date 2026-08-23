@@ -263,3 +263,39 @@ Quando o pagamento exigido for confirmado:
 - deixar retirada, entrega, fotos, vídeos e dúvidas pós-venda sob responsabilidade humana;
 - não retornar automaticamente a conversa para a IA após o pagamento;
 - permitir que uma nova necessidade futura do mesmo contato crie nova oportunidade e volte ao fluxo comercial normal.
+
+
+## 16. Privacidade e retenção
+
+O MVP deve:
+
+- minimizar coleta e persistência de dados;
+- não promover dados sensíveis para memória comercial por padrão;
+- oferecer aviso de privacidade simples e política completa versionada;
+- reter mídia bruta por 30 dias após encerramento da oportunidade;
+- reter mensagens/transcrições por 90 dias após encerramento;
+- reter memória comercial estruturada por 12 meses desde a última atividade;
+- reter logs técnicos comuns por 30 dias;
+- reter auditoria comercial crítica por 12 meses, salvo obrigação superior;
+- tratar registros de incidente conforme prazo regulatório aplicável;
+- permitir `PRIVACY_REQUEST` para acesso, correção e exclusão;
+- executar correção/exclusão somente após decisão autorizada;
+- preservar isolamento por tenant durante localização e exclusão de dados;
+- auditar ações críticas e pedidos de privacidade.
+
+## 17. Métricas do piloto
+
+O MVP deve registrar eventos suficientes para calcular:
+
+- `QUOTE_TO_WON_RATE` como métrica principal;
+- `CONVERSATION_TO_QUOTE_RATE`;
+- `MEDIAN_TIME_TO_QUOTE_READY`;
+- `HUMAN_TOUCHES_BEFORE_WON`;
+- `LOST_REASON_DISTRIBUTION`;
+- `KNOWLEDGE_GAP_RATE`;
+- `UNEXPECTED_HANDOFF_RATE`;
+- `REPEATED_QUESTION_RATE`;
+- falhas de entendimento de mídia;
+- custo por oportunidade e `COST_PER_WON` quando os custos estiverem disponíveis.
+
+Falhas críticas devem ser registradas separadamente, com alvo zero, e nunca diluídas em score médio. O piloto não exige uma meta percentual de aumento de vendas antes de existir baseline real.
