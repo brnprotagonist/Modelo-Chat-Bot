@@ -153,6 +153,38 @@ O mesmo comprovante ou mensagem externa não pode criar múltiplas verificaçõe
 
 Se um cliente real justificar integração bancária ou PSP, a confirmação `CONFIRMED` poderá vir de webhook confiável em vez do ADM. O restante do fluxo permanece igual.
 
+
+
+## Exemplo de oportunidade `WON`
+
+`WON` significa que a oportunidade cumpriu a regra comercial que a empresa definiu como venda concluída.
+
+Exemplo para uma tapeçaria:
+
+```text
+cliente pede orçamento
+→ IA coleta foto, medida e demais dados
+→ ADM aprova R$ 1.000,00
+→ IA apresenta o orçamento
+→ cliente aceita
+→ IA cobra R$ 500,00 de sinal via Pix
+→ cliente envia comprovante
+→ ADM confirma que o Pix entrou
+→ retirada do sofá é combinada/confirmada
+→ oportunidade = WON
+```
+
+Nesse exemplo, `CUSTOMER_ACCEPTED` ainda não é `WON`: o cliente aceitou comercialmente, mas a venda só passa a `WON` quando a condição final definida pela empresa for cumprida.
+
+A regra pode variar por Playbook. Exemplos:
+
+- tapeçaria: sinal confirmado e próximo passo operacional garantido;
+- hostel: reserva confirmada;
+- restaurante: pedido confirmado;
+- serviço agendado: data confirmada conforme regra da empresa.
+
+O princípio é: `WON` representa uma venda realmente fechada, não apenas intenção forte de compra.
+
 ## O que ainda falta definir no Close Engine
 
 Ainda não está decidido de forma global:
