@@ -165,6 +165,23 @@ Antes de liberar a integração funcional com o código, ainda precisamos fechar
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
-## 17. Estado da implementação
+
+## 17. Fluxo final pré-implementação — CONFIRMADO
+
+Foi confirmado o fluxo operacional para sair da definição de produto e chegar ao código:
+
+```text
+respostas do proprietário
+→ consolidar e validar o Playbook da Robinson & Robinson
+→ criar/ajustar Client Evals específicos
+→ concluir o Product Definition Gate
+→ gerar a spec oficial do MVP
+→ transformar a spec em tickets verticais/tracer bullets
+→ retomar implementação ticket por ticket
+```
+
+Os Client Evals validam se o bot especializado segue o Playbook real da empresa. A spec não deve reabrir decisões de produto; ela apenas transforma decisões aprovadas em implementação testável. Os tickets devem entregar comportamento observável de ponta a ponta, evitando divisão horizontal por banco/API/frontend.
+
+## 18. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
