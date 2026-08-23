@@ -119,21 +119,29 @@ Uma integração bancária/PSP futura poderá substituir a confirmação manual 
 
 Ver `docs/product/CLOSE-ENGINE.md`.
 
-## 14. Bloqueios reais antes da implementação
+
+## 14. Pós-pagamento e handoff definitivo — DECIDIDO
+
+No primeiro MVP, quando o pagamento exigido for confirmado, a oportunidade passa a `WON`, o contato passa a ter relação comercial `CLIENTE` e o painel pode exibi-lo como **Cliente — Nome**. O ADM recebe notificação com resumo da venda e a conversa muda para `HUMAN_ACTIVE`.
+
+A partir desse ponto a IA fica silenciosa para aquela oportunidade. O dono/ADM conduz dúvidas, retirada, entrega, fotos, vídeos e demais interações pós-venda. Não existe retorno automático para a IA nessa oportunidade fechada. Uma nova necessidade futura do mesmo contato pode criar nova oportunidade e voltar ao fluxo comercial do bot.
+
+Ver `docs/product/CLOSE-ENGINE.md`.
+
+## 15. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
 1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
-2. **Conclusão pós-pagamento / regra de WON** — o fluxo Pix já está fechado; ainda falta definir a Close Policy genérica para marcar venda concluída e tratar agendamento, retirada, entrega ou reserva quando aplicáveis.
-3. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
-4. **Regras operacionais finais** — fechar a política concreta de privacidade/retenção por empresa e métricas de sucesso do piloto; o comportamento técnico de falhas já possui direção aprovada na arquitetura e no Multimodal Sales Core.
-5. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
-6. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
+2. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
+3. **Regras operacionais finais** — fechar a política concreta de privacidade/retenção por empresa e métricas de sucesso do piloto; o comportamento técnico de falhas já possui direção aprovada na arquitetura e no Multimodal Sales Core.
+4. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
+5. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
-## 15. Estado da implementação
+## 16. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

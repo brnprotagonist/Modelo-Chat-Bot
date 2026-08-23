@@ -195,3 +195,97 @@ Ainda não está decidido de forma global:
 - quais caminhos de conclusão estruturada precisam existir no primeiro piloto.
 
 Esses pontos serão fechados pela Close Policy genérica e especializados pelo Playbook de cada empresa.
+
+
+## Pós-pagamento: transição definitiva para atendimento humano — DECIDIDO
+
+Quando o pagamento exigido pela Close Policy for confirmado por fonte autorizada, a oportunidade passa a ser considerada venda concluída para o primeiro MVP.
+
+Fluxo padrão:
+
+```text
+PAYMENT_CONFIRMED
+→ oportunidade = WON
+→ contato recebe status comercial CLIENTE
+→ exibição preferencial no painel: "Cliente — <nome>"
+→ ADM recebe notificação com resumo da venda
+→ conversa = HUMAN_ACTIVE
+→ IA é silenciada
+→ ADM continua o atendimento pós-venda diretamente com o cliente
+```
+
+### Regra de `WON`
+
+No primeiro MVP, quando houver cobrança Pix como condição final de fechamento, `PAYMENT_CONFIRMED` é suficiente para marcar a oportunidade como `WON`.
+
+A retirada, entrega, envio de fotos/vídeos, alinhamento final do serviço e dúvidas pós-venda passam a acontecer no atendimento humano e não são pré-condição para a oportunidade continuar classificada como venda ganha.
+
+### Status do contato
+
+A classificação comercial do contato muda de lead para cliente.
+
+Conceitualmente:
+
+```text
+contact_relationship = CUSTOMER
+```
+
+No painel, a exibição pode usar:
+
+```text
+Cliente — João da Silva
+```
+
+A temperatura `frio/morno/quente` continua pertencendo à oportunidade enquanto ela está em processo comercial. Após `WON`, a relação principal daquele contato passa a ser `CLIENTE` para aquela empresa.
+
+Isso não impede que o mesmo contato crie uma nova oportunidade futura, que poderá novamente ter temperatura própria.
+
+### Notificação ao ADM
+
+Após confirmação do pagamento, o ADM recebe um resumo suficiente para assumir sem reler toda a conversa:
+
+```text
+NOVA VENDA CONFIRMADA
+
+Cliente: João da Silva
+WhatsApp: +55 ...
+Oportunidade: #OP-...
+Orçamento: #Q-...
+Serviço/pedido: ...
+Valor total: R$ ...
+Valor pago/sinal confirmado: R$ ...
+Resumo comercial: ...
+Pendências conhecidas: ...
+
+[ABRIR CONVERSA]
+```
+
+A notificação deve aplicar minimização de dados e mostrar somente o necessário para continuidade do atendimento.
+
+### Handoff definitivo pós-pagamento
+
+Após a confirmação:
+
+- `conversation_state = HUMAN_ACTIVE`;
+- a IA não responde mensagens do cliente;
+- a IA não envia follow-up;
+- a IA não tenta coletar mais dados;
+- a IA não envia fotos, vídeos ou orientações pós-venda;
+- o ADM conduz dúvidas, detalhes finais, retirada, entrega, fotos, vídeos e demais interações do serviço.
+
+No primeiro MVP, esse handoff é considerado **definitivo para aquela oportunidade fechada**. Não existe retorno automático da conversa para a IA após pagamento.
+
+Se o mesmo contato iniciar uma nova necessidade comercial no futuro, o sistema cria ou identifica uma nova oportunidade e pode reativar atendimento pela IA conforme as regras gerais do motor.
+
+### Separação entre venda e pós-venda
+
+O Close Engine termina sua responsabilidade quando:
+
+```text
+pagamento exigido confirmado
++ oportunidade marcada WON
++ ADM notificado
++ conversa entregue ao humano
+```
+
+O atendimento pós-venda não faz parte do escopo do vendedor virtual no primeiro MVP.

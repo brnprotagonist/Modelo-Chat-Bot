@@ -248,3 +248,18 @@ Requisitos:
 - não coletar dados de cartão no WhatsApp;
 - garantir idempotência da verificação de comprovante;
 - permitir futura confirmação automática por webhook confiável sem redesenhar o fluxo.
+
+
+## 15. Pós-pagamento e atendimento humano
+
+Quando o pagamento exigido for confirmado:
+
+- marcar a oportunidade como `WON`;
+- marcar a relação do contato como `CUSTOMER` para aquela empresa;
+- exibir preferencialmente `Cliente — <nome>` no painel;
+- notificar o ADM com resumo da venda;
+- mudar a conversa para `HUMAN_ACTIVE`;
+- silenciar a IA para aquela oportunidade fechada;
+- deixar retirada, entrega, fotos, vídeos e dúvidas pós-venda sob responsabilidade humana;
+- não retornar automaticamente a conversa para a IA após o pagamento;
+- permitir que uma nova necessidade futura do mesmo contato crie nova oportunidade e volte ao fluxo comercial normal.
