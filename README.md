@@ -42,6 +42,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`docs/research/2026-08-22-ai-provider-and-infrastructure.md`](docs/research/2026-08-22-ai-provider-and-infrastructure.md) — pesquisa e decisão inicial sobre IA, banco e infraestrutura.
 
+- [`docs/research/2026-08-22-complete-bot-skeleton-knowledge-multimodal.md`](docs/research/2026-08-22-complete-bot-skeleton-knowledge-multimodal.md) — pesquisa de base de conhecimento, multimodalidade, guardrails, privacidade e operação para completar o esqueleto.
+
 ## Clientes piloto
 
 - [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial inicial da Tapeçaria Robinson & Robinson.
