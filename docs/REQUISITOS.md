@@ -230,3 +230,21 @@ Requisitos:
 - incluir conhecimento e multimodalidade nos Core Evals.
 
 Resposta em áudio por padrão, clonagem de voz, geração de imagens, vídeo como fluxo principal, fine-tuning e web search livre sobre fatos da empresa ficam fora do primeiro MVP.
+
+
+## 14. Close Engine e cobrança Pix
+
+Quando o Playbook autorizar Pix, o bot deve poder cobrar valor/sinal aprovado, enviar dados Pix aprovados e solicitar comprovante.
+
+Requisitos:
+
+- comprovante recebido gera `PAYMENT_PENDING_VERIFICATION`;
+- comprovante nunca confirma pagamento sozinho;
+- criar Solicitação de Verificação de Pagamento ligada a oportunidade e orçamento;
+- enviar ao ADM comprovante + cliente + pedido + valor esperado + resumo do orçamento;
+- permitir ao ADM confirmar, marcar valor divergente, marcar não localizado ou assumir conversa;
+- após confirmação, registrar `PAYMENT_CONFIRMED` e continuar a Close Policy;
+- cartão, boleto e meios não automatizados geram `HANDOFF_PAYMENT`;
+- não coletar dados de cartão no WhatsApp;
+- garantir idempotência da verificação de comprovante;
+- permitir futura confirmação automática por webhook confiável sem redesenhar o fluxo.
