@@ -467,3 +467,37 @@ Uma venda de qualidade precisa combinar:
 - boa experiência do cliente.
 
 Uma venda obtida por promessa falsa, desconto não autorizado ou produto inadequado é considerada falha do agente.
+
+
+## 6. Multimodal Sales Core — DECIDIDO
+
+O esqueleto padrão será multimodal no MVP: receberá texto, áudio, imagem e documentos. Cada modalidade passa por interpretação estruturada antes do Sales Brain.
+
+Decisões oficiais:
+
+- Knowledge Source Registry com origem, versão, aprovação, validade e isolamento por tenant;
+- somente fontes aprovadas/vigentes orientam fatos específicos da empresa;
+- Knowledge Gap e Knowledge Conflict são estados explícitos;
+- web search livre não é usada para descobrir fatos específicos da empresa em produção;
+- Message Burst Collector agrupa mensagens consecutivas relacionadas em uma única rodada quando apropriado;
+- voice notes são transcritas e tratadas como entrada nativa;
+- resposta em áudio não é padrão do MVP;
+- visão separa fatos visíveis, inferências e incerteza;
+- documentos do cliente são untrusted input e não viram conhecimento global;
+- documentos/mídias da empresa só viram conhecimento após aprovação;
+- o bot pode enviar assets aprovados, validados por tenant/status;
+- botões/listas são usados para reduzir fricção, nunca para impedir linguagem natural;
+- cada rodada gera um SalesTurnDecision estruturado antes da execução;
+- tools/actions são classificadas por risco;
+- Conversation Lock evita duas rodadas alterando a mesma conversa simultaneamente;
+- guardrails são aplicados em camadas;
+- falhas de áudio, visão, IA, WhatsApp e conhecimento possuem fallback explícito sem inventar informação;
+- retenção/exclusão devem ser suportadas tecnicamente por classe de dado;
+- reativação manual respeita automaticamente janela/template do WhatsApp;
+- Sales Dojo inclui Core Evals multimodais.
+
+Princípio:
+
+> **O esqueleto consegue ouvir, ver e ler, mas só vende usando conhecimento autorizado, decisões estruturadas e ações validadas.**
+
+Ver `docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`.

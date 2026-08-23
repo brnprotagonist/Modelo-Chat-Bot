@@ -97,22 +97,32 @@ Fine-tuning fica fora do MVP e só será reconsiderado com volume real, falha re
 
 Ver `docs/product/BOT-SKELETON.md` e `docs/research/2026-08-22-sales-ai-training-and-conversion.md`.
 
-## 12. Bloqueios reais antes da implementação
+
+## 12. Base de conhecimento + Multimodal Sales Core — DECIDIDA
+
+Foi aprovada a abordagem **Multimodal Sales Core** para o esqueleto do MVP. Texto, áudio, imagem e documentos entram no mesmo pipeline comercial, passando por interpretação estruturada, conhecimento autorizado, SalesTurnDecision e validações antes de qualquer ação.
+
+Também estão decididos: Knowledge Source Registry, versionamento/validade, hierarquia de autoridade, Knowledge Gap/Conflict, web search livre desativada para fatos específicos da empresa, Message Burst Collector, transcrição de voice notes, visão com separação fato/inferência, documentos do cliente como untrusted input, assets aprovados, botões/listas como Friction Killer, actions por risco, Conversation Lock, guardrails em camadas, fallbacks explícitos, suporte técnico a retenção/exclusão e Core Evals multimodais.
+
+Ficam fora do primeiro MVP: resposta em áudio padrão, clonagem de voz, geração de imagens, vídeo como fluxo comercial principal, fine-tuning, multiagentes complexos e autonomia financeira irrestrita.
+
+Ver `docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`.
+
+## 13. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
 1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
-2. **Base de conhecimento e mídias do MVP** — definir fontes oficiais, atualização do conhecimento e tratamento de imagem, áudio e documentos.
-3. **Pós-orçamento / conclusão da venda** — definir até onde o bot pode ir depois do valor aprovado: pagamento, sinal, link, pedido, agendamento, retirada/entrega etc.
-4. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
-5. **Regras operacionais finais** — privacidade/retenção/exclusão, comportamento em falhas de IA/Meta/banco e métricas de sucesso do piloto.
-6. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
-7. **Client Evals + spec/tickets** — criar/ajustar os evals específicos da Tapeçaria, revisar a spec e os tickets verticais antes de retomar implementação.
+2. **Pós-orçamento / conclusão da venda** — definir até onde o bot pode ir depois do valor aprovado: pagamento, sinal, link, pedido, agendamento, retirada/entrega etc.
+3. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP.
+4. **Regras operacionais finais** — fechar a política concreta de privacidade/retenção por empresa e métricas de sucesso do piloto; o comportamento técnico de falhas já possui direção aprovada na arquitetura e no Multimodal Sales Core.
+5. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
+6. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
-## 13. Estado da implementação
+## 14. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
