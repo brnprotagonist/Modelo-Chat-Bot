@@ -1,6 +1,6 @@
 # Close Engine
 
-Status: **DESIGN EM ANDAMENTO — fluxo Pix aprovado em 22/08/2026**
+Status: **DESIGN GLOBAL DO MVP APROVADO EM 22/08/2026**
 
 ## Objetivo
 
@@ -208,16 +208,19 @@ A regra pode variar por Playbook. Exemplos:
 
 O princípio é: `WON` representa uma venda realmente fechada, não apenas intenção forte de compra.
 
-## O que ainda falta definir no Close Engine
+## Estado do Close Engine
 
-Ainda não está decidido de forma global:
+O comportamento global necessário para o primeiro MVP está decidido:
 
-- a condição exata que marca cada tipo de negócio como `WON`;
-- dados finais a coletar depois do pagamento;
-- agendamento, retirada, entrega ou reserva quando aplicáveis;
-- quais caminhos de conclusão estruturada precisam existir no primeiro piloto.
+- cobrança Pix quando autorizada pelo Playbook;
+- solicitação e verificação humana do comprovante;
+- outros meios de pagamento enviados ao ADM;
+- `PAYMENT_CONFIRMED` como condição de `WON`;
+- contato convertido para `CLIENTE`;
+- notificação do ADM;
+- handoff definitivo para `HUMAN_ACTIVE` após a venda.
 
-Esses pontos serão fechados pela Close Policy genérica e especializados pelo Playbook de cada empresa.
+O que varia entre empresas não é uma nova pendência do esqueleto. O Playbook apenas especializa dados como chave Pix, valor/sinal, formas aceitas e regras comerciais próprias da empresa.
 
 
 ## Pós-pagamento: transição definitiva para atendimento humano — DECIDIDO
