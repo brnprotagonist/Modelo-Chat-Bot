@@ -48,6 +48,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`docs/research/2026-08-22-post-quote-and-admin-panel.md`](docs/research/2026-08-22-post-quote-and-admin-panel.md) — pesquisa e proposta para Close Engine, pós-orçamento e painel mínimo orientado a ações.
 
+- [`docs/research/2026-08-22-privacy-retention-and-pilot-metrics.md`](docs/research/2026-08-22-privacy-retention-and-pilot-metrics.md) — pesquisa e proposta enxuta para privacidade, retenção e scorecard do piloto.
+
 ## Clientes piloto
 
 - [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial inicial da Tapeçaria Robinson & Robinson.
