@@ -128,6 +128,8 @@ A partir desse ponto a IA fica silenciosa para aquela oportunidade. O dono/ADM c
 
 Ver `docs/product/CLOSE-ENGINE.md`.
 
+A regra de `WON` também está aprovada: no fluxo do primeiro MVP, pagamento confirmado por fonte autorizada encerra a etapa comercial. A oportunidade vira `WON`, o contato passa a `CLIENTE`, o ADM é notificado e a conversa fica `HUMAN_ACTIVE` sem retorno automático da IA naquela oportunidade.
+
 ## 15. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
