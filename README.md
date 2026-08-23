@@ -45,6 +45,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`docs/research/2026-08-22-complete-bot-skeleton-knowledge-multimodal.md`](docs/research/2026-08-22-complete-bot-skeleton-knowledge-multimodal.md) — pesquisa de base de conhecimento, multimodalidade, guardrails, privacidade e operação para completar o esqueleto.
 
+- [`docs/research/2026-08-22-post-quote-and-admin-panel.md`](docs/research/2026-08-22-post-quote-and-admin-panel.md) — pesquisa e proposta para Close Engine, pós-orçamento e painel mínimo orientado a ações.
+
 ## Clientes piloto
 
 - [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial inicial da Tapeçaria Robinson & Robinson.
