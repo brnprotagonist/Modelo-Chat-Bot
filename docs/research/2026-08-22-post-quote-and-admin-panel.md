@@ -517,3 +517,143 @@ cliente aceita orçamento
 ```
 
 Essa direção evita construir gateway próprio e mantém o agente útil no meio de pagamento mais comum esperado para os primeiros clientes.
+
+
+## 17. Fluxo refinado de cobrança Pix com comprovante — proposta aguardando aprovação
+
+Nova direção sugerida para o primeiro MVP:
+
+1. o cliente aceita o orçamento;
+2. quando o Playbook permitir Pix, o bot faz a cobrança informando valor/sinal e instrução Pix aprovada;
+3. o bot pede que o cliente envie o comprovante após o pagamento;
+4. qualquer comprovante recebido cria uma **Solicitação de Verificação de Pagamento** ligada à oportunidade e ao orçamento;
+5. o comprovante é encaminhado ao ADM junto com o resumo necessário para conferência;
+6. somente o ADM autorizado confirma que o valor entrou;
+7. após confirmação, o Close Engine continua;
+8. cartão de crédito, boleto ou outro meio segue para `HANDOFF_PAYMENT` e o ADM conduz a cobrança.
+
+### Informação enviada ao cliente
+
+O bot deve usar somente dados aprovados no Playbook, por exemplo:
+
+```text
+Valor a pagar: R$ 500,00
+Forma: Pix
+Chave: [chave aprovada]
+Recebedor: [nome aprovado]
+
+Depois do pagamento, me envie o comprovante por aqui para eu encaminhar para conferência.
+```
+
+Quando a empresa possuir Pix Copia e Cola ou QR Code aprovado, o sistema pode preferi-lo por reduzir erro de digitação. O Banco Central documenta o Pix Cobrança com QR Code e Pix Copia e Cola como formas próprias para cobrança.
+
+Fonte:
+- https://www.bcb.gov.br/meubc/faqs/s/pix
+
+### Solicitação de Verificação de Pagamento
+
+O ADM não recebe apenas uma imagem solta. O sistema gera um objeto rastreável:
+
+```text
+PaymentVerificationRequest
+- tenant_id
+- verification_id
+- opportunity_id
+- quote_id
+- customer_id
+- customer_name
+- customer_phone
+- expected_amount
+- payment_purpose
+- quote_summary
+- receipt_media_id
+- receipt_received_at
+- status
+- verified_by
+- verified_at
+- rejection_reason
+```
+
+Status iniciais:
+
+```text
+PENDING_VERIFICATION
+CONFIRMED
+AMOUNT_MISMATCH
+NOT_FOUND
+REJECTED
+CANCELLED
+```
+
+### Resumo enviado ao ADM
+
+Exemplo:
+
+```text
+NOVO COMPROVANTE PARA CONFERÊNCIA
+
+Cliente: João da Silva
+WhatsApp: +55 ...
+Orçamento: #Q-1042
+Pedido: reforma de sofá 3 lugares
+Valor esperado: R$ 500,00 de sinal
+Valor total do orçamento: R$ 1.000,00
+
+[comprovante anexado]
+
+[CONFIRMAR PAGAMENTO]
+[VALOR DIVERGENTE]
+[NÃO LOCALIZADO]
+[ASSUMIR CONVERSA]
+```
+
+O resumo deve conter somente o necessário para validar aquele pagamento, sem expor dados pessoais irrelevantes.
+
+### Resposta imediata ao cliente
+
+Ao receber o comprovante, o bot não diz "pagamento confirmado". Ele responde algo como:
+
+```text
+Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.
+```
+
+Estado:
+
+```text
+PAYMENT_PENDING_VERIFICATION
+```
+
+O Banco Central alerta que comprovantes apresentados por terceiros podem inclusive ser falsos e orienta verificar o crédito no extrato antes de agir com base no comprovante.
+
+Fonte:
+- https://www.bcb.gov.br/meubc/faqs/s/golpes
+
+### Após ação do ADM
+
+#### `CONFIRMED`
+
+```text
+PAYMENT_CONFIRMED
+→ bot comunica confirmação
+→ Close Policy continua
+```
+
+#### `AMOUNT_MISMATCH`
+
+O ADM informa o motivo/valor identificado. O bot pede ajuste ao cliente usando somente a informação aprovada pelo ADM.
+
+#### `NOT_FOUND`
+
+O bot informa que o pagamento ainda não foi localizado e pode solicitar nova conferência/comprovante conforme orientação do ADM.
+
+#### `ASSUMIR CONVERSA`
+
+Estado muda para `HUMAN_ACTIVE` e a IA fica silenciosa.
+
+### Idempotência
+
+O mesmo comprovante/mensagem do WhatsApp não pode criar múltiplas solicitações de verificação por retry de webhook. A correlação deve usar IDs externos da mensagem/mídia e regras de idempotência já definidas no esqueleto.
+
+### Evolução futura
+
+Se um cliente real justificar integração bancária ou com PSP, o estado `CONFIRMED` poderá vir de webhook confiável em vez de confirmação manual. O restante do fluxo permanece igual.
