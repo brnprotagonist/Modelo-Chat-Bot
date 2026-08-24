@@ -89,7 +89,7 @@ A conta/app da Meta será configurada em etapa própria porque depende do Busine
 1. [x] Criar Railway e conectar GitHub.
 2. [x] Criar Neon.
 3. [x] Criar Cloudflare.
-4. Configurar autenticação administrativa e isolamento multi-tenant no design.
+4. Configurar autenticação administrativa e isolamento multi-tenant no design. **Login funcional aprovado: e-mail + senha + recuperação. Provedor em decisão: Neon Managed Better Auth recomendado após pesquisa.**
 5. Fechar design técnico do painel e backend.
 6. Gerar plano de implementação.
 7. Só então realizar primeiro deploy e ativar o mínimo pago necessário.
