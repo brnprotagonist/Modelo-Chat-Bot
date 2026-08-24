@@ -42,6 +42,7 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/product/PLAYBOOK-SPECIALIZATION.md`](docs/product/PLAYBOOK-SPECIALIZATION.md) — processo de especialização do esqueleto com dados de cada contratante.
 - [`docs/templates/PLAYBOOK-COMERCIAL.md`](docs/templates/PLAYBOOK-COMERCIAL.md) — template padrão de Playbook para novos clientes.
 - [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
+- [`docs/STATUS-ESTRUTURA.md`](docs/STATUS-ESTRUTURA.md) — resumo executivo do que já foi aprovado e do que ainda bloqueia a implementação.
 - [`docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`](docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md) — especificação técnica da arquitetura aprovada.
 - [`docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`](docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md) — design aprovado da base de conhecimento, áudio, imagem, documentos, guardrails e decisão estruturada do MVP.
 
