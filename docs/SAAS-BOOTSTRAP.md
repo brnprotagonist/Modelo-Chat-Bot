@@ -62,6 +62,8 @@ Política de custo:
 
 ### 3. Cloudflare
 
+Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. Próxima etapa: configurar R2 para mídia/backups e, depois, Pages para o painel.
+
 Uso:
 
 - Pages para frontend do painel;
@@ -86,7 +88,7 @@ A conta/app da Meta será configurada em etapa própria porque depende do Busine
 
 1. [x] Criar Railway e conectar GitHub.
 2. [x] Criar Neon.
-3. Criar Cloudflare.
+3. [x] Criar Cloudflare.
 4. Configurar autenticação administrativa e isolamento multi-tenant no design.
 5. Fechar design técnico do painel e backend.
 6. Gerar plano de implementação.
