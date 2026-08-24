@@ -62,7 +62,7 @@ Política de custo:
 
 ### 3. Cloudflare
 
-Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. O R2 foi identificado como recurso com franquia gratuita, mas exige ativação de assinatura vinculada a cobrança. Por segurança financeira, a assinatura R2 ficará desativada até existir necessidade real de armazenar mídia/backups em produção. A área **Workers & Pages** já foi acessada e está sem projetos criados; próxima etapa: iniciar `Create application` e escolher o caminho de hospedagem mais simples para o painel, sem ativar cobrança.
+Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. O R2 foi identificado como recurso com franquia gratuita, mas exige ativação de assinatura vinculada a cobrança. Por segurança financeira, a assinatura R2 ficará desativada até existir necessidade real de armazenar mídia/backups em produção. A área **Workers & Pages** já foi acessada. O fluxo `Create application` chegou até uma tela de `Create a Worker` com deploy via `npx wrangler deploy`. Como o repositório ainda não possui o frontend do painel nem configuração de build/deploy aprovada, o deploy foi conscientemente adiado para evitar criar um Worker quebrado ou desnecessário. O projeto Cloudflare será criado somente depois do design técnico e da estrutura do frontend estarem definidos.
 
 Uso:
 
