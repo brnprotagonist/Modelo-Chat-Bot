@@ -118,4 +118,15 @@ Medir desde o piloto:
 
 ## Próximo gate
 
-Depois das três contas criadas, documentar identificadores não secretos necessários para deployment e fechar o design técnico do SaaS antes de escrever código de produção.
+As três contas-base já estão criadas. O próximo passo é fechar o design de **autenticação administrativa e isolamento multi-tenant** antes de conectar credenciais ou retomar código de produção.
+
+O repositório possui uma fundação experimental pausada em worktree com papéis `owner`, `admin` e `agent`, mas ela não está integrada à `main` e não deve ser retomada antes do gate de design.
+
+Ordem imediata:
+
+1. definir como o ADM entra no painel;
+2. definir os papéis e permissões mínimas;
+3. garantir que cada usuário só acesse o tenant autorizado;
+4. definir criação/revogação de usuários;
+5. então fechar o design técnico do painel e backend;
+6. só depois gerar plano e retomar implementação.
