@@ -62,7 +62,7 @@ Política de custo:
 
 ### 3. Cloudflare
 
-Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. O R2 foi identificado como recurso com franquia gratuita, mas exige ativação de assinatura vinculada a cobrança. Por segurança financeira, a assinatura R2 ficará desativada até existir necessidade real de armazenar mídia/backups em produção. Próxima etapa: preparar Pages/Workers para o painel sem ativar recursos pagos.
+Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. O R2 foi identificado como recurso com franquia gratuita, mas exige ativação de assinatura vinculada a cobrança. Por segurança financeira, a assinatura R2 ficará desativada até existir necessidade real de armazenar mídia/backups em produção. A área **Workers & Pages** já foi acessada e está sem projetos criados; próxima etapa: iniciar `Create application` e escolher o caminho de hospedagem mais simples para o painel, sem ativar cobrança.
 
 Uso:
 
