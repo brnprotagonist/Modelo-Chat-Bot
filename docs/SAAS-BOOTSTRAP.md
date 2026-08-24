@@ -31,6 +31,8 @@ mesmo backend Railway
 
 ### 1. Railway
 
+Status em 2026-08-24: **CONTA CRIADA E REPOSITÓRIO CONECTADO**. Projeto Railway criado com o serviço `Modelo-Chat-Bot`; o serviço permanece offline até o primeiro deploy, como planejado.
+
 Uso: hospedar backend e webhook.
 
 Site oficial: https://railway.com/new
@@ -80,8 +82,8 @@ A conta/app da Meta será configurada em etapa própria porque depende do Busine
 
 ## Ordem operacional
 
-1. Criar Railway e conectar GitHub.
-2. Criar Neon.
+1. [x] Criar Railway e conectar GitHub.
+2. [ ] Criar Neon.
 3. Criar Cloudflare.
 4. Configurar autenticação administrativa e isolamento multi-tenant no design.
 5. Fechar design técnico do painel e backend.
