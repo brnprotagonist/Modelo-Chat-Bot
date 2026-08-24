@@ -46,7 +46,7 @@ Política de custo:
 
 ### 2. Neon
 
-Status em 2026-08-24: **CONTA CRIADA E PROJETO FREE ATIVO**. O projeto será renomeado para `Modelo-Chat-Bot` antes da conexão com o Railway.
+Status em 2026-08-24: **CONTA CRIADA, PROJETO FREE ATIVO E RENOMEADO PARA `Modelo-Chat-Bot`**. A conexão com o Railway será feita somente depois de concluirmos as contas-base e o design técnico.
 
 Uso: PostgreSQL gerenciado do piloto.
 
