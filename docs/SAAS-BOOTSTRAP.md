@@ -46,6 +46,8 @@ Política de custo:
 
 ### 2. Neon
 
+Status em 2026-08-24: **CONTA CRIADA E PROJETO FREE ATIVO**. O projeto será renomeado para `Modelo-Chat-Bot` antes da conexão com o Railway.
+
 Uso: PostgreSQL gerenciado do piloto.
 
 Site oficial: https://console.neon.tech/signup
@@ -83,7 +85,7 @@ A conta/app da Meta será configurada em etapa própria porque depende do Busine
 ## Ordem operacional
 
 1. [x] Criar Railway e conectar GitHub.
-2. [ ] Criar Neon.
+2. [x] Criar Neon.
 3. Criar Cloudflare.
 4. Configurar autenticação administrativa e isolamento multi-tenant no design.
 5. Fechar design técnico do painel e backend.
