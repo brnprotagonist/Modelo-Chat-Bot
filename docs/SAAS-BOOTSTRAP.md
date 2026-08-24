@@ -1,0 +1,115 @@
+# Bootstrap do SaaS — contas e infraestrutura inicial
+
+Data: 2026-08-24
+Status: estrutura operacional aprovada para preparação do piloto; ativação de planos pagos somente quando necessária para deploy.
+
+## Objetivo
+
+Preparar a infraestrutura compartilhada do Modelo Chat Bot para os primeiros clientes sem criar custo fixo antes do primeiro deploy e sem criar uma infraestrutura separada por empresa.
+
+## Arquitetura inicial do piloto
+
+```text
+Cliente no WhatsApp
+        ↓
+Meta WhatsApp Cloud API
+        ↓
+Railway — backend/webhook
+        ↓
+Neon — PostgreSQL multi-tenant
+        ↓
+Cloudflare R2 — mídias e backups
+
+ADM
+ ↓
+Cloudflare Pages — painel web
+ ↓
+mesmo backend Railway
+```
+
+## Contas necessárias
+
+### 1. Railway
+
+Uso: hospedar backend e webhook.
+
+Site oficial: https://railway.com/new
+
+Política de custo:
+
+- criar a conta agora;
+- conectar com o GitHub do projeto;
+- não ativar serviço pago até o primeiro deploy;
+- quando houver deploy real, usar Hobby como primeira opção e acompanhar consumo.
+
+### 2. Neon
+
+Uso: PostgreSQL gerenciado do piloto.
+
+Site oficial: https://console.neon.tech/signup
+
+Política de custo:
+
+- começar no Free;
+- criar um único projeto PostgreSQL para o Modelo Chat Bot;
+- separar empresas por tenant no schema e nas políticas, não por banco separado;
+- monitorar compute e storage;
+- migrar para Launch somente quando os limites ou requisitos de recuperação justificarem.
+
+### 3. Cloudflare
+
+Uso:
+
+- Pages para frontend do painel;
+- R2 para mídia e backups;
+- DNS/TLS e publicação do sistema quando aplicável.
+
+Site oficial: https://dash.cloudflare.com/sign-up
+
+Política de custo:
+
+- começar nos recursos gratuitos;
+- não contratar plano pago sem requisito demonstrado;
+- usar R2 para arquivos, evitando armazenar mídia bruta no PostgreSQL.
+
+### 4. Meta for Developers
+
+Uso: WhatsApp Business Platform / Cloud API.
+
+A conta/app da Meta será configurada em etapa própria porque depende do Business Portfolio, número e ativos de cada empresa piloto.
+
+## Ordem operacional
+
+1. Criar Railway e conectar GitHub.
+2. Criar Neon.
+3. Criar Cloudflare.
+4. Configurar autenticação administrativa e isolamento multi-tenant no design.
+5. Fechar design técnico do painel e backend.
+6. Gerar plano de implementação.
+7. Só então realizar primeiro deploy e ativar o mínimo pago necessário.
+
+## Regra financeira
+
+A plataforma deve permanecer compartilhada entre clientes. Não criar Railway, banco ou painel independente por empresa.
+
+Medir desde o piloto:
+
+- custo de IA por tenant;
+- custo Meta por tenant;
+- armazenamento por tenant;
+- compute do backend;
+- compute/storage do PostgreSQL;
+- custo total por oportunidade e por WON.
+
+## Segurança para criação das contas
+
+- usar o usuário GitHub `brnprotagonist` quando houver login por GitHub;
+- habilitar MFA nos provedores;
+- nunca versionar tokens, senhas, connection strings ou chaves de API;
+- não compartilhar credenciais em documentação do repositório;
+- criar usuários individuais para ADMs futuramente;
+- segredos ficam somente em variáveis de ambiente do ambiente de execução.
+
+## Próximo gate
+
+Depois das três contas criadas, documentar identificadores não secretos necessários para deployment e fechar o design técnico do SaaS antes de escrever código de produção.
