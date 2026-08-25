@@ -1,7 +1,7 @@
 # Pesquisa — autenticação do painel ADM
 
 Data: 2026-08-24
-Status: pesquisa para decisão arquitetural; nenhuma implementação iniciada.
+Status: **DECISÃO APROVADA PARA O PILOTO**; nenhuma implementação iniciada.
 
 ## Decisão funcional já aprovada
 
@@ -119,6 +119,6 @@ Papéis mínimos já existentes no desenho do projeto:
 
 Nenhuma role pode escolher livremente um `tenant_id` vindo do navegador. O backend resolve os tenants permitidos a partir da identidade autenticada e valida o tenant em toda operação.
 
-## Próxima decisão
+## Decisão aprovada
 
-Confirmar se o piloto usará **Neon Managed Better Auth**, aceitando o risco controlado de Beta em troca de custo zero e menor complexidade.
+O piloto usará **Neon Managed Better Auth** para login por e-mail e senha, recuperação de senha e identidade de sessão. As regras de tenant e role permanecerão no domínio do Modelo Chat Bot, separadas do provedor de autenticação.
