@@ -116,7 +116,7 @@ Pesquisa pública: concluída
 Questionário: respondido em áudios 1–7
 Consolidação operacional: concluída no Playbook v0.4
 Política de preço: estimativa e valor final sempre aprovados por humano
-Materiais e catálogo: fornecedores, fabricantes e regra de prévia confirmados
+Materiais e catálogo: fornecedores, origens, regra de prévia e conjunto oficial de referências confirmados
 Perfil de voz: consolidado a partir dos áudios originais
 Especialização final: pendente de validação formal, lacunas finais e Client Evals
 ```

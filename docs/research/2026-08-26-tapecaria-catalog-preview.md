@@ -73,3 +73,24 @@ Fontes oficiais consultadas para existência e catálogo:
 - https://www.nobeltex.com.br/produtos
 
 A Nobeltex se apresenta publicamente como importadora de tecidos para estofados, embora o proprietário a tenha agrupado como fabricante. Essa diferença não interfere na prévia comercial. Para evitar afirmação incorreta, o bot deve tratar essas empresas como marcas ou origens de catálogo e só usar uma classificação empresarial quando houver necessidade e fonte aprovada.
+
+
+## Curadoria oficial aprovada em 26/08/2026
+
+Após nova pesquisa nas fontes citadas pelo proprietário, foi criado o conjunto controlado `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`.
+
+A curadoria confirmou, entre outras referências:
+
+- Karsten Acquablock Lisato: impermeável/antimancha e destinado a mobiliário interno/externo, com cuidados específicos contra exposição climática contínua;
+- Karsten Acquablock Interno Garbo: impermeável/antimancha para áreas internas e externas cobertas;
+- Wiler-K Acqua Summer: impermeável, resistente a umidade/manchas, para estofados internos/externos, com restrição de exposição climática contínua;
+- Wiler-K Stone/All Colours: referência Pet Friendly impermeabilizada, sem promessa de resistência a arranhões;
+- Wiler-K Courvin Náutico Marine: base PVC, impermeável e fácil de limpar, para aplicações internas/externas/náuticas;
+- Antuarte Carmel Pet Friendly: repelente à água, secagem rápida, UV, antimicrobiano e anti-pilling segundo a página do produto;
+- Antuarte Livorno: 93% algodão e aplicação em tapeçaria/estofados;
+- Cipatex Corano® e Facto®: revestimentos sintéticos para decoração/estofados;
+- Nobeltex Velluto: 100% poliéster, 1,40 m, voltado a estofados, cadeiras e poltronas.
+
+A decisão do piloto é **não espelhar automaticamente as imagens externas**. O bot usa a curadoria como conhecimento e pode compartilhar páginas oficiais como prévia. Imagens próprias ou arquivos com autorização explícita podem ser incorporados mais tarde ao storage do produto.
+
+Isso fecha a pendência funcional de "quais referências de catálogo o bot pode usar", sem presumir licença de redistribuição das imagens dos terceiros.

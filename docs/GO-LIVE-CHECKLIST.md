@@ -31,7 +31,7 @@ Ainda precisamos confirmar/preencher:
 - ~~procedimento detalhado de garantia e retrabalho~~ — **FECHADO: 90 dias + triagem pela IA + decisão humana de cobertura**;
 - endereço textual exato correspondente ao link oficial;
 - ~~CNPJ~~ — **ADIADO para cadastro posterior; não bloqueia o Playbook e não pode ser inferido/pesquisado para uso automático**;
-- aprovação dos assets de catálogo;
+- ~~referências de catálogo~~ — **FECHADAS: conjunto oficial curado; links/metadados como referência, sem espelhamento automático de imagens externas**;
 - dados/métricas operacionais atuais, quando disponíveis;
 - exemplos finais de conversa;
 - validação formal do proprietário sobre o Playbook.

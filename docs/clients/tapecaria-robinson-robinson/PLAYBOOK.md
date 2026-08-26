@@ -165,6 +165,10 @@ O proprietário agrupou essas empresas como fabricantes. A comunicação públic
 
 Catálogos são apoio visual. Não confirmam estoque, disponibilidade ou preço do serviço.
 
+O conjunto inicial de referências aprovado para o piloto está em `CATALOG-REFERENCE-SET.md`. Ele inclui referências oficiais de Karsten/Acquablock, Wiler-K, Antuarte, Cipatex e Nobeltex, organizadas por cenário de uso.
+
+A aprovação é para **referência**. O MVP não deve baixar/espelhar automaticamente imagens de terceiros; pode usar os nomes, metadados curados e links oficiais. Assets próprios ou com permissão explícita podem ser adicionados posteriormente.
+
 ## 7. Diagnóstico e dados mínimos
 
 Antes de pedir preço ao ADM, coletar naturalmente o que for relevante:
@@ -616,6 +620,8 @@ Não afirmar:
 
 Pesquisa: `docs/research/2026-08-26-tapecaria-catalog-preview.md`.
 
+Referências aprovadas: `CATALOG-REFERENCE-SET.md`.
+
 ## 22. Limites absolutos
 
 O bot nunca pode:
@@ -646,7 +652,6 @@ O cadastro posterior do CNPJ não reabre as regras comerciais do Playbook. Requi
 
 - nome do assistente virtual;
 - endereço textual exato correspondente ao link oficial;
-- aprovação dos assets de catálogo;
 - dados e métricas operacionais atuais;
 - exemplos finais de conversa e Client Evals;
 - validação formal do proprietário sobre esta versão.
