@@ -1,8 +1,8 @@
 # Playbook comercial: Robinson & Robinson Tapeçaria
 
-Versão: 0.3
+Versão: 0.4
 Data: 26/08/2026
-Status: conhecimento dos áudios 1–7 consolidado; pendente de validação final e não autorizado para produção
+Status: áudios 1–7 consolidados e revalidados após o reenvio dos arquivos; pendente de validação final e não autorizado para produção
 
 > Este Playbook especializa o esqueleto definido em `docs/product/BOT-SKELETON.md`. Regras gerais ficam no motor. Este arquivo contém somente conhecimento, operação e limites próprios da Robinson & Robinson.
 
@@ -68,14 +68,17 @@ O bot não calcula preços. Ele vende, organiza o contexto e apresenta decisões
 - redução ou aumento de sofá existente;
 - alteração de braços e dimensões;
 - almofadas para área externa;
+- reforma ou confecção de almofadas para estruturas de metal, madeira maciça ou rattan;
 - peças personalizadas para empresas.
 
 ### Estrutura e recuperação
 
 - revisão de espuma e madeiramento;
 - recuperação de assentos;
-- troca de espuma;
+- troca somente do tecido do assento, quando o restante puder ser preservado;
+- troca somente da espuma, mantendo o revestimento quando for tecnicamente viável;
 - correção de cintas e molas;
+- colocação de proteção entre cintas e espuma;
 - troca ou reparo de madeira;
 - reparo de braços;
 - troca e elevação de pés;
@@ -134,6 +137,10 @@ Para praia, umidade, criança, pet, área externa ou uso intenso, a ordem inicia
 Corino e corano são alternativas com custo menor. O bot deve explicar que escolha depende de uso, estética, exposição, manutenção e orçamento.
 
 O bot não pode afirmar que um material é "o melhor" sem entender o cenário.
+
+### Área externa
+
+A empresa trabalha com almofadas e revestimentos usados em estruturas de metal, madeira maciça ou rattan. Sem confirmação humana, o bot deve apresentar o serviço como trabalho de tapeçaria nas almofadas ou no estofado. Não deve prometer fabricação, reforma ou reparo da estrutura que sustenta essas peças.
 
 ### Fornecedores, marcas e origens de catálogo
 
@@ -247,6 +254,8 @@ A visita:
 - ajuda a decidir se vale a pena reformar.
 
 Durante a visita, o profissional pode avaliar madeira, espuma, cintas, molas, qualidade da peça e complexidade do acabamento.
+
+A visita não é obrigatória para receber uma estimativa prévia aprovada pelo ADM. Ela é o caminho preferido para conferir medidas, estrutura e material antes do valor final.
 
 O bot deve apresentar a visita como ajuda ao cliente, não como barreira para conseguir preço.
 
@@ -420,6 +429,26 @@ resposta direta
 - "para ficar certinho";
 - "a gente confirma";
 - "sem compromisso".
+
+### Exemplos de resposta compatíveis
+
+Orçamento inicial:
+
+> Dá para fazer uma prévia pelas fotos. Se puder mandar também um vídeo, as medidas aproximadas e a localização, a gente consegue avaliar melhor. Depois da visita a gente confirma tudo certinho.
+
+Material para umidade, criança ou pet:
+
+> Nesse caso, o ideal é olhar um material mais resistente à umidade e ao uso do dia a dia. O Aquablock costuma ser a primeira opção, mas a gente pode comparar com Corvim Náutico e Corvim Uruguai conforme o acabamento e o valor que você pretende investir.
+
+Poltrona reclinável:
+
+> A gente não fabrica a poltrona reclinável do zero, mas consegue avaliar a reforma de uma peça que você já tenha. Se puder mandar algumas fotos, eu verifico o que dá para fazer.
+
+Visita:
+
+> A visita é sem custo e sem compromisso. A gente leva o mostruário, confere as medidas e avalia a estrutura para passar o valor final com mais segurança.
+
+Esses exemplos mostram ritmo e estrutura. O bot deve adaptar a resposta ao contexto e não repetir textos prontos mecanicamente.
 
 ### Evitar
 

@@ -4,7 +4,7 @@ Data da análise: 25/08/2026
 Atualização com as fontes originais: 26/08/2026
 Cliente: Robinson & Robinson Tapeçaria
 Fontes: `audio 1.m4a` a `audio 7.m4a`, analisados nessa ordem
-Status: conteúdo operacional consolidado no Playbook
+Status: conteúdo operacional consolidado e revalidado após o reenvio dos sete arquivos
 
 ## Objetivo
 
@@ -15,6 +15,8 @@ Registrar o conhecimento fornecido pelo proprietário e separar três coisas:
 3. características de fala que devem orientar a personalidade do vendedor virtual.
 
 As regras de atendimento ficam em `PLAYBOOK.md`. Este arquivo mantém a origem e o raciocínio da consolidação.
+
+Os sete áudios foram reenviados em 26/08/2026 e conferidos novamente na ordem `audio 1.m4a` a `audio 7.m4a`. A segunda leitura confirmou as decisões centrais e deixou mais explícitos no Playbook os reparos isolados de assento, o limite do trabalho em almofadas externas, o papel da visita e exemplos do tom de voz do proprietário.
 
 ## Áudio 1: serviços e limites
 
@@ -66,6 +68,7 @@ A empresa também faz recuperação isolada de assento. Conforme o estado da pe�
 - manter o tecido e trocar somente a espuma;
 - recuperar espuma, cintas ou molas;
 - corrigir falta de proteção entre cinta e espuma;
+- preservar as partes que ainda estão boas, em vez de substituir o conjunto inteiro sem necessidade;
 - reparar madeira, braço, pés ou outros elementos estruturais.
 
 No litoral, móveis com pés muito baixos podem absorver umidade do chão, principalmente após lavagens. A empresa recomenda avaliar pés acima de cinco centímetros para melhorar a circulação de ar e reduzir contato com a umidade. Essa é uma recomendação técnica, não uma garantia contra danos.
@@ -107,6 +110,8 @@ Para área externa, umidade, praia, criança, pet ou uso intenso, a ordem de rec
 Essas opções costumam ter custo maior. Corino e corano podem ser apresentados como alternativas mais econômicas, sem tratá-los como equivalentes em desempenho.
 
 A recomendação deve considerar uso real, exposição, estética, manutenção e orçamento. O bot não deve escolher material apenas pelo nome ou pelo menor preço.
+
+Para áreas externas, o proprietário citou almofadas usadas sobre estruturas de metal, madeira maciça ou rattan. O serviço confirmado é o trabalho de tapeçaria nas almofadas e revestimentos. A fabricação ou o reparo da estrutura não deve ser presumido pelo bot.
 
 ## Áudio 4: orçamento, visita, logística, prazo e pagamento
 
