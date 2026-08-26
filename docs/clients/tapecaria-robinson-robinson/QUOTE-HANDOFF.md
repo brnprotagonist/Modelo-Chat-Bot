@@ -328,6 +328,23 @@ Assim o humano entra apenas onde realmente agrega valor.
 
 ---
 
+## Validade aprovada para a Robinson & Robinson
+
+Estimativas e valores finais aprovados possuem validade padrão de **7 dias corridos** a partir da apresentação ao cliente.
+
+```text
+orçamento apresentado
+→ válido por até 7 dias corridos se o escopo não mudar
+→ venceu
+→ valor vira histórico
+→ bot solicita revalidação/atualização humana
+→ somente depois apresenta novo valor/condições
+```
+
+Mudança relevante de material, quantidade, medida, estrutura ou serviço exige nova aprovação mesmo dentro dos 7 dias.
+
+---
+
 ## Pontos ainda a decidir com a Robinson & Robinson
 
 1. Qual número será o ADM autorizado?
@@ -335,12 +352,11 @@ Assim o humano entra apenas onde realmente agrega valor.
 3. Quais informações são obrigatórias antes de pedir preço para cada serviço?
 4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
 5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-6. Qual é a validade padrão de uma estimativa e de um valor final?
-7. Quantas parcelas podem ser oferecidas e como os juros serão calculados?
-8. Qual limite de desconto pode existir, se houver?
-9. Qual é a política de cancelamento após sinal?
-10. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
-11. O que caracteriza mudança de escopo que exige novo orçamento?
+6. Quantas parcelas podem ser oferecidas e como os juros serão calculados?
+7. Qual limite de desconto pode existir, se houver?
+8. Qual é a política de cancelamento após sinal?
+9. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
+10. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

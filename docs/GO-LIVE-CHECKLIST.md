@@ -24,7 +24,7 @@ Ainda precisamos confirmar/preencher:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial;
 - horário exato de atendimento humano;
-- validade do orçamento;
+- ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
 - política de cancelamento;
 - limite de desconto;
 - regras de parcelas e juros;
@@ -323,8 +323,8 @@ Para evitar começar por detalhes cosméticos, a próxima sessão deve fechar pr
 
 Fechar nesta ordem:
 
-1. validade do orçamento;
-2. política de cancelamento;
+1. ~~validade do orçamento~~ — **FECHADA: 7 dias corridos**;
+2. **política de cancelamento — PRÓXIMA DECISÃO**;
 3. limite e autoridade para desconto;
 4. regras de parcelas e juros;
 5. procedimento de garantia e retrabalho;

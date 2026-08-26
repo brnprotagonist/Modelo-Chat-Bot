@@ -238,6 +238,16 @@ O valor final deve ser confirmado depois da avaliação necessária, normalmente
 
 Mudanças de material, quantidade, medidas, estrutura ou serviço invalidam a aprovação anterior e exigem nova confirmação.
 
+### Validade do orçamento
+
+A validade padrão de qualquer estimativa ou valor final aprovado é de **7 dias corridos** a partir da apresentação ao cliente.
+
+Dentro desse período, o bot pode continuar usando o orçamento somente se o escopo permanecer igual. Depois de 7 dias corridos, o valor passa a ser histórico e o bot não pode reapresentá-lo como preço vigente sem nova autorização humana.
+
+Se o cliente quiser continuar após o vencimento, o sistema cria uma nova solicitação para o proprietário ou usuário autorizado **revalidar ou atualizar o valor e as condições**.
+
+Mudança relevante de escopo invalida o orçamento mesmo antes dos 7 dias.
+
 Quando o cliente possui várias peças ou sofás, o ADM pode avaliar uma condição de pacote. O bot não promete desconto ou preço de conjunto antes dessa aprovação.
 
 Detalhamento técnico: `QUOTE-HANDOFF.md`.
@@ -572,7 +582,6 @@ O bot nunca pode:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
-- validade de orçamento;
 - política de cancelamento;
 - limite de desconto;
 - regras de parcelas e juros;
