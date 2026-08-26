@@ -16,6 +16,8 @@ Proprietário inicial do piloto: **Daniel Prado**.
 
 WhatsApp comercial confirmado: **+55 13 99732-4724**.
 
+Endereço textual confirmado: **Rua Ayrton Senna da Silva, 278, Bertioga, SP**.
+
 Dados internos de acesso ficam em `OWNER-ACCESS.md` e não devem ser expostos pela IA.
 
 Posicionamento público e confirmado pelo proprietário:
@@ -663,10 +665,14 @@ O cadastro posterior do CNPJ não reabre as regras comerciais do Playbook. Requi
 
 Os cenários de Client Evals são machine-readable e devem ser conectados ao runner do Sales Dojo quando o runtime do agente existir.
 
+### Baseline de métricas do piloto
+
+A Robinson & Robinson não fornecerá métricas históricas para comparação inicial. Os campos históricos permanecem em branco e **não haverá backfill, estimativa ou reconstrução artificial**.
+
+A medição começa na ativação do piloto. O próprio período inicial cria o baseline para `QUOTE_TO_WON_RATE` e as demais métricas oficiais do produto. A avaliação de desempenho deve usar apenas eventos coletados pelo sistema a partir do início do piloto.
+
 ## 23. Pendências antes do piloto
 
-- endereço textual exato correspondente ao link oficial;
-- dados e métricas operacionais atuais;
 - validação formal do proprietário sobre esta versão.
 
 ## 24. Aprovação

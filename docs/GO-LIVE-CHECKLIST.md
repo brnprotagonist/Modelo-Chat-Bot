@@ -29,10 +29,10 @@ Ainda precisamos confirmar/preencher:
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
 - ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento; IA não calcula juros**;
 - ~~procedimento detalhado de garantia e retrabalho~~ — **FECHADO: 90 dias + triagem pela IA + decisão humana de cobertura**;
-- endereço textual exato correspondente ao link oficial;
+- ~~endereço textual~~ — **FECHADO: Rua Ayrton Senna da Silva, 278, Bertioga, SP**;
 - ~~CNPJ~~ — **ADIADO para cadastro posterior; não bloqueia o Playbook e não pode ser inferido/pesquisado para uso automático**;
 - ~~referências de catálogo~~ — **FECHADAS: conjunto oficial curado; links/metadados como referência, sem espelhamento automático de imagens externas**;
-- dados/métricas operacionais atuais, quando disponíveis;
+- ~~métricas históricas~~ — **FECHADAS COMO VAZIAS: sem backfill; baseline começa com o piloto**;
 - ~~exemplos finais de conversa~~ — **CRIADOS em `CONVERSATION-EXAMPLES.md`**;
 - validação formal do proprietário sobre o Playbook.
 
@@ -332,7 +332,7 @@ Fechar nesta ordem:
 4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
 5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
 6. ~~horário de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade**;
-7. ~~identidade/números do proprietário~~ — **FECHADOS**; endereço textual exato permanece pendente; CNPJ foi adiado para cadastro posterior.
+7. ~~identidade/números/endereço~~ — **FECHADOS: Rua Ayrton Senna da Silva, 278, Bertioga, SP**; CNPJ foi adiado para cadastro posterior.
 
 Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
 

@@ -186,7 +186,7 @@ A disponibilidade humana padrão para aprovações, pagamentos, garantia e takeo
 
 ### Identidade e canais do piloto — DECIDIDOS
 
-O proprietário inicial é **Daniel Prado** e o WhatsApp comercial para clientes é **+55 13 99732-4724**. O contato pessoal do proprietário é exclusivamente interno e está separado da base cliente-facing. O link de localização fornecido diretamente passa a ser a referência operacional; o endereço textual antigo pesquisado não deve ser usado até reconfirmação.
+O proprietário inicial é **Daniel Prado** e o WhatsApp comercial para clientes é **+55 13 99732-4724**. O contato pessoal do proprietário é exclusivamente interno e está separado da base cliente-facing. O endereço textual oficial foi confirmado como **Rua Ayrton Senna da Silva, 278, Bertioga, SP**; o link de Google Maps permanece como referência de localização.
 
 ### CNPJ da Robinson & Robinson — ADIADO
 
@@ -204,13 +204,17 @@ O bot se identifica de forma transparente como **Assistente virtual da Robinson 
 
 Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSATION-EXAMPLES.md` e os cenários machine-readable em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`. O runner será conectado quando existir runtime do agente; não será criado framework prematuro apenas para executar casos sem produto funcional.
 
+### Baseline do piloto da Robinson & Robinson — DECIDIDO
+
+As métricas históricas ficarão em branco. Não haverá backfill, estimativa ou tentativa de reconstruir conversão, volume ou ticket anteriores. A coleta começa na ativação do bot e o primeiro período observado cria o baseline real para as métricas oficiais do piloto.
+
 ## 17. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
-1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Restam aprovação formal do proprietário e endereço textual exato correspondente ao link oficial. As referências de catálogo foram curadas/aprovadas; o CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
+1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 2. **Painel mínimo** — o modelo de autorização da equipe já está fechado (`ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS`, `GERENCIAR_EQUIPE`, com efeito imediato). Ainda falta fechar a composição visual e as demais ações/telas mínimas do painel; por decisão do projeto, esta será a última grande rodada funcional.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.

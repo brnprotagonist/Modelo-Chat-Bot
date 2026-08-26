@@ -449,10 +449,12 @@ Em 26/08/2026 foi decidido que o CNPJ será cadastrado posteriormente. Nenhum CN
 
 Em 26/08/2026 foi aprovada a identidade **Assistente virtual da Robinson & Robinson**. O bot não usa nome humano, não finge ser Daniel Prado ou outro integrante e, depois da apresentação inicial, conversa naturalmente sem repetir sua identidade a cada mensagem.
 
+## Decisão posterior aos áudios — endereço e baseline do piloto
+
+Em 26/08/2026 foi confirmado o endereço textual **Rua Ayrton Senna da Silva, 278, Bertioga, SP**. Também foi decidido não preencher métricas históricas da operação. Não haverá backfill nem estimativa de volume, conversão ou ticket anteriores. O desempenho do bot será medido somente com as métricas oficiais coletadas a partir da ativação do piloto, e o primeiro período observado formará o baseline real.
+
 ## Pendências que os áudios não fecharam
 
-- endereço textual exato correspondente ao link oficial;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
-- métricas atuais de volume, orçamento, venda e ticket médio.
 
 Essas lacunas não impedem consolidar o conhecimento comercial. Elas precisam ser fechadas antes do piloto em produção.

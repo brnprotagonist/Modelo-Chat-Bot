@@ -28,9 +28,8 @@ O número comercial é o canal público confirmado para clientes.
 
 Google Maps: `https://maps.google.com/maps/place//data=!4m2!3m1!1s0x94cdfb897695fcff:0x48ead31f312a12d9?entry=s&sa=X&ved=2ahUKEwiF4_iD_76WAxU2pZUCHdN6L4cQ4kB6BAgVEAA&hl=pt`
 
-O link fornecido diretamente é a fonte operacional atual de localização. Existe divergência entre as coordenadas desse link e o endereço textual pesquisado anteriormente no repositório. Portanto, o bot **não deve escrever um endereço de rua/número** até o texto exato correspondente ao local ser confirmado.
+O endereço textual foi confirmado em 26/08/2026 como **Rua Ayrton Senna da Silva, 278, Bertioga, SP**. Esse texto passa a ser a referência oficial para mensagens ao cliente. O link de Google Maps fornecido continua registrado como referência de localização.
 
 ## Pendente
 
-- endereço textual exato correspondente ao link;
 - CNPJ oficial da operação — **ADIADO para cadastro posterior; não inventar nem importar de pesquisa pública sem confirmação direta**.

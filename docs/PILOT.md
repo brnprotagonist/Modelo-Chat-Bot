@@ -16,7 +16,7 @@ Fonte operacional da empresa: `docs/clients/tapecaria-robinson-robinson/PLAYBOOK
 
 O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.4. O piloto ainda não está autorizado para produção.
 
-Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário e endereço textual exato correspondente ao link oficial. Os exemplos finais e a definição dos Client Evals já foram criados; a execução automatizada será conectada ao runtime quando implementado. As referências de catálogo já estão curadas/aprovadas em `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`; o CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
+Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário. Os exemplos finais e a definição dos Client Evals já foram criados; a execução automatizada será conectada ao runtime quando implementado. As referências de catálogo já estão curadas/aprovadas em `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`; o CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 
 ## 3. Governança de acesso do piloto
 
@@ -94,6 +94,10 @@ O scorecard completo permanece em `docs/product/PILOT-METRICS.md` e mede separad
 - custo.
 
 Falhas críticas têm alvo zero. Não existe promessa ou meta percentual artificial de aumento de vendas antes de existir baseline real.
+
+### Baseline da Robinson & Robinson
+
+Não serão importadas nem estimadas métricas históricas da tapeçaria. Os campos anteriores ao piloto ficam em branco. A coleta começa na ativação do bot, e o primeiro período observado forma o baseline real para comparar o desempenho das novas métricas.
 
 As primeiras 50–100 saídas/conversas relevantes devem receber revisão manual intensiva para alimentar os evals.
 
