@@ -196,6 +196,14 @@ O CNPJ não está disponível nesta etapa e será cadastrado posteriormente. Ele
 
 Foi aprovado o uso como referência de uma curadoria baseada exclusivamente nas páginas oficiais citadas pelo proprietário: Antuarte, Wiler-K, Karsten/Acquablock, Cipatex e Nobeltex. O conjunto controlado está em `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`. O MVP usa nomes, características verificadas e links oficiais; não espelha automaticamente imagens externas nem usa preço/estoque do fornecedor como informação comercial da tapeçaria.
 
+### Identidade pública do assistente — DECIDIDA
+
+O bot se identifica de forma transparente como **Assistente virtual da Robinson & Robinson**. Não usa nome humano e nunca finge ser Daniel Prado ou outro integrante da empresa. Depois da apresentação inicial, conversa naturalmente sem repetir a identidade a cada mensagem.
+
+### Exemplos finais e Client Evals — DEFINIDOS
+
+Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSATION-EXAMPLES.md` e os cenários machine-readable em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`. O runner será conectado quando existir runtime do agente; não será criado framework prematuro apenas para executar casos sem produto funcional.
+
 ## 17. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.

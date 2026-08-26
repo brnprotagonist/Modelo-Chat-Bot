@@ -21,7 +21,7 @@ O que impede o bot de operar hoje é a combinação de quatro grupos de bloqueio
 
 Ainda precisamos confirmar/preencher:
 
-- nome do assistente virtual;
+- ~~nome/identidade do assistente~~ — **FECHADO: Assistente virtual da Robinson & Robinson**;
 - ~~identidade e números oficiais do piloto~~ — **FECHADOS: proprietário e canais definidos**;
 - ~~horário exato de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade; bot 24/7**;
 - ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
@@ -33,7 +33,7 @@ Ainda precisamos confirmar/preencher:
 - ~~CNPJ~~ — **ADIADO para cadastro posterior; não bloqueia o Playbook e não pode ser inferido/pesquisado para uso automático**;
 - ~~referências de catálogo~~ — **FECHADAS: conjunto oficial curado; links/metadados como referência, sem espelhamento automático de imagens externas**;
 - dados/métricas operacionais atuais, quando disponíveis;
-- exemplos finais de conversa;
+- ~~exemplos finais de conversa~~ — **CRIADOS em `CONVERSATION-EXAMPLES.md`**;
 - validação formal do proprietário sobre o Playbook.
 
 O modelo de equipe/permissões já está fechado em `docs/product/ACCESS-CONTROL.md`.
@@ -100,11 +100,13 @@ Tickets verticais aprovados
 Seams de teste acordados
 ```
 
-## 4. Criar Client Evals da Robinson & Robinson
+## 4. Client Evals da Robinson & Robinson — DEFINIÇÃO CRIADA
 
-Hoje existem regras e design de evals, mas não existe suíte executável de Client Evals no repositório.
+Os cenários canônicos estão em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`, com casos críticos e critérios positivos/negativos. O arquivo é machine-readable.
 
-Precisamos transformar o Playbook em cenários testáveis, incluindo pelo menos:
+O **runner de ponta a ponta** continua pendente porque o runtime do agente ainda não existe nesta branch; ele deve consumir esses casos quando o Sales Dojo for implementado, sem criar um framework paralelo agora.
+
+A suíte definida cobre pelo menos:
 
 - saudação e descoberta;
 - pedido de preço cedo demais;

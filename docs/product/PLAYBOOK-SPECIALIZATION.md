@@ -118,10 +118,10 @@ Consolidação operacional: concluída no Playbook v0.4
 Política de preço: estimativa e valor final sempre aprovados por humano
 Materiais e catálogo: fornecedores, origens, regra de prévia e conjunto oficial de referências confirmados
 Perfil de voz: consolidado a partir dos áudios originais
-Especialização final: pendente de validação formal, lacunas finais e Client Evals
+Especialização final: pendente de validação formal e lacuna final de endereço textual; exemplos e Client Evals definidos
 ```
 
-O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, endereço textual exato e os Client Evals específicos. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
+O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. Os exemplos finais e Client Evals específicos estão definidos. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário e endereço textual exato. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 
 Próximo fluxo acordado:
 
