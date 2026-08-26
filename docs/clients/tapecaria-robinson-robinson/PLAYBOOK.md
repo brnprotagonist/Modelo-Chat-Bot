@@ -359,6 +359,14 @@ O bot não pode decidir sozinho:
 
 Juros do cartão podem ser repassados ao cliente. A condição exata exige aprovação humana.
 
+### Cancelamento após pagamento do sinal
+
+Se o cliente pedir cancelamento depois de pagar o sinal, o bot **não decide sozinho** se haverá devolução, retenção parcial/total ou qualquer percentual.
+
+O caso deve ser encaminhado ao proprietário ou usuário autorizado para análise humana, porque a decisão pode depender do estágio real do serviço, compra de materiais, compromissos já assumidos e demais circunstâncias do pedido.
+
+Até existir decisão humana, o bot deve apenas reconhecer o pedido de cancelamento, informar que a situação será conferida e evitar prometer resultado financeiro.
+
 ## 16. Garantia
 
 Garantia do serviço: 90 dias contra defeito de fabricação ou falha da execução da empresa.
@@ -582,7 +590,6 @@ O bot nunca pode:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
-- política de cancelamento;
 - limite de desconto;
 - regras de parcelas e juros;
 - procedimento de garantia e retrabalho;

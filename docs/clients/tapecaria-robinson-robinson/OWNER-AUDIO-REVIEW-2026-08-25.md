@@ -417,12 +417,15 @@ O bot deve reproduzir a personalidade, não os vícios naturais de um áudio imp
 
 Em 26/08/2026 foi aprovada para o piloto a validade padrão de **7 dias corridos** para estimativas e valores finais. Após esse prazo, o bot trata o valor como histórico e exige revalidação/atualização humana antes de reapresentá-lo como vigente. Mudança de escopo invalida o orçamento antes do vencimento.
 
+## Decisão posterior aos áudios — cancelamento após sinal
+
+Em 26/08/2026 foi aprovado que qualquer cancelamento solicitado depois do pagamento do sinal exige análise humana. O bot não promete devolução, retenção parcial/total nem percentual; ele encaminha o caso para decisão autorizada, considerando estágio do serviço, materiais e contexto real do pedido.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
 - número e usuários ADM autorizados;
 - horário exato de atendimento humano;
-- política de cancelamento depois da aprovação;
 - limite ou tabela de desconto;
 - número de parcelas e cálculo de juros;
 - procedimento detalhado de garantia e retrabalho;

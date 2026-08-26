@@ -345,6 +345,22 @@ Mudança relevante de material, quantidade, medida, estrutura ou serviço exige 
 
 ---
 
+## Política aprovada de cancelamento após sinal
+
+Depois que o sinal for pago, qualquer pedido de cancelamento exige decisão humana. O bot não pode prometer devolução, retenção ou percentual.
+
+```text
+cliente pede cancelamento após sinal
+→ bot reconhece o pedido
+→ cria/encaminha pendência para responsável autorizado
+→ não promete resultado financeiro
+→ humano avalia estágio do serviço, materiais e contexto
+→ decisão humana é registrada
+→ bot comunica somente a decisão aprovada, se a conversa ainda estiver sob IA
+```
+
+---
+
 ## Pontos ainda a decidir com a Robinson & Robinson
 
 1. Qual número será o ADM autorizado?
@@ -354,9 +370,8 @@ Mudança relevante de material, quantidade, medida, estrutura ou serviço exige 
 5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
 6. Quantas parcelas podem ser oferecidas e como os juros serão calculados?
 7. Qual limite de desconto pode existir, se houver?
-8. Qual é a política de cancelamento após sinal?
-9. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
-10. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+8. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
+9. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

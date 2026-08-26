@@ -25,7 +25,7 @@ Ainda precisamos confirmar/preencher:
 - identidade e número oficial do proprietário para o acesso inicial;
 - horário exato de atendimento humano;
 - ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
-- política de cancelamento;
+- ~~política de cancelamento após sinal~~ — **FECHADA: decisão sempre humana; bot não promete devolução/retenção**;
 - limite de desconto;
 - regras de parcelas e juros;
 - procedimento detalhado de garantia e retrabalho;
@@ -324,8 +324,8 @@ Para evitar começar por detalhes cosméticos, a próxima sessão deve fechar pr
 Fechar nesta ordem:
 
 1. ~~validade do orçamento~~ — **FECHADA: 7 dias corridos**;
-2. **política de cancelamento — PRÓXIMA DECISÃO**;
-3. limite e autoridade para desconto;
+2. ~~política de cancelamento após sinal~~ — **FECHADA: decisão humana**;
+3. **limite e autoridade para desconto — PRÓXIMA DECISÃO**;
 4. regras de parcelas e juros;
 5. procedimento de garantia e retrabalho;
 6. horário de atendimento humano;
