@@ -16,7 +16,7 @@ Fonte operacional da empresa: `docs/clients/tapecaria-robinson-robinson/PLAYBOOK
 
 O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.3. O piloto ainda não está autorizado para produção.
 
-Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, identidade/número oficial do proprietário no sistema, horário exato de atendimento humano, assets aprovados, dados oficiais da empresa e Client Evals finais.
+Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, identidade/número oficial do proprietário no sistema, assets aprovados, dados oficiais da empresa e Client Evals finais.
 
 ## 3. Governança de acesso do piloto
 
@@ -53,6 +53,10 @@ Concessões e revogações de permissão têm **efeito imediato**. Uma ação in
 As ações críticas continuam sujeitas a auditoria conforme `docs/product/PRIVACY-RETENTION.md`.
 
 Detalhamento: `docs/product/ACCESS-CONTROL.md`.
+
+## 3.1 Disponibilidade humana
+
+O bot atende clientes 24/7. A disponibilidade humana padrão do piloto para decisões administrativas/comerciais é **segunda a sábado, das 08:00 às 18:00**. Aos domingos, o humano responde conforme disponibilidade, sem promessa de resposta imediata. Fora dessa janela, a IA continua o que puder resolver com segurança e encaminha pendências que dependam de humano.
 
 ## 4. Fluxo comercial que o piloto deve provar
 

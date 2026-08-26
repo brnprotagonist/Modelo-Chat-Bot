@@ -23,7 +23,7 @@ Ainda precisamos confirmar/preencher:
 
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial;
-- horário exato de atendimento humano;
+- ~~horário exato de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade; bot 24/7**;
 - ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
 - ~~política de cancelamento após sinal~~ — **FECHADA: decisão sempre humana; bot não promete devolução/retenção**;
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
@@ -328,8 +328,8 @@ Fechar nesta ordem:
 3. ~~limite e autoridade para desconto~~ — **FECHADO: decisão humana, sem teto automático**;
 4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
 5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
-6. **horário de atendimento humano — PRÓXIMA DECISÃO**;
-7. identidade/número oficial do proprietário e dados oficiais da empresa.
+6. ~~horário de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade**;
+7. **identidade/número oficial do proprietário e dados oficiais da empresa — PRÓXIMA DECISÃO**.
 
 Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
 

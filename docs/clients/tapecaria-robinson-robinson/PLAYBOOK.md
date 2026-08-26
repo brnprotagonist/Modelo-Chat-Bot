@@ -324,6 +324,17 @@ O bot pode dizer que a empresa avalia atendimento nessas regiões, mas deve conf
 
 A empresa possui agenda flexível e costuma atender também aos finais de semana, principalmente clientes de casas de temporada.
 
+### Disponibilidade humana do piloto
+
+Para o funcionamento do bot, o horário padrão de disponibilidade humana para aprovações, pagamentos, garantia e takeover é:
+
+- **segunda a sábado, das 08:00 às 18:00**;
+- **domingo: sob disponibilidade, sem promessa de resposta imediata**.
+
+O bot continua atendendo clientes **24 horas por dia**. Fora do horário humano padrão, ele pode continuar esclarecendo dúvidas e coletando informações normalmente. Quando uma ação exigir humano, deve informar de forma curta que a solicitação ficou encaminhada, sem prometer horário exato de retorno.
+
+Esse horário de disponibilidade humana não limita a agenda operacional de visitas/retiradas/entregas, que continua flexível e depende de confirmação.
+
 Pode haver atendimento para:
 
 - visita;
@@ -623,7 +634,6 @@ O bot nunca pode:
 
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
-- horário exato de humano;
 - endereço e CNPJ oficiais;
 - aprovação dos assets de catálogo;
 - dados e métricas operacionais atuais;

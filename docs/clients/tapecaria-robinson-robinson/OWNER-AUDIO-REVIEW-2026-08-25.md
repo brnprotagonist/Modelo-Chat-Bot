@@ -433,11 +433,14 @@ Em 26/08/2026 foi aprovado que, no primeiro piloto, quantidade de parcelas e jur
 
 Em 26/08/2026 foi aprovado o procedimento do piloto: a IA pode informar a garantia de serviço de 90 dias, coleta descrição e fotos/vídeo quando houver reclamação, mas não admite culpa nem promete cobertura ou retrabalho. O responsável humano analisa causa e cobertura; quando aprovado como garantia, define avaliação/retrabalho. Casos fora dos 90 dias e garantias de materiais também exigem análise humana, sem promessa automática.
 
+## Decisão posterior aos áudios — horário humano do piloto
+
+Em 26/08/2026 foi aprovado que a disponibilidade humana padrão do piloto será **segunda a sábado, das 08:00 às 18:00**, com **domingo sob disponibilidade e sem promessa de resposta imediata**. O bot continua atendendo 24/7; fora do horário humano ele coleta contexto e encaminha as pendências que exigem aprovação. Essa regra é diferente da agenda operacional flexível da empresa para visitas, retiradas e entregas.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
 - número e usuários ADM autorizados;
-- horário exato de atendimento humano;
 - endereço e CNPJ oficiais;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
 - métricas atuais de volume, orçamento, venda e ticket médio.
