@@ -636,10 +636,16 @@ O bot nunca pode:
 - afirmar serviço que está na lista de não realizados;
 - responder durante atendimento humano ativo.
 
+### CNPJ
+
+O CNPJ da operação **não foi fornecido nesta etapa** e foi explicitamente adiado para cadastro posterior. Isso não deve ser preenchido por pesquisa nem por inferência. Enquanto não houver confirmação direta, o bot não informa CNPJ ao cliente.
+
+O cadastro posterior do CNPJ não reabre as regras comerciais do Playbook. Requisitos específicos de provedores/Meta para a ativação da conta continuam sujeitos ao onboarding técnico real.
+
 ## 23. Pendências antes do piloto
 
 - nome do assistente virtual;
-- endereço textual exato correspondente ao link oficial e CNPJ;
+- endereço textual exato correspondente ao link oficial;
 - aprovação dos assets de catálogo;
 - dados e métricas operacionais atuais;
 - exemplos finais de conversa e Client Evals;

@@ -188,13 +188,17 @@ A disponibilidade humana padrão para aprovações, pagamentos, garantia e takeo
 
 O proprietário inicial é **Daniel Prado** e o WhatsApp comercial para clientes é **+55 13 99732-4724**. O contato pessoal do proprietário é exclusivamente interno e está separado da base cliente-facing. O link de localização fornecido diretamente passa a ser a referência operacional; o endereço textual antigo pesquisado não deve ser usado até reconfirmação.
 
+### CNPJ da Robinson & Robinson — ADIADO
+
+O CNPJ não está disponível nesta etapa e será cadastrado posteriormente. Ele não deve ser preenchido por inferência ou por pesquisa pública. Até confirmação direta, a IA não informa CNPJ ao cliente. Para o Product Definition Gate, isso deixa de ser bloqueio funcional do Playbook; eventuais requisitos de verificação de provedores serão tratados no onboarding técnico.
+
 ## 17. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
-1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Restam aprovação formal do proprietário, endereço textual exato/CNPJ e assets de catálogo.
+1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Restam aprovação formal do proprietário, endereço textual exato correspondente ao link oficial e assets de catálogo. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 2. **Painel mínimo** — o modelo de autorização da equipe já está fechado (`ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS`, `GERENCIAR_EQUIPE`, com efeito imediato). Ainda falta fechar a composição visual e as demais ações/telas mínimas do painel; por decisão do projeto, esta será a última grande rodada funcional.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.

@@ -121,7 +121,7 @@ Perfil de voz: consolidado a partir dos áudios originais
 Especialização final: pendente de validação formal, lacunas finais e Client Evals
 ```
 
-O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, endereço textual/CNPJ e os Client Evals específicos.
+O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, endereço textual exato e os Client Evals específicos. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 
 Próximo fluxo acordado:
 

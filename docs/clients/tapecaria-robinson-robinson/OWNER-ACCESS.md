@@ -33,4 +33,4 @@ O link fornecido diretamente é a fonte operacional atual de localização. Exis
 ## Pendente
 
 - endereço textual exato correspondente ao link;
-- CNPJ oficial da operação.
+- CNPJ oficial da operação — **ADIADO para cadastro posterior; não inventar nem importar de pesquisa pública sem confirmação direta**.

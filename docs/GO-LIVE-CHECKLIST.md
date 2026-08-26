@@ -29,7 +29,8 @@ Ainda precisamos confirmar/preencher:
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
 - ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento; IA não calcula juros**;
 - ~~procedimento detalhado de garantia e retrabalho~~ — **FECHADO: 90 dias + triagem pela IA + decisão humana de cobertura**;
-- endereço textual exato correspondente ao link oficial e CNPJ;
+- endereço textual exato correspondente ao link oficial;
+- ~~CNPJ~~ — **ADIADO para cadastro posterior; não bloqueia o Playbook e não pode ser inferido/pesquisado para uso automático**;
 - aprovação dos assets de catálogo;
 - dados/métricas operacionais atuais, quando disponíveis;
 - exemplos finais de conversa;
@@ -329,7 +330,7 @@ Fechar nesta ordem:
 4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
 5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
 6. ~~horário de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade**;
-7. ~~identidade/números do proprietário~~ — **FECHADOS**; endereço textual exato/CNPJ permanecem pendentes.
+7. ~~identidade/números do proprietário~~ — **FECHADOS**; endereço textual exato permanece pendente; CNPJ foi adiado para cadastro posterior.
 
 Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
 

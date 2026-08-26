@@ -441,10 +441,14 @@ Em 26/08/2026 foi aprovado que a disponibilidade humana padrão do piloto será 
 
 Em 26/08/2026 foram confirmados o proprietário **Daniel Prado** e o WhatsApp comercial **+55 13 99732-4724**. O WhatsApp pessoal do proprietário foi fornecido para acesso/notificações internas e está separado em `OWNER-ACCESS.md`, com proibição explícita de exposição ao cliente. Também foi fornecido um link oficial do Google Maps. Como ele diverge do endereço textual pesquisado anteriormente, o link passa a ser a referência operacional até confirmação do texto exato.
 
+## Decisão posterior aos áudios — CNPJ adiado
+
+Em 26/08/2026 foi decidido que o CNPJ será cadastrado posteriormente. Nenhum CNPJ encontrado em pesquisa pública deve ser associado à operação sem confirmação direta. Até o cadastro, a IA não informa CNPJ ao cliente.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
-- endereço textual exato correspondente ao link oficial e CNPJ;
+- endereço textual exato correspondente ao link oficial;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
 - métricas atuais de volume, orçamento, venda e ticket médio.
 

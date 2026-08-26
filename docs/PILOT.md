@@ -16,7 +16,7 @@ Fonte operacional da empresa: `docs/clients/tapecaria-robinson-robinson/PLAYBOOK
 
 O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.4. O piloto ainda não está autorizado para produção.
 
-Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, endereço textual exato/CNPJ, assets aprovados e Client Evals finais.
+Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, endereço textual exato correspondente ao link oficial, assets aprovados e Client Evals finais. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 
 ## 3. Governança de acesso do piloto
 

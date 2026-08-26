@@ -195,7 +195,7 @@ Fontes:
 
 ### Atenção
 
-O endereço e telefone publicados nesse cadastro não coincidem com a ficha comercial atual da Robinson & Robinson. Portanto, **não assumir que esse CNPJ pertence ao negócio sem confirmação do proprietário**.
+O endereço e telefone publicados nesse cadastro não coincidem com a ficha comercial atual da Robinson & Robinson. Em 26/08/2026 foi decidido que o CNPJ será fornecido posteriormente. Portanto, **este CNPJ pesquisado não pode ser associado ao negócio nem usado pelo bot sem confirmação direta futura**.
 
 Esse dado não deve ser usado pelo chatbot por enquanto.
 
