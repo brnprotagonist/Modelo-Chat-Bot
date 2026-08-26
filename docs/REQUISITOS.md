@@ -299,3 +299,21 @@ O MVP deve registrar eventos suficientes para calcular:
 - custo por oportunidade e `COST_PER_WON` quando os custos estiverem disponíveis.
 
 Falhas críticas devem ser registradas separadamente, com alvo zero, e nunca diluídas em score médio. O piloto não exige uma meta percentual de aumento de vendas antes de existir baseline real.
+
+## 18. Controle de acesso e equipe do piloto
+
+O primeiro piloto inicia com **somente o proprietário** como usuário administrativo. Ele é o único usuário inicial autorizado a receber e decidir orçamentos até adicionar integrantes à equipe.
+
+O proprietário deve poder adicionar integrantes e conceder permissões granulares. Estão aprovadas, no mínimo:
+
+- `ASSUMIR_CHAT`;
+- `APROVAR_PAGAMENTOS`;
+- `VISUALIZAR_ORCAMENTOS`;
+- `APROVAR_REJEITAR_ORCAMENTOS`;
+- `GERENCIAR_EQUIPE`.
+
+O proprietário pode delegar `GERENCIAR_EQUIPE` a outro integrante para administrar os demais membros, sem transferir a propriedade da conta.
+
+Concessões e revogações de permissão têm efeito imediato, e o backend deve verificar a permissão vigente no momento de cada ação sensível.
+
+Ver `docs/product/ACCESS-CONTROL.md`.

@@ -152,21 +152,29 @@ Não haverá meta percentual de crescimento inventada antes de baseline real. As
 
 Ver `docs/product/PRIVACY-RETENTION.md`, `docs/product/PILOT-METRICS.md` e `docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md`.
 
-## 16. Bloqueios reais antes da implementação
+## 16. Controle de acesso do piloto — DECIDIDO
+
+O primeiro piloto começa com somente o proprietário como usuário administrativo. O proprietário pode adicionar integrantes e conceder permissões granulares para assumir chat, aprovar pagamentos, visualizar orçamentos, aprovar/rejeitar orçamentos e gerenciar equipe.
+
+A permissão de gerenciar equipe pode ser delegada a outro integrante para administrar os demais membros, sem transferir a propriedade da conta. Mudanças de permissão têm efeito imediato.
+
+Ver `docs/product/ACCESS-CONTROL.md` e `docs/PILOT.md`.
+
+## 17. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
-1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.3. Restam aprovação formal do proprietário, ADMs autorizados, validade de orçamento, cancelamento, parcelas/juros, procedimento detalhado de garantia, assets de catálogo e dados oficiais da empresa.
-2. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP; por decisão do projeto, esta será a última grande rodada funcional.
+1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.3. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Restam aprovação formal do proprietário, identidade/número oficial do proprietário no sistema, validade de orçamento, cancelamento, parcelas/juros, procedimento detalhado de garantia, assets de catálogo e dados oficiais da empresa.
+2. **Painel mínimo** — o modelo de autorização da equipe já está fechado (`ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS`, `GERENCIAR_EQUIPE`, com efeito imediato). Ainda falta fechar a composição visual e as demais ações/telas mínimas do painel; por decisão do projeto, esta será a última grande rodada funcional.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
 
-## 17. Fluxo final pré-implementação — CONFIRMADO
+## 18. Fluxo final pré-implementação — CONFIRMADO
 
 Foi confirmado o fluxo operacional para sair da definição de produto e chegar ao código:
 
@@ -182,6 +190,6 @@ respostas do proprietário
 
 Os Client Evals validam se o bot especializado segue o Playbook real da empresa. A spec não deve reabrir decisões de produto; ela apenas transforma decisões aprovadas em implementação testável. Os tickets devem entregar comportamento observável de ponta a ponta, evitando divisão horizontal por banco/API/frontend.
 
-## 18. Estado da implementação
+## 19. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

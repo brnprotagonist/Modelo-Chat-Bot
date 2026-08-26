@@ -570,7 +570,7 @@ O bot nunca pode:
 ## 23. Pendências antes do piloto
 
 - nome do assistente virtual;
-- identidade e números ADM;
+- identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
 - validade de orçamento;
 - política de cancelamento;
