@@ -34,7 +34,7 @@ Ainda precisamos confirmar/preencher:
 - ~~referências de catálogo~~ — **FECHADAS: conjunto oficial curado; links/metadados como referência, sem espelhamento automático de imagens externas**;
 - ~~métricas históricas~~ — **FECHADAS COMO VAZIAS: sem backfill; baseline começa com o piloto**;
 - ~~exemplos finais de conversa~~ — **CRIADOS em `CONVERSATION-EXAMPLES.md`**;
-- validação formal do proprietário sobre o Playbook.
+- validação formal do proprietário sobre o Playbook, com mensagem pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`;
 
 O modelo de equipe/permissões já está fechado em `docs/product/ACCESS-CONTROL.md`.
 

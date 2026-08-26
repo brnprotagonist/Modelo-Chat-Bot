@@ -677,6 +677,10 @@ A medição começa na ativação do piloto. O próprio período inicial cria o 
 
 ## 24. Aprovação
 
-Responsável pela validação: pendente.
+Responsável pela validação: **Daniel Prado**.
+
+Mensagem de validação preparada em `OWNER-VALIDATION.md`.
+
+Status da validação: **aguardando confirmação explícita do proprietário**.
 
 Autorizado para piloto: não.
