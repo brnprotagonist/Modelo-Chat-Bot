@@ -314,3 +314,31 @@ Não reabrir sem nova evidência:
 - métricas do piloto;
 - proprietário como acesso inicial;
 - equipe com permissões granulares e efeito imediato.
+
+## Próximo ponto de trabalho — ordem aprovada para continuar
+
+Para evitar começar por detalhes cosméticos, a próxima sessão deve fechar primeiro as regras comerciais que mudam comportamento, estados e permissões do sistema.
+
+### Rodada A — regras comerciais críticas da Robinson & Robinson
+
+Fechar nesta ordem:
+
+1. validade do orçamento;
+2. política de cancelamento;
+3. limite e autoridade para desconto;
+4. regras de parcelas e juros;
+5. procedimento de garantia e retrabalho;
+6. horário de atendimento humano;
+7. identidade/número oficial do proprietário e dados oficiais da empresa.
+
+Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
+
+### Rodada B — painel mínimo
+
+Depois das regras acima, fechar somente as telas/ações indispensáveis para o piloto: Hoje/Action Center, Conversas, Orçamentos/Pagamentos e Equipe.
+
+### Rodada C — infraestrutura oficial
+
+Antes de retomar código de produção, resolver formalmente a divergência `Supabase + VPS` versus `Neon + Railway` e atualizar a fonte oficial do projeto.
+
+Somente depois dessas três rodadas concluir o Product Definition Gate, Client Evals, spec e tickets.
