@@ -114,12 +114,13 @@ Estado atual:
 ```text
 Pesquisa pública: concluída
 Questionário curto: enviado ao proprietário
-Respostas: aguardando
+Respostas: recebidas em áudios 1–7; consolidação em andamento
 Política de preço: orçamento humano em todos os serviços
-Especialização final: pendente das respostas
+Materiais: Antuarte e Wiler-K confirmados como fornecedores; prévia no WhatsApp com foco de apresentação na visita
+Especialização final: pendente da consolidação completa e validação do Playbook
 ```
 
-Enquanto o proprietário não responde, o esqueleto do motor pode continuar sendo definido. Quando as respostas chegarem, voltamos ao Playbook da empresa e substituímos hipóteses por conhecimento confirmado.
+As respostas do proprietário já começaram a ser consolidadas. O esqueleto do motor pode continuar sendo definido, mas nenhuma hipótese específica da Robinson & Robinson deve virar regra de produção até o Playbook final fechar as informações confirmadas e os pontos ainda pendentes.
 
 Próximo fluxo acordado:
 

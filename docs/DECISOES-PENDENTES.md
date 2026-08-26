@@ -158,7 +158,7 @@ Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo c
 
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
-1. **Playbook final da Robinson & Robinson** — depende das respostas do proprietário; validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
+1. **Playbook final da Robinson & Robinson** — respostas do proprietário já foram recebidas em áudios 1–7 e a consolidação começou; ainda falta versionar todo o conteúdo confirmado, fechar os pontos operacionais restantes, registrar o perfil de voz a partir da fonte original e validar serviços, materiais, dados mínimos de orçamento, logística, pagamento, garantias, diferenciais e limites.
 2. **Painel mínimo** — fechar exatamente o que o proprietário/ADM precisa ver e fazer no MVP; por decisão do projeto, esta será a última grande rodada funcional.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.

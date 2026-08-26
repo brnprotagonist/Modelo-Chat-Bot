@@ -1,7 +1,7 @@
 # Playbook Comercial — Robinson & Robinson Tapeçaria
 
-Versão: 0.1 — pesquisa pública
-Status: aguardando respostas do proprietário para fechar informações operacionais e comerciais; não autorizado para produção
+Versão: 0.2 — respostas do proprietário em consolidação
+Status: áudios 1–7 recebidos e decisões complementares parcialmente incorporadas; não autorizado para produção
 
 > Este Playbook especializa o esqueleto padrão definido em `docs/product/BOT-SKELETON.md`. O comportamento comercial base vem do motor; este arquivo deve conter somente conhecimento, regras e particularidades da Robinson & Robinson.
 
@@ -88,7 +88,9 @@ A ordem das perguntas deve ser natural e adaptada à conversa; nunca enviar um i
 
 ## 8. Tom de voz candidato
 
-Até validação da empresa:
+A análise dos áudios do proprietário foi realizada em 25/08/2026, mas os arquivos/transcrição detalhada ainda não estão versionados no repositório. Para não inventar traços de fala, o perfil abaixo continua como candidato até a fonte original ser registrada. Ver `OWNER-AUDIO-REVIEW-2026-08-25.md`.
+
+Até essa consolidação:
 
 - brasileiro natural;
 - cordial;
@@ -159,9 +161,9 @@ Não implementar score 0–100 por enquanto. Ponytail: temperatura + sinais expl
 
 ## 12. Próxima etapa obrigatória
 
-**PENDENTE EXTERNO:** questionário enviado ao proprietário em 22/08/2026. Aguardar respostas antes de fechar serviços, materiais, logística, pagamento, diferenciais e demais regras específicas da empresa.
+**EM CONSOLIDAÇÃO:** respostas do proprietário chegaram em áudio e foram analisadas na sequência 1–7 em 25/08/2026. Parte das decisões complementares já está registrada neste Playbook e em `OWNER-AUDIO-REVIEW-2026-08-25.md`.
 
-Enquanto isso, o desenvolvimento funcional do **motor genérico** pode continuar normalmente. Quando as respostas chegarem, este Playbook deve ser atualizado antes de qualquer uso em produção.
+Antes de uso em produção ainda é necessário transformar todo o conteúdo confirmado dos áudios em regras versionadas, fechar os pontos operacionais restantes e validar o Playbook final. O motor genérico pode continuar evoluindo sem inventar informações específicas da empresa.
 
 ## 13. Orçamento e intervenção humana — aprovado
 
@@ -201,3 +203,35 @@ Quando o cliente pedir preço, o bot deve coletar o contexto necessário, abrir 
 O bot **nunca informa preço fixo, faixa de preço ou estimativa** para a Robinson & Robinson sem aprovação humana explícita daquele orçamento.
 
 Após o ADM aprovar valor e condições, a IA pode apresentar a proposta e continuar a venda conforme o fluxo padrão do motor em `docs/product/QUOTE-APPROVAL.md`.
+
+## 15. Tecidos, fornecedores e prévia no WhatsApp — PARCIALMENTE CONFIRMADO
+
+Confirmações recebidas após a análise dos áudios 1–7:
+
+- **Antuarte** é fornecedor;
+- **Wiler-K Tecidos** é fornecedor;
+- o grupo referido no item 3 da validação é composto por fabricantes, mas os nomes exatos ainda precisam ser versionados antes de o bot usar essa associação;
+- a IA pode mostrar uma **prévia** de tecidos/opções pelo WhatsApp;
+- a apresentação principal dos tecidos deve acontecer **na visita**.
+
+Comportamento do vendedor virtual:
+
+```text
+entender necessidade
+→ selecionar poucas referências relevantes
+→ mostrar prévia no WhatsApp quando ajudar
+→ conduzir para visita quando a escolha de material for importante
+→ apresentação principal na visita
+```
+
+O bot não deve enviar catálogo inteiro sem contexto. Ele deve reduzir opções com base na necessidade do cliente e usar somente assets, imagens ou links aprovados para a operação.
+
+Catálogos públicos de fornecedor podem servir como fonte de referência, mas não autorizam o bot a:
+
+- tratar preço do fornecedor como preço da tapeçaria;
+- afirmar estoque ou disponibilidade atual;
+- prometer que uma opção exibida estará disponível na visita;
+- copiar e redistribuir material externo sem aprovação adequada.
+
+Pesquisa de apoio: `docs/research/2026-08-26-tapecaria-catalog-preview.md`.
+Fonte das confirmações: `OWNER-AUDIO-REVIEW-2026-08-25.md`.
