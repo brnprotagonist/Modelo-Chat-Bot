@@ -1,0 +1,564 @@
+# Checklist de implementação do Painel ADM
+
+Data: 26/08/2026
+Status: **MAPA DE EXECUÇÃO PRÉ-GATE**
+Referência funcional/visual: `docs/product/ADMIN-PANEL.md`
+Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
+
+> Este checklist organiza a implementação aprovada, mas **não autoriza iniciar código de produção antes do Product Definition Gate**. Depois da validação formal do Playbook por Daniel Prado, ele deve alimentar a spec oficial e os tickets verticais. Não criar tickets ou implementar partes isoladas apenas para “adiantar”.
+
+## 0. Gate antes do código
+
+- [ ] receber validação formal de Daniel Prado sobre o Playbook v0.4;
+- [ ] fechar as quatro decisões menores listadas em `Decisões pendentes do painel`;
+- [ ] concluir o Product Definition Gate de `docs/WORKFLOW.md`;
+- [ ] gerar a spec oficial usando a arquitetura Railway + Neon + Cloudflare;
+- [ ] gerar tickets verticais/tracer bullets a partir da spec;
+- [ ] definir seams de teste dos tickets;
+- [ ] regenerar o plano de implementação antigo que ainda pressupõe Supabase/VPS;
+- [ ] não retomar literalmente o plano histórico `2026-08-22-foundation-multitenancy.md`.
+
+## 1. Frontend
+
+### 1.1 Base do painel
+
+- [ ] escolher na spec o runtime/framework web mínimo compatível com Cloudflare Pages e o monorepo TypeScript;
+- [ ] criar uma única aplicação web para todos os tenants;
+- [ ] implementar shell responsivo compartilhado entre todas as telas;
+- [ ] implementar sidebar desktop exatamente na ordem aprovada:
+  - [ ] Hoje;
+  - [ ] Conversas;
+  - [ ] Oportunidades;
+  - [ ] Clientes;
+  - [ ] Métricas;
+  - [ ] Configurações;
+- [ ] implementar navegação mobile equivalente, sem remover funções;
+- [ ] implementar cabeçalho com busca, notificações, avatar, nome, papel e menu da conta;
+- [ ] implementar card de status do WhatsApp no rodapé/menu;
+- [ ] garantir que nenhum componente dependa de tenant escolhido livremente pelo navegador.
+
+### 1.2 Tela `Hoje`
+
+- [ ] quatro cards superiores, na ordem e posição aprovadas:
+  - [ ] Orçamentos aguardando valor;
+  - [ ] Pagamentos para confirmar;
+  - [ ] Atendimento humano;
+  - [ ] Leads quentes sem próximo passo;
+- [ ] linha de números rápidos:
+  - [ ] Conversas;
+  - [ ] Oportunidades;
+  - [ ] Orçamentos;
+  - [ ] Vendas;
+- [ ] lista de conversas com filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano`, `IA`;
+- [ ] busca de conversas;
+- [ ] chat central com mensagens, mídia, campo de resposta e ações contextuais;
+- [ ] painel lateral do contato com interesse, resumo da IA, motivo, próxima ação, oportunidade e estado;
+- [ ] ações `Assumir conversa` e `Devolver para IA`, sempre condicionadas ao backend;
+- [ ] card de orçamento com as ações aprovadas;
+- [ ] card de verificação de pagamento com as ações aprovadas;
+- [ ] resumo do funil com `Em conversa`, `Orçamento`, `Aguardando decisão`, `WON`;
+- [ ] cada card de pendência deve abrir o contexto já filtrado, sem dashboard decorativo separado.
+
+### 1.3 Tela `Conversas`
+
+- [ ] reutilizar os mesmos componentes da tela `Hoje`;
+- [ ] lista e filtros em área ampliada;
+- [ ] histórico completo suportado pelo MVP;
+- [ ] preview de imagens, áudio/documento conforme capacidades do Multimodal Sales Core;
+- [ ] resumo comercial vivo;
+- [ ] temperatura + motivo;
+- [ ] Next Best Action;
+- [ ] estado `IA_ACTIVE` / `HUMAN_ACTIVE`;
+- [ ] resposta humana somente quando a ação for autorizada;
+- [ ] auditoria relevante visível sem criar um painel de logs genérico.
+
+### 1.4 Tela `Oportunidades`
+
+- [ ] board visual coerente com o funil aprovado;
+- [ ] cards mostram contato, interesse, temperatura, valor quando houver, última atividade e pendência;
+- [ ] abrir conversa/contato a partir do card;
+- [ ] suportar estados necessários ao domínio sem transformar a tela em CRM genérico;
+- [ ] incluir acesso à reativação manual apenas depois da decisão específica registrada no item 10.1;
+- [ ] incluir ação `LOST` apenas depois da decisão específica registrada no item 10.2.
+
+### 1.5 Tela `Clientes`
+
+- [ ] listar contatos cuja relação com o tenant é `CUSTOMER`/Cliente;
+- [ ] busca e filtro simples;
+- [ ] abrir histórico comercial;
+- [ ] permitir iniciar/abrir nova oportunidade sem reutilizar automaticamente preço ou escopo antigo;
+- [ ] não criar cadastro CRM com campos arbitrários no MVP.
+
+### 1.6 Tela `Métricas`
+
+- [ ] seletor de período, padrão `Este mês`;
+- [ ] mesmos indicadores no desktop e mobile;
+- [ ] quatro cards principais:
+  - [ ] Clientes atendidos no mês;
+  - [ ] Fecharam com a gente;
+  - [ ] Valor confirmado;
+  - [ ] Orçamentos aguardando aprovação;
+- [ ] métricas secundárias:
+  - [ ] taxa orçamento → venda;
+  - [ ] tempo até Quote Ready;
+  - [ ] pagamentos pendentes;
+  - [ ] handoffs humanos;
+  - [ ] principais motivos de perda;
+  - [ ] leads quentes sem próximo passo quando houver dados;
+- [ ] não exibir tendência falsa enquanto não existir histórico suficiente;
+- [ ] desktop usa grade larga;
+- [ ] mobile reorganiza os mesmos dados, sem esconder métricas.
+
+### 1.7 Tela `Configurações`
+
+- [ ] seção Geral;
+- [ ] preferência de tema;
+- [ ] integração WhatsApp;
+- [ ] equipe e permissões;
+- [ ] Playbook publicado e versão;
+- [ ] fontes de conhecimento aprovadas;
+- [ ] templates de WhatsApp;
+- [ ] política de retenção;
+- [ ] integrações ativas quando existirem;
+- [ ] não expor editor de prompt ou workflow builder no MVP.
+
+## 2. Backend/API do painel
+
+### 2.1 Princípios
+
+- [ ] um backend Railway compartilhado entre tenants;
+- [ ] resolver o tenant permitido a partir da identidade autenticada/membership;
+- [ ] nunca aceitar `tenant_id` do navegador como prova de autorização;
+- [ ] validar permissão no momento de toda ação sensível;
+- [ ] respostas de API devem conter somente dados do tenant autorizado;
+- [ ] todas as ações críticas devem ser idempotentes quando puderem receber retry.
+
+### 2.2 Leituras necessárias
+
+- [ ] resumo da tela `Hoje` em uma leitura/coleta simples;
+- [ ] lista paginada de conversas + filtros;
+- [ ] conversa e mensagens;
+- [ ] contexto comercial do contato/oportunidade;
+- [ ] orçamento atual e histórico necessário;
+- [ ] verificações de pagamento pendentes;
+- [ ] oportunidades por estágio;
+- [ ] clientes;
+- [ ] métricas por período;
+- [ ] equipe/memberships/permissões;
+- [ ] status da integração WhatsApp;
+- [ ] versão publicada do Playbook e fontes autorizadas.
+
+### 2.3 Ações necessárias
+
+- [ ] assumir conversa;
+- [ ] devolver conversa para IA quando permitido;
+- [ ] enviar resposta humana;
+- [ ] aprovar/rejeitar orçamento;
+- [ ] informar valor e condições aprovadas;
+- [ ] enviar orçamento e deixar IA continuar;
+- [ ] confirmar pagamento;
+- [ ] marcar valor divergente;
+- [ ] marcar pagamento não localizado;
+- [ ] adicionar/revogar integrante conforme decisão final de onboarding;
+- [ ] conceder/revogar permissões;
+- [ ] iniciar nova oportunidade para cliente existente;
+- [ ] demais ações somente quando estiverem explicitamente aprovadas na spec.
+
+## 3. Banco de dados Neon
+
+### 3.1 Identidade e tenant
+
+- [ ] identidade de autenticação separada das regras de domínio;
+- [ ] tenants/empresas;
+- [ ] memberships entre usuário e tenant;
+- [ ] proprietário imutável pela permissão comum `GERENCIAR_EQUIPE`;
+- [ ] permissões vigentes por membership;
+- [ ] índices/constraints que impeçam associação inválida entre tenants.
+
+### 3.2 Comercial
+
+- [ ] contatos;
+- [ ] relação do contato com o tenant;
+- [ ] conversas;
+- [ ] mensagens;
+- [ ] referências de mídia, sem armazenar bruto no PostgreSQL quando R2 for ativado;
+- [ ] oportunidades;
+- [ ] temperatura/motivo/Next Best Action atual;
+- [ ] memória comercial estruturada;
+- [ ] solicitações de orçamento;
+- [ ] versões/histórico de aprovação de orçamento;
+- [ ] solicitações de verificação de pagamento;
+- [ ] estado de controle da conversa;
+- [ ] auditoria crítica.
+
+### 3.3 Métricas
+
+- [ ] não criar um data warehouse ou subsistema paralelo de analytics;
+- [ ] registrar eventos/estados de negócio suficientes para reconstruir as métricas oficiais;
+- [ ] calcular agregações do MVP com consultas SQL simples sobre eventos/estados existentes;
+- [ ] garantir que `Valor confirmado` some somente pagamentos `CONFIRMED`;
+- [ ] garantir que `WON` seja derivado da condição comercial aprovada, não de mero comprovante;
+- [ ] registrar timestamps necessários para `MEDIAN_TIME_TO_QUOTE_READY`;
+- [ ] registrar origem/tipo dos handoffs para diferenciar esperado de inesperado;
+- [ ] registrar motivo de perda quando `LOST` for aprovado no painel.
+
+### 3.4 Retenção
+
+- [ ] mídia bruta expira 30 dias após encerramento da oportunidade;
+- [ ] mensagens/transcrições expiram em 90 dias;
+- [ ] memória comercial estruturada expira em 12 meses desde última atividade;
+- [ ] logs técnicos comuns expiram em 30 dias;
+- [ ] auditoria crítica mantém 12 meses, salvo obrigação superior;
+- [ ] exclusão/correção respeita tenant isolation.
+
+## 4. Autenticação e sessão
+
+- [ ] Neon Managed Better Auth;
+- [ ] login por e-mail + senha;
+- [ ] recuperação de senha;
+- [ ] verificação/fluxo mínimo exigido pelo provedor na spec;
+- [ ] mapear identidade autenticada para membership do Modelo Chat Bot;
+- [ ] proprietário Daniel Prado como único usuário inicial da Robinson & Robinson;
+- [ ] logout;
+- [ ] sessão expirada deve voltar ao login sem expor dados antigos;
+- [ ] não versionar segredo, token ou connection string.
+
+## 5. Permissões e segurança
+
+### 5.1 Permissões obrigatórias
+
+- [ ] `ASSUMIR_CHAT`;
+- [ ] `APROVAR_PAGAMENTOS`;
+- [ ] `VISUALIZAR_ORCAMENTOS`;
+- [ ] `APROVAR_REJEITAR_ORCAMENTOS`;
+- [ ] `GERENCIAR_EQUIPE`.
+
+### 5.2 Regras
+
+- [ ] usuário sem permissão não executa ação mesmo manipulando requisição manualmente;
+- [ ] esconder/desabilitar botão é UX, não segurança;
+- [ ] revogação tem efeito imediato no backend;
+- [ ] `GERENCIAR_EQUIPE` não permite substituir/remover o proprietário;
+- [ ] orçamento e pagamento usam permissões separadas;
+- [ ] tenant isolation testado em toda leitura e escrita;
+- [ ] auditar tenant, usuário, ação e horário em ação crítica;
+- [ ] validar inputs na fronteira da API.
+
+## 6. Integração WhatsApp no painel
+
+- [ ] status conectado/desconectado visível no painel;
+- [ ] mostrar somente o número comercial do tenant;
+- [ ] webhook oficial Meta Cloud API;
+- [ ] validar autenticidade do webhook;
+- [ ] deduplicar mensagens/eventos por ID externo;
+- [ ] persistir mensagem antes de atualizar a UI;
+- [ ] refletir mensagens novas no painel sem exigir reload manual quando a arquitetura da spec permitir;
+- [ ] envio humano usa o mesmo canal oficial;
+- [ ] respeitar janela/template da Meta;
+- [ ] mídia recebida mantém referência segura e política de retenção;
+- [ ] `HUMAN_ACTIVE` bloqueia envio da IA antes do envio efetivo;
+- [ ] após `PAYMENT_CONFIRMED`, painel reflete `WON` + `CLIENTE` + `HUMAN_ACTIVE`.
+
+## 7. Orçamentos e pagamentos
+
+### 7.1 Orçamento
+
+- [ ] criar solicitação somente com contexto mínimo do Playbook;
+- [ ] status rastreável;
+- [ ] ADM autorizado informa valor/condições;
+- [ ] registrar quem aprovou e quando;
+- [ ] validade de 7 dias da Robinson & Robinson;
+- [ ] mudança relevante de escopo invalida/reabre aprovação conforme Playbook;
+- [ ] desconto nunca automático no piloto;
+- [ ] parcelamento/juros nunca calculados pela IA;
+- [ ] ação padrão do painel: `Enviar e deixar IA continuar`;
+- [ ] alternativa: `Assumir conversa`.
+
+### 7.2 Pagamento
+
+- [ ] comprovante gera `PENDING_VERIFICATION`;
+- [ ] comprovante isolado nunca vira pago;
+- [ ] `Confirmar pagamento` exige `APROVAR_PAGAMENTOS`;
+- [ ] suportar `AMOUNT_MISMATCH`;
+- [ ] suportar `NOT_FOUND`;
+- [ ] guardar verificador e horário;
+- [ ] `PAYMENT_CONFIRMED` atualiza os indicadores financeiros;
+- [ ] `PAYMENT_CONFIRMED` conclui a venda conforme Close Policy do piloto;
+- [ ] depois de `WON`, IA fica silenciosa naquela oportunidade.
+
+## 8. Métricas
+
+### 8.1 Definições do painel
+
+- [ ] Clientes atendidos = regra única e documentada na spec, sem dupla contagem no mesmo período;
+- [ ] Fecharam com a gente = oportunidades `WON` no período;
+- [ ] Valor confirmado = soma do valor realmente confirmado no período, não valor de orçamento;
+- [ ] Orçamentos aguardando aprovação = solicitações atualmente pendentes;
+- [ ] `QUOTE_TO_WON_RATE` usa orçamentos apresentados como denominador;
+- [ ] `MEDIAN_TIME_TO_QUOTE_READY` continua sendo a métrica oficial de tempo, mesmo que a UI use rótulo mais simples;
+- [ ] pagamentos pendentes não entram em receita confirmada;
+- [ ] motivos de perda vêm do estado real da oportunidade;
+- [ ] dados sempre filtrados por tenant e período.
+
+### 8.2 Baseline Robinson & Robinson
+
+- [ ] sem backfill;
+- [ ] sem estimativa de histórico;
+- [ ] primeiro período do piloto cria baseline;
+- [ ] minigráficos só aparecem quando houver pontos reais suficientes;
+- [ ] primeiras 50–100 conversas/saídas relevantes recebem revisão manual intensiva.
+
+## 9. Tema claro, escuro e responsividade
+
+### 9.1 Tema
+
+- [ ] `Claro`;
+- [ ] `Escuro`;
+- [ ] `Automático do sistema` usando preferência nativa do dispositivo;
+- [ ] mesma estrutura e funções em todos os temas;
+- [ ] contraste acessível;
+- [ ] verde permanece ação principal/sucesso;
+- [ ] azul informativo;
+- [ ] amarelo/laranja atenção;
+- [ ] vermelho urgência/erro;
+- [ ] tema escuro usa grafite/azul-marinho, não preto puro como superfície predominante;
+- [ ] preferência de tema pode começar local ao dispositivo no MVP; persistência entre dispositivos só entra se a spec exigir.
+
+### 9.2 Desktop
+
+- [ ] comparar visualmente a tela `Hoje` com o mockup aprovado;
+- [ ] sidebar fixa;
+- [ ] três colunas do workspace preservadas;
+- [ ] linha inferior preservada;
+- [ ] Métricas usa grade ampla equivalente ao mobile;
+- [ ] tema escuro mantém exatamente a composição.
+
+### 9.3 Mobile
+
+- [ ] touch targets adequados;
+- [ ] navegação inferior + `Mais`/menu conforme referência aprovada;
+- [ ] conversa em tela própria;
+- [ ] contexto comercial em tela própria;
+- [ ] orçamento/pagamento em cards verticais;
+- [ ] funil compacto;
+- [ ] métricas com o mesmo conteúdo do desktop;
+- [ ] nenhuma ação aprovada desaparece no mobile.
+
+## 10. Decisões pendentes do painel
+
+Estes pontos precisam ser aprovados antes de virar comportamento de produção. Não inventar durante implementação.
+
+### 10.1 Reativação manual
+
+Já está decidido que não existe follow-up automático por cadência. Falta fechar:
+
+- [ ] onde o ADM inicia a reativação no painel;
+- [ ] quais filtros/audiência mínima entram no MVP;
+- [ ] como a prévia e confirmação final aparecem.
+
+Recomendação atual, ainda não aprovada: ação dentro de `Oportunidades`, sem novo item na sidebar.
+
+### 10.2 Marcar oportunidade como `LOST`
+
+Os motivos de perda já existem no Sales Brain. Falta fechar:
+
+- [ ] onde fica a ação `Marcar como perdida`;
+- [ ] lista visual mínima de motivos;
+- [ ] se `Outro` exige texto curto;
+- [ ] regra para reabrir uma oportunidade marcada como perdida.
+
+### 10.3 Sino de notificações
+
+O ícone existe no layout, mas falta aprovar quais eventos geram notificação. Candidatos recomendados:
+
+- [ ] orçamento aguardando valor;
+- [ ] pagamento aguardando verificação;
+- [ ] cliente pedindo humano;
+- [ ] garantia/reclamação;
+- [ ] falha crítica de envio/IA.
+
+Não criar centro de notificações complexo no MVP.
+
+### 10.4 Publicação do Playbook
+
+A tela de Configurações mostra versão e fontes, mas falta definir:
+
+- [ ] quem pode solicitar alteração;
+- [ ] quem pode publicar nova versão;
+- [ ] se o proprietário edita diretamente ou apenas solicita mudança;
+- [ ] como rollback/versionamento aparece no painel, se aparecer.
+
+Recomendação atual, ainda não aprovada: no piloto o proprietário solicita mudanças e a equipe do Modelo Chat Bot publica a versão, sem editor de Playbook exposto.
+
+## 11. Testes obrigatórios do painel
+
+### 11.1 Segurança e domínio
+
+- [ ] isolamento entre tenants;
+- [ ] usuário sem permissão não aprova orçamento;
+- [ ] usuário sem permissão não confirma pagamento;
+- [ ] usuário sem permissão não assume conversa;
+- [ ] revogação de permissão entra em vigor imediatamente;
+- [ ] proprietário não pode ser removido por `GERENCIAR_EQUIPE`;
+- [ ] retry de webhook não duplica mensagem/orçamento/pagamento;
+- [ ] `HUMAN_ACTIVE` realmente silencia IA.
+
+### 11.2 Fluxo vertical principal
+
+- [ ] cliente envia WhatsApp;
+- [ ] painel mostra conversa;
+- [ ] IA coleta contexto;
+- [ ] orçamento aparece como pendência;
+- [ ] ADM aprova;
+- [ ] IA apresenta orçamento;
+- [ ] cliente envia comprovante;
+- [ ] painel mostra verificação pendente;
+- [ ] ADM confirma;
+- [ ] valor entra em Métricas;
+- [ ] oportunidade vira `WON`;
+- [ ] contato vira Cliente;
+- [ ] conversa vira `HUMAN_ACTIVE`;
+- [ ] IA permanece silenciosa.
+
+### 11.3 Visual e responsivo
+
+- [ ] captura desktop claro comparada ao mockup;
+- [ ] captura desktop escuro comparada ao mockup aprovado;
+- [ ] captura mobile claro comparada ao mockup;
+- [ ] captura mobile escuro comparada ao mockup;
+- [ ] 320px sem scroll horizontal global;
+- [ ] estados vazio/loading/erro não quebram composição;
+- [ ] teclado e foco básicos funcionam;
+- [ ] contraste e labels dos controles verificáveis.
+
+### 11.4 Métricas
+
+- [ ] pagamento pendente não aumenta Valor confirmado;
+- [ ] pagamento confirmado aumenta Valor confirmado exatamente uma vez;
+- [ ] retry não duplica receita;
+- [ ] `WON` contado uma vez;
+- [ ] filtros de período retornam dados do intervalo correto;
+- [ ] sem histórico, não mostrar porcentagem/tendência inventada.
+
+## 12. Deploy e operação
+
+- [ ] backend Railway configurado apenas depois do gate/tickets;
+- [ ] Neon conectado via secrets do ambiente;
+- [ ] Cloudflare Pages configurado para frontend;
+- [ ] R2 ativado somente quando mídia/backups exigirem;
+- [ ] Meta Cloud API configurada com número oficial;
+- [ ] OpenAI configurada por secret;
+- [ ] domínio/subdomínio e TLS;
+- [ ] health check mínimo;
+- [ ] logs de erro sem vazamento de dados sensíveis;
+- [ ] backup/restore mínimo validado;
+- [ ] smoke test real do WhatsApp antes do piloto.
+
+## 13. Ordem recomendada de implementação
+
+A ordem abaixo é vertical e evita construir telas bonitas sem fluxo real por trás.
+
+### Fase 1 — identidade + isolamento
+
+```text
+login
+→ identidade Neon Auth
+→ membership/tenant
+→ permissões
+→ shell do painel
+```
+
+Critério: Daniel entra e só consegue acessar a Robinson & Robinson.
+
+### Fase 2 — conversa real
+
+```text
+Meta webhook
+→ persistência
+→ lista de conversas
+→ abrir conversa
+→ responder como humano
+→ ASSUMIR_CHAT / HUMAN_ACTIVE
+```
+
+Critério: mensagem real chega ao painel e o controle IA/humano funciona.
+
+### Fase 3 — orçamento vertical
+
+```text
+conversa
+→ Quote Request
+→ card no Hoje
+→ aprovação humana
+→ IA recebe decisão
+→ orçamento apresentado
+```
+
+Critério: fluxo de orçamento funciona sem preço inventado.
+
+### Fase 4 — pagamento e WON
+
+```text
+comprovante
+→ Payment Verification
+→ card no Hoje
+→ confirmação humana
+→ PAYMENT_CONFIRMED
+→ WON
+→ Cliente
+→ HUMAN_ACTIVE
+```
+
+Critério: pagamento nunca é confirmado só por comprovante e a venda fecha corretamente.
+
+### Fase 5 — Oportunidades + Clientes
+
+- [ ] board de oportunidades;
+- [ ] cliente após WON;
+- [ ] histórico comercial;
+- [ ] ações LOST/reativação somente depois das decisões 10.1 e 10.2.
+
+### Fase 6 — Métricas
+
+- [ ] consultas agregadas usando eventos/estados já implementados;
+- [ ] tela desktop;
+- [ ] tela mobile;
+- [ ] validar números contra dados de teste conhecidos.
+
+### Fase 7 — Configurações + equipe
+
+- [ ] equipe;
+- [ ] permissões;
+- [ ] integração/status;
+- [ ] tema;
+- [ ] versão do Playbook/fontes;
+- [ ] publicação de Playbook somente após decisão 10.4.
+
+### Fase 8 — fidelidade visual e hardening
+
+- [ ] ajustar claro/escuro;
+- [ ] ajustar mobile/desktop;
+- [ ] comparação visual com mockups;
+- [ ] acessibilidade básica;
+- [ ] erros/loading/vazio;
+- [ ] Core + Client Evals;
+- [ ] smoke test real;
+- [ ] revisão de segurança;
+- [ ] preparar piloto controlado.
+
+## 14. Definição de pronto do Painel ADM
+
+O painel só está pronto para o piloto quando:
+
+- [ ] o visual aprovado está reproduzido em desktop e mobile;
+- [ ] claro/escuro/automático funcionam sem diferença funcional;
+- [ ] Daniel autentica e fica isolado no tenant correto;
+- [ ] mensagens reais do WhatsApp aparecem e podem ser assumidas;
+- [ ] orçamento funciona de ponta a ponta;
+- [ ] pagamento funciona de ponta a ponta;
+- [ ] `PAYMENT_CONFIRMED → WON → CLIENTE → HUMAN_ACTIVE` funciona;
+- [ ] as métricas mostram somente dados reais do piloto;
+- [ ] permissões são validadas no backend;
+- [ ] nenhuma falha crítica conhecida permanece;
+- [ ] capturas visualmente comparadas aos mockups aprovados;
+- [ ] smoke test com WhatsApp real passa.

@@ -3,6 +3,7 @@
 Data da decisão: 26/08/2026
 Status: **DECIDIDO PARA O MVP**
 Referência visual: imagem anexada pelo responsável do projeto em 26/08/2026.
+Checklist pré-gate de implementação: `ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`.
 
 ## Decisão visual
 

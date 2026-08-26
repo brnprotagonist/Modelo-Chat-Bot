@@ -56,6 +56,8 @@ O painel reproduz a referência anexada com fidelidade máxima no desktop e mant
 
 Não redesenhar essa composição durante a implementação sem nova aprovação.
 
+O mapa pré-gate de implementação do painel está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. Ele organiza frontend, backend, Neon, permissões, WhatsApp, métricas, temas, testes e ordem vertical, mas não substitui a spec/tickets exigidos pelo workflow.
+
 ## 3. Concluir o Product Definition Gate
 
 O painel mínimo e a infraestrutura já estão fechados. O item funcional ainda aberto é a validação formal do Playbook por Daniel Prado. Assim que ela chegar, podemos concluir o Product Definition Gate sem reabrir decisões.
