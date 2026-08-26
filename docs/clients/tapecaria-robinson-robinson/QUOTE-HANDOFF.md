@@ -345,6 +345,22 @@ Mudança relevante de material, quantidade, medida, estrutura ou serviço exige 
 
 ---
 
+## Política aprovada de desconto
+
+O primeiro piloto não possui desconto automático nem limite percentual pré-autorizado para a IA. Todo desconto é decisão humana caso a caso.
+
+```text
+cliente pede desconto
+→ IA entende a objeção e reforça valor real
+→ se desconto ainda for necessário, cria/usa decisão de orçamento
+→ proprietário ou usuário com APROVAR_REJEITAR_ORCAMENTOS decide
+→ IA comunica somente a condição aprovada
+```
+
+A IA não pode inventar margem, antecipar um percentual possível nem usar descontos anteriores como autorização para novos casos.
+
+---
+
 ## Política aprovada de cancelamento após sinal
 
 Depois que o sinal for pago, qualquer pedido de cancelamento exige decisão humana. O bot não pode prometer devolução, retenção ou percentual.
@@ -369,9 +385,8 @@ cliente pede cancelamento após sinal
 4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
 5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
 6. Quantas parcelas podem ser oferecidas e como os juros serão calculados?
-7. Qual limite de desconto pode existir, se houver?
-8. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
-9. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+7. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
+8. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

@@ -359,6 +359,14 @@ O bot não pode decidir sozinho:
 
 Juros do cartão podem ser repassados ao cliente. A condição exata exige aprovação humana.
 
+### Desconto
+
+No primeiro piloto, **não existe percentual, faixa ou teto de desconto pré-autorizado para a IA**.
+
+Se o cliente pedir desconto, o bot pode trabalhar valor percebido, esclarecer o que está incluído e tentar entender a restrição do cliente, mas não pode oferecer redução de preço por conta própria.
+
+Qualquer desconto é decidido **caso a caso** pelo proprietário ou por integrante que possua `APROVAR_REJEITAR_ORCAMENTOS`. O bot só comunica o valor ou condição depois da aprovação humana e não sugere ao cliente que existe um desconto garantido.
+
 ### Cancelamento após pagamento do sinal
 
 Se o cliente pedir cancelamento depois de pagar o sinal, o bot **não decide sozinho** se haverá devolução, retenção parcial/total ou qualquer percentual.
@@ -590,7 +598,6 @@ O bot nunca pode:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
-- limite de desconto;
 - regras de parcelas e juros;
 - procedimento de garantia e retrabalho;
 - endereço e CNPJ oficiais;

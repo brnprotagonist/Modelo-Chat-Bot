@@ -421,12 +421,15 @@ Em 26/08/2026 foi aprovada para o piloto a validade padrão de **7 dias corridos
 
 Em 26/08/2026 foi aprovado que qualquer cancelamento solicitado depois do pagamento do sinal exige análise humana. O bot não promete devolução, retenção parcial/total nem percentual; ele encaminha o caso para decisão autorizada, considerando estágio do serviço, materiais e contexto real do pedido.
 
+## Decisão posterior aos áudios — desconto
+
+Em 26/08/2026 foi aprovado que o primeiro piloto não terá percentual, faixa ou teto de desconto automático. Todo desconto será decidido caso a caso pelo proprietário ou por integrante com `APROVAR_REJEITAR_ORCAMENTOS`. A IA pode trabalhar a objeção e o valor percebido, mas só comunica redução de preço depois de decisão humana explícita.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
 - número e usuários ADM autorizados;
 - horário exato de atendimento humano;
-- limite ou tabela de desconto;
 - número de parcelas e cálculo de juros;
 - procedimento detalhado de garantia e retrabalho;
 - endereço e CNPJ oficiais;
