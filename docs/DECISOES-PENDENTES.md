@@ -48,6 +48,8 @@ Fonte operacional: `docs/SAAS-BOOTSTRAP.md`.
 
 O Painel ADM seguirá com fidelidade máxima a referência visual aprovada em 26/08/2026. Sidebar, tela `Hoje`, lista de conversas, chat, contexto comercial, orçamento, pagamento e funil seguem a composição da imagem. `Equipe` fica dentro de `Configurações` para preservar a navegação aprovada.
 
+Mobile e desktop terão paridade funcional. O painel oferece temas Claro, Escuro e Automático do sistema, sem mudança de estrutura entre temas. A tela `Métricas` terá o mesmo conteúdo em mobile e desktop: atendidos no mês, fechamentos, valor confirmado, orçamentos aguardando aprovação, taxa orçamento → venda, tempo até orçamento, pagamentos pendentes, handoffs e motivos de perda.
+
 Contrato visual/funcional: `docs/product/ADMIN-PANEL.md`.
 
 

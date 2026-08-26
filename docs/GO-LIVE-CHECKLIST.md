@@ -50,6 +50,8 @@ O painel reproduz a referência anexada com fidelidade máxima no desktop e mant
 - lista de conversas + chat + contexto comercial;
 - orçamento, confirmação de pagamento e funil no `Hoje`;
 - equipe/permissões dentro de `Configurações`;
+- tela `Métricas` equivalente em mobile e desktop;
+- temas Claro, Escuro e Automático do sistema com paridade total;
 - autorização real sempre validada no backend.
 
 Não redesenhar essa composição durante a implementação sem nova aprovação.

@@ -335,6 +335,10 @@ A tela `Hoje` deve concentrar as ações principais do piloto: pendências, núm
 
 A UI nunca substitui autorização do backend. Ações sensíveis continuam condicionadas às permissões definidas no item 18 e em `docs/product/ACCESS-CONTROL.md`.
 
+O painel deve funcionar em desktop e mobile com paridade funcional. Deve oferecer tema `Claro`, `Escuro` e `Automático do sistema`. O tema não altera estrutura, permissões nem ações disponíveis.
+
+A tela `Métricas` deve apresentar o mesmo conjunto de indicadores nos dois formatos: clientes atendidos no mês, oportunidades `WON`, valor de pagamentos confirmados, orçamentos aguardando aprovação, taxa orçamento → venda, tempo até orçamento, pagamentos pendentes, handoffs humanos e principais motivos de perda.
+
 ## 20. Infraestrutura oficial do MVP
 
 A implementação nova deve usar a arquitetura escolhida da PR #40:

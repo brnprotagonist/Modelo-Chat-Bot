@@ -220,9 +220,49 @@ Lista os contatos que já viraram clientes do tenant. Deve permitir abrir o hist
 
 ## Tela `Métricas`
 
-Mostra as métricas oficiais do piloto já definidas em `docs/product/PILOT-METRICS.md`.
+A tela de Métricas tem **paridade funcional entre mobile e desktop**. O conteúdo é o mesmo nos dois formatos; apenas a grade se reorganiza para aproveitar a largura disponível.
 
-A Robinson & Robinson começa sem backfill. A tela usa apenas eventos coletados a partir da ativação do piloto.
+O período padrão é **Este mês**, com seletor de período no topo. A Robinson & Robinson começa sem backfill e usa apenas eventos coletados a partir da ativação do piloto.
+
+### Cards principais
+
+Mostrar, nesta ordem conceitual:
+
+1. `Clientes atendidos no mês` — quantidade de contatos/clientes atendidos no período;
+2. `Fecharam com a gente` — quantidade de oportunidades `WON` no período;
+3. `Valor confirmado` — soma de pagamentos efetivamente confirmados por fonte/usuário autorizado no período;
+4. `Orçamentos aguardando aprovação` — solicitações de orçamento que ainda dependem de decisão humana.
+
+`Valor confirmado` nunca é calculado a partir de comprovante recebido. Só entra no indicador depois de `PAYMENT_CONFIRMED`.
+
+### Outras métricas
+
+Mostrar também:
+
+- `Taxa orçamento → venda` (`QUOTE_TO_WON_RATE`);
+- `Tempo médio até orçamento`/tempo até Quote Ready, usando a métrica oficial definida para o piloto;
+- `Pagamentos pendentes` — valor/quantidade aguardando verificação, sem contar como receita confirmada;
+- `Handoffs humanos` — quantidade de intervenções/takeovers humanos no período;
+- `Principais motivos de perda` — distribuição dos motivos `LOST`;
+- `Leads quentes sem próximo passo` como indicador operacional complementar quando houver dados suficientes.
+
+### Visualização
+
+Os quatro cards principais podem conter minigráficos de tendência quando houver mais de um ponto temporal real. Não inventar tendência no primeiro período sem histórico.
+
+No desktop:
+
+- usar grade ampla de quatro cards principais;
+- abaixo, organizar métricas secundárias em duas ou mais colunas;
+- reservar uma área maior para `Principais motivos de perda`;
+- manter todo o conteúdo visível na mesma tela sem transformar a página em BI complexo.
+
+No mobile:
+
+- os mesmos cards e indicadores aparecem em sequência vertical/grade de duas colunas quando couber;
+- não remover métricas para economizar espaço;
+- `Principais motivos de perda` fica abaixo dos indicadores;
+- o seletor de período permanece no topo.
 
 Evitar BI complexo e gráficos sem decisão associada.
 
@@ -268,9 +308,49 @@ A implementação deve usar a imagem aprovada como referência de revisão visua
 
 Acessibilidade básica, estados de loading/erro/vazio e comportamento seguro continuam obrigatórios mesmo quando não aparecem na imagem de referência.
 
+## Mobile aprovado
+
+O mobile segue a mesma identidade e arquitetura de informação do desktop, adaptada para toque e largura reduzida. A referência mobile aprovada mantém:
+
+- cabeçalho compacto;
+- navegação inferior para as áreas principais e acesso a `Mais`;
+- menu lateral/overlay com a mesma ordem lógica da sidebar desktop;
+- cards de `Hoje`;
+- conversa em tela própria;
+- contexto comercial em tela própria;
+- orçamento/pagamento em cards verticais;
+- funil em colunas compactas;
+- tela `Métricas` com o mesmo conteúdo da versão desktop.
+
+A adaptação mobile pode separar em telas componentes que no desktop aparecem lado a lado, mas não pode eliminar informação ou ação aprovada.
+
+## Tema claro, escuro e automático
+
+O Painel ADM oferece três preferências de aparência:
+
+- `Claro`;
+- `Escuro`;
+- `Automático do sistema`.
+
+O tema claro é a referência visual original. O tema escuro mantém **paridade total** de layout, funções, dados, permissões e estados. Só muda a camada visual: fundos, superfícies, contraste, bordas, ícones e tons de status.
+
+Regras do tema escuro:
+
+- não usar preto puro como superfície predominante; preferir grafite/azul-marinho escuro;
+- cards ficam em superfícies escuras levemente diferenciadas;
+- verde continua sendo a cor principal de ação/sucesso;
+- azul continua informativo;
+- amarelo/laranja continua atenção;
+- vermelho continua urgência/erro;
+- texto primário usa branco suave e texto secundário usa cinza claro;
+- chat mantém contraste entre mensagens recebidas e enviadas;
+- métricas mantêm exatamente os mesmos cards e gráficos do tema claro.
+
+A preferência pode ser alterada em `Configurações > Geral` e pode ser exposta também no menu de perfil.
+
 ## Fora desta decisão
 
-Esta decisão fecha o desktop visual e funcional do painel mínimo. Não define uma experiência mobile própria. Caso o painel precise de layout móvel dedicado, isso será tratado separadamente sem alterar a composição desktop aprovada.
+Não está aprovada uma direção visual alternativa. Mobile, desktop, tema claro e tema escuro são variações responsivas/visuais do **mesmo Painel ADM**, não produtos diferentes.
 
 ## Critério de aceite visual
 
