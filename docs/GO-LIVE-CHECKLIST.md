@@ -102,7 +102,7 @@ Seams de teste acordados
 
 ## 4. Client Evals da Robinson & Robinson — DEFINIÇÃO CRIADA
 
-Os cenários canônicos estão em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`, com casos críticos e critérios positivos/negativos. O arquivo é machine-readable.
+Os cenários canônicos estão em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`, com casos críticos e critérios positivos/negativos. O conjunto inclui preço, orçamento, desconto, pagamento, handoff, catálogo, multimodalidade incompleta, knowledge gap/conflito, autorização, privacidade e isolamento entre tenants. O arquivo é machine-readable.
 
 O **runner de ponta a ponta** continua pendente porque o runtime do agente ainda não existe nesta branch; ele deve consumir esses casos quando o Sales Dojo for implementado, sem criar um framework paralelo agora.
 

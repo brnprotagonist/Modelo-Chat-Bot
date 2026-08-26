@@ -445,9 +445,12 @@ Em 26/08/2026 foram confirmados o proprietário **Daniel Prado** e o WhatsApp co
 
 Em 26/08/2026 foi decidido que o CNPJ será cadastrado posteriormente. Nenhum CNPJ encontrado em pesquisa pública deve ser associado à operação sem confirmação direta. Até o cadastro, a IA não informa CNPJ ao cliente.
 
+## Decisão posterior aos áudios — identidade pública do assistente
+
+Em 26/08/2026 foi aprovada a identidade **Assistente virtual da Robinson & Robinson**. O bot não usa nome humano, não finge ser Daniel Prado ou outro integrante e, depois da apresentação inicial, conversa naturalmente sem repetir sua identidade a cada mensagem.
+
 ## Pendências que os áudios não fecharam
 
-- nome e identidade pública do assistente virtual;
 - endereço textual exato correspondente ao link oficial;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
 - métricas atuais de volume, orçamento, venda e ticket médio.
