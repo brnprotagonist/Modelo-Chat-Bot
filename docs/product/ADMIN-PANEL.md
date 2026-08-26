@@ -290,9 +290,28 @@ Roteamento por capacidade:
 
 Usuários sem permissão para resolver uma pendência não devem receber dados sensíveis daquela ação apenas para aumentar o número de notificações.
 
-A notificação permanece pendente até alguém assumir/resolver a ação. Marcar como lida não significa resolver. O sistema deve evitar duplicatas do mesmo evento, mas pode escalar lembretes enquanto a pendência continuar aberta. A cadência exata de lembretes será fechada antes da spec.
+A notificação permanece pendente até alguém assumir/resolver a ação. Marcar como lida não significa resolver. O sistema deve evitar duplicatas do mesmo evento. A cadência aprovada é: alerta imediato, novo alerta após 3 minutos, novo alerta após 10 minutos e, depois disso, um novo alerta a cada 30 minutos enquanto a pendência continuar aberta. A repetição para assim que alguém assumir ou resolver a ação.
 
 Não gerar push urgente para toda mensagem nova, mudança de temperatura ou evento informativo.
+
+## Regra de `LOST`
+
+A IA não encerra oportunidade como `LOST` sozinha. Ela pode sugerir o encerramento e um motivo, mas a decisão final é humana.
+
+A ação `Marcar como perdida` aparece na oportunidade e no contexto lateral da conversa. O usuário escolhe um motivo obrigatório:
+
+- `Preço`;
+- `Timing / adiou`;
+- `Escolheu concorrente`;
+- `Confiança`;
+- `Sem orçamento / condição financeira`;
+- `Sem fit`;
+- `Sem resposta`;
+- `Outro`, com nota curta obrigatória.
+
+Usar `LOST` quando houver evidência real de encerramento daquela oportunidade. Não usar apenas porque o cliente disse `vou pensar`, ficou alguns dias sem responder, pediu desconto, teve pagamento não localizado ou deixou um orçamento vencer.
+
+Se o cliente voltar depois, o histórico permanece. O sistema pode reabrir a oportunidade ou criar outra conforme o contexto, sem restaurar preço ou condições antigas automaticamente.
 
 ## Tela `Configurações`
 

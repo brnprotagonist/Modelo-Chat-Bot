@@ -10,7 +10,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 ## 0. Gate antes do código
 
 - [ ] receber validação formal de Daniel Prado sobre o Playbook v0.4;
-- [ ] fechar a decisão `LOST`, a publicação do Playbook e a cadência exata de lembretes/escalonamento;
+- [ ] fechar somente a regra de publicação do Playbook; `LOST` e a cadência de notificações já estão decididos;
 - [ ] concluir o Product Definition Gate de `docs/WORKFLOW.md`;
 - [ ] gerar a spec oficial usando a arquitetura Railway + Neon + Cloudflare;
 - [ ] gerar tickets verticais/tracer bullets a partir da spec;
@@ -356,9 +356,9 @@ Estes pontos precisam ser aprovados antes de virar comportamento de produção. 
 - [x] se o cliente voltar por conta própria, o bot usa a memória permitida;
 - [x] módulo de reativação fica para uma fase futura, depois da estrutura principal.
 
-### 10.2 Marcar oportunidade como `LOST` — PROPOSTA AGUARDANDO APROVAÇÃO
+### 10.2 Marcar oportunidade como `LOST` — DECIDIDO
 
-Recomendação: **a IA nunca marca `LOST` sozinha**. Ela pode sugerir a perda e o motivo, mas a decisão final fica com o proprietário ou usuário autorizado para a decisão comercial.
+**A IA nunca marca `LOST` sozinha.** Ela pode sugerir a perda e o motivo, mas a decisão final fica com o proprietário ou usuário autorizado para a decisão comercial.
 
 Ação no painel: `Marcar como perdida` dentro da oportunidade e também no contexto lateral da conversa. Ao tocar, abrir modal curto com um motivo obrigatório.
 
@@ -390,7 +390,9 @@ Se o cliente voltar depois, o histórico permanece. O sistema pode criar uma nov
 - [x] notificação continua pendente até a ação ser resolvida;
 - [x] leitura do alerta não encerra a pendência;
 - [x] deduplicar o mesmo evento para não gerar spam falso;
-- [ ] fechar cadência exata de lembretes/escalonamento antes da spec.
+- [x] cadência aprovada: alerta imediato, novo alerta em 3 minutos, novo alerta em 10 minutos e, enquanto a pendência continuar aberta, novo alerta a cada 30 minutos;
+- [x] a repetição para quando alguém assumir ou resolver a pendência;
+- [x] o mesmo evento não cria várias pendências duplicadas.
 
 A regra é ser agressivo com **bloqueio acionável**, não com toda mensagem recebida.
 
@@ -531,7 +533,7 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 - [ ] board de oportunidades;
 - [ ] cliente após WON;
 - [ ] histórico comercial;
-- [ ] ação LOST somente depois da aprovação da proposta 10.2;
+- [x] ação `LOST` segue a decisão 10.2;
 - [x] reativação não entra nesta fase.
 
 ### Fase 6 — Métricas

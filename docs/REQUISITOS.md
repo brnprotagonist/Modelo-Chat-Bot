@@ -360,3 +360,13 @@ Isso inclui, no mínimo:
 Não notificar todos por qualquer mensagem recebida. O alerta forte existe para **pendência acionável**. O backend direciona a notificação somente a usuários autorizados para a ação, além do proprietário quando aplicável.
 
 A pendência continua visível até ser assumida/resolvida. Apenas abrir ou marcar a notificação como lida não encerra a necessidade de ação.
+
+Cadência de lembretes aprovada: imediato, 3 minutos, 10 minutos e depois a cada 30 minutos enquanto a pendência continuar aberta. O sistema interrompe os lembretes assim que alguém assumir ou resolver a pendência e deduplica o mesmo evento para não criar múltiplas pendências idênticas.
+
+## 22. Encerramento `LOST`
+
+A IA pode sugerir `LOST`, mas não pode confirmar o encerramento sozinha. A decisão final pertence ao proprietário ou usuário autorizado para a decisão comercial.
+
+O painel exige motivo obrigatório entre: preço, timing/adiou, concorrente, confiança, sem orçamento/condição financeira, sem fit, sem resposta ou outro. `Outro` exige nota curta.
+
+`LOST` exige evidência real de que a oportunidade não avançará. `Vou pensar`, silêncio curto, pedido de desconto, pagamento não localizado ou orçamento vencido não são suficientes por si só. O histórico permanece disponível caso o contato retorne.

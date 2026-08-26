@@ -214,9 +214,15 @@ Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSAT
 
 ### Notificações operacionais críticas — DECIDIDAS
 
-Toda ação que depende de humano para o cliente continuar, e toda verificação/decisão de pagamento, gera notificação imediata. O sistema direciona a pendência ao proprietário e aos integrantes com permissão compatível com a ação. A notificação permanece acionável até resolução e não é encerrada só porque foi lida.
+Toda ação que depende de humano para o cliente continuar, e toda verificação/decisão de pagamento, gera notificação imediata. O sistema direciona a pendência ao proprietário e aos integrantes com permissão compatível com a ação. A notificação permanece acionável até resolução e não é encerrada só porque foi lida. A cadência aprovada é: imediato, 3 minutos, 10 minutos e depois a cada 30 minutos enquanto a pendência continuar aberta. A repetição para quando alguém assumir ou resolver.
 
 Não transformar cada mensagem recebida em alerta. A regra de urgência vale para bloqueios reais do fluxo: orçamento/condição comercial, pagamento, pedido de humano, garantia/reclamação/conflito, knowledge gap técnico bloqueante e falha crítica de envio/IA.
+
+### Regra de `LOST` — DECIDIDA
+
+A IA nunca marca uma oportunidade como `LOST` sozinha. Ela pode sugerir encerramento e motivo, mas a decisão final é humana. O painel exige motivo entre preço, timing/adiou, concorrente, confiança, sem orçamento/condição financeira, sem fit, sem resposta ou outro com nota curta.
+
+Não marcar `LOST` apenas por `vou pensar`, silêncio curto, pedido de desconto, pagamento não localizado ou orçamento vencido. Se o cliente retornar, o histórico continua disponível e o sistema decide pelo contexto se reabre ou cria nova oportunidade, sem reaproveitar automaticamente preço antigo.
 
 ### Baseline do piloto da Robinson & Robinson — DECIDIDO
 
@@ -230,7 +236,7 @@ Antes de liberar a integração funcional com o código, ainda precisamos fechar
 
 1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. A mensagem curta de validação está pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 2. ~~**Painel mínimo**~~ — **FECHADO**. A composição visual e funcional segue `docs/product/ADMIN-PANEL.md`, com fidelidade máxima à imagem aprovada. As permissões continuam sob `docs/product/ACCESS-CONTROL.md`.
-   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. A reativação foi retirada do MVP e a política de notificações críticas foi definida. Permanecem duas decisões menores de painel antes da spec: ação `LOST` e regra de publicação do Playbook.
+   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. A reativação foi retirada do MVP, a política de notificações críticas foi definida e a regra de `LOST` foi aprovada. Resta somente a regra de publicação do Playbook como decisão menor do painel antes da spec.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e do Product Definition Gate, revisar a spec oficial e gerar tickets verticais antes de retomar código.
 
