@@ -119,22 +119,13 @@ Requisitos:
 - isolar memória por empresa/tenant;
 - aplicar minimização de dados e regras de retenção ainda a serem fechadas.
 
-## 8. Reativação manual de leads
+## 8. Reativação de leads — FORA DO MVP
 
-No MVP, **não haverá follow-up comercial automático por padrão**.
+O primeiro MVP **não inicia contato comercial com leads antigos**. Não haverá follow-up automático, campanha manual, seleção de audiência, prévia de disparo nem módulo de reativação dentro do Painel ADM.
 
-Um proprietário/ADM autorizado pode solicitar manualmente uma campanha para um conjunto de oportunidades, por exemplo leads com orçamento enviado que não fecharam.
+Se o responsável pelo Modelo Chat Bot quiser recontatar leads durante esta fase, isso acontece fora do produto. O sistema continua preservando a memória comercial permitida e consegue retomar o contexto quando o próprio cliente voltar a conversar.
 
-Antes do envio, o sistema deve:
-
-1. montar a audiência elegível;
-2. excluir contatos bloqueados ou que não devam receber a mensagem;
-3. mostrar a quantidade de destinatários;
-4. mostrar a mensagem/template proposto;
-5. alertar que pode haver cobrança conforme política vigente da Meta;
-6. exigir confirmação explícita do ADM.
-
-A campanha deve respeitar as regras vigentes da WhatsApp Business Platform e nunca transformar um pedido manual em autorização para disparos automáticos futuros.
+Um módulo de reativação poderá ser projetado depois que o bot principal estiver funcionando e houver evidência de que o benefício justifica custo de mensagens, regras da Meta e complexidade operacional.
 
 
 ## 9. Orçamento com aprovação humana
@@ -351,3 +342,21 @@ A implementação nova deve usar a arquitetura escolhida da PR #40:
 - Cloudflare R2 somente quando mídia/backups justificarem ativação.
 
 Não iniciar novos componentes baseados em Supabase/VPS. Documentos antigos que citam essa arquitetura são históricos quando conflitarem com `docs/SAAS-BOOTSTRAP.md`.
+
+## 21. Notificações operacionais críticas
+
+Toda pendência que **bloqueia o avanço do cliente por exigir ação humana** deve gerar notificação imediata para o proprietário e/ou integrantes que possuam a permissão necessária para resolver aquela ação.
+
+Isso inclui, no mínimo:
+
+- orçamento aguardando valor/decisão humana;
+- desconto, parcelamento, juros ou condição especial aguardando aprovação;
+- pagamento/comprovante aguardando verificação;
+- cliente pedindo atendimento humano;
+- garantia, reclamação ou conflito que exija humano;
+- dúvida técnica/knowledge gap que impeça a IA de avançar com segurança;
+- falha crítica de envio/IA que deixe o cliente sem continuidade.
+
+Não notificar todos por qualquer mensagem recebida. O alerta forte existe para **pendência acionável**. O backend direciona a notificação somente a usuários autorizados para a ação, além do proprietário quando aplicável.
+
+A pendência continua visível até ser assumida/resolvida. Apenas abrir ou marcar a notificação como lida não encerra a necessidade de ação.

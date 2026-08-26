@@ -125,11 +125,9 @@ O motor já usa frio/morno/quente. Registrar somente sinais adicionais próprios
 - O que não deve ser armazenado:
 - Retenção/exclusão:
 
-## 15. Reativação manual
+## 15. Reativação futura — fora do MVP
 
-- Quais oportunidades podem entrar em campanha manual:
-- Quais devem ser excluídas:
-- Templates/mensagens autorizados:
+Não coletar regras de campanha/reativação no onboarding inicial. Preencher esta seção somente quando o módulo futuro de reativação entrar no escopo do produto.
 
 ## 16. FAQ e conhecimento
 

@@ -10,7 +10,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 ## 0. Gate antes do código
 
 - [ ] receber validação formal de Daniel Prado sobre o Playbook v0.4;
-- [ ] fechar as quatro decisões menores listadas em `Decisões pendentes do painel`;
+- [ ] fechar a decisão `LOST`, a publicação do Playbook e a cadência exata de lembretes/escalonamento;
 - [ ] concluir o Product Definition Gate de `docs/WORKFLOW.md`;
 - [ ] gerar a spec oficial usando a arquitetura Railway + Neon + Cloudflare;
 - [ ] gerar tickets verticais/tracer bullets a partir da spec;
@@ -78,7 +78,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [ ] cards mostram contato, interesse, temperatura, valor quando houver, última atividade e pendência;
 - [ ] abrir conversa/contato a partir do card;
 - [ ] suportar estados necessários ao domínio sem transformar a tela em CRM genérico;
-- [ ] incluir acesso à reativação manual apenas depois da decisão específica registrada no item 10.1;
+- [x] não incluir reativação/campanhas no MVP;
 - [ ] incluir ação `LOST` apenas depois da decisão específica registrada no item 10.2.
 
 ### 1.5 Tela `Clientes`
@@ -348,36 +348,51 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 Estes pontos precisam ser aprovados antes de virar comportamento de produção. Não inventar durante implementação.
 
-### 10.1 Reativação manual
+### 10.1 Reativação manual — FECHADA FORA DO MVP
 
-Já está decidido que não existe follow-up automático por cadência. Falta fechar:
+- [x] não existe follow-up automático;
+- [x] não existe campanha manual dentro do painel;
+- [x] não existe audiência, prévia ou disparo outbound no MVP;
+- [x] se o cliente voltar por conta própria, o bot usa a memória permitida;
+- [x] módulo de reativação fica para uma fase futura, depois da estrutura principal.
 
-- [ ] onde o ADM inicia a reativação no painel;
-- [ ] quais filtros/audiência mínima entram no MVP;
-- [ ] como a prévia e confirmação final aparecem.
+### 10.2 Marcar oportunidade como `LOST` — PROPOSTA AGUARDANDO APROVAÇÃO
 
-Recomendação atual, ainda não aprovada: ação dentro de `Oportunidades`, sem novo item na sidebar.
+Recomendação: **a IA nunca marca `LOST` sozinha**. Ela pode sugerir a perda e o motivo, mas a decisão final fica com o proprietário ou usuário autorizado para a decisão comercial.
 
-### 10.2 Marcar oportunidade como `LOST`
+Ação no painel: `Marcar como perdida` dentro da oportunidade e também no contexto lateral da conversa. Ao tocar, abrir modal curto com um motivo obrigatório.
 
-Os motivos de perda já existem no Sales Brain. Falta fechar:
+Motivos mínimos, alinhados às métricas já definidas:
 
-- [ ] onde fica a ação `Marcar como perdida`;
-- [ ] lista visual mínima de motivos;
-- [ ] se `Outro` exige texto curto;
-- [ ] regra para reabrir uma oportunidade marcada como perdida.
+- `Preço`;
+- `Timing / adiou`;
+- `Escolheu concorrente`;
+- `Confiança`;
+- `Sem orçamento / condição financeira`;
+- `Sem fit`;
+- `Sem resposta`;
+- `Outro`, exigindo uma nota curta.
 
-### 10.3 Sino de notificações
+Marcar `LOST` quando houver evidência real de que aquela oportunidade não vai avançar, por exemplo cliente recusa, escolhe concorrente, informa que não consegue seguir, serviço não tem fit, ou o responsável decide encerrar por ausência de resposta.
 
-O ícone existe no layout, mas falta aprovar quais eventos geram notificação. Candidatos recomendados:
+Não marcar `LOST` só porque o cliente disse `vou pensar`, ficou algumas horas/dias sem responder, pediu desconto, teve pagamento não localizado, ou porque um orçamento venceu. Esses casos podem continuar pendentes/históricos até decisão humana.
 
-- [ ] orçamento aguardando valor;
-- [ ] pagamento aguardando verificação;
-- [ ] cliente pedindo humano;
-- [ ] garantia/reclamação;
-- [ ] falha crítica de envio/IA.
+Se o cliente voltar depois, o histórico permanece. O sistema pode criar uma nova oportunidade ou reabrir a anterior conforme o contexto, sem restaurar automaticamente preço/orçamento antigo.
 
-Não criar centro de notificações complexo no MVP.
+### 10.3 Sino de notificações — DECIDIDO
+
+- [x] toda pendência que exige humano para o cliente avançar gera alerta imediato;
+- [x] toda verificação/decisão de pagamento gera alerta imediato;
+- [x] orçamento/condição comercial notifica proprietário + quem pode aprovar orçamento;
+- [x] pagamento notifica proprietário + quem tem `APROVAR_PAGAMENTOS`;
+- [x] pedido de humano, reclamação, garantia/conflito e bloqueio técnico notificam proprietário + equipe apta a assumir;
+- [x] falha crítica de envio/IA também gera alerta;
+- [x] notificação continua pendente até a ação ser resolvida;
+- [x] leitura do alerta não encerra a pendência;
+- [x] deduplicar o mesmo evento para não gerar spam falso;
+- [ ] fechar cadência exata de lembretes/escalonamento antes da spec.
+
+A regra é ser agressivo com **bloqueio acionável**, não com toda mensagem recebida.
 
 ### 10.4 Publicação do Playbook
 
@@ -516,7 +531,8 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 - [ ] board de oportunidades;
 - [ ] cliente após WON;
 - [ ] histórico comercial;
-- [ ] ações LOST/reativação somente depois das decisões 10.1 e 10.2.
+- [ ] ação LOST somente depois da aprovação da proposta 10.2;
+- [x] reativação não entra nesta fase.
 
 ### Fase 6 — Métricas
 

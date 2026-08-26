@@ -288,7 +288,7 @@ Quando o cliente disser que não possui dinheiro/condição naquele momento:
 1. verificar somente parcelamento ou condição já autorizada;
 2. apresentar se houver;
 3. se ainda não houver possibilidade real de avançar, parar de pressionar;
-4. classificar como **frio naquele momento**, preservando o interesse histórico para eventual reativação manual autorizada.
+4. classificar como **frio naquele momento**, preservando o interesse histórico para uso caso o próprio cliente retorne.
 
 ### 12.5 Objeção de confiança
 
@@ -383,14 +383,14 @@ Exemplos aprovados:
 
 O histórico de sinais permanece registrado mesmo quando a temperatura muda.
 
-### 12.12 Follow-up — refinado pela Rodada 4
+### 12.12 Follow-up — decisão atual
 
-A ideia de follow-up automático foi refinada posteriormente: no MVP, **reativação comercial só acontece mediante disparo manual de ADM autorizado**, com prévia e confirmação antes do envio.
+O primeiro MVP não inicia follow-up nem reativação outbound. O bot responde e vende quando o cliente entra em contato; se um cliente antigo voltar, usa a memória permitida para retomar o contexto.
 
-Ver seção 13.10 em diante.
+A funcionalidade de campanha/reativação foi adiada para depois da validação do bot principal.
 
 
-## 13. Rodada 4 — memória comercial e reativação manual — DECIDIDA
+## 13. Rodada 4 — memória comercial — DECIDIDA; reativação adiada
 
 ### 13.1 Memória entre conversas
 
@@ -499,87 +499,13 @@ Next Best Action: confirmar fechamento
 
 O resumo deve carregar informação suficiente para continuidade sem depender de reler toda a conversa a cada mensagem.
 
-### 13.10 Reativação de leads — SOMENTE POR DISPARO MANUAL
+### 13.10 Reativação de leads — ADIADA
 
-**Não haverá follow-up comercial automático por padrão no MVP.**
+A decisão atual substitui o desenho anterior de campanha manual no MVP. O produto inicial não oferece disparo para leads antigos, seleção de audiência, prévia de campanha ou envio outbound de reativação.
 
-A reativação ocorre somente quando um ADM autorizado pedir explicitamente, por exemplo:
+Isso reduz custo de mensagens e mantém o primeiro piloto focado no atendimento de quem entra em contato. A memória comercial continua existindo para que, quando o próprio cliente voltar, a IA consiga continuar do ponto certo.
 
-```text
-“mande mensagem para todos os leads que ficaram de fechar e não fecharam”
-```
-
-O motor interpreta isso como uma **Campanha de Reativação Manual**, nunca como permissão permanente para disparos futuros.
-
-A seleção deve considerar oportunidade e histórico, não apenas temperatura atual.
-
-Exemplos de filtros possíveis:
-
-- orçamento enviado e não fechado;
-- oportunidade aguardando decisão;
-- lead que demonstrou intenção e ficou sem próximo passo;
-- período específico.
-
-### 13.11 Prévia obrigatória antes do disparo
-
-Antes de enviar qualquer campanha manual, o sistema deve mostrar ao ADM pelo menos:
-
-- critério usado para selecionar os leads;
-- quantidade de destinatários elegíveis;
-- quantidade excluída por regras de bloqueio/opt-out/inadequação;
-- mensagem ou template que será utilizado;
-- categoria/regra de envio aplicável quando conhecida;
-- aviso de que o envio pode gerar cobrança da Meta conforme a política vigente.
-
-Depois disso, exige **confirmação explícita** do ADM para enviar.
-
-Exemplo conceitual:
-
-```text
-Encontrados: 18 leads elegíveis
-Excluídos: 3
-Mensagem: “Oi, João! ...”
-
-Confirmar envio para 18 contatos?
-```
-
-Sem confirmação, nenhuma mensagem é enviada.
-
-### 13.12 Mensagem de reativação deve usar contexto real
-
-Evitar mensagens genéricas como:
-
-```text
-“Olá, percebemos que você não respondeu.”
-```
-
-Preferir mensagem conectada à oportunidade real, por exemplo:
-
-```text
-“Oi, João! Queria saber se você conseguiu avaliar aquele orçamento da reforma do sofá. Se quiser, posso continuar de onde paramos.”
-```
-
-A personalização só usa fatos existentes na memória daquela empresa.
-
-### 13.13 Quem recusou claramente não entra automaticamente
-
-Leads com recusa comercial clara, pedido para não receber mensagens ou outro bloqueio aplicável não devem entrar numa reativação genérica só porque “não fecharam”.
-
-A campanha deve respeitar as regras vigentes da WhatsApp Business Platform, inclusive uso de templates quando exigido fora da janela aplicável.
-
-### 13.14 Sem cadência automática universal
-
-A aprovação desta rodada substitui a ideia anterior de follow-up por cadência automática configurável no Playbook para o MVP.
-
-No MVP:
-
-- o motor mantém memória e identifica oportunidades paradas;
-- o ADM pode pedir uma reativação manual;
-- o sistema prepara a audiência e a mensagem;
-- o ADM revisa e confirma;
-- somente então ocorre o envio.
-
-Automação recorrente de follow-up fica fora do MVP até existir necessidade real e decisão explícita sobre custo, política e frequência.
+Depois que a estrutura principal estiver validada, um módulo de reativação poderá ser desenhado como função separada do painel. Nessa fase futura, regras de consentimento, audiência, template, custo Meta e confirmação de envio precisarão ser decididas novamente com base na política vigente.
 
 ### 13.15 Encerramento de oportunidade
 

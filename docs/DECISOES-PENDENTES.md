@@ -75,7 +75,7 @@ Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Ta
 
 A Rodada 3 fechou os tratamentos para preço alto, concorrente mais barato, outro decisor, falta de condição financeira, confiança, desconto, urgência, pedido de preço imediato e saudação simples. A qualificação do MVP será **frio/morno/quente + sinais + motivo + Next Best Action**, sem score `0–100`. A temperatura é dinâmica.
 
-A Rodada 4 fechou a **memória comercial**: fatos separados de inferências, contato separado de oportunidade, resumo comercial vivo, histórico de orçamento sem reutilização automática de preço e isolamento absoluto por empresa. Também decidiu que o MVP **não terá follow-up comercial automático por cadência**. Reativações serão campanhas manuais disparadas por ADM, com audiência, prévia da mensagem/quantidade e confirmação explícita antes do envio para controlar custo e risco operacional.
+A Rodada 4 fechou a **memória comercial**: fatos separados de inferências, contato separado de oportunidade, resumo comercial vivo, histórico de orçamento sem reutilização automática de preço e isolamento absoluto por empresa. A decisão mais recente retirou também a reativação manual do MVP: o bot não inicia contato com leads antigos. Se o próprio cliente voltar, a memória permitida ajuda a retomar o contexto. Campanhas outbound ficam para uma fase futura.
 
 A Next Best Action não pode pular informações mínimas exigidas pelo Playbook para orçamento.
 
@@ -86,7 +86,7 @@ Ver `docs/product/SALES-ENGINE.md`.
 
 ## 10. Esqueleto padrão + especialização por Playbook — DECIDIDA
 
-Todo bot nasce a partir do mesmo **Esqueleto Padrão do Motor**, que concentra comportamento comercial reutilizável: Vendedor Consultivo Adaptativo, AICRA, Next Best Action, qualificação, memória, orçamento, fechamento, reativação manual e handoff.
+Todo bot nasce a partir do mesmo **Esqueleto Padrão do Motor**, que concentra comportamento comercial reutilizável: Vendedor Consultivo Adaptativo, AICRA, Next Best Action, qualificação, memória, orçamento, fechamento e handoff. Reativação outbound não faz parte do primeiro MVP.
 
 A empresa contratante não recebe um código/bot redesenhado do zero. Suas respostas, materiais e regras alimentam um **Playbook Comercial**, que especializa o esqueleto com conhecimento e operação reais daquela empresa.
 
@@ -212,6 +212,12 @@ O bot se identifica de forma transparente como **Assistente virtual da Robinson 
 
 Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSATION-EXAMPLES.md` e os cenários machine-readable em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`. O runner será conectado quando existir runtime do agente; não será criado framework prematuro apenas para executar casos sem produto funcional.
 
+### Notificações operacionais críticas — DECIDIDAS
+
+Toda ação que depende de humano para o cliente continuar, e toda verificação/decisão de pagamento, gera notificação imediata. O sistema direciona a pendência ao proprietário e aos integrantes com permissão compatível com a ação. A notificação permanece acionável até resolução e não é encerrada só porque foi lida.
+
+Não transformar cada mensagem recebida em alerta. A regra de urgência vale para bloqueios reais do fluxo: orçamento/condição comercial, pagamento, pedido de humano, garantia/reclamação/conflito, knowledge gap técnico bloqueante e falha crítica de envio/IA.
+
 ### Baseline do piloto da Robinson & Robinson — DECIDIDO
 
 As métricas históricas ficarão em branco. Não haverá backfill, estimativa ou tentativa de reconstruir conversão, volume ou ticket anteriores. A coleta começa na ativação do bot e o primeiro período observado cria o baseline real para as métricas oficiais do piloto.
@@ -224,11 +230,11 @@ Antes de liberar a integração funcional com o código, ainda precisamos fechar
 
 1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. A mensagem curta de validação está pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 2. ~~**Painel mínimo**~~ — **FECHADO**. A composição visual e funcional segue `docs/product/ADMIN-PANEL.md`, com fidelidade máxima à imagem aprovada. As permissões continuam sob `docs/product/ACCESS-CONTROL.md`.
-   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. Permanecem quatro decisões menores de painel antes da spec: localização/fluxo da reativação manual, ação `LOST`, gatilhos do sino de notificações e regra de publicação do Playbook.
+   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. A reativação foi retirada do MVP e a política de notificações críticas foi definida. Permanecem duas decisões menores de painel antes da spec: ação `LOST` e regra de publicação do Playbook.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
 4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e do Product Definition Gate, revisar a spec oficial e gerar tickets verticais antes de retomar código.
 
-Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
+Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, decisão de deixar reativação fora do MVP e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
 
 ## 18. Fluxo final pré-implementação — CONFIRMADO

@@ -267,6 +267,33 @@ No mobile:
 
 Evitar BI complexo e gráficos sem decisão associada.
 
+## Notificações operacionais críticas
+
+O sino e os cards de pendência representam trabalho que exige ação humana. A prioridade é reduzir o tempo em que o cliente fica parado esperando uma decisão.
+
+Gerar notificação imediata quando houver:
+
+- orçamento aguardando valor/decisão;
+- desconto, parcelamento, juros ou condição especial aguardando autorização;
+- comprovante/pagamento aguardando verificação;
+- pedido explícito de atendimento humano;
+- garantia, reclamação ou conflito que exija humano;
+- knowledge gap ou dúvida técnica que impeça a IA de responder com segurança;
+- falha crítica de envio/IA que interrompa a continuidade do cliente.
+
+Roteamento por capacidade:
+
+- orçamento/condição comercial → proprietário + usuários autorizados a aprovar/rejeitar orçamentos;
+- pagamento → proprietário + usuários com `APROVAR_PAGAMENTOS`;
+- takeover/reclamação/garantia → proprietário + usuários aptos a assumir a conversa;
+- problema administrativo de equipe → proprietário + usuários com `GERENCIAR_EQUIPE` quando aplicável.
+
+Usuários sem permissão para resolver uma pendência não devem receber dados sensíveis daquela ação apenas para aumentar o número de notificações.
+
+A notificação permanece pendente até alguém assumir/resolver a ação. Marcar como lida não significa resolver. O sistema deve evitar duplicatas do mesmo evento, mas pode escalar lembretes enquanto a pendência continuar aberta. A cadência exata de lembretes será fechada antes da spec.
+
+Não gerar push urgente para toda mensagem nova, mudança de temperatura ou evento informativo.
+
 ## Tela `Configurações`
 
 Concentra o que não aparece como item separado na sidebar:
