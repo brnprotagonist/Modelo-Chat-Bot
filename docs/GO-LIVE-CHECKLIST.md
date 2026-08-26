@@ -28,7 +28,7 @@ Ainda precisamos confirmar/preencher:
 - ~~política de cancelamento após sinal~~ — **FECHADA: decisão sempre humana; bot não promete devolução/retenção**;
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
 - ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento; IA não calcula juros**;
-- procedimento detalhado de garantia e retrabalho;
+- ~~procedimento detalhado de garantia e retrabalho~~ — **FECHADO: 90 dias + triagem pela IA + decisão humana de cobertura**;
 - endereço e CNPJ oficiais;
 - aprovação dos assets de catálogo;
 - dados/métricas operacionais atuais, quando disponíveis;
@@ -327,8 +327,8 @@ Fechar nesta ordem:
 2. ~~política de cancelamento após sinal~~ — **FECHADA: decisão humana**;
 3. ~~limite e autoridade para desconto~~ — **FECHADO: decisão humana, sem teto automático**;
 4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
-5. **procedimento de garantia e retrabalho — PRÓXIMA DECISÃO**;
-6. horário de atendimento humano;
+5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
+6. **horário de atendimento humano — PRÓXIMA DECISÃO**;
 7. identidade/número oficial do proprietário e dados oficiais da empresa.
 
 Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.

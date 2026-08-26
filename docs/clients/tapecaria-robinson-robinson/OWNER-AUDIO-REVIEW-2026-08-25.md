@@ -429,12 +429,15 @@ Em 26/08/2026 foi aprovado que o primeiro piloto não terá percentual, faixa ou
 
 Em 26/08/2026 foi aprovado que, no primeiro piloto, quantidade de parcelas e juros serão sempre definidos por humano para cada orçamento. A IA não calcula juros, não promete parcelamento sem juros e não reaproveita automaticamente condições de outro cliente ou orçamento. A condição padrão continua sendo 50% de sinal e 50% na entrega, salvo aprovação humana diferente para aquele caso.
 
+## Decisão posterior aos áudios — garantia e retrabalho
+
+Em 26/08/2026 foi aprovado o procedimento do piloto: a IA pode informar a garantia de serviço de 90 dias, coleta descrição e fotos/vídeo quando houver reclamação, mas não admite culpa nem promete cobertura ou retrabalho. O responsável humano analisa causa e cobertura; quando aprovado como garantia, define avaliação/retrabalho. Casos fora dos 90 dias e garantias de materiais também exigem análise humana, sem promessa automática.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
 - número e usuários ADM autorizados;
 - horário exato de atendimento humano;
-- procedimento detalhado de garantia e retrabalho;
 - endereço e CNPJ oficiais;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
 - métricas atuais de volume, orçamento, venda e ticket médio.

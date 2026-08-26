@@ -393,6 +393,24 @@ cliente pede cancelamento após sinal
 
 ---
 
+## Procedimento aprovado de garantia e retrabalho
+
+A garantia de serviço comunicável pela IA é de **90 dias** para defeito de fabricação ou falha da execução da empresa.
+
+```text
+cliente relata problema
+→ IA coleta identificação + descrição + fotos/vídeo quando útil
+→ IA não admite culpa nem promete cobertura/reparo
+→ encaminha para análise humana
+→ responsável classifica causa e cobertura
+→ se aprovado como garantia, humano define avaliação/retrabalho
+→ IA comunica somente a decisão autorizada, se ainda estiver conduzindo a conversa
+```
+
+Casos fora dos 90 dias também podem ser analisados, mas sem promessa automática. Garantias de materiais dependem das condições do fabricante e nunca são inventadas pela IA.
+
+---
+
 ## Pontos ainda a decidir com a Robinson & Robinson
 
 1. Qual número será o ADM autorizado?
@@ -400,8 +418,7 @@ cliente pede cancelamento após sinal
 3. Quais informações são obrigatórias antes de pedir preço para cada serviço?
 4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
 5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-6. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
-7. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+6. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

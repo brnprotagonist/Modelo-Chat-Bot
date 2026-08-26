@@ -393,6 +393,22 @@ Materiais podem ter garantia própria do fabricante.
 
 O bot pode informar os 90 dias. Para cobertura específica, material, mau uso, umidade, limpeza, desgaste ou prazo de fabricante, deve consultar humano.
 
+### Procedimento de garantia e retrabalho
+
+Quando o cliente relatar um problema, o bot deve coletar o mínimo necessário para análise:
+
+- identificação do cliente/serviço;
+- descrição objetiva do problema;
+- fotos e/ou vídeo quando ajudarem a demonstrar o caso.
+
+A IA **não admite culpa, não confirma cobertura e não promete reparo, troca, reembolso ou retrabalho automaticamente**.
+
+Depois da coleta, o caso deve ser encaminhado ao proprietário ou usuário autorizado para avaliar se existe falha da execução da empresa, problema de material, mau uso, umidade, limpeza, desgaste ou outra causa.
+
+Se a empresa aprovar o atendimento como garantia, o responsável define com o cliente a avaliação e o eventual retrabalho. Casos fora dos 90 dias também seguem para análise humana, sem promessa automática.
+
+Garantia própria de tecido ou outro material continua dependendo das regras do fabricante; o bot não inventa prazo ou cobertura do fornecedor/fabricante.
+
 ## 17. Diferenciais e argumentos de venda
 
 Argumentos aprovados:
@@ -608,7 +624,6 @@ O bot nunca pode:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
-- procedimento de garantia e retrabalho;
 - endereço e CNPJ oficiais;
 - aprovação dos assets de catálogo;
 - dados e métricas operacionais atuais;
