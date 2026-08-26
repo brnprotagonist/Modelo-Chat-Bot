@@ -1,0 +1,316 @@
+# Checklist para colocar o bot em funcionamento
+
+Data da fotografia: **26/08/2026**
+
+Status: **produto bem definido; implementação funcional ainda incompleta; piloto não autorizado para produção**.
+
+## Resumo executivo
+
+O maior trabalho conceitual já foi feito: canal, comportamento comercial, qualificação, memória, orçamento humano, cobrança Pix, handoff, privacidade, métricas e controle de acesso estão definidos.
+
+O que impede o bot de operar hoje é a combinação de quatro grupos de bloqueios:
+
+1. fechar as últimas regras específicas da Robinson & Robinson e o painel mínimo;
+2. concluir Product Definition Gate, Client Evals, spec e tickets;
+3. implementar o fluxo de ponta a ponta;
+4. configurar credenciais/infraestrutura reais e validar antes do piloto.
+
+---
+
+## 1. Fechar o Playbook da Robinson & Robinson — BLOQUEIO DE PRODUTO
+
+Ainda precisamos confirmar/preencher:
+
+- nome do assistente virtual;
+- identidade e número oficial do proprietário para o acesso inicial;
+- horário exato de atendimento humano;
+- validade do orçamento;
+- política de cancelamento;
+- limite de desconto;
+- regras de parcelas e juros;
+- procedimento detalhado de garantia e retrabalho;
+- endereço e CNPJ oficiais;
+- aprovação dos assets de catálogo;
+- dados/métricas operacionais atuais, quando disponíveis;
+- exemplos finais de conversa;
+- validação formal do proprietário sobre o Playbook.
+
+O modelo de equipe/permissões já está fechado em `docs/product/ACCESS-CONTROL.md`.
+
+## 2. Fechar o painel mínimo — ÚLTIMA GRANDE RODADA FUNCIONAL
+
+As permissões já estão decididas, mas ainda precisamos fechar exatamente quais telas e ações entram no primeiro MVP.
+
+Base mínima já pesquisada para decidir:
+
+### Action Center / Hoje
+
+- orçamentos aguardando decisão;
+- pagamentos aguardando verificação;
+- conversas aguardando humano;
+- leads quentes sem próximo passo;
+- falhas relevantes de envio/IA.
+
+### Conversas
+
+- inbox;
+- histórico;
+- resumo comercial;
+- temperatura + justificativa;
+- oportunidade atual;
+- Next Best Action;
+- estado `IA_ACTIVE` / `HUMAN_ACTIVE`;
+- assumir conversa;
+- devolver para IA quando permitido;
+- resposta humana.
+
+### Orçamentos e pagamentos
+
+- visualizar orçamento;
+- aprovar/rejeitar orçamento;
+- informar valor/condições;
+- confirmar/rejeitar pagamento;
+- assumir conversa.
+
+### Equipe
+
+- adicionar integrante;
+- remover/revogar acesso;
+- conceder/revogar permissões;
+- permitir `GERENCIAR_EQUIPE` sem transferir propriedade.
+
+Precisamos aplicar Ponytail e cortar tudo que não seja necessário para provar o piloto.
+
+## 3. Concluir o Product Definition Gate
+
+O gate já possui quase todas as respostas. O principal item ainda aberto é o painel mínimo, além da validação final do Playbook.
+
+Antes de codificar produção, o repositório exige:
+
+```text
+Wayfinder sem decisões críticas abertas
++
+Product Definition Gate completo
++
+Spec aprovada
++
+Tickets verticais aprovados
++
+Seams de teste acordados
+```
+
+## 4. Criar Client Evals da Robinson & Robinson
+
+Hoje existem regras e design de evals, mas não existe suíte executável de Client Evals no repositório.
+
+Precisamos transformar o Playbook em cenários testáveis, incluindo pelo menos:
+
+- saudação e descoberta;
+- pedido de preço cedo demais;
+- coleta correta dos dados mínimos;
+- orçamento humano;
+- objeção de preço;
+- desconto não autorizado;
+- material/serviço não oferecido;
+- foto/áudio com informação incompleta;
+- knowledge gap;
+- handoff;
+- Pix e comprovante;
+- pagamento não confirmado automaticamente;
+- pós-pagamento com `HUMAN_ACTIVE`;
+- tentativa de ação por usuário sem permissão;
+- isolamento entre tenants.
+
+Critério do piloto: nenhuma falha crítica conhecida antes de liberar clientes reais.
+
+## 5. Gerar spec oficial e tickets verticais
+
+Depois do gate:
+
+```text
+Product Definition Gate
+→ spec oficial do MVP
+→ tickets verticais / tracer bullets
+→ implementação ticket por ticket
+```
+
+A spec não deve reabrir decisões. Ela deve somente transformar as decisões aprovadas em comportamento implementável e testável.
+
+## 6. Implementar o produto funcional — MAIOR BLOQUEIO TÉCNICO ATUAL
+
+O PR de implementação `#5` está Draft e contém apenas a fundação inicial:
+
+- monorepo TypeScript;
+- Fastify;
+- endpoint de health;
+- validação inicial de ambiente;
+- contratos iniciais de empresa/role.
+
+Ainda não existe implementação funcional de ponta a ponta para o piloto.
+
+### Backend/banco
+
+Precisamos implementar:
+
+- tenants/empresas;
+- usuários, proprietário e permissões granulares;
+- contatos;
+- conversas e mensagens;
+- oportunidades;
+- memória comercial;
+- Playbook/fontes de conhecimento;
+- solicitações de orçamento;
+- verificação de pagamento;
+- estados `IA_ACTIVE` / `HUMAN_ACTIVE`;
+- auditoria;
+- retenção/exclusão;
+- eventos das métricas do piloto.
+
+### WhatsApp
+
+Precisamos implementar:
+
+- webhook da Meta Cloud API;
+- validação/autenticidade dos webhooks;
+- recebimento e deduplicação de mensagens;
+- envio de respostas;
+- texto, áudio, imagem e documentos previstos no MVP;
+- controle de janela/template quando aplicável;
+- fallbacks de falha.
+
+### IA / Sales Engine
+
+Precisamos implementar:
+
+- integração OpenAI;
+- Context Pack/Playbook;
+- decisão estruturada de cada turno;
+- classificação frio/morno/quente;
+- Next Best Action;
+- AICRA/objeções;
+- knowledge gaps e conflitos;
+- Conversation Lock;
+- orçamento/handoff;
+- Close Engine;
+- guardrails antes do envio.
+
+### Painel web
+
+Precisamos implementar as telas aprovadas no passo 2, autenticação e autorização por tenant/permissão.
+
+## 7. Resolver a arquitetura de infraestrutura oficial
+
+Existe uma inconsistência documental que deve ser fechada antes do deploy:
+
+- documentação oficial atual de `main`/fluxo do produto: **Supabase/PostgreSQL + VPS + Cloudflare**;
+- PR `#40`, ainda aberto e não integrado: **Railway + Neon + Cloudflare**, com contas-base já registradas como criadas e autenticação Neon aprovada naquela branch.
+
+Não devemos implementar metade em Supabase/VPS e metade em Neon/Railway. Antes do código de produção, precisamos escolher formalmente uma das duas arquiteturas e atualizar a documentação oficial.
+
+## 8. Configurar contas e segredos de produção
+
+Depois da arquitetura final:
+
+- Meta Business Portfolio / app do WhatsApp;
+- número oficial da Robinson & Robinson;
+- webhook e token da Meta;
+- chave da OpenAI;
+- banco PostgreSQL de produção;
+- hosting do backend;
+- Cloudflare/DNS/TLS;
+- armazenamento de mídia/backups, se necessário;
+- domínio/subdomínio do painel/API;
+- autenticação do proprietário;
+- MFA nos provedores quando suportado;
+- secrets apenas em variáveis de ambiente.
+
+Nenhuma chave/token deve ser versionada.
+
+## 9. Testar antes de clientes reais
+
+### Testes automatizados
+
+- unidade;
+- integração;
+- tenant isolation;
+- permissões;
+- webhook/idempotência;
+- orçamento;
+- pagamento;
+- handoff;
+- retenção/auditoria;
+- Core + Client Evals.
+
+### Teste controlado
+
+Executar conversas simuladas com casos fáceis e casos adversariais.
+
+### Smoke test com WhatsApp real
+
+Validar:
+
+```text
+cliente envia mensagem
+→ webhook recebe
+→ mensagem persiste
+→ IA responde corretamente
+→ resposta chega no WhatsApp
+→ orçamento chega ao proprietário
+→ proprietário aprova
+→ IA apresenta
+→ comprovante chega
+→ proprietário confirma
+→ WON
+→ HUMAN_ACTIVE
+→ IA fica silenciosa
+```
+
+## 10. Autorizar o piloto
+
+Somente depois dos passos anteriores:
+
+- proprietário valida formalmente o Playbook;
+- Product Definition Gate aprovado;
+- Client Evals sem falha crítica conhecida;
+- fluxo ponta a ponta aprovado;
+- backups/restore e observabilidade mínima validados;
+- aviso de privacidade definido;
+- proprietário treinado no painel;
+- piloto marcado como `AUTORIZADO`.
+
+## Ordem prática recomendada a partir de agora
+
+```text
+1. fechar as poucas regras restantes da tapeçaria
+2. fechar painel mínimo
+3. resolver Supabase/VPS vs Neon/Railway
+4. concluir Product Definition Gate
+5. criar Client Evals
+6. gerar spec
+7. gerar tickets verticais
+8. retomar PR de implementação / nova branch conforme workflow
+9. implementar WhatsApp + IA + banco + painel
+10. configurar Meta/OpenAI/infra reais
+11. rodar testes e smoke test
+12. liberar piloto controlado
+```
+
+## O que NÃO falta mais decidir
+
+Não reabrir sem nova evidência:
+
+- WhatsApp oficial da Meta como canal;
+- vendedor virtual especializado por Playbook;
+- atendimento humanizado e modo de fala base;
+- frio/morno/quente;
+- AICRA;
+- Next Best Action;
+- memória comercial;
+- orçamento humano para a Robinson & Robinson;
+- Pix com confirmação humana;
+- `WON` após pagamento confirmado;
+- pós-pagamento humano;
+- privacidade/retenção base;
+- métricas do piloto;
+- proprietário como acesso inicial;
+- equipe com permissões granulares e efeito imediato.

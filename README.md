@@ -31,6 +31,7 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — workflow oficial do projeto usando as skills do Matt Pocock + Ponytail.
 - [`docs/PILOT.md`](docs/PILOT.md) — fonte de verdade consolidada do primeiro piloto, status, governança de acesso e critérios de validação.
+- [`docs/GO-LIVE-CHECKLIST.md`](docs/GO-LIVE-CHECKLIST.md) — checklist ordenado do que falta para colocar o primeiro piloto em funcionamento.
 
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.

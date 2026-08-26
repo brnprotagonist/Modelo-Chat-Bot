@@ -119,3 +119,7 @@ consolidar e validar Playbook da Robinson & Robinson
 ```
 
 Este documento é o índice operacional do piloto. Regras detalhadas continuam nos documentos especializados referenciados acima.
+
+## 8. Checklist de entrada em funcionamento
+
+O estado detalhado dos bloqueios funcionais, técnicos e operacionais está em `docs/GO-LIVE-CHECKLIST.md`.
