@@ -114,14 +114,14 @@ Estado atual:
 ```text
 Pesquisa pública: concluída
 Questionário: respondido em áudios 1–7
-Consolidação operacional: concluída no Playbook v0.3
+Consolidação operacional: concluída no Playbook v0.4
 Política de preço: estimativa e valor final sempre aprovados por humano
 Materiais e catálogo: fornecedores, fabricantes e regra de prévia confirmados
 Perfil de voz: consolidado a partir dos áudios originais
 Especialização final: pendente de validação formal, lacunas finais e Client Evals
 ```
 
-O conteúdo operacional dos áudios já foi consolidado no Playbook v0.3. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, identidade dos ADMs e os Client Evals específicos.
+O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, endereço textual/CNPJ e os Client Evals específicos.
 
 Próximo fluxo acordado:
 

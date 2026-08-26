@@ -22,14 +22,14 @@ O que impede o bot de operar hoje é a combinação de quatro grupos de bloqueio
 Ainda precisamos confirmar/preencher:
 
 - nome do assistente virtual;
-- identidade e número oficial do proprietário para o acesso inicial;
+- ~~identidade e números oficiais do piloto~~ — **FECHADOS: proprietário e canais definidos**;
 - ~~horário exato de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade; bot 24/7**;
 - ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
 - ~~política de cancelamento após sinal~~ — **FECHADA: decisão sempre humana; bot não promete devolução/retenção**;
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
 - ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento; IA não calcula juros**;
 - ~~procedimento detalhado de garantia e retrabalho~~ — **FECHADO: 90 dias + triagem pela IA + decisão humana de cobertura**;
-- endereço e CNPJ oficiais;
+- endereço textual exato correspondente ao link oficial e CNPJ;
 - aprovação dos assets de catálogo;
 - dados/métricas operacionais atuais, quando disponíveis;
 - exemplos finais de conversa;
@@ -329,7 +329,7 @@ Fechar nesta ordem:
 4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
 5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
 6. ~~horário de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade**;
-7. **identidade/número oficial do proprietário e dados oficiais da empresa — PRÓXIMA DECISÃO**.
+7. ~~identidade/números do proprietário~~ — **FECHADOS**; endereço textual exato/CNPJ permanecem pendentes.
 
 Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
 

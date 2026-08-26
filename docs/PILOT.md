@@ -14,11 +14,15 @@ Fonte operacional da empresa: `docs/clients/tapecaria-robinson-robinson/PLAYBOOK
 
 ## 2. Estado atual
 
-O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.3. O piloto ainda não está autorizado para produção.
+O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.4. O piloto ainda não está autorizado para produção.
 
-Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, identidade/número oficial do proprietário no sistema, assets aprovados, dados oficiais da empresa e Client Evals finais.
+Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário, endereço textual exato/CNPJ, assets aprovados e Client Evals finais.
 
 ## 3. Governança de acesso do piloto
+
+### Identidade inicial
+
+O proprietário inicial do piloto é **Daniel Prado** e o WhatsApp comercial confirmado para clientes é **+55 13 99732-4724**. O contato pessoal usado para acesso/notificações internas fica isolado em `docs/clients/tapecaria-robinson-robinson/OWNER-ACCESS.md` e nunca deve ser exposto pela IA.
 
 ### Bootstrap
 

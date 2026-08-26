@@ -411,14 +411,21 @@ Casos fora dos 90 dias também podem ser analisados, mas sem promessa automátic
 
 ---
 
+## Identidade operacional aprovada para o piloto
+
+- proprietário inicial: **Daniel Prado**;
+- WhatsApp comercial: **+55 13 99732-4724**;
+- contato pessoal para acesso/notificações internas: registrado em `OWNER-ACCESS.md` e proibido para exposição ao cliente.
+
+---
+
 ## Pontos ainda a decidir com a Robinson & Robinson
 
-1. Qual número será o ADM autorizado?
-2. Qual o tempo esperado para responder um orçamento?
-3. Quais informações são obrigatórias antes de pedir preço para cada serviço?
-4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
-5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-6. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+1. Qual o tempo esperado para responder um orçamento?
+2. Quais informações são obrigatórias antes de pedir preço para cada serviço?
+3. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
+4. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
+5. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

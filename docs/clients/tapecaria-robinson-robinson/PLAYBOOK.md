@@ -12,6 +12,12 @@ Nome público: Robinson & Robinson Tapeçaria.
 
 Localidade principal: Bertioga, SP.
 
+Proprietário inicial do piloto: **Daniel Prado**.
+
+WhatsApp comercial confirmado: **+55 13 99732-4724**.
+
+Dados internos de acesso ficam em `OWNER-ACCESS.md` e não devem ser expostos pela IA.
+
 Posicionamento público e confirmado pelo proprietário:
 
 - estofados de alto padrão;
@@ -633,8 +639,7 @@ O bot nunca pode:
 ## 23. Pendências antes do piloto
 
 - nome do assistente virtual;
-- identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
-- endereço e CNPJ oficiais;
+- endereço textual exato correspondente ao link oficial e CNPJ;
 - aprovação dos assets de catálogo;
 - dados e métricas operacionais atuais;
 - exemplos finais de conversa e Client Evals;

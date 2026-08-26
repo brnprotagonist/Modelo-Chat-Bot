@@ -45,7 +45,7 @@ Isso deve ser explorado no Playbook, mas precisamos confirmar com o proprietári
 A listagem local estruturada consultada em 22/08/2026 informa:
 
 - categoria: Upholstery shop / tapeçaria;
-- endereço: **R. Ayrton Senna da Silva, 278 - Centro, Bertioga - SP, 11250-321**;
+- endereço pesquisado anteriormente: **R. Ayrton Senna da Silva, 278 - Centro, Bertioga - SP, 11250-321** — **NÃO USAR COMO FONTE OPERACIONAL** após 26/08/2026; um link de localização diferente foi confirmado diretamente;
 - telefone/WhatsApp: **+55 13 99732-4724**;
 - avaliação: **4,4/5**;
 - quantidade de avaliações: **18**;
@@ -71,8 +71,8 @@ Fontes de apoio:
 
 Apesar de esses dados aparecerem em listagens públicas, confirmar antes de colocar no bot:
 
-- se o endereço continua sendo o endereço comercial correto;
-- se o WhatsApp +55 13 99732-4724 será o número do chatbot;
+- confirmar o texto exato de rua/número correspondente ao link de localização oficial fornecido em 26/08/2026;
+- WhatsApp +55 13 99732-4724 confirmado em 26/08/2026 como número comercial para clientes;
 - se o horário segunda–sábado, 08h–18h, continua válido;
 - se “entrega no mesmo dia” é realmente uma promessa comercial permitida;
 - como funciona retirada e entrega;

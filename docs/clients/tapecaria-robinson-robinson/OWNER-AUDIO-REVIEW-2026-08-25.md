@@ -437,11 +437,14 @@ Em 26/08/2026 foi aprovado o procedimento do piloto: a IA pode informar a garant
 
 Em 26/08/2026 foi aprovado que a disponibilidade humana padrão do piloto será **segunda a sábado, das 08:00 às 18:00**, com **domingo sob disponibilidade e sem promessa de resposta imediata**. O bot continua atendendo 24/7; fora do horário humano ele coleta contexto e encaminha as pendências que exigem aprovação. Essa regra é diferente da agenda operacional flexível da empresa para visitas, retiradas e entregas.
 
+## Decisão posterior aos áudios — identidade e canais oficiais
+
+Em 26/08/2026 foram confirmados o proprietário **Daniel Prado** e o WhatsApp comercial **+55 13 99732-4724**. O WhatsApp pessoal do proprietário foi fornecido para acesso/notificações internas e está separado em `OWNER-ACCESS.md`, com proibição explícita de exposição ao cliente. Também foi fornecido um link oficial do Google Maps. Como ele diverge do endereço textual pesquisado anteriormente, o link passa a ser a referência operacional até confirmação do texto exato.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
-- número e usuários ADM autorizados;
-- endereço e CNPJ oficiais;
+- endereço textual exato correspondente ao link oficial e CNPJ;
 - dados pessoais que a empresa quer manter além do mínimo do produto;
 - métricas atuais de volume, orçamento, venda e ticket médio.
 
