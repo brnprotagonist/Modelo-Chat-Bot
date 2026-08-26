@@ -59,4 +59,17 @@ Visita = apresentação principal e escolha com mais contexto
 
 Esta pesquisa confirma que os fornecedores citados possuem material público que permite montar uma prévia. Ela não confirma autorização para copiar e redistribuir qualquer imagem externa de forma irrestrita. Para produção, o conjunto de imagens e links usado pelo bot deve ser aprovado pela empresa e, quando necessário, pelo titular do material.
 
-Também ficou registrado na conversa que um grupo citado no item 3 da validação é composto por fabricantes. Os nomes correspondentes a esse item não estão versionados atualmente no repositório, então esta pesquisa não associa fabricantes específicos por suposição.
+Os áudios originais permitiram versionar as empresas citadas pelo proprietário como fabricantes ou origens de catálogo:
+
+- Karsten, associada a Aquablock;
+- Cipatex, associada a corano e corino;
+- Nobeltex, associada a linhas de veludo.
+
+Fontes oficiais consultadas para existência e catálogo:
+
+- https://www.karstensa.com.br/
+- https://cipatex.com.br/
+- https://www.nobeltex.com.br/
+- https://www.nobeltex.com.br/produtos
+
+A Nobeltex se apresenta publicamente como importadora de tecidos para estofados, embora o proprietário a tenha agrupado como fabricante. Essa diferença não interfere na prévia comercial. Para evitar afirmação incorreta, o bot deve tratar essas empresas como marcas ou origens de catálogo e só usar uma classificação empresarial quando houver necessidade e fonte aprovada.

@@ -1,5 +1,7 @@
 # Questionário para fechar o Playbook — Robinson & Robinson Tapeçaria
 
+Status: respondido em grande parte pelos áudios 1–7 de 25/08/2026. Não reenviar o questionário completo. Consultar `PLAYBOOK.md`, `OWNER-AUDIO-REVIEW-2026-08-25.md` e as pendências finais do Playbook.
+
 Objetivo: transformar a pesquisa pública em regras comerciais que o vendedor virtual possa executar sem inventar informações.
 
 ## A. Serviços

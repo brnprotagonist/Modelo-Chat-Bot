@@ -113,14 +113,15 @@ Estado atual:
 
 ```text
 Pesquisa pública: concluída
-Questionário curto: enviado ao proprietário
-Respostas: recebidas em áudios 1–7; consolidação em andamento
-Política de preço: orçamento humano em todos os serviços
-Materiais: Antuarte e Wiler-K confirmados como fornecedores; prévia no WhatsApp com foco de apresentação na visita
-Especialização final: pendente da consolidação completa e validação do Playbook
+Questionário: respondido em áudios 1–7
+Consolidação operacional: concluída no Playbook v0.3
+Política de preço: estimativa e valor final sempre aprovados por humano
+Materiais e catálogo: fornecedores, fabricantes e regra de prévia confirmados
+Perfil de voz: consolidado a partir dos áudios originais
+Especialização final: pendente de validação formal, lacunas finais e Client Evals
 ```
 
-As respostas do proprietário já começaram a ser consolidadas. O esqueleto do motor pode continuar sendo definido, mas nenhuma hipótese específica da Robinson & Robinson deve virar regra de produção até o Playbook final fechar as informações confirmadas e os pontos ainda pendentes.
+O conteúdo operacional dos áudios já foi consolidado no Playbook v0.3. O documento ainda não está autorizado para produção porque faltam validação formal do proprietário, identidade dos ADMs, regras finais de cancelamento/parcelamento e os Client Evals específicos.
 
 Próximo fluxo acordado:
 
