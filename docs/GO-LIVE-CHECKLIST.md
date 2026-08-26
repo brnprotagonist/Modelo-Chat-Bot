@@ -38,53 +38,25 @@ Ainda precisamos confirmar/preencher:
 
 O modelo de equipe/permissões já está fechado em `docs/product/ACCESS-CONTROL.md`.
 
-## 2. Fechar o painel mínimo — ÚLTIMA GRANDE RODADA FUNCIONAL
+## 2. Painel mínimo — FECHADO
 
-As permissões já estão decididas, mas ainda precisamos fechar exatamente quais telas e ações entram no primeiro MVP.
+A direção visual e funcional do MVP foi aprovada em 26/08/2026. O contrato está em `docs/product/ADMIN-PANEL.md`.
 
-Base mínima já pesquisada para decidir:
+O painel reproduz a referência anexada com fidelidade máxima no desktop e mantém:
 
-### Action Center / Hoje
+- sidebar: Hoje, Conversas, Oportunidades, Clientes, Métricas e Configurações;
+- quatro cards de pendência;
+- números rápidos;
+- lista de conversas + chat + contexto comercial;
+- orçamento, confirmação de pagamento e funil no `Hoje`;
+- equipe/permissões dentro de `Configurações`;
+- autorização real sempre validada no backend.
 
-- orçamentos aguardando decisão;
-- pagamentos aguardando verificação;
-- conversas aguardando humano;
-- leads quentes sem próximo passo;
-- falhas relevantes de envio/IA.
-
-### Conversas
-
-- inbox;
-- histórico;
-- resumo comercial;
-- temperatura + justificativa;
-- oportunidade atual;
-- Next Best Action;
-- estado `IA_ACTIVE` / `HUMAN_ACTIVE`;
-- assumir conversa;
-- devolver para IA quando permitido;
-- resposta humana.
-
-### Orçamentos e pagamentos
-
-- visualizar orçamento;
-- aprovar/rejeitar orçamento;
-- informar valor/condições;
-- confirmar/rejeitar pagamento;
-- assumir conversa.
-
-### Equipe
-
-- adicionar integrante;
-- remover/revogar acesso;
-- conceder/revogar permissões;
-- permitir `GERENCIAR_EQUIPE` sem transferir propriedade.
-
-Precisamos aplicar Ponytail e cortar tudo que não seja necessário para provar o piloto.
+Não redesenhar essa composição durante a implementação sem nova aprovação.
 
 ## 3. Concluir o Product Definition Gate
 
-O gate já possui quase todas as respostas. O principal item ainda aberto é o painel mínimo, além da validação final do Playbook.
+O painel mínimo e a infraestrutura já estão fechados. O item funcional ainda aberto é a validação formal do Playbook por Daniel Prado. Assim que ela chegar, podemos concluir o Product Definition Gate sem reabrir decisões.
 
 Antes de codificar produção, o repositório exige:
 
@@ -201,14 +173,18 @@ Precisamos implementar:
 
 Precisamos implementar as telas aprovadas no passo 2, autenticação e autorização por tenant/permissão.
 
-## 7. Resolver a arquitetura de infraestrutura oficial
+## 7. Arquitetura de infraestrutura oficial — FECHADA
 
-Existe uma inconsistência documental que deve ser fechada antes do deploy:
+A arquitetura da **PR #40** foi escolhida em 26/08/2026:
 
-- documentação oficial atual de `main`/fluxo do produto: **Supabase/PostgreSQL + VPS + Cloudflare**;
-- PR `#40`, ainda aberto e não integrado: **Railway + Neon + Cloudflare**, com contas-base já registradas como criadas e autenticação Neon aprovada naquela branch.
+- Railway para backend/webhook;
+- Neon PostgreSQL multi-tenant;
+- Neon Managed Better Auth para login administrativo;
+- Cloudflare Pages para painel, DNS/TLS e R2 quando mídia/backups justificarem ativação.
 
-Não devemos implementar metade em Supabase/VPS e metade em Neon/Railway. Antes do código de produção, precisamos escolher formalmente uma das duas arquiteturas e atualizar a documentação oficial.
+`Supabase + VPS` deixa de ser a arquitetura oficial para novas implementações. Documentos antigos permanecem como histórico e devem ser tratados como superados quando conflitarem com `docs/SAAS-BOOTSTRAP.md`.
+
+A PR #40 continua aberta e não é mergeada por esta decisão documental.
 
 ## 8. Configurar contas e segredos de produção
 
@@ -286,7 +262,7 @@ Somente depois dos passos anteriores:
 ```text
 1. fechar as poucas regras restantes da tapeçaria
 2. fechar painel mínimo
-3. resolver Supabase/VPS vs Neon/Railway
+3. ~~resolver Supabase/VPS vs Neon/Railway~~ — FECHADO: PR #40 / Railway + Neon + Cloudflare
 4. concluir Product Definition Gate
 5. criar Client Evals
 6. gerar spec
@@ -342,6 +318,6 @@ Depois das regras acima, fechar somente as telas/ações indispensáveis para o 
 
 ### Rodada C — infraestrutura oficial
 
-Antes de retomar código de produção, resolver formalmente a divergência `Supabase + VPS` versus `Neon + Railway` e atualizar a fonte oficial do projeto.
+A divergência de infraestrutura foi resolvida: novas implementações seguem PR #40 / Railway + Neon + Cloudflare. A fonte operacional é `docs/SAAS-BOOTSTRAP.md`.
 
 Somente depois dessas três rodadas concluir o Product Definition Gate, Client Evals, spec e tickets.

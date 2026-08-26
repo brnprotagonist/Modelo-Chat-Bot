@@ -4,7 +4,7 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend próprio em VPS + OpenAI GPT-5.6 Luna como modelo inicial + Supabase/PostgreSQL + Cloudflare na borda + painel próprio.
+Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
 
 ## Objetivo principal
 
@@ -30,6 +30,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 ## Documentação
 
 - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — workflow oficial do projeto usando as skills do Matt Pocock + Ponytail.
+- [`docs/SAAS-BOOTSTRAP.md`](docs/SAAS-BOOTSTRAP.md) — infraestrutura oficial do piloto baseada na PR #40.
+- [`docs/product/ADMIN-PANEL.md`](docs/product/ADMIN-PANEL.md) — contrato visual e funcional aprovado do Painel ADM.
 - [`docs/PILOT.md`](docs/PILOT.md) — fonte de verdade consolidada do primeiro piloto, status, governança de acesso e critérios de validação.
 - [`docs/GO-LIVE-CHECKLIST.md`](docs/GO-LIVE-CHECKLIST.md) — checklist ordenado do que falta para colocar o primeiro piloto em funcionamento.
 

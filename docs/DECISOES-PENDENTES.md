@@ -23,26 +23,32 @@ A decisão pode mudar somente com benchmark próprio de conversas comerciais rea
 
 Ver `docs/research/2026-08-22-ai-provider-and-infrastructure.md`.
 
-## 4. Dados — DECIDIDA
+## 4. Dados e autenticação — DECIDIDOS VIA PR #40
 
-- PostgreSQL via Supabase.
-- Free pode ser usado em desenvolvimento.
-- Produção deve usar plano pago para evitar pausa automática e possuir características adequadas de operação.
+- PostgreSQL gerenciado pelo **Neon**.
+- Um projeto compartilhado do Modelo Chat Bot, com isolamento lógico por tenant.
+- Autenticação administrativa inicial por **Neon Managed Better Auth**, com e-mail, senha e recuperação.
+- O provedor de autenticação prova identidade; tenant e permissões continuam sendo autorizados pelo domínio do Modelo Chat Bot.
 - Dados e configurações permanecem isolados por empresa.
 
-## 5. Hospedagem — DECIDIDA
+## 5. Hospedagem — DECIDIDA VIA PR #40
 
-- Aplicação/backend em VPS.
-- Uma VPS multiempresa inicialmente; não uma VPS por cliente.
-- Alta disponibilidade fica fora do MVP enquanto não houver necessidade comprovada.
+- Backend e webhook no **Railway**.
+- Infraestrutura compartilhada entre tenants no piloto; não criar serviço Railway por cliente.
+- Projeto/serviço `Modelo-Chat-Bot` já foi registrado na preparação da PR #40 e permanece sem deploy real até o gate técnico.
+- Alta disponibilidade complexa fica fora do MVP enquanto não houver necessidade comprovada.
 
-## 6. Cloudflare — DECIDIDA
+## 6. Cloudflare — DECIDIDA VIA PR #40
 
-Cloudflare ficará na borda da VPS para DNS/TLS/proteção e publicação segura da aplicação. Cloudflare Tunnel é a estratégia inicial recomendada para evitar exposição direta de portas de entrada da VPS.
+Cloudflare será usado para **Pages** no frontend do painel, DNS/TLS e, quando necessário, **R2** para mídia/backups. R2 permanece sem ativação paga até existir necessidade real.
 
-## 7. Painel — DECIDIDA EM PRINCÍPIO
+Fonte operacional: `docs/SAAS-BOOTSTRAP.md`.
 
-O produto terá painel próprio para o proprietário/atendente visualizar conversas e leads e assumir atendimento. O escopo exato do painel ainda precisa ser fechado no Product Definition Gate.
+## 7. Painel — DECIDIDO
+
+O Painel ADM seguirá com fidelidade máxima a referência visual aprovada em 26/08/2026. Sidebar, tela `Hoje`, lista de conversas, chat, contexto comercial, orçamento, pagamento e funil seguem a composição da imagem. `Equipe` fica dentro de `Configurações` para preservar a navegação aprovada.
+
+Contrato visual/funcional: `docs/product/ADMIN-PANEL.md`.
 
 
 ## 8. Orçamento com aprovação humana — DECIDIDA
@@ -215,9 +221,9 @@ Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo c
 Antes de liberar a integração funcional com o código, ainda precisamos fechar:
 
 1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. A mensagem curta de validação está pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
-2. **Painel mínimo** — o modelo de autorização da equipe já está fechado (`ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS`, `GERENCIAR_EQUIPE`, com efeito imediato). Ainda falta fechar a composição visual e as demais ações/telas mínimas do painel; por decisão do projeto, esta será a última grande rodada funcional.
+2. ~~**Painel mínimo**~~ — **FECHADO**. A composição visual e funcional segue `docs/product/ADMIN-PANEL.md`, com fidelidade máxima à imagem aprovada. As permissões continuam sob `docs/product/ACCESS-CONTROL.md`.
 3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
-4. **Client Evals + revisão final de spec/tickets** — criar/ajustar os evals específicos da Tapeçaria e revisar a documentação de implementação antes de retomar código.
+4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e do Product Definition Gate, revisar a spec oficial e gerar tickets verticais antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, reativação manual e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 

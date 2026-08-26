@@ -1,5 +1,8 @@
 # Pesquisa — provedor de IA e infraestrutura
 
+> **Nota de atualização (26/08/2026):** esta pesquisa registra a decisão anterior de Supabase/VPS. A infraestrutura oficial foi substituída pela arquitetura da PR #40: Railway + Neon + Cloudflare. Consulte `docs/SAAS-BOOTSTRAP.md`.
+
+
 Data: 22/08/2026
 Status: decisão inicial para o MVP; deve ser reavaliada com benchmark próprio antes do piloto pago.
 

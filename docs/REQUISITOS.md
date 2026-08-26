@@ -317,3 +317,33 @@ O proprietário pode delegar `GERENCIAR_EQUIPE` a outro integrante para administ
 Concessões e revogações de permissão têm efeito imediato, e o backend deve verificar a permissão vigente no momento de cada ação sensível.
 
 Ver `docs/product/ACCESS-CONTROL.md`.
+
+## 19. Painel ADM do MVP
+
+O painel deve seguir `docs/product/ADMIN-PANEL.md` e reproduzir com fidelidade máxima a referência visual aprovada em 26/08/2026.
+
+A sidebar do desktop deve manter, nesta ordem:
+
+- `Hoje`;
+- `Conversas`;
+- `Oportunidades`;
+- `Clientes`;
+- `Métricas`;
+- `Configurações`.
+
+A tela `Hoje` deve concentrar as ações principais do piloto: pendências, números rápidos, lista de conversas, chat, contexto comercial, orçamento, verificação de pagamento e resumo do funil. A gestão de equipe fica em `Configurações`, preservando a composição da referência.
+
+A UI nunca substitui autorização do backend. Ações sensíveis continuam condicionadas às permissões definidas no item 18 e em `docs/product/ACCESS-CONTROL.md`.
+
+## 20. Infraestrutura oficial do MVP
+
+A implementação nova deve usar a arquitetura escolhida da PR #40:
+
+- Railway para backend/webhook;
+- Neon PostgreSQL multi-tenant;
+- Neon Managed Better Auth para e-mail, senha, recuperação e sessão administrativa;
+- Cloudflare Pages para frontend do painel;
+- Cloudflare DNS/TLS;
+- Cloudflare R2 somente quando mídia/backups justificarem ativação.
+
+Não iniciar novos componentes baseados em Supabase/VPS. Documentos antigos que citam essa arquitetura são históricos quando conflitarem com `docs/SAAS-BOOTSTRAP.md`.
