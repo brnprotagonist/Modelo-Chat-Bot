@@ -27,7 +27,7 @@ Ainda precisamos confirmar/preencher:
 - ~~validade do orçamento~~ — **FECHADA: 7 dias corridos, com revalidação humana após vencimento**;
 - ~~política de cancelamento após sinal~~ — **FECHADA: decisão sempre humana; bot não promete devolução/retenção**;
 - ~~limite/autoridade de desconto~~ — **FECHADO: sem desconto automático; decisão humana caso a caso**;
-- regras de parcelas e juros;
+- ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento; IA não calcula juros**;
 - procedimento detalhado de garantia e retrabalho;
 - endereço e CNPJ oficiais;
 - aprovação dos assets de catálogo;
@@ -326,8 +326,8 @@ Fechar nesta ordem:
 1. ~~validade do orçamento~~ — **FECHADA: 7 dias corridos**;
 2. ~~política de cancelamento após sinal~~ — **FECHADA: decisão humana**;
 3. ~~limite e autoridade para desconto~~ — **FECHADO: decisão humana, sem teto automático**;
-4. **regras de parcelas e juros — PRÓXIMA DECISÃO**;
-5. procedimento de garantia e retrabalho;
+4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
+5. **procedimento de garantia e retrabalho — PRÓXIMA DECISÃO**;
 6. horário de atendimento humano;
 7. identidade/número oficial do proprietário e dados oficiais da empresa.
 

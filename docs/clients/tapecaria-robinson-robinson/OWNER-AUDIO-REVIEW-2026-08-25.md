@@ -425,12 +425,15 @@ Em 26/08/2026 foi aprovado que qualquer cancelamento solicitado depois do pagame
 
 Em 26/08/2026 foi aprovado que o primeiro piloto não terá percentual, faixa ou teto de desconto automático. Todo desconto será decidido caso a caso pelo proprietário ou por integrante com `APROVAR_REJEITAR_ORCAMENTOS`. A IA pode trabalhar a objeção e o valor percebido, mas só comunica redução de preço depois de decisão humana explícita.
 
+## Decisão posterior aos áudios — parcelamento e juros
+
+Em 26/08/2026 foi aprovado que, no primeiro piloto, quantidade de parcelas e juros serão sempre definidos por humano para cada orçamento. A IA não calcula juros, não promete parcelamento sem juros e não reaproveita automaticamente condições de outro cliente ou orçamento. A condição padrão continua sendo 50% de sinal e 50% na entrega, salvo aprovação humana diferente para aquele caso.
+
 ## Pendências que os áudios não fecharam
 
 - nome e identidade pública do assistente virtual;
 - número e usuários ADM autorizados;
 - horário exato de atendimento humano;
-- número de parcelas e cálculo de juros;
 - procedimento detalhado de garantia e retrabalho;
 - endereço e CNPJ oficiais;
 - dados pessoais que a empresa quer manter além do mínimo do produto;

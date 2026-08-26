@@ -345,6 +345,22 @@ Mudança relevante de material, quantidade, medida, estrutura ou serviço exige 
 
 ---
 
+## Política aprovada de parcelamento e juros
+
+No primeiro piloto, quantidade de parcelas e juros são sempre definidos por decisão humana para o orçamento específico. A IA não calcula juros e não promete condição de parcelamento.
+
+```text
+cliente pergunta parcelamento/juros
+→ IA identifica a dúvida
+→ solicita decisão humana
+→ responsável informa condição exata aprovada
+→ IA repassa exatamente parcelas/valores/juros aprovados
+```
+
+Condições aprovadas anteriormente não podem ser reutilizadas automaticamente em outro orçamento. A condição padrão permanece 50% de sinal e 50% na entrega, salvo aprovação humana diferente para o caso.
+
+---
+
 ## Política aprovada de desconto
 
 O primeiro piloto não possui desconto automático nem limite percentual pré-autorizado para a IA. Todo desconto é decisão humana caso a caso.
@@ -384,9 +400,8 @@ cliente pede cancelamento após sinal
 3. Quais informações são obrigatórias antes de pedir preço para cada serviço?
 4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
 5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-6. Quantas parcelas podem ser oferecidas e como os juros serão calculados?
-7. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
-8. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+6. Qual procedimento de garantia e retrabalho será comunicado ao cliente?
+7. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

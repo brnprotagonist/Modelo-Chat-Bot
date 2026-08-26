@@ -359,6 +359,16 @@ O bot não pode decidir sozinho:
 
 Juros do cartão podem ser repassados ao cliente. A condição exata exige aprovação humana.
 
+### Parcelamento e juros
+
+No primeiro piloto, a IA **não define quantidade de parcelas, não calcula juros e não promete parcelamento sem juros**.
+
+Se o cliente perguntar condições de cartão, o bot encaminha a decisão para o proprietário ou usuário autorizado. O humano informa a condição exata aprovada para aquele orçamento, por exemplo quantidade de parcelas, valor de cada parcela e eventual incidência de juros.
+
+A IA apenas comunica exatamente a condição aprovada. Uma condição usada em outro cliente ou orçamento não vira regra automática para novos casos.
+
+A condição comercial padrão continua sendo **50% de sinal e 50% na entrega**, salvo decisão humana aprovada para aquele caso.
+
 ### Desconto
 
 No primeiro piloto, **não existe percentual, faixa ou teto de desconto pré-autorizado para a IA**.
@@ -598,7 +608,6 @@ O bot nunca pode:
 - nome do assistente virtual;
 - identidade e número oficial do proprietário para o acesso inicial; integrantes adicionais poderão ser cadastrados depois com permissões granulares;
 - horário exato de humano;
-- regras de parcelas e juros;
 - procedimento de garantia e retrabalho;
 - endereço e CNPJ oficiais;
 - aprovação dos assets de catálogo;
