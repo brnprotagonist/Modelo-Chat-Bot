@@ -39,7 +39,6 @@ test('hero matches the approved uploaded reference', () => {
   const hero = html.slice(heroStart, productStart);
 
   for (const copy of [
-    'Em piloto na Tapeçaria Robinson &amp; Robinson',
     'Do primeiro oi ao PIX pago, sem você digitar.',
     'Um vendedor virtual no WhatsApp que responde na hora, entende o que o cliente quer, conduz até o orçamento e ainda separa quem é lead quente do resto.',
     'Falar com a gente',
@@ -58,6 +57,7 @@ test('hero matches the approved uploaded reference', () => {
 
   assert.match(hero, /class="reference-hero/);
   assert.match(hero, /class="reference-phone/);
+  assert.doesNotMatch(hero, /Em piloto na Tapeçaria Robinson|reference-pilot-pill/);
   assert.doesNotMatch(hero, /metric-grid|hero-stage-shell|data-notification-step/);
 });
 
@@ -71,6 +71,8 @@ test('hero WhatsApp example contains only the conversation shown in the uploaded
   assert.match(hero, /Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada\?/);
   assert.equal((hero.match(/class="reference-message/g) || []).length, 2);
   assert.match(hero, /class="reference-typing/);
+  assert.match(hero, /data-chat-sequence/);
+  assert.ok((hero.match(/data-chat-step/g) || []).length >= 3, 'expected original-style staged mockup animation');
 });
 
 test('owner panel showcase follows product and contains the main operational states', () => {

@@ -346,32 +346,9 @@ body.ready .theme-switcher { opacity: 1; transform: none; }
   flex-direction: column;
   align-items: flex-start;
 }
-.reference-pilot-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 4px 14px 4px 7px;
-  border: 1px solid rgba(255,255,255,.12);
-  border-radius: 999px;
-  background: rgba(255,255,255,.025);
-  color: #9c9c95;
-  font-size: 13px;
-}
-.reference-pilot-pill span {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #8cf2b4;
-  color: #0a0a0a;
-  font-size: 9px;
-  font-weight: 900;
-}
 .reference-hero h1 {
   max-width: 620px;
-  margin: 28px 0 18px;
+  margin: 0 0 18px;
   font-size: clamp(54px,5.55vw,78px);
   line-height: .98;
   letter-spacing: -.055em;
@@ -597,8 +574,7 @@ body.ready .theme-switcher { opacity: 1; transform: none; }
 @media (max-width: 560px) {
   .reference-hero { padding: 128px 0 68px; }
   .reference-hero-grid { width: min(100% - 28px, 1200px); gap: 44px; }
-  .reference-pilot-pill { font-size: 11px; }
-  .reference-hero h1 { margin-top: 22px; font-size: clamp(44px,13vw,58px); }
+  .reference-hero h1 { font-size: clamp(44px,13vw,58px); }
   .reference-hero-copy > p { font-size: 17px; }
   .reference-hero-actions { width: 100%; flex-direction: column; align-items: stretch; }
   .reference-hero .reference-primary,

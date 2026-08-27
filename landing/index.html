@@ -42,7 +42,6 @@
     <section class="hero reference-hero" aria-labelledby="hero-title">
       <div class="container-page reference-hero-grid">
         <div class="reference-hero-copy" data-reveal>
-          <div class="reference-pilot-pill"><span>TR</span> Em piloto na Tapeçaria Robinson &amp; Robinson</div>
           <h1 id="hero-title">Do primeiro oi ao PIX pago, sem você digitar.</h1>
           <p>Um vendedor virtual no WhatsApp que responde na hora, entende o que o cliente quer, conduz até o orçamento e ainda separa quem é lead quente do resto.</p>
           <div class="reference-hero-actions">
@@ -52,7 +51,7 @@
           <small>Resposta no mesmo dia. Sem compromisso.</small>
         </div>
 
-        <div class="reference-hero-visual" data-reveal aria-label="Exemplo visual do atendimento pelo WhatsApp">
+        <div class="reference-hero-visual" data-chat-sequence data-reveal aria-label="Exemplo visual do atendimento pelo WhatsApp">
           <div class="reference-hot-badge"><span></span> Lead quente detectado</div>
 
           <div class="reference-phone">
@@ -62,9 +61,9 @@
               <div><strong>Tapeçaria Robinson</strong><small>online agora</small></div>
             </div>
             <div class="reference-chat-area">
-              <div class="reference-message reference-message-customer">oi, vocês reformam sofá de canto?</div>
-              <div class="reference-message reference-message-bot">Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada?</div>
-              <div class="reference-typing" aria-label="digitando"><i></i><i></i><i></i></div>
+              <div class="reference-message reference-message-customer chat-step" data-chat-step style="--chat-delay:100ms">oi, vocês reformam sofá de canto?</div>
+              <div class="reference-typing chat-step" data-chat-step style="--chat-delay:520ms" aria-label="digitando"><i></i><i></i><i></i></div>
+              <div class="reference-message reference-message-bot chat-step" data-chat-step style="--chat-delay:900ms">Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada?</div>
             </div>
           </div>
 
