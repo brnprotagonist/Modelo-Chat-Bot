@@ -617,3 +617,50 @@ Criar a especificação visual da LP em cima desta estrutura, definindo:
 7. quais funções estarão publicamente marcadas como disponíveis no piloto;
 8. wireframe desktop e mobile;
 9. implementação fiel ao comportamento da página de referência.
+
+## Reauditoria 27/08/2026 — paridade direta aprovada
+
+A landing publicada da Mimu foi auditada novamente diretamente do HTML, CSS e JavaScript em `https://mimu.up.railway.app/`.
+
+O direcionamento anterior de usar a Mimu apenas como referência foi substituído por uma decisão mais rígida: a landing do Modelo Chat Bot deve reutilizar a mesma estrutura, sequência de seções, composição espacial e linguagem de animação da Mimu, trocando apenas o conteúdo do produto.
+
+### Ordem confirmada da Mimu atual
+
+1. loader + header flutuante em pill;
+2. hero centralizado com prova, headline por palavras, CTA e composição de telefone com parallax;
+3. quatro métricas;
+4. `Produto` com três cards grandes;
+5. cards escuros alternados de histórias/depoimentos;
+6. diagnóstico interativo em layout dividido;
+7. segurança em grid 2x2 + marquee;
+8. preços com seletor mensal/anual e três cards;
+9. FAQ em accordion;
+10. footer.
+
+A implementação do chatbot não deve adicionar sessões top-level entre esses blocos.
+
+### Tokens observados na versão atual
+
+- fundo: `#0a0a0a`;
+- superfície: `#111`;
+- borda: `#222`;
+- destaque: `#ccff00`;
+- texto principal: branco;
+- texto secundário: `#888`;
+- verde: `#2dbe8c`;
+- âmbar: `#f4a653`;
+- fonte principal: Geist;
+- fonte mono: Geist Mono.
+
+### Timings observados e preservados
+
+- loader com saída por `clip-path` em aproximadamente 640 ms;
+- palavra por palavra em aproximadamente 500 ms com stagger de 50 ms;
+- cards em 600–700 ms;
+- notificações com spring em 380–450 ms;
+- morph do header em aproximadamente 400 ms;
+- `hero-float` contínuo;
+- marquee contínuo;
+- accordion em aproximadamente 400 ms.
+
+Na landing do chatbot, os reveals têm uma diferença intencional aprovada: a classe visível é removida ao sair da viewport, permitindo que as animações sejam vistas novamente quando o visitante volta pelo scroll.

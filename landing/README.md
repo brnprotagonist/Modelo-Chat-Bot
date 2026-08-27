@@ -1,6 +1,6 @@
 # Landing page V1
 
-Primeira versão funcional da landing page comercial do Modelo Chat Bot, baseada na referência visual documentada em `docs/research/2026-08-27-landing-page-mimu-reference-chatbot.md`.
+Landing comercial do Modelo Chat Bot usando a landing atual da Mimu como template direto de estrutura, ritmo visual e animações, com conteúdo adaptado para o vendedor virtual no WhatsApp.
 
 A V1 é estática e não precisa instalar dependências.
 
@@ -21,16 +21,18 @@ node --check landing/app.js
 node --test landing/tests/site.test.js
 ```
 
-## Escopo desta versão
+## Estrutura desta versão
 
-- identidade visual Signal em marfim, preto e verde-limão;
-- seletor de tema claro/escuro com preferência persistida no navegador;
-- loader e header flutuante;
-- hero com mockup de WhatsApp e cards em parallax;
-- demonstração de atendimento, qualificação, orçamento, pagamento e handoff;
-- cenários de uso sem depoimentos inventados;
+- loader e header flutuante equivalentes à estrutura da Mimu;
+- hero centralizado com mockup de WhatsApp, avatares, cards e parallax;
+- quatro métricas factuais;
+- Produto com três cards grandes;
+- seção de exemplos usando o mesmo layout alternado das histórias da Mimu, sem depoimentos inventados;
 - diagnóstico interativo em quatro perguntas;
-- FAQ acessível;
+- Segurança em grid 2x2 e marquee;
+- seção de modalidades usando o layout de preços da Mimu, sem preço inventado;
+- FAQ acessível em accordion;
+- tema claro/escuro com preferência salva;
 - animações de entrada que reiniciam quando a seção sai e volta à viewport;
 - layout responsivo;
-- nenhuma precificação ou métrica comercial inventada.
+- nenhuma precificação, prova social ou métrica comercial inventada.

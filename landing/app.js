@@ -44,12 +44,10 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 if (typeof document !== 'undefined') {
-  document.documentElement.classList.add('js');
-
   const diagnosisSteps = [
     {
       question: 'O que mais pesa no seu WhatsApp hoje?',
-      help: 'Marque a opção que mais se aproxima da sua rotina.',
+      help: 'Marque só uma.',
       options: [
         ['demora', 'Demoro para responder'],
         ['perco-mensagens', 'Perco mensagens no meio do movimento'],
@@ -59,7 +57,7 @@ if (typeof document !== 'undefined') {
     },
     {
       question: 'Quem atende os clientes hoje?',
-      help: 'Isso ajuda a entender se o gargalo está no dono ou na operação da equipe.',
+      help: 'Isso mostra onde a fila realmente trava.',
       options: [
         ['solo', 'Eu mesmo faço praticamente tudo'],
         ['equipe', 'Tenho uma pequena equipe atendendo'],
@@ -68,7 +66,7 @@ if (typeof document !== 'undefined') {
     },
     {
       question: 'Como funciona o preço do que você vende?',
-      help: 'O bot precisa saber quando pode responder e quando deve pedir uma decisão humana.',
+      help: 'O bot precisa saber quando pode responder e quando deve pedir uma decisão.',
       options: [
         ['preco-fixo', 'Tenho preços fixos ou tabelados'],
         ['preco-variavel', 'O valor depende de cada caso'],
@@ -77,7 +75,7 @@ if (typeof document !== 'undefined') {
     },
     {
       question: 'O que você mais gostaria que o bot resolvesse primeiro?',
-      help: 'A primeira versão deve atacar um problema claro antes de tentar fazer tudo.',
+      help: 'Escolha o primeiro gargalo que vale tirar da sua rotina.',
       options: [
         ['responder', 'Responder clientes na hora'],
         ['qualificacao', 'Qualificar e priorizar leads'],
@@ -88,6 +86,28 @@ if (typeof document !== 'undefined') {
   ];
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function initLoader() {
+    const loader = document.getElementById('site-loader');
+    if (!loader) {
+      document.body.classList.add('ready');
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      loader.classList.add('is-drawing');
+      window.setTimeout(() => document.body.classList.add('ready'), reducedMotion ? 0 : 260);
+      window.setTimeout(() => loader.classList.add('is-done'), reducedMotion ? 0 : 820);
+    });
+  }
+
+  function initHeader() {
+    const header = document.getElementById('site-header');
+    if (!header) return;
+    const update = () => header.classList.toggle('is-scrolled', window.scrollY > 30);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+  }
 
   function initTheme() {
     const buttons = [...document.querySelectorAll('[data-theme-choice]')];
@@ -100,16 +120,16 @@ if (typeof document !== 'undefined') {
       storedTheme = null;
     }
 
+    const initial = resolveTheme(storedTheme || document.documentElement.dataset.theme, media.matches);
+
     const applyTheme = (theme) => {
       document.documentElement.dataset.theme = theme;
-      buttons.forEach((button) => {
-        button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme));
-      });
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.content = theme === 'dark' ? '#0f1110' : '#f5f3ec';
+      buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)));
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = theme === 'dark' ? '#0a0a0a' : '#f8f7f3';
     };
 
-    applyTheme(resolveTheme(storedTheme, media.matches));
+    applyTheme(initial);
 
     buttons.forEach((button) => {
       button.addEventListener('click', () => {
@@ -118,37 +138,42 @@ if (typeof document !== 'undefined') {
         try {
           window.localStorage.setItem('modelo-theme', theme);
         } catch (_) {
-          // The preference still applies for this visit when storage is blocked.
+          // Theme still applies for this visit when storage is blocked.
         }
       });
     });
   }
 
-  function initLoaderAndHero() {
-    const loader = document.getElementById('site-loader');
-    const words = document.querySelectorAll('.hero-title .word > span');
-    words.forEach((word, index) => word.style.setProperty('--i', index));
-
-    requestAnimationFrame(() => {
-      document.body.classList.add('hero-ready');
-      if (loader) window.setTimeout(() => loader.classList.add('is-done'), reducedMotion ? 0 : 650);
+  function prepareWordReveals() {
+    document.querySelectorAll('[data-word-reveal]').forEach((element) => {
+      const text = element.textContent.trim().replace(/\s+/g, ' ');
+      if (!text) return;
+      if (!element.hasAttribute('aria-label')) element.setAttribute('aria-label', text);
+      const fragment = document.createDocumentFragment();
+      text.split(' ').forEach((word, index, words) => {
+        const shell = document.createElement('span');
+        shell.className = 'word-shell';
+        shell.setAttribute('aria-hidden', 'true');
+        const inner = document.createElement('span');
+        inner.textContent = word;
+        inner.style.setProperty('--word-index', index);
+        shell.append(inner);
+        fragment.append(shell);
+        if (index < words.length - 1) fragment.append(document.createTextNode(' '));
+      });
+      element.replaceChildren(fragment);
     });
   }
 
-  function initHeader() {
-    const header = document.getElementById('site-header');
-    if (!header) return;
-    const update = () => header.classList.toggle('is-scrolled', window.scrollY > 28);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-  }
-
   function initReveal() {
-    const items = document.querySelectorAll('.metric-card, .product-card, .flow-track article, .scenario-card, .security-grid article, .pilot-card');
-    items.forEach((item) => item.classList.add('reveal'));
+    const targets = [...document.querySelectorAll('[data-reveal], [data-word-reveal]')];
+    targets.forEach((target) => {
+      const delay = Number(target.dataset.delay || 0);
+      target.style.setProperty('--delay', `${delay}ms`);
+    });
 
     if (reducedMotion || !('IntersectionObserver' in window)) {
-      items.forEach((item) => item.classList.add('is-visible'));
+      targets.forEach((target) => target.classList.add('is-visible'));
       return;
     }
 
@@ -156,12 +181,9 @@ if (typeof document !== 'undefined') {
       entries.forEach((entry) => {
         entry.target.classList.toggle('is-visible', entry.isIntersecting);
       });
-    }, { threshold: 0.12, rootMargin: '0px 0px -40px' });
+    }, { threshold: 0.12, rootMargin: '0px 0px -36px' });
 
-    items.forEach((item, index) => {
-      item.style.setProperty('--reveal-delay', `${Math.min(index % 4, 3) * 70}ms`);
-      observer.observe(item);
-    });
+    targets.forEach((target) => observer.observe(target));
   }
 
   function initParallax() {
@@ -177,10 +199,11 @@ if (typeof document !== 'undefined') {
       const rect = stage.getBoundingClientRect();
       const x = ((pointerX - rect.left) / rect.width - 0.5) * 2;
       const y = ((pointerY - rect.top) / rect.height - 0.5) * 2;
-      items.forEach((item) => {
-        const strength = Number(item.dataset.parallax || 10);
-        item.style.setProperty('--px', `${x * strength}px`);
-        item.style.setProperty('--py', `${y * strength * 0.55}px`);
+      items.forEach((item, index) => {
+        const strength = Number(item.dataset.parallax || 20);
+        const direction = index % 3 === 1 ? -1 : 1;
+        item.style.setProperty('--px', `${x * strength * direction * 0.45}px`);
+        item.style.setProperty('--py', `${y * strength * 0.24}px`);
       });
     };
 
@@ -200,19 +223,32 @@ if (typeof document !== 'undefined') {
     });
   }
 
+  function initBilling() {
+    const buttons = [...document.querySelectorAll('[data-billing]')];
+    const note = document.getElementById('billing-note');
+    if (!buttons.length || !note) return;
+
+    buttons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const annual = button.dataset.billing === 'annual';
+        buttons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+        note.textContent = annual
+          ? 'Valores anuais serão publicados quando a operação do piloto estiver medida. Nenhum desconto foi definido ainda.'
+          : 'Valores mensais serão publicados quando a operação do piloto estiver medida.';
+      });
+    });
+  }
+
   function initFaq() {
     document.querySelectorAll('.faq-question').forEach((button) => {
       button.addEventListener('click', () => {
-        const targetId = button.getAttribute('aria-controls');
-        const panel = document.getElementById(targetId);
         const willOpen = button.getAttribute('aria-expanded') !== 'true';
-
         document.querySelectorAll('.faq-question').forEach((other) => {
-          const otherPanel = document.getElementById(other.getAttribute('aria-controls'));
+          const panel = document.getElementById(other.getAttribute('aria-controls'));
           other.setAttribute('aria-expanded', 'false');
-          if (otherPanel) otherPanel.hidden = true;
+          if (panel) panel.hidden = true;
         });
-
+        const panel = document.getElementById(button.getAttribute('aria-controls'));
         button.setAttribute('aria-expanded', String(willOpen));
         if (panel) panel.hidden = !willOpen;
       });
@@ -223,95 +259,106 @@ if (typeof document !== 'undefined') {
     const app = document.getElementById('diagnosis-app');
     if (!app) return;
 
-    const count = document.getElementById('diagnosis-count');
-    const question = document.getElementById('diagnosis-question');
-    const help = document.getElementById('diagnosis-help');
-    const options = document.getElementById('diagnosis-options');
-    const back = document.getElementById('diagnosis-back');
-    const next = document.getElementById('diagnosis-next');
-    const content = document.getElementById('diagnosis-content');
     const answers = new Array(diagnosisSteps.length).fill(null);
     let stepIndex = 0;
 
-    function renderStep() {
+    const render = () => {
       const step = diagnosisSteps[stepIndex];
+      const count = app.querySelector('#diagnosis-count');
+      const label = app.querySelector('#diagnosis-label');
+      const question = app.querySelector('#diagnosis-question');
+      const help = app.querySelector('#diagnosis-help');
+      const options = app.querySelector('#diagnosis-options');
+      const back = app.querySelector('#diagnosis-back');
+      const next = app.querySelector('#diagnosis-next');
+      const bars = [...app.querySelectorAll('.diagnosis-progress-bars i')];
+
       count.textContent = `${String(stepIndex + 1).padStart(2, '0')} / ${String(diagnosisSteps.length).padStart(2, '0')}`;
+      label.textContent = `Pergunta ${String(stepIndex + 1).padStart(2, '0')}`;
       question.textContent = step.question;
       help.textContent = step.help;
+      options.setAttribute('aria-label', step.question);
       options.replaceChildren();
 
-      step.options.forEach(([value, label]) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.value = value;
-        button.textContent = label;
-        button.classList.toggle('is-selected', answers[stepIndex] === value);
-        button.addEventListener('click', () => {
+      bars.forEach((bar, index) => {
+        bar.classList.toggle('is-done', index < stepIndex);
+        bar.classList.toggle('is-current', index === stepIndex);
+      });
+
+      step.options.forEach(([value, text]) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.setAttribute('role', 'radio');
+        option.setAttribute('aria-checked', String(answers[stepIndex] === value));
+        option.dataset.value = value;
+        option.textContent = text;
+        option.addEventListener('click', () => {
           answers[stepIndex] = value;
-          options.querySelectorAll('button').forEach((item) => item.classList.toggle('is-selected', item === button));
+          options.querySelectorAll('button').forEach((item) => item.setAttribute('aria-checked', String(item === option)));
           next.disabled = false;
         });
-        options.append(button);
+        options.append(option);
       });
 
       back.disabled = stepIndex === 0;
       next.disabled = !answers[stepIndex];
-      next.innerHTML = stepIndex === diagnosisSteps.length - 1 ? 'Ver diagnóstico <span aria-hidden="true">→</span>' : 'Próximo <span aria-hidden="true">→</span>';
-    }
+      next.innerHTML = stepIndex === diagnosisSteps.length - 1
+        ? 'Ver diagnóstico <span aria-hidden="true">›</span>'
+        : 'Próximo <span aria-hidden="true">›</span>';
 
-    function renderResult() {
+      back.onclick = () => {
+        if (stepIndex > 0) {
+          stepIndex -= 1;
+          render();
+        }
+      };
+
+      next.onclick = () => {
+        if (!answers[stepIndex]) return;
+        if (stepIndex < diagnosisSteps.length - 1) {
+          stepIndex += 1;
+          render();
+          return;
+        }
+        renderResult();
+      };
+    };
+
+    const renderResult = () => {
       const result = buildDiagnosisResult(answers.filter(Boolean));
-      count.textContent = 'RESULTADO';
-      content.innerHTML = `
+      app.innerHTML = `
         <div class="diagnosis-result">
           <span class="result-focus">${result.focus}</span>
           <h3>${result.title}</h3>
           <p>${result.body}</p>
           <div class="result-actions">
-            <a class="button" href="#piloto">Quero um bot para minha empresa <span aria-hidden="true">→</span></a>
+            <a class="button" href="#precos">Ver como começar <span aria-hidden="true">›</span></a>
             <button class="text-button" id="diagnosis-restart" type="button">Refazer diagnóstico</button>
           </div>
         </div>`;
-      document.getElementById('diagnosis-restart').addEventListener('click', () => {
+      app.querySelector('#diagnosis-restart').addEventListener('click', () => {
+        app.innerHTML = `
+          <div class="diagnosis-progress-bars" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
+          <div class="diagnosis-meta"><div><span id="diagnosis-label"></span><h3 id="diagnosis-question"></h3></div><b id="diagnosis-count"></b></div>
+          <p id="diagnosis-help"></p>
+          <div class="diagnosis-options" id="diagnosis-options" role="radiogroup"></div>
+          <div class="diagnosis-actions"><button class="text-button" id="diagnosis-back" type="button">Voltar</button><button class="button" id="diagnosis-next" type="button">Próximo <span aria-hidden="true">›</span></button></div>`;
         answers.fill(null);
         stepIndex = 0;
-        content.innerHTML = `
-          <h3 id="diagnosis-question"></h3>
-          <p id="diagnosis-help"></p>
-          <div class="diagnosis-options" id="diagnosis-options"></div>
-          <div class="diagnosis-actions">
-            <button class="text-button" id="diagnosis-back" type="button" disabled>Voltar</button>
-            <button class="button diagnosis-next" id="diagnosis-next" type="button" disabled>Próximo <span aria-hidden="true">→</span></button>
-          </div>`;
-        initDiagnosis();
+        render();
       });
-    }
+    };
 
-    back.addEventListener('click', () => {
-      if (stepIndex > 0) {
-        stepIndex -= 1;
-        renderStep();
-      }
-    });
-
-    next.addEventListener('click', () => {
-      if (!answers[stepIndex]) return;
-      if (stepIndex === diagnosisSteps.length - 1) {
-        renderResult();
-        return;
-      }
-      stepIndex += 1;
-      renderStep();
-    });
-
-    renderStep();
+    render();
   }
 
   initTheme();
-  initLoaderAndHero();
+  prepareWordReveals();
+  initLoader();
   initHeader();
   initReveal();
   initParallax();
+  initBilling();
   initFaq();
   initDiagnosis();
 }
