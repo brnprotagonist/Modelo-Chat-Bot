@@ -236,14 +236,15 @@
         <p>Responda algumas perguntas e veja onde um vendedor virtual pode tirar trabalho da sua equipe.</p>
       </div>
       <div class="diagnosis-card" id="diagnosis-app">
-        <div class="diagnosis-progress"><span>Prévia da V1</span><b>01 / 04</b></div>
-        <h3>O que mais pesa no seu WhatsApp hoje?</h3>
-        <p>Na próxima etapa desta V1, estas opções viram um diagnóstico funcional.</p>
-        <div class="diagnosis-options static-options">
-          <button type="button">Demoro para responder</button>
-          <button type="button">Perco mensagens</button>
-          <button type="button">Faço orçamento manualmente</button>
-          <button type="button">Não sei quais clientes estão prontos para comprar</button>
+        <div class="diagnosis-progress"><span>Diagnóstico grátis</span><b id="diagnosis-count">01 / 04</b></div>
+        <div id="diagnosis-content">
+          <h3 id="diagnosis-question">O que mais pesa no seu WhatsApp hoje?</h3>
+          <p id="diagnosis-help">Marque a opção que mais se aproxima da sua rotina.</p>
+          <div class="diagnosis-options" id="diagnosis-options"></div>
+          <div class="diagnosis-actions">
+            <button class="text-button" id="diagnosis-back" type="button" disabled>Voltar</button>
+            <button class="button diagnosis-next" id="diagnosis-next" type="button" disabled>Próximo <span aria-hidden="true">→</span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -314,13 +315,41 @@
       <header class="section-heading centered">
         <p class="eyebrow"><span></span> Dúvidas</p>
         <h2 id="duvidas-title">Ficou com dúvida? A gente responde.</h2>
-        <p>Na próxima etapa desta V1, esta área vira um accordion completo.</p>
+        <p>Perguntas curtas sobre o que muda na operação quando a IA entra no atendimento.</p>
       </header>
-      <div class="faq-placeholder">
-        <p>O bot responde no meu próprio WhatsApp?</p>
-        <p>Ele consegue falar como minha empresa?</p>
-        <p>E quando o preço depende de orçamento?</p>
-        <p>O que acontece quando eu assumo a conversa?</p>
+      <div class="faq-list">
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-1" id="faq-button-1">O bot responde no meu próprio WhatsApp?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-1" role="region" aria-labelledby="faq-button-1" hidden><p>O produto foi desenhado para operar pela WhatsApp Business Platform. A configuração final depende da conta e da estrutura usada por cada empresa.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-2" id="faq-button-2">Ele consegue falar como minha empresa?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-2" role="region" aria-labelledby="faq-button-2" hidden><p>Sim. O Playbook Comercial reúne tom de voz, serviços, políticas, diferenciais, objeções e limites do que o bot pode prometer.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-3" id="faq-button-3">Ele entende áudio, foto e documento?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-3" role="region" aria-labelledby="faq-button-3" hidden><p>O MVP foi definido para receber texto, áudio, imagem e documentos. A IA interpreta a entrada antes de decidir a próxima ação comercial.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-4" id="faq-button-4">E quando o preço depende de orçamento?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-4" role="region" aria-labelledby="faq-button-4" hidden><p>O bot coleta os dados mínimos, cria a solicitação de orçamento e espera o valor ou as condições aprovadas pelo ADM. Depois, continua a venda.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-5" id="faq-button-5">O que acontece quando eu assumo a conversa?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-5" role="region" aria-labelledby="faq-button-5" hidden><p>A IA fica silenciosa enquanto o humano estiver atendendo. Ela só volta quando a conversa for devolvida ao bot conforme a regra definida.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-6" id="faq-button-6">Como ele sabe se o lead é quente?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-6" role="region" aria-labelledby="faq-button-6" hidden><p>A classificação é dinâmica. O sistema registra sinais observados, motivo da temperatura e a próxima ação comercial recomendada, sem score de 0 a 100 no MVP.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-7" id="faq-button-7">O bot pode confirmar um Pix sozinho?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-7" role="region" aria-labelledby="faq-button-7" hidden><p>Não nesta primeira versão. O comprovante gera uma verificação pendente e é enviado ao ADM com cliente, pedido e valor esperado.</p></div>
+        </article>
+        <article class="faq-item">
+          <button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-8" id="faq-button-8">Posso ter pessoas diferentes na equipe?<span aria-hidden="true">+</span></button>
+          <div class="faq-panel" id="faq-panel-8" role="region" aria-labelledby="faq-button-8" hidden><p>Essa direção já faz parte do produto: o proprietário poderá adicionar equipe e distribuir permissões como assumir chat, visualizar orçamento e aprovar ações.</p></div>
+        </article>
       </div>
     </section>
   </main>

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { buildDiagnosisResult } = require('../app.js');
 
 const landingDir = path.resolve(__dirname, '..');
 const indexPath = path.join(landingDir, 'index.html');
@@ -47,5 +48,27 @@ test('landing page demonstrates the approved product states and flow', () => {
     'Humano assume',
   ]) {
     assert.equal(html.includes(label), true, `missing product label: ${label}`);
+  }
+});
+
+
+test('diagnostic maps common pain profiles to the right commercial focus', () => {
+  assert.equal(
+    buildDiagnosisResult(['demora', 'orcamento-manual', 'preco-variavel']).focus,
+    'Atendimento + pré-orçamento',
+  );
+  assert.equal(
+    buildDiagnosisResult(['perco-mensagens', 'equipe', 'qualificacao']).focus,
+    'Triagem + priorização de leads',
+  );
+});
+
+test('FAQ starts collapsed and exposes accessible controls', () => {
+  const html = readIndex();
+  const faqButtons = [...html.matchAll(/<button[^>]*class="faq-question"[^>]*>/g)].map((match) => match[0]);
+  assert.ok(faqButtons.length >= 6, 'expected at least six FAQ controls');
+  for (const button of faqButtons) {
+    assert.match(button, /aria-expanded="false"/);
+    assert.match(button, /aria-controls="faq-panel-/);
   }
 });

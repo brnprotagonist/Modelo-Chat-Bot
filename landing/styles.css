@@ -371,3 +371,61 @@ dt { color: rgba(255,255,255,.4); font-size: 9px; } dd { margin: 0; font-size: 1
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Interaction layer: content stays visible when JavaScript is unavailable. */
+.js .site-loader { animation: none; }
+.js .site-loader.is-done { animation: loader-away .75s cubic-bezier(.22,1,.36,1) forwards; }
+.js .hero-title .word > span {
+  transform: translateY(112%);
+  opacity: 0;
+  transition: transform .62s cubic-bezier(.22,1,.36,1), opacity .45s ease;
+  transition-delay: calc(var(--i, 0) * 55ms + 80ms);
+}
+.js body.hero-ready .hero-title .word > span { transform: translateY(0); opacity: 1; }
+.js .proof-pill, .js .hero-subtitle, .js .hero-cta {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .55s ease, transform .55s cubic-bezier(.22,1,.36,1);
+}
+.js body.hero-ready .proof-pill { opacity: 1; transform: none; transition-delay: .12s; }
+.js body.hero-ready .hero-subtitle { opacity: 1; transform: none; transition-delay: .42s; }
+.js body.hero-ready .hero-cta { opacity: 1; transform: none; transition-delay: .54s; }
+.site-header .header-shell { transition: width .35s cubic-bezier(.22,1,.36,1), background .35s ease, box-shadow .35s ease, border-color .35s ease; }
+.site-header.is-scrolled .header-shell { width: min(980px, 100%); background: rgba(246,245,241,.92); border-color: rgba(205,201,193,.8); box-shadow: 0 14px 42px rgba(0,0,0,.08); }
+[data-parallax] { translate: var(--px, 0px) var(--py, 0px); transition: translate .16s ease-out; }
+.reveal { opacity: 0; transform: translateY(34px); transition: opacity .7s ease var(--reveal-delay, 0ms), transform .7s cubic-bezier(.22,1,.36,1) var(--reveal-delay, 0ms); }
+.reveal.is-visible { opacity: 1; transform: translateY(0); }
+
+.diagnosis-options button.is-selected { border-color: var(--accent); background: #fff4ef; box-shadow: inset 0 0 0 1px var(--accent); }
+.diagnosis-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; }
+.diagnosis-actions .button { min-height: 46px; border-radius: 999px; }
+.diagnosis-actions button:disabled { opacity: .38; cursor: not-allowed; transform: none; }
+.text-button { padding: 9px 0; border: 0; background: transparent; color: #6f6b65; font-weight: 750; cursor: pointer; }
+.text-button:disabled { opacity: .3; cursor: default; }
+.diagnosis-result { display: flex; min-height: 350px; flex-direction: column; justify-content: center; align-items: flex-start; }
+.result-focus { display: inline-flex; padding: 8px 11px; border-radius: 999px; background: #e8f6f0; color: #137657; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .07em; }
+.diagnosis-result h3 { max-width: 640px; margin-top: 22px; }
+.diagnosis-result > p { max-width: 650px; margin: 0; color: #6e6a64; font-size: 14px; line-height: 1.55; }
+.result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 28px; }
+
+.faq-list { max-width: 900px; margin: 0 auto; border-top: 1px solid var(--line); }
+.faq-item { border-bottom: 1px solid var(--line); }
+.faq-question { width: 100%; display: grid; grid-template-columns: 1fr 34px; gap: 20px; align-items: center; padding: 24px 4px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-size: clamp(18px, 2.1vw, 25px); font-weight: 650; letter-spacing: -.035em; }
+.faq-question span { width: 32px; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: #77726b; font-size: 18px; transition: transform .25s ease, background .25s ease; }
+.faq-question[aria-expanded="true"] span { transform: rotate(45deg); background: var(--ink); color: white; border-color: var(--ink); }
+.faq-panel { padding: 0 58px 24px 4px; }
+.faq-panel p { max-width: 720px; margin: 0; color: #6a6660; font-size: 14px; line-height: 1.65; }
+
+@media (max-width: 700px) {
+  .site-header.is-scrolled .header-shell { width: 100%; }
+  .diagnosis-actions { align-items: stretch; }
+  .diagnosis-actions .button { padding-inline: 15px; }
+  .result-actions { align-items: flex-start; flex-direction: column; }
+  .faq-question { grid-template-columns: 1fr 30px; gap: 12px; padding-block: 20px; }
+  .faq-panel { padding-right: 36px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; }
+  [data-parallax] { translate: none; }
+}
