@@ -106,6 +106,8 @@ A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp a
 
 O Painel ADM deve funcionar como **central de decisões em primeiro lugar** e também permitir atendimento/conversas quando necessário. A tela principal deve priorizar o que exige ação humana agora, sem obrigar o proprietário a acompanhar cada conversa atendida pela IA.
 
+O proprietário deve ter um controle global para **pausar imediatamente o atendimento inteligente da empresa**. Enquanto a pausa global estiver ativa, a IA não envia novas respostas até reativação explícita por usuário autorizado. O MVP não precisa de pausa por setor ou serviço.
+
 ### Notificações operacionais
 
 Eventos relevantes devem avisar imediatamente o proprietário/equipe autorizada. No mínimo:
@@ -224,6 +226,19 @@ A base do chatbot deve permitir configurar por empresa:
 - Handoff simples para humano.
 - Base reutilizável para vários clientes.
 
+
+### Limites absolutos do motor
+
+Nenhum Playbook pode autorizar a Pulso a:
+
+- inventar preço, prazo, desconto, disponibilidade ou condição comercial;
+- confirmar pagamento apenas porque o cliente enviou comprovante;
+- responder simultaneamente enquanto um humano controla a conversa;
+- impedir ou dificultar um pedido explícito de atendimento humano;
+- inventar informação para evitar uma confirmação humana ou uma lacuna de conhecimento;
+- misturar dados, memória ou conhecimento entre empresas;
+- disparar reativação comercial sem autorização explícita;
+- prometer algo que não esteja sustentado por regra ou informação aprovada no Playbook.
 
 ## 13. Base de conhecimento e multimodalidade
 

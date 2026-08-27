@@ -166,14 +166,93 @@ A Pulso pode sugerir produto ou serviço complementar quando houver relação re
 
 A landing vende primeiro o resultado comercial: responder rápido, entender, conduzir, vender e chamar a equipe quando necessário. A tecnologia de IA explica como isso acontece, mas não deve ser a protagonista da comunicação.
 
+## Confiança e intenção das seções
+
+### Limites que a landing precisa transmitir
+
+A Pulso não pode inventar preço, prazo, desconto, disponibilidade ou condição. Não confirma pagamento apenas por receber um comprovante. Não fala ao mesmo tempo que um humano, não impede pedido de atendimento humano, não inventa resposta para esconder uma dúvida, não mistura dados entre empresas, não reativa leads sem autorização e não promete o que o Playbook não permite.
+
+Esses limites são regras globais do produto, não opções que uma empresa pode desligar.
+
+### Controle do proprietário
+
+Além de assumir conversas individualmente, o proprietário deve poder pausar o atendimento inteligente de toda a empresa. A landing pode usar isso como prova simples de controle: se quiser, o dono consegue parar a IA inteira e assumir a operação.
+
+### Intenção da seção Segurança
+
+A seção precisa quebrar os medos nesta ordem:
+
+1. a Pulso não fala qualquer coisa para o cliente;
+2. o proprietário continua no controle;
+3. a Pulso sabe quando precisa de uma pessoa;
+4. os dados de cada empresa permanecem separados.
+
+Evitar transformar essa seção em documentação técnica. Termos como `tenant`, `handoff`, `WON`, `IA_ACTIVE` e `auditoria` não devem aparecer na copy comercial quando uma frase comum explica a mesma coisa.
+
+### Intenção da seção Produto
+
+A seção Produto deve provar por que a Pulso é diferente de um bot que apenas responde mensagens. A estrutura conceitual continua em três ideias:
+
+1. entende o cliente e o que ele está mandando;
+2. sabe conduzir a conversa para a venda;
+3. sabe quando precisa chamar a equipe.
+
+Os textos dos cards devem ser **simples, simpáticos e fáceis de entender**. Evitar títulos formais como "qualificação automática", "análise multimodal" ou "handoff humano". A linguagem precisa parecer uma explicação curta feita para um pequeno empresário, não uma apresentação técnica.
+
+Exemplos do nível de linguagem desejado, ainda não como copy final:
+
+- "Pode mandar áudio, foto ou texto. Ela entende e continua a conversa."
+- "Percebe quando o cliente está querendo comprar e ajuda a conversa a andar."
+- "Quando depende de você, ela avisa e já deixa tudo organizado."
+
+### Intenção do Painel ADM
+
+O painel não deve ser vendido como um dashboard bonito ou um CRM cheio de funções. Ele prova que a Pulso pode trabalhar sozinha sem deixar o proprietário no escuro.
+
+A seção precisa responder três perguntas:
+
+- o que precisa da minha atenção agora?
+- quais clientes estão mais perto de comprar?
+- se eu quiser entrar, consigo assumir a conversa?
+
+O painel é uma central de decisões primeiro e uma central de atendimento também.
+
+### Situações práticas no lugar de avaliações simuladas
+
+A seção atual "Exemplos de avaliações de clientes" deve virar uma seção de **situações práticas**, com uma direção como "Na prática, o que muda".
+
+Ela deve mostrar cenas plausíveis do uso do produto sem parecer depoimento de cliente real. Exemplos: mensagem às 23h, pedido de orçamento já organizado, lead quente identificado e comprovante aguardando conferência. Depoimentos reais podem entrar depois, quando existirem.
+
+### Intenção do diagnóstico
+
+O diagnóstico deve ter valor para os dois lados. Para o visitante, ajuda a perceber onde o atendimento está perdendo tempo ou oportunidades. Para a Pulso, registra contexto comercial útil para uma conversa posterior, como tamanho da equipe, tipo de preço, principal gargalo e prioridade.
+
+Continuar curto. Quatro perguntas são suficientes enquanto conseguirem cumprir essa função.
+
+O CTA principal depois do resultado deve caminhar para **"Quero ver funcionando no meu negócio"**.
+
+### Intenção da seção comercial enquanto o preço não está fechado
+
+Enquanto não existe precificação validada, a landing não deve simular uma tabela de três planos em definição. A seção deve explicar **como uma empresa começa com a Pulso**.
+
+A narrativa recomendada é: entender a operação, montar o Playbook, configurar e validar o atendimento, iniciar o piloto. O valor pode permanecer sob consulta durante essa fase.
+
+### Linguagem da landing
+
+Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que um empresário entende sem conhecer IA, CRM ou automação. Termos técnicos podem existir dentro de um mockup do produto quando forem parte real da interface, mas não devem carregar a explicação comercial.
+
 ## Próximas decisões
 
-A próxima rodada deve definir:
+A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- quais ações a Pulso nunca pode executar mesmo que pareçam ajudar a venda;
-- quais medos do proprietário a landing precisa quebrar explicitamente;
-- que nível de autonomia o proprietário deve sentir que mantém;
-- o que a seção Produto precisa provar e o que deve ficar para o Painel ADM;
-- quais informações da seção Segurança são essenciais e quais estão técnicas demais;
-- qual prova concreta deve substituir frases genéricas como "atendimento inteligente";
-- o que o visitante precisa acreditar antes de chegar ao diagnóstico e à oferta comercial.
+- Hero;
+- Produto;
+- Painel ADM;
+- Situações práticas;
+- Diagnóstico;
+- Segurança;
+- Como começar;
+- FAQ;
+- CTA final.
+
+Para cada seção, precisamos decidir o que o visitante deve pensar ao terminar de lê-la, qual dúvida ela resolve e qual informação deve ficar para a seção seguinte.
