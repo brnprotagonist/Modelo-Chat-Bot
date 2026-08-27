@@ -122,6 +122,10 @@ Eventos relevantes devem avisar imediatamente o proprietário/equipe autorizada.
 
 Notificações de oportunidade, como a entrada de um lead em `QUENTE`, são imediatas mas não devem ficar repetindo sem necessidade. Alertas que mantêm o cliente bloqueado por uma ação humana devem ser reenviados a cada 30 minutos enquanto a pendência continuar.
 
+O aviso não deve depender de o proprietário estar com o painel aberto. Os eventos configurados como notificáveis precisam aparecer no Painel ADM e também chegar por um canal externo autorizado/configurado para a empresa. O canal exato pode variar por operação.
+
+Quando uma decisão humana for solicitada, o sistema deve apresentar contexto suficiente para decidir sem reler toda a conversa. Sempre que aplicável, mostrar cliente/oportunidade, pedido, dados já coletados, motivo da pendência e a ação esperada do ADM.
+
 
 
 ## 7. Memória comercial e oportunidades

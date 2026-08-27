@@ -262,13 +262,49 @@ Exemplos do nível de linguagem desejado, ainda não como copy final:
 
 ### Intenção do Painel ADM
 
+Status: **aprovada**.
+
+Ao terminar essa seção, o visitante deve pensar:
+
+> "Eu não preciso ficar vigiando a Pulso. Quando alguma coisa realmente depender de mim, eu vou saber e já recebo o contexto pronto para decidir."
+
 O painel não deve ser vendido como um dashboard bonito ou um CRM cheio de funções. Ele prova que a Pulso pode trabalhar sozinha sem deixar o proprietário no escuro.
+
+A mensagem principal da seção é: **a Pulso atende; você entra quando realmente precisa.**
+
+A tela principal deve priorizar pendências que exigem ação humana antes de métricas ou listas de conversa. Exemplos de leitura imediata:
+
+- orçamentos aguardando valor;
+- pagamentos para conferir;
+- clientes pedindo uma pessoa;
+- outras decisões que estejam bloqueando o atendimento.
 
 A seção precisa responder três perguntas:
 
 - o que precisa da minha atenção agora?
-- quais clientes estão mais perto de comprar?
+- quais clientes estão mais perto de comprar e por quê?
 - se eu quiser entrar, consigo assumir a conversa?
+
+A classificação deve ser explicada antes de depender do rótulo. Em vez de mostrar apenas `Lead quente`, o painel precisa deixar claro o motivo, por exemplo: pediu orçamento, perguntou pagamento e quer resolver esta semana. O selo `Quente` pode existir como resumo visual.
+
+Métricas como conversas, oportunidades, orçamentos e vendas continuam visíveis no produto, mas são apoio. A copy da seção vende **controle e decisões**, não um catálogo de KPIs.
+
+Quando falta uma decisão, o proprietário deve receber um resumo pronto com os dados que realmente importam. O objetivo é que ele informe o valor, confirme o pagamento ou tome a decisão necessária sem precisar reler toda a conversa nem coletar dados que a Pulso já poderia ter organizado.
+
+A animação da landing deve reforçar **poucos cliques humanos e muito trabalho já feito**. As ações centrais são:
+
+1. informar/aprovar um orçamento;
+2. confirmar um pagamento;
+3. assumir uma conversa;
+4. devolver uma conversa para a Pulso quando permitido.
+
+O controle global `Pausar atendimento inteligente` deve ficar perceptível na interface como prova de autonomia do proprietário, mas não precisa virar uma etapa principal da animação.
+
+O proprietário não precisa manter o painel aberto esperando. Eventos importantes devem gerar aviso externo além de aparecerem no painel, usando o canal autorizado/configurado para aquela operação.
+
+Equipe e permissões podem aparecer naturalmente no mockup, mas não devem roubar a mensagem principal da seção. Os detalhes ficam para áreas posteriores da landing ou do produto.
+
+Frase-resumo aprovada em intenção: **"Você não acompanha tudo. Só entra quando precisa."**
 
 O painel é uma central de decisões primeiro e uma central de atendimento também.
 
@@ -300,7 +336,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Painel ADM;
 - Situações práticas;
 - Diagnóstico;
 - Segurança;
