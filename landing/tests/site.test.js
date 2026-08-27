@@ -25,3 +25,27 @@ test('landing page does not publish fabricated proof or pricing', () => {
     assert.equal(html.includes(banned), false, `found banned claim: ${banned}`);
   }
 });
+
+
+test('landing page demonstrates the approved product states and flow', () => {
+  const html = readIndex();
+  for (const metric of ['24h', '>4<', '>1<', '>0<']) {
+    assert.match(html, new RegExp(metric));
+  }
+  for (const label of [
+    'Atende no WhatsApp',
+    'Entende e qualifica',
+    'Te chama na hora certa',
+    'Lead quente',
+    'Orçamento aguardando aprovação',
+    'Pagamento recebido',
+    'Venda concluída',
+    'Cliente chama',
+    'Bot atende',
+    'Orçamento',
+    'Pagamento',
+    'Humano assume',
+  ]) {
+    assert.equal(html.includes(label), true, `missing product label: ${label}`);
+  }
+});

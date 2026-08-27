@@ -4,71 +4,334 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Vendedor virtual especializado para WhatsApp, feito para atender, qualificar e conduzir clientes até o próximo passo comercial.">
+  <meta name="theme-color" content="#f6f5f1">
   <title>Modelo Chat Bot | Seu WhatsApp continua vendendo</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <a class="brand" href="#top" aria-label="Modelo Chat Bot, início">modelo.</a>
-    <nav aria-label="Principal">
-      <a href="#produto">Produto</a>
-      <a href="#como-funciona">Como funciona</a>
-      <a href="#piloto">Piloto</a>
-      <a href="#duvidas">Dúvidas</a>
-    </nav>
-    <a class="button button-small" href="#diagnostico">Quero conhecer</a>
+  <div class="site-loader" id="site-loader" aria-hidden="true">
+    <div class="loader-mark">m</div>
+  </div>
+
+  <header class="site-header" id="site-header">
+    <div class="header-shell">
+      <a class="brand" href="#top" aria-label="Modelo Chat Bot, início">
+        <span class="brand-mark">m</span>
+        <span>modelo.</span>
+      </a>
+      <nav aria-label="Principal">
+        <a href="#produto">Produto</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#cenarios">Cenários</a>
+        <a href="#piloto">Piloto</a>
+        <a href="#duvidas">Dúvidas</a>
+      </nav>
+      <a class="button button-small" href="#diagnostico">Quero conhecer <span aria-hidden="true">→</span></a>
+    </div>
   </header>
 
   <main id="top">
-    <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">Vendedor virtual para WhatsApp</p>
-      <h1 id="hero-title">Enquanto você trabalha, seu WhatsApp continua vendendo.</h1>
-      <p>Um vendedor virtual especializado no seu negócio para responder clientes, tirar dúvidas, recomendar, orçar, cobrar e identificar quem está pronto para comprar.</p>
-      <a class="button" href="#diagnostico">Quero ver funcionando</a>
+    <section class="hero section-shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <div class="proof-pill">
+          <div class="proof-avatars" aria-hidden="true">
+            <span>MR</span><span>JO</span><span>CL</span>
+          </div>
+          <span>Um vendedor virtual especializado para cada empresa</span>
+        </div>
+
+        <h1 id="hero-title" class="hero-title" aria-label="Enquanto você trabalha, seu WhatsApp continua vendendo.">
+          <span class="line">
+            <span class="word"><span>Enquanto</span></span>
+            <span class="word"><span>você</span></span>
+            <span class="word"><span>trabalha,</span></span>
+          </span>
+          <span class="line">
+            <span class="word"><span>seu</span></span>
+            <span class="word"><span>WhatsApp</span></span>
+            <span class="word"><span>continua</span></span>
+            <span class="word"><span>vendendo.</span></span>
+          </span>
+        </h1>
+
+        <p class="hero-subtitle">Um vendedor virtual especializado no seu negócio para responder clientes, tirar dúvidas, recomendar, orçar, cobrar e identificar quem está pronto para comprar.</p>
+        <div class="hero-cta">
+          <a class="button" href="#diagnostico">Quero ver funcionando <span aria-hidden="true">→</span></a>
+          <p>Sem promessa vazia. A V1 mostra apenas funções já definidas no produto.</p>
+        </div>
+      </div>
+
+      <div class="hero-stage" aria-label="Demonstração visual do vendedor virtual">
+        <div class="float-avatar avatar-a" data-parallax="18"><span>MR</span><b>Marina</b></div>
+        <div class="float-avatar avatar-b" data-parallax="14"><span>JO</span><b>João</b></div>
+        <div class="float-avatar avatar-c" data-parallax="20"><span>CL</span><b>Carla</b></div>
+
+        <article class="status-card status-hot" data-parallax="16">
+          <div class="status-icon green">↑</div>
+          <div><small>Lead quente</small><strong>Quer orçamento e pretende fechar esta semana.</strong></div>
+        </article>
+
+        <article class="status-card status-budget" data-parallax="12">
+          <div class="status-icon amber">!</div>
+          <div><small>Orçamento aguardando aprovação</small><strong>O bot já coletou as informações necessárias.</strong></div>
+        </article>
+
+        <article class="status-card status-payment" data-parallax="10">
+          <div class="status-icon coral">$</div>
+          <div><small>Pagamento recebido</small><strong>Comprovante encaminhado para verificação humana.</strong></div>
+        </article>
+
+        <article class="status-card status-won" data-parallax="15">
+          <div class="status-icon dark">✓</div>
+          <div><small>Venda concluída</small><strong>Cliente marcado como WON. Humano assume daqui.</strong></div>
+        </article>
+
+        <div class="phone-wrap" data-parallax="22">
+          <div class="phone">
+            <div class="phone-notch"></div>
+            <div class="phone-screen">
+              <div class="phone-status"><span>9:41</span><span>▮▮ ◉</span></div>
+              <div class="wa-header">
+                <span class="wa-avatar">m</span>
+                <div><strong>Atendimento</strong><small>online</small></div>
+                <span class="wa-menu">•••</span>
+              </div>
+              <div class="chat-area">
+                <span class="chat-date">HOJE</span>
+                <div class="bubble customer">Oi, vocês reformam sofá de canto?<small>10:22</small></div>
+                <div class="bubble bot">Reformamos sim. Se puder, me manda uma foto dele que eu já consigo te orientar melhor.<small>10:22 ✓✓</small></div>
+                <div class="bubble customer photo-bubble">
+                  <span class="photo-placeholder"><i></i><i></i><i></i></span>
+                  <small>10:23</small>
+                </div>
+                <div class="bubble bot">Perfeito. Você pretende manter o mesmo tecido ou está pensando em trocar?<small>10:23 ✓✓</small></div>
+              </div>
+              <div class="wa-input"><span>Mensagem</span><b>➤</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="metric-grid" aria-label="Características verificáveis do produto">
+        <article class="metric-card"><strong>24h</strong><span>disponível para responder</span></article>
+        <article class="metric-card"><strong>4</strong><span>tipos de entrada no MVP</span><small>texto, áudio, imagem e documento</small></article>
+        <article class="metric-card"><strong>1</strong><span>vendedor especializado por empresa</span></article>
+        <article class="metric-card"><strong>0</strong><span>respostas da IA enquanto um humano atende</span></article>
+      </div>
     </section>
 
-    <section id="produto" aria-labelledby="produto-title">
-      <p class="eyebrow">Produto</p>
-      <h2 id="produto-title">Atende como gente. Vende como quem conhece seu negócio.</h2>
+    <section id="produto" class="section-shell section-space" aria-labelledby="produto-title">
+      <header class="section-heading centered">
+        <p class="eyebrow"><span></span> Produto</p>
+        <h2 id="produto-title">Atende como gente. Vende como quem conhece seu negócio.</h2>
+        <p>O bot aprende as regras, o tom de voz e a operação da empresa e conduz cada conversa até o próximo passo certo.</p>
+      </header>
+
+      <div class="product-grid">
+        <article class="product-card dark-card">
+          <div>
+            <p class="card-kicker">Atendimento</p>
+            <h3>Atende no WhatsApp <span>sem fazer o cliente esperar</span></h3>
+            <p>Texto, áudio, imagem ou documento. O cliente fala normalmente e o bot mantém o contexto.</p>
+          </div>
+          <div class="mini-chat">
+            <div class="mini-bubble sent">Quanto fica para reformar esse sofá?</div>
+            <div class="mini-bubble received">Consigo te ajudar. Me manda uma foto dele e, se souber, a medida aproximada.</div>
+            <div class="typing"><i></i><i></i><i></i></div>
+          </div>
+        </article>
+
+        <article class="product-card dark-card">
+          <div>
+            <p class="card-kicker">Sales Brain</p>
+            <h3>Entende e qualifica <span>sem formulário</span></h3>
+            <p>Enquanto conversa, identifica intenção, registra contexto e ajuda a separar frio, morno e quente.</p>
+          </div>
+          <div class="lead-panel">
+            <div class="lead-panel-top"><span>Oportunidade atual</span><b class="hot-chip">QUENTE</b></div>
+            <dl>
+              <div><dt>Sinal</dt><dd>Quer orçamento</dd></div>
+              <div><dt>Prazo</dt><dd>Esta semana</dd></div>
+              <div><dt>Próxima ação</dt><dd>Concluir dados do orçamento</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <article class="product-card accent-card">
+          <div>
+            <p class="card-kicker">Handoff</p>
+            <h3>Te chama na hora certa <span>e fica em silêncio quando você assume</span></h3>
+            <p>Preço especial, pagamento ou decisão humana chegam para a equipe. O bot espera sem responder por cima.</p>
+          </div>
+          <div class="notification-stack">
+            <div class="notification"><span class="status-icon amber">!</span><div><strong>Orçamento precisa de aprovação</strong><small>Contexto já coletado</small></div></div>
+            <div class="notification"><span class="status-icon green">$</span><div><strong>Comprovante Pix recebido</strong><small>Aguardando verificação</small></div></div>
+            <div class="notification"><span class="status-icon dark">●</span><div><strong>Humano assumiu a conversa</strong><small>IA silenciosa</small></div></div>
+          </div>
+        </article>
+      </div>
     </section>
 
-    <section id="como-funciona" aria-labelledby="como-title">
-      <p class="eyebrow">Como funciona</p>
-      <h2 id="como-title">Do primeiro “oi” até a hora de você entrar.</h2>
+    <section id="como-funciona" class="section-shell section-space" aria-labelledby="como-title">
+      <header class="section-heading">
+        <p class="eyebrow"><span></span> Como funciona</p>
+        <h2 id="como-title">Do primeiro “oi” até a hora de você entrar.</h2>
+        <p>O fluxo muda conforme a empresa, mas a responsabilidade do bot é sempre levar a conversa até a próxima ação útil.</p>
+      </header>
+      <div class="flow-track">
+        <article><span>01</span><i></i><h3>Cliente chama</h3><p>Mensagem chega pelo WhatsApp.</p></article>
+        <article><span>02</span><i></i><h3>Bot atende</h3><p>Entende, responde e recomenda.</p></article>
+        <article><span>03</span><i></i><h3>Orçamento</h3><p>Informa preço aprovado ou coleta contexto para o ADM.</p></article>
+        <article><span>04</span><i></i><h3>Pagamento</h3><p>Cobra quando autorizado e encaminha comprovante.</p></article>
+        <article><span>05</span><i></i><h3>Humano assume</h3><p>Após venda ou quando a regra exigir, a IA para.</p></article>
+      </div>
     </section>
 
-    <section id="cenarios" aria-labelledby="cenarios-title">
-      <p class="eyebrow">Cenários de uso</p>
-      <h2 id="cenarios-title">Feito para conversas que viram trabalho de verdade.</h2>
+    <section id="cenarios" class="scenario-section section-space" aria-labelledby="cenarios-title">
+      <div class="section-shell">
+        <header class="section-heading centered light-heading">
+          <p class="eyebrow"><span></span> Cenários de uso</p>
+          <h2 id="cenarios-title">O mesmo vendedor. Especializado para negócios diferentes.</h2>
+          <p>Exemplos de aplicação, não depoimentos. Cada bot recebe o Playbook Comercial da empresa.</p>
+        </header>
+
+        <div class="scenario-grid">
+          <article class="scenario-card">
+            <div class="scenario-top"><span class="scenario-avatar">TP</span><small>Exemplo 01</small></div>
+            <p class="scenario-label">Serviço sob medida</p>
+            <h3>O cliente manda uma foto. O bot transforma isso em contexto para orçamento.</h3>
+            <p>Em vez de o proprietário começar do zero, a IA coleta o que realmente muda o valor e chama o humano só para a decisão necessária.</p>
+            <div class="chips"><span>Imagem</span><span>Orçamento</span><span>Handoff</span></div>
+          </article>
+          <article class="scenario-card stagger">
+            <div class="scenario-top"><span class="scenario-avatar">HT</span><small>Exemplo 02</small></div>
+            <p class="scenario-label">Hospedagem</p>
+            <h3>Perguntas repetidas deixam de disputar atenção com quem já quer reservar.</h3>
+            <p>O bot responde política, disponibilidade autorizada e dúvidas comuns, enquanto destaca quem demonstra intenção real de avançar.</p>
+            <div class="chips"><span>FAQ</span><span>Qualificação</span><span>Reserva</span></div>
+          </article>
+          <article class="scenario-card">
+            <div class="scenario-top"><span class="scenario-avatar">AU</span><small>Exemplo 03</small></div>
+            <p class="scenario-label">Serviço automotivo</p>
+            <h3>O cliente compara opções. O bot recomenda com base no uso, não em um roteiro engessado.</h3>
+            <p>Ele entende a prioridade declarada, apresenta diferenças reais e conduz o contato até orçamento, agenda ou atendimento humano.</p>
+            <div class="chips"><span>Recomendação</span><span>Objeção</span><span>Agenda</span></div>
+          </article>
+          <article class="scenario-card stagger">
+            <div class="scenario-top"><span class="scenario-avatar">SV</span><small>Exemplo 04</small></div>
+            <p class="scenario-label">Venda consultiva</p>
+            <h3>O dono para de procurar “quem estava quente” no meio de dezenas de conversas.</h3>
+            <p>A oportunidade guarda temperatura, sinais observados, motivo e próxima ação comercial recomendada.</p>
+            <div class="chips"><span>Leads</span><span>Contexto</span><span>Prioridade</span></div>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <section id="diagnostico" aria-labelledby="diagnostico-title">
-      <p class="eyebrow">Diagnóstico</p>
-      <h2 id="diagnostico-title">Quanto atendimento você perde hoje?</h2>
-      <p>Responda algumas perguntas e veja onde um vendedor virtual pode tirar trabalho da sua equipe.</p>
+    <section id="diagnostico" class="section-shell section-space diagnosis-section" aria-labelledby="diagnostico-title">
+      <div class="diagnosis-intro">
+        <p class="eyebrow"><span></span> Diagnóstico</p>
+        <h2 id="diagnostico-title">Quanto atendimento você perde hoje?</h2>
+        <p>Responda algumas perguntas e veja onde um vendedor virtual pode tirar trabalho da sua equipe.</p>
+      </div>
+      <div class="diagnosis-card" id="diagnosis-app">
+        <div class="diagnosis-progress"><span>Prévia da V1</span><b>01 / 04</b></div>
+        <h3>O que mais pesa no seu WhatsApp hoje?</h3>
+        <p>Na próxima etapa desta V1, estas opções viram um diagnóstico funcional.</p>
+        <div class="diagnosis-options static-options">
+          <button type="button">Demoro para responder</button>
+          <button type="button">Perco mensagens</button>
+          <button type="button">Faço orçamento manualmente</button>
+          <button type="button">Não sei quais clientes estão prontos para comprar</button>
+        </div>
+      </div>
     </section>
 
-    <section id="seguranca" aria-labelledby="seguranca-title">
-      <p class="eyebrow">Controle</p>
-      <h2 id="seguranca-title">A IA atende. Sua empresa continua no controle.</h2>
+    <section id="seguranca" class="section-shell section-space" aria-labelledby="seguranca-title">
+      <header class="section-heading">
+        <p class="eyebrow"><span></span> Controle</p>
+        <h2 id="seguranca-title">A IA atende. Sua empresa continua no controle.</h2>
+        <p>Automação não significa dar liberdade para inventar preço, atropelar um humano ou misturar informação entre empresas.</p>
+      </header>
+
+      <div class="security-grid">
+        <article><span class="security-icon">$</span><h3>Não inventa preço</h3><p>Usa valores aprovados. Quando o preço depende do caso, coleta o mínimo e pede decisão humana.</p></article>
+        <article><span class="security-icon">◉</span><h3>Humano assume de verdade</h3><p>Enquanto uma pessoa estiver atendendo, a IA não responde simultaneamente.</p></article>
+        <article><span class="security-icon">↔</span><h3>Dados separados por empresa</h3><p>Conhecimento, memória e ativos ficam isolados por tenant.</p></article>
+        <article><span class="security-icon">✓</span><h3>Histórico e privacidade</h3><p>Ações críticas, retenção e pedidos de privacidade entram no desenho do produto.</p></article>
+      </div>
+
+      <div class="marquee" aria-label="Princípios do produto">
+        <div class="marquee-track">
+          <span>Playbook aprovado</span><span>Handoff humano</span><span>Histórico de ações</span><span>Dados isolados</span><span>LGPD</span><span>Permissões da equipe</span>
+          <span>Playbook aprovado</span><span>Handoff humano</span><span>Histórico de ações</span><span>Dados isolados</span><span>LGPD</span><span>Permissões da equipe</span>
+        </div>
+      </div>
     </section>
 
-    <section id="piloto" aria-labelledby="piloto-title">
-      <p class="eyebrow">Piloto</p>
-      <h2 id="piloto-title">Comece com o fluxo que sua empresa realmente precisa.</h2>
-      <a class="button" href="#diagnostico">Quero participar do piloto</a>
+    <section id="piloto" class="pilot-section section-space" aria-labelledby="piloto-title">
+      <div class="section-shell">
+        <header class="section-heading centered">
+          <p class="eyebrow"><span></span> Piloto</p>
+          <h2 id="piloto-title">Comece com o fluxo que sua empresa realmente precisa.</h2>
+          <p>Os planos comerciais ainda não foram definidos. Esta V1 mostra a estrutura sem publicar preço ou promessa que ainda não existe.</p>
+        </header>
+
+        <div class="pilot-grid">
+          <article class="pilot-card active-plan">
+            <span class="plan-status">Disponível no piloto</span>
+            <h3>Bot especialista</h3>
+            <strong>Sob consulta</strong>
+            <p>Especialização do vendedor virtual para uma empresa e um Playbook Comercial.</p>
+            <ul>
+              <li>Atendimento no WhatsApp</li>
+              <li>Qualificação de leads</li>
+              <li>Fluxo de orçamento</li>
+              <li>Handoff humano</li>
+            </ul>
+            <a class="button wide" href="#diagnostico">Quero participar <span aria-hidden="true">→</span></a>
+          </article>
+          <article class="pilot-card">
+            <span class="plan-status muted-status">Em definição</span>
+            <h3>Operação em equipe</h3>
+            <strong>Em breve</strong>
+            <p>Permissões e operação com mais pessoas, conforme regras já definidas no produto.</p>
+            <ul><li>Assumir chat</li><li>Visualizar orçamentos</li><li>Aprovar pagamentos</li><li>Gerenciar equipe</li></ul>
+          </article>
+          <article class="pilot-card">
+            <span class="plan-status muted-status">Depois do piloto</span>
+            <h3>Escala</h3>
+            <strong>Em breve</strong>
+            <p>Faixa comercial será decidida só depois de medir custo e operação reais dos primeiros clientes.</p>
+            <ul><li>Métricas reais</li><li>Custos por oportunidade</li><li>Revisão do Playbook</li><li>Evolução por evals</li></ul>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <section id="duvidas" aria-labelledby="duvidas-title">
-      <p class="eyebrow">Dúvidas</p>
-      <h2 id="duvidas-title">Ficou com dúvida? A gente responde.</h2>
+    <section id="duvidas" class="section-shell section-space faq-section" aria-labelledby="duvidas-title">
+      <header class="section-heading centered">
+        <p class="eyebrow"><span></span> Dúvidas</p>
+        <h2 id="duvidas-title">Ficou com dúvida? A gente responde.</h2>
+        <p>Na próxima etapa desta V1, esta área vira um accordion completo.</p>
+      </header>
+      <div class="faq-placeholder">
+        <p>O bot responde no meu próprio WhatsApp?</p>
+        <p>Ele consegue falar como minha empresa?</p>
+        <p>E quando o preço depende de orçamento?</p>
+        <p>O que acontece quando eu assumo a conversa?</p>
+      </div>
     </section>
   </main>
 
-  <footer>
-    <a class="brand" href="#top">modelo.</a>
-    <p>Modelo Chat Bot. V1 de demonstração.</p>
+  <footer class="site-footer">
+    <div>
+      <a class="brand footer-brand" href="#top"><span class="brand-mark">m</span><span>modelo.</span></a>
+      <p>Vendedor virtual especializado para WhatsApp.</p>
+    </div>
+    <div class="footer-links"><a href="#produto">Produto</a><a href="#diagnostico">Diagnóstico</a><a href="#piloto">Piloto</a><a href="#duvidas">Dúvidas</a></div>
+    <p class="footer-note">V1 de demonstração. Conteúdo comercial ainda sujeito a validação dos pilotos.</p>
   </footer>
 </body>
 </html>
