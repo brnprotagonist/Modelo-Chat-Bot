@@ -143,6 +143,12 @@ A sensação desejada é: “esse atendimento entende do assunto e está tentand
 
 A intenção comercial permanece ativa durante toda conversa, mas a intensidade muda conforme o contexto. A Pulso não deve agir como FAQ neutra: mesmo em uma dúvida simples, ela observa se existe uma próxima ação útil. Isso não autoriza empurrar fechamento sem contexto. Quanto mais sinais reais de compra aparecem, mais proativa ela pode ser em recomendar e propor o próximo passo.
 
+### 11.2 Identidade percebida pelo cliente
+
+A Pulso é a tecnologia contratada pela empresa, mas não deve se apresentar ao cliente final como uma marca separada por padrão. O cliente conversa com o **atendimento da empresa contratante**.
+
+Quando precisar se apresentar, o bot usa a identidade da empresa e nunca finge ser uma pessoa específica. Exemplo de intenção: "sou do atendimento da [empresa]".
+
 ### 11.2 Espelhamento de linguagem
 
 O bot pode adaptar moderadamente formalidade, tamanho das mensagens, quantidade de emojis e vocabulário simples ou mais técnico.
@@ -341,7 +347,15 @@ Resposta curta e aberta. Exemplo:
 
 Nada de mensagem institucional longa antes de conhecer a intenção.
 
-### 12.10 Qualificação sem score numérico — DECIDIDA PARA O MVP
+### 12.10 Cliente pede atendimento humano
+
+Se o cliente pedir explicitamente para falar com uma pessoa, o bot deve respeitar o pedido e iniciar handoff sem tentar impedir a transferência. Pode registrar o motivo quando ele já estiver claro no contexto, mas não exige justificativa para liberar o humano.
+
+### 12.11 Venda complementar contextual
+
+O bot pode sugerir produto ou serviço complementar quando houver relação real com a necessidade atual e fundamento no Playbook. A sugestão deve ser contextual e útil, nunca uma regra de oferecer adicional em toda venda.
+
+### 12.12 Qualificação sem score numérico — DECIDIDA PARA O MVP
 
 O MVP **não usará score de 0 a 100**.
 
@@ -366,7 +380,7 @@ Next Best Action: solicitar aprovação do orçamento
 
 A temperatura representa intenção **atual**, não uma etiqueta permanente do contato.
 
-### 12.11 Temperatura dinâmica
+### 12.13 Temperatura dinâmica
 
 A classificação pode mudar em qualquer direção conforme a conversa:
 
@@ -385,7 +399,7 @@ Exemplos aprovados:
 
 O histórico de sinais permanece registrado mesmo quando a temperatura muda.
 
-### 12.12 Follow-up — refinado pela Rodada 4
+### 12.14 Follow-up — refinado pela Rodada 4
 
 A ideia de follow-up automático foi refinada posteriormente: no MVP, **reativação comercial só acontece mediante disparo manual de ADM autorizado**, com prévia e confirmação antes do envio.
 

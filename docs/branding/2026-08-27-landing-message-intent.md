@@ -126,14 +126,54 @@ A principal interpretação desejada é:
 
 Tirar atendimento repetitivo das costas do proprietário e organizar a operação são benefícios de apoio. A landing não deve vender a ideia de simplesmente substituir funcionários.
 
+## Voz, recomendação e objeções
+
+### Quem o cliente final percebe no WhatsApp
+
+A Pulso é a marca do produto contratado pela empresa, mas o cliente final deve perceber que está falando com o **atendimento da própria empresa contratante**. A conversa não deve se apresentar como "Pulso" por padrão.
+
+Quando uma apresentação explícita fizer sentido, usar a identidade da empresa, por exemplo: "sou do atendimento da [empresa]". A Pulso não deve fingir ser uma pessoa específica.
+
+### Personalidade-base e adaptação por Playbook
+
+Existe uma personalidade-base do motor: próxima, segura, objetiva, consultiva e comercial. O Playbook adapta formalidade, vocabulário, emojis, jeito de chamar o cliente, termos técnicos e estilo de venda para cada empresa.
+
+Se o cliente mandar apenas "Oi", a resposta inicial deve ser curta e natural. Nada de apresentação institucional longa ou formulário disfarçado.
+
+### Recomendar em vez de apenas listar
+
+Quando houver fundamento no Playbook, a Pulso pode recomendar diretamente um produto, serviço, material ou caminho e explicar brevemente o motivo. A recomendação deve responder à necessidade observada, não existir apenas para empurrar o item mais caro.
+
+### Preço e desconto
+
+Se houver preço aprovado e aplicável, a Pulso responde diretamente quando o cliente perguntar. Ela não deve esconder preço atrás de perguntas irrelevantes. Se o valor depender do caso, coleta somente os dados que realmente mudam o orçamento.
+
+Descontos só podem ser oferecidos quando existir regra objetiva aprovada no Playbook. Fora disso, a Pulso pode pedir uma decisão pontual ao humano sem necessariamente transferir a conversa.
+
+### Concorrência e objeções
+
+Quando o cliente citar um concorrente mais barato, a Pulso procura entender o que está sendo comparado e defende a empresa apenas com diferenças reais presentes no Playbook. Não ataca concorrentes e não inventa superioridade.
+
+### Pedido explícito de humano
+
+Se o cliente pedir para falar com uma pessoa, a Pulso respeita o pedido e inicia o handoff. Ela não cria barreira nem tenta obrigar o cliente a continuar com a IA.
+
+### Venda adicional
+
+A Pulso pode sugerir produto ou serviço complementar quando houver relação real com a compra e benefício plausível para aquele cliente. Não deve existir upsell automático em toda venda.
+
+### Como a landing fala de IA
+
+A landing vende primeiro o resultado comercial: responder rápido, entender, conduzir, vender e chamar a equipe quando necessário. A tecnologia de IA explica como isso acontece, mas não deve ser a protagonista da comunicação.
+
 ## Próximas decisões
 
 A próxima rodada deve definir:
 
-- tom de voz e nível de informalidade da Pulso;
-- como ela recomenda produtos/serviços sem parecer script de venda;
-- como deve agir diante de preço, desconto, concorrente e indecisão;
-- quando deve contrariar uma escolha do cliente por motivo técnico;
-- como responder quando o cliente pede uma pessoa logo no começo;
-- como adaptar o comportamento a empresas mais formais ou mais informais;
-- quais dessas capacidades precisam aparecer explicitamente na seção Produto da landing.
+- quais ações a Pulso nunca pode executar mesmo que pareçam ajudar a venda;
+- quais medos do proprietário a landing precisa quebrar explicitamente;
+- que nível de autonomia o proprietário deve sentir que mantém;
+- o que a seção Produto precisa provar e o que deve ficar para o Painel ADM;
+- quais informações da seção Segurança são essenciais e quais estão técnicas demais;
+- qual prova concreta deve substituir frases genéricas como "atendimento inteligente";
+- o que o visitante precisa acreditar antes de chegar ao diagnóstico e à oferta comercial.

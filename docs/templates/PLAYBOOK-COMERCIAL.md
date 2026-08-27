@@ -97,6 +97,12 @@ Para cada serviço/produto, definir o que precisa ser entendido antes de recomen
 - Cases:
 - Avaliações:
 
+### Venda complementar
+
+- Produtos/serviços complementares que podem ser sugeridos:
+- Em quais situações a sugestão faz sentido:
+- Complementos que nunca devem ser oferecidos automaticamente:
+
 ## 10. Objeções reais
 
 | Objeção | Causa comum | Resposta aprovada | Quando chamar humano |
@@ -109,7 +115,7 @@ Para cada serviço/produto, definir o que precisa ser entendido antes de recomen
 - Emojis:
 - Vocabulário:
 - Como chama o cliente:
-- Como se apresenta:
+- Como se apresenta como atendimento da empresa:
 - Palavras/afirmações proibidas:
 
 ## 12. Qualificação específica
