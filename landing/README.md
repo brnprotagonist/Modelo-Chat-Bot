@@ -24,7 +24,9 @@ node --test landing/tests/site.test.js
 ## Estrutura desta versão
 
 - loader e header flutuante equivalentes à estrutura da Mimu;
-- hero centralizado com mockup de WhatsApp, avatares, cards e parallax;
+- hero centralizado com mockup de WhatsApp em HTML/CSS, conversa de tapeçaria animada passo a passo, avatares, cards e parallax;
+- hero com reserva própria de espaço para impedir o celular de invadir métricas ou a seção seguinte;
+- seção dedicada do Painel do Proprietário, reconstruída em HTML/CSS com KPIs, conversas, lead, orçamento e ações animadas;
 - quatro métricas factuais;
 - Produto com três cards grandes;
 - seção de exemplos usando o mesmo layout alternado das histórias da Mimu, sem depoimentos inventados;
@@ -33,6 +35,6 @@ node --test landing/tests/site.test.js
 - seção de modalidades usando o layout de preços da Mimu, sem preço inventado;
 - FAQ acessível em accordion;
 - tema claro/escuro com preferência salva;
-- animações de entrada que reiniciam quando a seção sai e volta à viewport;
+- animações de entrada, conversa e painel que reiniciam quando a seção sai e volta à viewport;
 - layout responsivo;
 - nenhuma precificação, prova social ou métrica comercial inventada.
