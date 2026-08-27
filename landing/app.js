@@ -410,6 +410,148 @@ if (typeof document !== 'undefined') {
     });
   }
 
+  const panelBaseFrame = { x: 560, y: 300, click: false, row: 0, btn: null, orc: 4, pag: 2, hum: 1, quentes: 3, vendas: 2, won: false, toast: null, paid: false, hold: 1500 };
+  const panelRawFrames = [
+    {},
+    { x: 300, y: 367, row: 1, hold: 1100 },
+    { x: 300, y: 367, row: 1, click: true, hold: 700 },
+    { x: 920, y: 460, row: 1, btn: 'assumir', hold: 1100 },
+    { x: 920, y: 460, row: 1, btn: 'assumir', click: true, hum: 2, toast: 'Conversa assumida por Roberto Silva', hold: 900 },
+    { x: 304, y: 628, row: 1, btn: 'orc', toast: null, hold: 1200 },
+    { x: 304, y: 628, row: 1, btn: 'orc', click: true, orc: 3, toast: 'Orçamento #1042 enviado · R$ 1.200', hold: 900 },
+    { x: 592, y: 628, row: 1, btn: 'pag', toast: null, hold: 1200 },
+    { x: 592, y: 628, row: 1, btn: 'pag', click: true, pag: 1, paid: true, toast: 'Pagamento confirmado · R$ 600', hold: 900 },
+    { x: 950, y: 566, row: 1, paid: true, won: true, vendas: 3, quentes: 2, toast: 'Reforma sofá movida para WON', hold: 1800 },
+    { x: 560, y: 300, row: 0, paid: true, won: true, vendas: 3, quentes: 2, toast: null, hold: 1400 },
+  ];
+  const panelFrames = panelRawFrames.reduce((frames, frame, index) => {
+    const previous = index === 0 ? panelBaseFrame : frames[index - 1];
+    frames.push({ ...previous, click: false, toast: null, hold: 1500, ...frame });
+    return frames;
+  }, []);
+
+  function initReferenceAdminPanel() {
+    const stage = document.querySelector('[data-panel-sequence]');
+    const viewport = stage?.querySelector('[data-panel-viewport]');
+    const canvas = stage?.querySelector('[data-panel-canvas]');
+    if (!stage || !viewport || !canvas) return;
+
+    const panelWidth = 1104;
+    const panelHeight = 800;
+    const cursor = stage.querySelector('[data-panel-cursor]');
+    const toast = stage.querySelector('[data-panel-toast]');
+    const toastText = toast?.querySelector('span');
+    const activeName = stage.querySelector('[data-panel-active-name]');
+    const activeInitials = stage.querySelector('[data-panel-active-initials]');
+    const detailName = stage.querySelector('[data-panel-detail-name]');
+    const humanSub = stage.querySelector('[data-panel-human-sub]');
+    const humanTag = stage.querySelector('[data-panel-human-tag]');
+    const nextAction = stage.querySelector('[data-panel-next-action]');
+    const state = stage.querySelector('[data-panel-state]');
+    const paymentValue = stage.querySelector('[data-panel-payment-value]');
+    const paymentStatus = stage.querySelector('[data-panel-payment-status]');
+    const paymentButton = stage.querySelector('[data-panel-payment-button]');
+    const movingCard = stage.querySelector('[data-panel-moving-card]');
+    const wonCard = stage.querySelector('[data-panel-won-card]');
+    const wonColumn = stage.querySelector('[data-panel-funnel-won]');
+    const decisionCount = stage.querySelector('[data-panel-decision-count]');
+    const wonCount = stage.querySelector('[data-panel-won-count]');
+    let frameIndex = 0;
+    let timer;
+
+    const fit = () => {
+      const scale = Math.min(1, viewport.clientWidth / panelWidth);
+      canvas.style.setProperty('--panel-scale', scale.toFixed(4));
+      viewport.style.height = `${Math.round(panelHeight * scale)}px`;
+    };
+
+    const setText = (selector, value) => {
+      const element = stage.querySelector(selector);
+      if (element) element.textContent = String(value);
+    };
+
+    const render = (frame) => {
+      setText('[data-panel-kpi="orc"]', frame.orc);
+      setText('[data-panel-kpi="pag"]', frame.pag);
+      setText('[data-panel-kpi="hum"]', frame.hum);
+      setText('[data-panel-kpi="quentes"]', frame.quentes);
+      setText('[data-panel-summary-orc]', frame.orc);
+      setText('[data-panel-summary-vendas]', frame.vendas);
+
+      const selected = frame.row === 1
+        ? { name: 'Maria Souza', initials: 'MS' }
+        : { name: 'João Silva', initials: 'JS' };
+      stage.querySelectorAll('[data-panel-conversation]').forEach((row) => {
+        row.classList.toggle('selected', Number(row.dataset.panelConversation) === frame.row);
+      });
+      if (activeName) activeName.textContent = selected.name;
+      if (activeInitials) activeInitials.textContent = selected.initials;
+      if (detailName) detailName.textContent = selected.name;
+
+      const humanActive = frame.hum > 1;
+      if (humanSub) humanSub.textContent = humanActive ? 'Roberto atendendo' : 'IA atendendo';
+      if (humanTag) {
+        humanTag.textContent = humanActive ? 'Humano' : 'Morno';
+        humanTag.classList.toggle('human', humanActive);
+      }
+      if (nextAction) nextAction.textContent = frame.orc < 4 ? 'Aguardar aceite do cliente' : 'Informar preço';
+      if (state) state.textContent = humanActive ? 'HUMANO_ATIVO · #1042' : 'IA_ACTIVE · #1042';
+
+      stage.querySelectorAll('[data-panel-card],[data-panel-action]').forEach((element) => {
+        const key = element.dataset.panelCard || element.dataset.panelAction;
+        element.classList.toggle('is-target', key === frame.btn);
+      });
+
+      if (paymentValue) paymentValue.classList.toggle('mint-text', frame.paid);
+      if (paymentStatus) {
+        paymentStatus.textContent = frame.paid ? 'Confirmado' : 'Aguardando';
+        paymentStatus.classList.toggle('mint-text', frame.paid);
+      }
+      if (paymentButton) {
+        paymentButton.textContent = frame.paid ? 'Pagamento confirmado' : 'Confirmar pagamento';
+        paymentButton.classList.toggle('is-paid', frame.paid);
+      }
+
+      if (decisionCount) decisionCount.textContent = frame.won ? '1' : '2';
+      if (wonCount) wonCount.textContent = frame.won ? '3' : '2';
+      movingCard?.classList.toggle('is-moved', frame.won);
+      wonCard?.classList.toggle('is-won', frame.won);
+      wonColumn?.classList.toggle('is-won', frame.won);
+
+      if (toast && toastText) {
+        toast.hidden = !frame.toast;
+        toastText.textContent = frame.toast || '';
+      }
+      if (cursor) {
+        cursor.style.left = `${frame.x}px`;
+        cursor.style.top = `${frame.y}px`;
+        cursor.classList.toggle('is-clicking', frame.click);
+      }
+    };
+
+    fit();
+    if ('ResizeObserver' in window) new ResizeObserver(fit).observe(viewport);
+    else window.addEventListener('resize', fit, { passive: true });
+
+    if (reducedMotion) {
+      render(panelFrames[panelFrames.length - 1]);
+      if (cursor) cursor.hidden = true;
+      return;
+    }
+
+    const tick = () => {
+      const frame = panelFrames[frameIndex];
+      render(frame);
+      timer = window.setTimeout(() => {
+        frameIndex = (frameIndex + 1) % panelFrames.length;
+        tick();
+      }, frame.hold);
+    };
+
+    tick();
+    window.addEventListener('pagehide', () => window.clearTimeout(timer), { once: true });
+  }
+
   function initSequenceReplay() {
     const sequences = [...document.querySelectorAll('[data-chat-sequence], [data-panel-sequence]')];
     if (!sequences.length) return;
@@ -435,6 +577,7 @@ if (typeof document !== 'undefined') {
   initReveal();
   initReferenceHeroChat();
   initSequenceReplay();
+  initReferenceAdminPanel();
   initParallax();
   initBilling();
   initFaq();

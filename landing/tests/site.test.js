@@ -113,6 +113,32 @@ test('owner panel showcase follows product and contains the main operational sta
   }
 });
 
+test('owner panel uses the readable ZIP canvas and its live interaction timeline', () => {
+  const html = readIndex();
+  const css = read('styles.css');
+  const app = read('app.js');
+  const start = html.indexOf('id="painel"');
+  const end = html.indexOf('id="depoimentos"');
+  const panel = html.slice(start, end);
+
+  assert.match(panel, /class="panel-browser-bar/);
+  assert.match(panel, /class="panel-scale-viewport/);
+  assert.match(panel, /data-panel-cursor/);
+  assert.match(panel, /data-panel-toast/);
+  assert.match(css, /width:\s*1104px/);
+  assert.match(css, /height:\s*800px/);
+  assert.match(css, /background:\s*#f4f5f7/i);
+  assert.doesNotMatch(css.slice(css.indexOf('.owner-panel-section')), /font-size:\s*[4-7](?:\.\d+)?px/);
+
+  for (const hold of ['1100', '700', '900', '1200', '1800', '1400']) {
+    assert.match(app, new RegExp(`hold:\\s*${hold}`));
+  }
+  assert.match(app, /Conversa assumida por Roberto Silva/);
+  assert.match(app, /Orçamento #1042 enviado · R\$ 1\.200/);
+  assert.match(app, /Pagamento confirmado · R\$ 600/);
+  assert.match(app, /Reforma sofá movida para WON/);
+});
+
 test('hero replacement does not duplicate sections from the rest of the landing', () => {
   const html = readIndex();
   const heroStart = html.indexOf('<section class="hero');
@@ -220,6 +246,12 @@ test('theme selector supports light and dark modes and keeps a persistent prefer
   const css = read('styles.css');
 
   assert.match(html, /class="theme-switcher"/);
+  const heroStart = html.indexOf('<section class="hero');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
+  assert.match(hero, /class="theme-switcher"/);
+  assert.match(css, /\.theme-switcher\s*\{[^}]*position:\s*absolute[^}]*left:/s);
+  assert.doesNotMatch(css, /\.theme-switcher\s*\{[^}]*position:\s*fixed/s);
   assert.match(html, /data-theme-choice="light"/);
   assert.match(html, /data-theme-choice="dark"/);
   assert.match(css, /html\[data-theme="light"\]/);

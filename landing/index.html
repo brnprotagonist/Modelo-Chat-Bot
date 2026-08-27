@@ -33,13 +33,13 @@
     </div>
   </header>
 
-  <div class="theme-switcher" role="group" aria-label="Tema do site">
-    <button type="button" data-theme-choice="light" aria-pressed="false"><span aria-hidden="true">☼</span> Claro</button>
-    <button type="button" data-theme-choice="dark" aria-pressed="true"><span aria-hidden="true">◐</span> Escuro</button>
-  </div>
-
   <main id="top">
     <section class="hero reference-hero" aria-labelledby="hero-title">
+      <div class="theme-switcher" role="group" aria-label="Tema do site">
+        <button type="button" data-theme-choice="light" aria-pressed="false"><span aria-hidden="true">☼</span> Claro</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="true"><span aria-hidden="true">◐</span> Escuro</button>
+      </div>
+
       <div class="container-page reference-hero-grid">
         <div class="reference-hero-copy" data-reveal>
           <h1 id="hero-title">Do primeiro oi ao PIX pago, sem você digitar.</h1>
@@ -106,9 +106,11 @@
     <section id="painel" class="owner-panel-section section-space" aria-labelledby="painel-title">
       <div class="container-page owner-panel-layout">
         <div class="owner-panel-copy" data-reveal>
-          <p class="eyebrow accent-eyebrow"><span></span> Painel do Proprietário</p>
-          <h2 id="painel-title" data-word-reveal>Quando precisa de você, o painel organiza tudo.</h2>
-          <p>O proprietário não precisa acompanhar cada mensagem. O painel concentra só o que exige atenção: orçamento, pagamento, atendimento humano e leads prontos para avançar.</p>
+          <div class="owner-panel-copy-main">
+            <p class="eyebrow accent-eyebrow"><span></span> Painel do Proprietário</p>
+            <h2 id="painel-title" data-word-reveal>Quando precisa de você, o painel organiza tudo.</h2>
+            <p>O proprietário não precisa acompanhar cada mensagem. O painel concentra só o que exige atenção: orçamento, pagamento, atendimento humano e leads prontos para avançar.</p>
+          </div>
           <ul class="owner-panel-benefits">
             <li><span>✓</span> Conversas e tarefas em um só lugar</li>
             <li><span>✓</span> Aprovação rápida de orçamentos e pagamentos</li>
@@ -119,75 +121,112 @@
 
         <div class="owner-panel-stage" data-panel-sequence data-reveal aria-label="Mockup animado do painel do proprietário">
           <div class="owner-panel-glow" aria-hidden="true"></div>
-          <div class="owner-panel-mockup">
-            <aside class="panel-sidebar" data-panel-step style="--panel-delay:80ms">
-              <div class="panel-brand"><span>m</span><strong>modelo.</strong></div>
-              <nav aria-label="Navegação demonstrativa do painel">
-                <span class="is-active">⌂ <b>Hoje</b></span>
-                <span>◌ <b>Conversas</b></span>
-                <span>◎ <b>Oportunidades</b></span>
-                <span>♙ <b>Clientes</b></span>
-                <span>▥ <b>Métricas</b></span>
-                <span>⚙ <b>Configurações</b></span>
-              </nav>
-              <div class="panel-whatsapp"><i></i><small>Conectado ao WhatsApp</small><strong>(13) 99777-8888</strong><span>● Conectado</span></div>
-            </aside>
-
-            <div class="panel-workspace">
-              <header class="panel-heading-row" data-panel-step style="--panel-delay:150ms">
-                <div><h3>Painel ADM</h3><p>Visão do proprietário</p></div>
-                <div class="panel-owner"><span>RS</span><div><strong>Roberto Silva</strong><small>Administrador</small></div></div>
-              </header>
-
-              <div class="panel-alert-grid">
-                <article class="panel-alert panel-alert-mint" data-panel-step style="--panel-delay:300ms"><span>▤</span><div><small>Orçamentos aguardando valor</small><strong>4</strong></div></article>
-                <article class="panel-alert panel-alert-blue" data-panel-step style="--panel-delay:440ms"><span>$</span><div><small>Pagamentos para confirmar</small><strong>2</strong></div></article>
-                <article class="panel-alert panel-alert-neutral" data-panel-step style="--panel-delay:580ms"><span>◉</span><div><small>Atendimento humano</small><strong>1</strong></div></article>
-                <article class="panel-alert panel-alert-hot" data-panel-step style="--panel-delay:720ms"><span>●</span><div><small>Leads quentes sem próximo passo</small><strong>3</strong></div></article>
-              </div>
-
-              <div class="panel-summary" data-panel-step style="--panel-delay:820ms">
-                <span><b>18</b><small>Conversas</small></span><span><b>7</b><small>Oportunidades</small></span><span><b>4</b><small>Orçamentos</small></span><span><b>2</b><small>Vendas</small></span>
-              </div>
-
-              <div class="panel-main-grid">
-                <div class="panel-conversations" data-panel-step style="--panel-delay:950ms">
-                  <div class="panel-tabs"><b>Todos</b><span>Quentes</span><span>ADM</span><span>Humano</span></div>
-                  <div class="panel-search">Buscar conversas...</div>
-                  <div class="conversation-row selected" data-panel-step style="--panel-delay:1120ms"><span class="person-avatar">JS</span><div><strong>João Silva</strong><small>Aguardando orçamento</small></div><b class="lead-pill hot">Quente</b><time>11:32</time></div>
-                  <div class="conversation-row"><span class="person-avatar alt">MS</span><div><strong>Maria Souza</strong><small>IA atendendo</small></div><b class="lead-pill warm">Morno</b><time>11:28</time></div>
-                  <div class="conversation-row"><span class="person-avatar blue">CL</span><div><strong>Carlos Lima</strong><small>Humano atendendo</small></div><b class="lead-pill cold">Frio</b><time>11:15</time></div>
-                  <div class="conversation-row"><span class="person-avatar alt2">FA</span><div><strong>Fernanda Alves</strong><small>IA atendendo</small></div><b class="lead-pill warm">Morno</b><time>10:41</time></div>
+          <div class="owner-panel-shell">
+            <div class="panel-scale-viewport" data-panel-viewport>
+              <div class="owner-panel-mockup" data-panel-canvas>
+                <div class="panel-browser-bar" data-panel-step style="--panel-delay:80ms">
+                  <span class="panel-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="panel-browser-address">painel.chatbot.com.br/hoje</span>
                 </div>
 
-                <div class="panel-chat-window" data-panel-step style="--panel-delay:1260ms">
-                  <header><div class="person-avatar">JS</div><div><strong>João Silva</strong><small>última atividade há 2 min</small></div><span>WhatsApp</span></header>
-                  <div class="panel-chat-body">
-                    <div class="panel-msg incoming">Oi, queria saber quanto fica para reformar meu sofá.<small>11:30</small></div>
-                    <div class="panel-msg outgoing" data-panel-step style="--panel-delay:1450ms">Claro! Você consegue me enviar algumas fotos dele?<small>11:31 ✓✓</small></div>
-                    <div class="panel-photo-row" data-panel-step style="--panel-delay:1600ms"><i></i><i></i><i></i></div>
-                    <div class="panel-msg incoming">Enviei 3 fotos e queria em suede cinza.<small>11:32</small></div>
+                <div class="panel-app">
+                  <aside class="panel-sidebar" data-panel-step style="--panel-delay:140ms">
+                    <div class="panel-brand"><span>m</span><div><strong>modelo.</strong><small>COMERCIAL</small></div></div>
+                    <nav aria-label="Navegação demonstrativa do painel">
+                      <span class="is-active"><i></i><b>Hoje</b></span>
+                      <span><i></i><b>Conversas</b></span>
+                      <span><i></i><b>Oportunidades</b></span>
+                      <span><i></i><b>Clientes</b></span>
+                      <span><i></i><b>Métricas</b></span>
+                      <span><i></i><b>Configurações</b></span>
+                    </nav>
+                    <div class="panel-whatsapp"><span><i></i> Conectado ao WhatsApp</span><strong>(13) 99777-8888</strong></div>
+                  </aside>
+
+                  <div class="panel-workspace">
+                    <header class="panel-heading-row" data-panel-step style="--panel-delay:220ms">
+                      <div><h3>Painel ADM</h3><p>Modelo Chat Bot</p></div>
+                      <div class="panel-heading-actions"><i></i><i data-count="3"></i><div class="panel-owner"><span>RS</span><div><strong>Roberto Silva</strong><small>Administrador</small></div></div></div>
+                    </header>
+
+                    <div class="panel-alert-grid">
+                      <article class="panel-alert panel-alert-mint" data-panel-step style="--panel-delay:300ms" data-panel-card="orc"><div><span>$</span><small>Orçamentos aguardando valor</small></div><strong data-panel-kpi="orc">4</strong></article>
+                      <article class="panel-alert panel-alert-blue" data-panel-step style="--panel-delay:380ms" data-panel-card="pag"><div><span>✓</span><small>Pagamentos para confirmar</small></div><strong data-panel-kpi="pag">2</strong></article>
+                      <article class="panel-alert panel-alert-neutral" data-panel-step style="--panel-delay:460ms" data-panel-card="hum"><div><span>◎</span><small>Atendimento humano</small></div><strong data-panel-kpi="hum">1</strong></article>
+                      <article class="panel-alert panel-alert-hot" data-panel-step style="--panel-delay:540ms"><div><span>▲</span><small>Leads quentes sem próximo passo</small></div><strong data-panel-kpi="quentes">3</strong></article>
+                    </div>
+
+                    <div class="panel-summary" data-panel-step style="--panel-delay:620ms">
+                      <span><i></i><b>18</b><small>Conversas</small></span>
+                      <span><i></i><b>7</b><small>Oportunidades</small></span>
+                      <span><i></i><b data-panel-summary-orc>4</b><small>Orçamentos</small></span>
+                      <span><i></i><b data-panel-summary-vendas>2</b><small>Vendas</small></span>
+                    </div>
+
+                    <div class="panel-main-grid">
+                      <div class="panel-conversations" data-panel-step style="--panel-delay:720ms">
+                        <div class="panel-tabs"><b>Todos</b><span>Quentes</span><span>Aguardando ADM</span><span>Humano</span><span>IA</span></div>
+                        <div class="panel-search">Buscar conversas...</div>
+                        <div class="conversation-row selected" data-panel-conversation="0"><span class="person-avatar hot-avatar">JS</span><div><strong>João Silva</strong><small>Aguardando orçamento</small></div><b class="lead-pill hot">Quente</b><time>11:32</time></div>
+                        <div class="conversation-row" data-panel-conversation="1"><span class="person-avatar warm-avatar">MS</span><div><strong>Maria Souza</strong><small data-panel-human-sub>IA atendendo</small></div><b class="lead-pill warm" data-panel-human-tag>Morno</b><time>11:28</time></div>
+                        <div class="conversation-row"><span class="person-avatar blue-avatar">CL</span><div><strong>Carlos Lima</strong><small>Humano atendendo</small></div><b class="lead-pill cold">Cliente</b><time>11:15</time></div>
+                        <div class="conversation-row"><span class="person-avatar sand-avatar">FA</span><div><strong>Fernanda Alves</strong><small>IA atendendo</small></div><b class="lead-pill warm">Morno</b><time>10:41</time></div>
+                        <div class="conversation-row"><span class="person-avatar blue-avatar">JR</span><div><strong>Juliana Rocha</strong><small>Aguardando ADM</small></div><b class="lead-pill cold">Cliente</b><time>10:22</time></div>
+                      </div>
+
+                      <div class="panel-chat-window" data-panel-step style="--panel-delay:820ms">
+                        <header><span class="person-avatar hot-avatar" data-panel-active-initials>JS</span><div><strong data-panel-active-name>João Silva</strong><small>última atividade há 2 min</small></div><span>WhatsApp</span></header>
+                        <div class="panel-chat-body">
+                          <div class="panel-msg incoming">Oi, queria saber quanto fica pra reformar meu sofá.</div>
+                          <div class="panel-msg outgoing">Claro! Você consegue me enviar algumas fotos dele?</div>
+                          <div class="panel-msg incoming">Enviei 3 fotos e queria em suede cinza.</div>
+                          <div class="panel-photo-row"><i></i><i></i><i></i></div>
+                        </div>
+                        <div class="panel-suggestions"><span>Enviar orçamento</span><span>Perguntar medida</span><span>Prazo de entrega</span></div>
+                        <footer><span>Digite sua mensagem...</span><b>›</b></footer>
+                      </div>
+
+                      <aside class="panel-lead-card" data-panel-step style="--panel-delay:920ms">
+                        <header><strong data-panel-detail-name>João Silva</strong><span class="lead-pill hot">Lead quente</span></header>
+                        <dl>
+                          <div><i></i><dt>Interesse</dt><dd>Reforma sofá 3 lugares</dd></div>
+                          <div><i></i><dt>Resumo da IA</dt><dd>Quer trocar tecido e espuma. Enviou fotos, prefere suede cinza.</dd></div>
+                          <div><i></i><dt>Motivo da classificação</dt><dd>Pediu orçamento e perguntou forma de pagamento</dd></div>
+                          <div><i></i><dt>Próxima ação</dt><dd class="mint-text" data-panel-next-action>Informar preço</dd></div>
+                          <div><i></i><dt>Estado</dt><dd><span class="state-pill" data-panel-state>IA_ACTIVE · #1042</span></dd></div>
+                        </dl>
+                        <div class="panel-actions"><button class="panel-primary-action" type="button" data-panel-action="assumir">Assumir conversa</button><button type="button">Devolver para IA</button></div>
+                      </aside>
+                    </div>
+
+                    <div class="panel-bottom-grid">
+                      <article class="panel-bottom-card" data-panel-step style="--panel-delay:1020ms">
+                        <header><i></i><strong>Orçamento #1042</strong></header>
+                        <div class="panel-detail-grid"><span><small>Serviço</small><b>Reforma sofá-cama</b></span><span><small>Local</small><b>Bertioga</b></span><span><small>Material</small><b>Suede cinza</b></span><span><small>Valor</small><b class="mint-text">R$ 1.200</b></span><span><small>Medida</small><b>2,50 m</b></span><span><small>Prazo</small><b>7 dias</b></span></div>
+                        <div class="panel-card-actions"><button type="button" data-panel-action="orc">Enviar e deixar IA continuar</button><span>Ajustar</span></div>
+                      </article>
+
+                      <article class="panel-bottom-card" data-panel-step style="--panel-delay:1120ms">
+                        <header><i class="blue"></i><strong>Pagamento aguardando confirmação</strong></header>
+                        <div class="panel-detail-grid"><span><small>Cliente</small><b>João Silva</b></span><span><small>Valor</small><b data-panel-payment-value>R$ 600</b></span><span><small>Pedido</small><b>Reforma sofá</b></span><span><small>Status</small><b data-panel-payment-status>Aguardando</b></span></div>
+                        <div class="panel-card-actions"><button type="button" data-panel-action="pag" data-panel-payment-button>Confirmar pagamento</button><span class="warning">Valor divergente</span></div>
+                      </article>
+
+                      <article class="panel-bottom-card funnel-card" data-panel-step style="--panel-delay:1220ms">
+                        <header><i class="violet"></i><strong>Funil de oportunidades</strong></header>
+                        <div class="mini-funnel">
+                          <div><header><b>Em conversa</b><strong>4</strong></header><span>Maria Souza<small>Reforma poltrona · R$ 480</small></span><span>Carlos Lima<small>Sofá 2 lug. · R$ 990</small></span></div>
+                          <div><header><b>Orçamento</b><strong>3</strong></header><span>João Silva<small>Reforma sofá · R$ 1.200</small></span><span>Fernanda A.<small>Cabeceira · R$ 620</small></span></div>
+                          <div data-panel-funnel-decision><header><b>Decisão</b><strong data-panel-decision-count>2</strong></header><span>Juliana Rocha<small>Cadeiras · R$ 540</small></span><span data-panel-moving-card>André Santos<small>Reforma puff · R$ 300</small></span></div>
+                          <div class="won" data-panel-funnel-won><header><b>WON</b><strong data-panel-won-count>2</strong></header><span>Patrícia Lima<small>Reforma sofá · Pago</small></span><span class="incoming-won" data-panel-won-card>André Santos<small>Reforma puff · Pago</small></span></div>
+                        </div>
+                      </article>
+                    </div>
                   </div>
-                  <footer><span>Digite sua mensagem...</span><b>➤</b></footer>
                 </div>
 
-                <aside class="panel-lead-card" data-panel-step style="--panel-delay:1750ms">
-                  <header><strong>João Silva</strong><span class="lead-pill hot pulse-hot">Lead quente</span></header>
-                  <dl>
-                    <div><dt>Interesse</dt><dd>Reforma sofá 3 lugares</dd></div>
-                    <div><dt>Resumo da IA</dt><dd>Quer trocar tecido e espuma. Já enviou fotos. Prefere cinza.</dd></div>
-                    <div><dt>Motivo</dt><dd>Pediu orçamento e forma de pagamento.</dd></div>
-                    <div><dt>Próxima ação</dt><dd class="mint-text">Informar preço</dd></div>
-                    <div><dt>Estado</dt><dd><span class="state-pill">IA_ACTIVE</span></dd></div>
-                  </dl>
-                  <div class="panel-actions"><button class="panel-primary-action" type="button" data-panel-step style="--panel-delay:1900ms">Assumir conversa</button><button type="button">Devolver para IA</button></div>
-                </aside>
-              </div>
-
-              <div class="panel-bottom-grid">
-                <article class="panel-bottom-card quote-focus" data-panel-step style="--panel-delay:2050ms"><header><strong>Orçamento #1042</strong><span>•••</span></header><div class="mini-details"><span>Serviço <b>Reforma sofá-cama</b></span><span>Material <b>Suede cinza</b></span><span>Medida <b>2,10 m</b></span></div><div class="mini-price"><small>Valor</small><strong>aguardando</strong></div></article>
-                <article class="panel-bottom-card" data-panel-step style="--panel-delay:2200ms"><header><strong>Pagamento aguardando confirmação</strong><span>•••</span></header><div class="mini-payment"><span>Cliente <b>João Silva</b></span><span>Pedido <b>Reforma sofá</b></span><span>Sinal esperado <b>pendente</b></span></div><div class="payment-actions"><span>Confirmar</span><span>Valor divergente</span></div></article>
-                <article class="panel-bottom-card funnel-card" data-panel-step style="--panel-delay:2350ms"><header><strong>Funil de oportunidades</strong><span>•••</span></header><div class="mini-funnel"><span><b>4</b> Em conversa</span><span><b>3</b> Orçamento</span><span><b>2</b> Decisão</span><span><b>2</b> WON</span></div></article>
+                <div class="panel-toast" data-panel-toast hidden><i></i><span></span></div>
+                <div class="panel-cursor" data-panel-cursor aria-hidden="true"><i></i><span></span></div>
               </div>
             </div>
           </div>
