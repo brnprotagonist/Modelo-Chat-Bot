@@ -8,9 +8,13 @@ Nome público: `Pulso`
 
 Assinatura: `atendimento inteligente`
 
-Símbolo: `P` branco em moldura escura com um pequeno robô no espaço interno, olhos e detalhes em verde menta. A identidade evita usar "chatbot" como nome principal e mantém o vendedor virtual como explicação do produto.
+Matriz visual oficial: wordmark geométrico `Pulso`, com `P` em forma de balão de conversa, robô integrado ao espaço interno e `o` final horizontalmente alongado. A assinatura usa `atendimento inteligente` em caixa baixa e espaçamento amplo.
 
-Variações de estado da marca na landing: base, online, atendimento ativo e sucesso.
+O símbolo compacto é somente o `P` em forma de chat com os detalhes do robô. Ele não usa quadrado, cápsula, moldura ou fundo próprio. Preto/grafite, branco e verde menta continuam sendo as cores-base.
+
+Todas as versões futuras da logo devem derivar dessa matriz. Podem variar cor, tamanho, aplicação e estado, mas não podem trocar a construção do `P`, remover o robô, encurtar o `o` final ou criar uma linguagem visual paralela.
+
+Variações de estado da marca na landing: base, online, atendimento ativo e sucesso, todas construídas sobre o mesmo `P` transparente.
 
 ## Posição que o nome precisa representar
 

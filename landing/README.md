@@ -23,6 +23,7 @@ node --test landing/tests/site.test.js
 
 ## Estrutura desta versão
 
+- identidade Pulso baseada na matriz aprovada: `P` em forma de chat com robô, wordmark geométrico e `o` final esticado, sem fundo no símbolo;
 - loader e header flutuante equivalentes à estrutura da Mimu;
 - hero centralizado com mockup de WhatsApp em HTML/CSS, conversa de tapeçaria animada passo a passo, avatares, cards e parallax;
 - hero com reserva própria de espaço para impedir o celular de invadir métricas ou a seção seguinte;

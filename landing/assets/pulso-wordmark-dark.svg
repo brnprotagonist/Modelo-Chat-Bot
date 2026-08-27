@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 590 120" role="img" aria-labelledby="title" data-master="pulso-2026-08-27">
+  <title id="title">Pulso</title>
+  <g fill="none" stroke="#f8f8f5" stroke-width="20" stroke-linecap="square" stroke-linejoin="round">
+    <path data-letter="u" d="M18 23v50c0 19 12 28 31 28h23c19 0 31-9 31-28V23"/>
+    <path data-letter="l" d="M150 10v91"/>
+    <path data-letter="s" d="M273 24h-72c-15 0-23 8-23 19s8 18 23 18h47c15 0 23 8 23 19s-8 20-23 20h-72"/>
+    <path data-letter="o" d="M340 23h147c23 0 38 15 38 39s-15 39-38 39H340c-23 0-38-15-38-39s15-39 38-39Z"/>
+  </g>
+</svg>

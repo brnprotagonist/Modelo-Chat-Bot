@@ -284,32 +284,49 @@ test('landing page does not publish fabricated proof or pricing', () => {
   }
 });
 
-test('Pulso brand uses the approved robot P mark only in existing brand surfaces', () => {
+test('Pulso brand follows the approved master wordmark and transparent robot P mark', () => {
   const html = readIndex();
   const css = read('styles.css');
-
-  for (const asset of [
+  const assets = [
     'assets/pulso-mark.svg',
     'assets/pulso-mark-online.svg',
     'assets/pulso-mark-active.svg',
     'assets/pulso-mark-success.svg',
-  ]) {
+    'assets/pulso-wordmark-dark.svg',
+    'assets/pulso-wordmark-light.svg',
+  ];
+
+  for (const asset of assets) {
     assert.equal(fs.existsSync(path.join(landingDir, asset)), true, `${asset} is missing`);
+  }
+
+  for (const asset of assets.slice(0, 4)) {
+    const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
+    assert.doesNotMatch(svg, /id="bg"/i, `${asset} must not have a badge background`);
+    assert.doesNotMatch(svg, /width="118" height="118" rx="29"/, `${asset} must stay transparent`);
+    assert.match(svg, /data-master="pulso-2026-08-27"/);
+  }
+
+  for (const asset of assets.slice(4)) {
+    const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
+    assert.match(svg, /data-master="pulso-2026-08-27"/);
+    assert.match(svg, /data-letter="o"/);
   }
 
   assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
   assert.match(html, /rel="icon" href="assets\/pulso-mark\.svg"/);
-  assert.match(html, /class="brand-mark-image" src="assets\/pulso-mark\.svg"/);
+  assert.match(html, /class="brand-wordmark"/);
+  assert.match(html, /class="panel-heading-wordmark"/);
   assert.match(html, /class="loader-logo" src="assets\/pulso-mark-online\.svg"/);
   assert.match(html, /class="panel-brand-mark" src="assets\/pulso-mark-active\.svg"/);
   assert.match(html, /class="pix-brand-state" src="assets\/pulso-mark-success\.svg"/);
-  assert.match(html, /<strong>Pulso<\/strong><small>ATENDIMENTO INTELIGENTE<\/small>/);
-  assert.match(html, /© 2026 Pulso/);
+  assert.doesNotMatch(html, /<strong>Pulso<\/strong>/);
+  assert.doesNotMatch(html, /© 2026 Pulso/);
   assert.doesNotMatch(html, />modelo\.<\/span>/);
   assert.doesNotMatch(html, />modelo\.<\/strong>/);
   assert.doesNotMatch(html, /Modelo Chat Bot/);
-  assert.match(css, /\.brand-mark-image/);
-  assert.match(css, /\.panel-brand-mark/);
+  assert.match(css, /pulso-wordmark-dark\.svg/);
+  assert.match(css, /pulso-wordmark-light\.svg/);
 });
 
 test('preview has no external font dependency or missing favicon request', () => {
