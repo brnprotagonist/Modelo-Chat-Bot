@@ -352,11 +352,30 @@ if (typeof document !== 'undefined') {
     render();
   }
 
+  function initSequenceReplay() {
+    const sequences = [...document.querySelectorAll('[data-chat-sequence], [data-panel-sequence]')];
+    if (!sequences.length) return;
+
+    if (reducedMotion || !('IntersectionObserver' in window)) {
+      sequences.forEach((sequence) => sequence.classList.add('is-playing'));
+      return;
+    }
+
+    const sequenceObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        entry.target.classList.toggle('is-playing', entry.isIntersecting);
+      });
+    }, { threshold: 0.18, rootMargin: '0px 0px -48px' });
+
+    sequences.forEach((sequence) => sequenceObserver.observe(sequence));
+  }
+
   initTheme();
   prepareWordReveals();
   initLoader();
   initHeader();
   initReveal();
+  initSequenceReplay();
   initParallax();
   initBilling();
   initFaq();

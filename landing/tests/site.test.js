@@ -193,6 +193,14 @@ test('theme selector supports light and dark modes and keeps a persistent prefer
   assert.equal(resolveTheme('invalid', false), 'light');
 });
 
+test('WhatsApp and owner panel timelines replay when they re-enter the viewport', () => {
+  const app = read('app.js');
+  assert.match(app, /data-chat-sequence/);
+  assert.match(app, /data-panel-sequence/);
+  assert.match(app, /classList\.toggle\(['"]is-playing['"],\s*entry\.isIntersecting\)/);
+  assert.doesNotMatch(app, /sequenceObserver\.unobserve/);
+});
+
 test('scroll reveals replay after elements leave the viewport', () => {
   const app = read('app.js');
   assert.match(app, /classList\.toggle\(['"]is-visible['"],\s*entry\.isIntersecting\)/);
