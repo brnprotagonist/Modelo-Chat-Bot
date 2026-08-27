@@ -316,10 +316,17 @@ test('Pulso brand follows the approved master wordmark and transparent robot P m
   assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
   assert.match(html, /rel="icon" href="assets\/pulso-mark\.svg"/);
   assert.match(html, /class="brand-wordmark"/);
+  assert.match(html, /class="panel-brand-wordmark"/);
   assert.match(html, /class="panel-heading-wordmark"/);
   assert.match(html, /class="loader-logo" src="assets\/pulso-mark-online\.svg"/);
-  assert.match(html, /class="panel-brand-mark" src="assets\/pulso-mark-active\.svg"/);
   assert.match(html, /class="pix-brand-state" src="assets\/pulso-mark-success\.svg"/);
+  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-active\.svg"/);
+  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-success\.svg"/);
+  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-online\.svg"/);
+  assert.doesNotMatch(html, /class="brand-mark-image"/);
+  assert.doesNotMatch(html, /class="panel-brand-mark"/);
+  assert.doesNotMatch(html, /class="panel-heading-mark"/);
+  assert.doesNotMatch(html, /class="copyright-mark"/);
   assert.doesNotMatch(html, /<strong>Pulso<\/strong>/);
   assert.doesNotMatch(html, /© 2026 Pulso/);
   assert.doesNotMatch(html, />modelo\.<\/span>/);

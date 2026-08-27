@@ -12,9 +12,11 @@ Matriz visual oficial: wordmark geométrico `Pulso`, com `P` em forma de balão 
 
 O símbolo compacto é somente o `P` em forma de chat com os detalhes do robô. Ele não usa quadrado, cápsula, moldura ou fundo próprio. Preto/grafite, branco e verde menta continuam sendo as cores-base.
 
+Regra de aplicação: quando a marca aparece escrita, usar somente o wordmark `Pulso`, com o `o` final alongado, sem colocar o símbolo do aplicativo ao lado. A assinatura `atendimento inteligente` pode acompanhar o wordmark quando houver espaço. O símbolo compacto fica reservado para usos de ícone, como favicon, loader, notificações, estados, avatar do aplicativo e elementos equivalentes de interface.
+
 Todas as versões futuras da logo devem derivar dessa matriz. Podem variar cor, tamanho, aplicação e estado, mas não podem trocar a construção do `P`, remover o robô, encurtar o `o` final ou criar uma linguagem visual paralela.
 
-Variações de estado da marca na landing: base, online, atendimento ativo e sucesso, todas construídas sobre o mesmo `P` transparente.
+Variações de estado do símbolo na landing: base, online, atendimento ativo e sucesso, todas construídas sobre o mesmo `P` transparente.
 
 ## Posição que o nome precisa representar
 
