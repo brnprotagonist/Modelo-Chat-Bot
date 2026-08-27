@@ -42,6 +42,41 @@ Vocabulário complementar:
 
 Evitar posicionar `chatbot` como a categoria principal da marca.
 
+### Intenção fechada do Hero
+
+Status: **aprovada**.
+
+Ao terminar o Hero, o visitante deve pensar:
+
+> "Eu perco clientes porque demoro para responder. A Pulso responde por mim e mantém a conversa andando até a venda, sem eu precisar ficar preso no WhatsApp."
+
+A hierarquia de mensagem aprovada é:
+
+1. reconhecer a dor de perder cliente por demora na resposta;
+2. mostrar que a resposta acontece imediatamente;
+3. revelar que o atendimento não para na primeira resposta e continua conduzindo a venda;
+4. usar `Oi` e `PIX` como começo e fim concretos dessa jornada.
+
+O título **"Do primeiro oi ao PIX pago, sem você digitar."** permanece como direção aprovada. O texto de apoio deve falar da situação do empresário antes de descrever tecnologia ou funcionalidades.
+
+A disponibilidade 24 horas não precisa ser explicada no Hero. O Hero usa a ideia simples de **responder na hora**. As regras de atendimento fora do expediente aparecem depois, em uma situação prática ou em uma seção de confiança.
+
+A animação do WhatsApp deve provar o título em poucos passos: `Oi -> resposta imediata -> entendimento do pedido -> avanço comercial -> PIX`. Ela deve parecer natural, sem transmitir que a IA adivinha informações ou pula etapas obrigatórias.
+
+A marca `Pulso` não precisa ser repetida dentro da frase principal. O wordmark já identifica o produto.
+
+CTA principal aprovado em intenção: **"Quero ver funcionando"**.
+
+CTA secundário aprovado em intenção: **"Ver como funciona"**.
+
+O Hero não pode transmitir três interpretações erradas:
+
+- chatbot genérico que apenas responde perguntas;
+- IA que substitui toda a equipe;
+- promessa milagrosa de venda totalmente automática em qualquer empresa.
+
+A sensação final desejada é: **"isso atende meus clientes de verdade e mantém a venda andando enquanto eu estou ocupado."**
+
 ## Comportamento aprovado para sustentar a promessa
 
 ### Resposta imediata e atendimento fora do horário
