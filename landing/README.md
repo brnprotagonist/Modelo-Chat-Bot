@@ -1,6 +1,6 @@
 # Landing page V1
 
-Landing comercial do Modelo Chat Bot usando a landing atual da Mimu como template direto de estrutura, ritmo visual e animações, com conteúdo adaptado para o vendedor virtual no WhatsApp.
+Landing comercial da Pulso usando a landing atual da Mimu como template direto de estrutura, ritmo visual e animações, com conteúdo adaptado para o vendedor virtual no WhatsApp.
 
 A V1 é estática e não precisa instalar dependências.
 

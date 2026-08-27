@@ -284,10 +284,39 @@ test('landing page does not publish fabricated proof or pricing', () => {
   }
 });
 
+test('Pulso brand uses the approved robot P mark only in existing brand surfaces', () => {
+  const html = readIndex();
+  const css = read('styles.css');
+
+  for (const asset of [
+    'assets/pulso-mark.svg',
+    'assets/pulso-mark-online.svg',
+    'assets/pulso-mark-active.svg',
+    'assets/pulso-mark-success.svg',
+  ]) {
+    assert.equal(fs.existsSync(path.join(landingDir, asset)), true, `${asset} is missing`);
+  }
+
+  assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
+  assert.match(html, /rel="icon" href="assets\/pulso-mark\.svg"/);
+  assert.match(html, /class="brand-mark-image" src="assets\/pulso-mark\.svg"/);
+  assert.match(html, /class="loader-logo" src="assets\/pulso-mark-online\.svg"/);
+  assert.match(html, /class="panel-brand-mark" src="assets\/pulso-mark-active\.svg"/);
+  assert.match(html, /class="pix-brand-state" src="assets\/pulso-mark-success\.svg"/);
+  assert.match(html, /<strong>Pulso<\/strong><small>ATENDIMENTO INTELIGENTE<\/small>/);
+  assert.match(html, /© 2026 Pulso/);
+  assert.doesNotMatch(html, />modelo\.<\/span>/);
+  assert.doesNotMatch(html, />modelo\.<\/strong>/);
+  assert.doesNotMatch(html, /Modelo Chat Bot/);
+  assert.match(css, /\.brand-mark-image/);
+  assert.match(css, /\.panel-brand-mark/);
+});
+
 test('preview has no external font dependency or missing favicon request', () => {
   const html = readIndex();
   assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-  assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/);
+  assert.match(html, /<link rel="icon" href="assets\/pulso-mark\.svg" type="image\/svg\+xml">/);
+  assert.equal(fs.existsSync(path.join(landingDir, 'assets/pulso-mark.svg')), true);
 });
 
 test('landing README documents repeatable preview and validation commands', () => {

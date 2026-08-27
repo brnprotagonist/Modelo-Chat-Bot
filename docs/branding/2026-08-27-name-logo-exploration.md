@@ -1,6 +1,16 @@
 # Exploração de nome e identidade visual
 
-Status: exploração. Nenhum nome foi aprovado como marca oficial.
+Status: **Pulso aprovado como marca pública do produto em 2026-08-27.** As demais opções abaixo permanecem apenas como histórico da exploração.
+
+## Identidade aprovada
+
+Nome público: `Pulso`
+
+Assinatura: `atendimento inteligente`
+
+Símbolo: `P` branco em moldura escura com um pequeno robô no espaço interno, olhos e detalhes em verde menta. A identidade evita usar "chatbot" como nome principal e mantém o vendedor virtual como explicação do produto.
+
+Variações de estado da marca na landing: base, online, atendimento ativo e sucesso.
 
 ## Posição que o nome precisa representar
 
