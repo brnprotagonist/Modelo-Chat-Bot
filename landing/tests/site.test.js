@@ -72,3 +72,12 @@ test('FAQ starts collapsed and exposes accessible controls', () => {
     assert.match(button, /aria-controls="faq-panel-/);
   }
 });
+
+
+test('landing README documents repeatable preview and validation commands', () => {
+  const readmePath = path.join(landingDir, 'README.md');
+  assert.equal(fs.existsSync(readmePath), true, 'landing/README.md must exist');
+  const readme = fs.readFileSync(readmePath, 'utf8');
+  assert.match(readme, /python3 -m http\.server 4173 -d landing/);
+  assert.match(readme, /node --test landing\/tests\/site\.test\.js/);
+});

@@ -58,3 +58,7 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial inicial da Tapeçaria Robinson & Robinson.
 
 - [`docs/research/2026-08-22-sales-ai-training-and-conversion.md`](docs/research/2026-08-22-sales-ai-training-and-conversion.md) — pesquisa sobre treinamento contínuo de IA de vendas, evals e estratégias de conversão.
+
+## Landing page V1
+
+A primeira versão funcional da landing page comercial está em [`landing/`](landing/README.md). Ela segue o relatório de referência da Mimu, mas demonstra apenas funções e regras já definidas para o Modelo Chat Bot.
