@@ -61,18 +61,31 @@ test('hero matches the approved uploaded reference', () => {
   assert.doesNotMatch(hero, /metric-grid|hero-stage-shell|data-notification-step/);
 });
 
-test('hero WhatsApp example contains only the conversation shown in the uploaded reference', () => {
+test('hero WhatsApp mockup uses the exact six-message timeline from the uploaded ZIP', () => {
   const html = readIndex();
+  const app = read('app.js');
   const heroStart = html.indexOf('<section class="hero');
   const productStart = html.indexOf('id="produto"');
   const hero = html.slice(heroStart, productStart);
 
-  assert.match(hero, /oi, vocês reformam sofá de canto\?/i);
-  assert.match(hero, /Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada\?/);
-  assert.equal((hero.match(/class="reference-message/g) || []).length, 2);
-  assert.match(hero, /class="reference-typing/);
-  assert.match(hero, /data-chat-sequence/);
-  assert.ok((hero.match(/data-chat-step/g) || []).length >= 3, 'expected original-style staged mockup animation');
+  assert.match(hero, /data-reference-chat-area/);
+  assert.match(hero, /data-reference-typing/);
+  assert.equal((hero.match(/class="reference-message/g) || []).length, 0, 'chat messages should be injected by the ZIP timeline');
+
+  for (const copy of [
+    'oi, vocês reformam sofá de canto?',
+    'Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada?',
+    'tem uns 2,80m. quero trocar o tecido',
+    'Perfeito. Em linho fica R$ 1.480 com espuma nova, prazo de 12 dias. Quer que eu reserve a agenda?',
+    'quero sim, pode mandar o Pix',
+    'Mandei a chave aí em cima. Assim que cair eu te confirmo por aqui ✅',
+  ]) {
+    assert.match(app, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+
+  assert.match(app, /n === 0 \? 500 : 1100/);
+  assert.match(app, /setTimeout\(tick, 1500\)/);
+  assert.match(app, /setTimeout\([^;]+3800\)/s);
 });
 
 test('owner panel showcase follows product and contains the main operational states', () => {

@@ -352,6 +352,64 @@ if (typeof document !== 'undefined') {
     render();
   }
 
+  const referenceChatScript = [
+    { side: 'in', text: 'oi, vocês reformam sofá de canto?' },
+    { side: 'out', text: 'Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada?' },
+    { side: 'in', text: 'tem uns 2,80m. quero trocar o tecido' },
+    { side: 'out', text: 'Perfeito. Em linho fica R$ 1.480 com espuma nova, prazo de 12 dias. Quer que eu reserve a agenda?' },
+    { side: 'in', text: 'quero sim, pode mandar o Pix' },
+    { side: 'out', text: 'Mandei a chave aí em cima. Assim que cair eu te confirmo por aqui ✅' },
+  ];
+
+  function initReferenceHeroChat() {
+    const chatAreas = [...document.querySelectorAll('[data-reference-chat-area]')];
+    if (!chatAreas.length) return;
+
+    chatAreas.forEach((area) => {
+      const typing = area.querySelector('[data-reference-typing]');
+      if (!typing) return;
+
+      let n = 0;
+      let timer;
+
+      const clearMessages = () => area.querySelectorAll('.reference-message').forEach((message) => message.remove());
+      const appendMessage = (message) => {
+        const bubble = document.createElement('div');
+        bubble.className = `reference-message ${message.side === 'out' ? 'reference-message-bot' : 'reference-message-customer'}`;
+        bubble.textContent = message.text;
+        area.insertBefore(bubble, typing);
+      };
+      const reset = () => {
+        clearMessages();
+        n = 0;
+        typing.hidden = false;
+        tick();
+      };
+      const tick = () => {
+        if (n >= referenceChatScript.length) {
+          timer = setTimeout(reset, 3800);
+          return;
+        }
+
+        typing.hidden = false;
+        timer = setTimeout(() => {
+          appendMessage(referenceChatScript[n]);
+          n += 1;
+          typing.hidden = n >= referenceChatScript.length;
+          timer = setTimeout(tick, 1500);
+        }, n === 0 ? 500 : 1100);
+      };
+
+      if (reducedMotion) {
+        referenceChatScript.forEach(appendMessage);
+        typing.hidden = true;
+        return;
+      }
+
+      tick();
+    });
+  }
+
   function initSequenceReplay() {
     const sequences = [...document.querySelectorAll('[data-chat-sequence], [data-panel-sequence]')];
     if (!sequences.length) return;
@@ -375,6 +433,7 @@ if (typeof document !== 'undefined') {
   initLoader();
   initHeader();
   initReveal();
+  initReferenceHeroChat();
   initSequenceReplay();
   initParallax();
   initBilling();
