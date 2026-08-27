@@ -310,6 +310,7 @@ test('Pulso brand follows the approved master wordmark and transparent robot P m
   for (const asset of assets.slice(4)) {
     const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
     assert.match(svg, /data-master="pulso-2026-08-27"/);
+    assert.match(svg, /data-letter="p"/, `${asset} must include the Pulso P`);
     assert.match(svg, /data-letter="o"/);
   }
 
