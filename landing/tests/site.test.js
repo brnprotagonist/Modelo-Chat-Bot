@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildDiagnosisResult } = require('../app.js');
+const { buildDiagnosisResult, resolveTheme } = require('../app.js');
 
 const landingDir = path.resolve(__dirname, '..');
 const indexPath = path.join(landingDir, 'index.html');
@@ -51,6 +51,30 @@ test('landing page demonstrates the approved product states and flow', () => {
   }
 });
 
+
+
+test('theme selector exposes light and dark modes and resolves a persistent preference', () => {
+  const html = readIndex();
+  const css = fs.readFileSync(path.join(landingDir, 'styles.css'), 'utf8');
+
+  assert.match(html, /class="theme-switcher"/);
+  assert.match(html, /data-theme-choice="light"/);
+  assert.match(html, /data-theme-choice="dark"/);
+  assert.match(css, /html\[data-theme="dark"\]/);
+  assert.match(css, /--accent:\s*#c8ff32/i);
+
+  assert.equal(resolveTheme('dark', false), 'dark');
+  assert.equal(resolveTheme('light', true), 'light');
+  assert.equal(resolveTheme(null, true), 'dark');
+  assert.equal(resolveTheme('invalid', false), 'light');
+});
+
+
+test('scroll reveal can reset after an element leaves the viewport', () => {
+  const app = fs.readFileSync(path.join(landingDir, 'app.js'), 'utf8');
+  assert.match(app, /classList\.toggle\(['"]is-visible['"],\s*entry\.isIntersecting\)/);
+  assert.doesNotMatch(app, /observer\.unobserve\(entry\.target\)/);
+});
 
 test('diagnostic maps common pain profiles to the right commercial focus', () => {
   assert.equal(

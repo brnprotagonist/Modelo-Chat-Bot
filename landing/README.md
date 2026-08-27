@@ -23,11 +23,14 @@ node --test landing/tests/site.test.js
 
 ## Escopo desta versão
 
+- identidade visual Signal em marfim, preto e verde-limão;
+- seletor de tema claro/escuro com preferência persistida no navegador;
 - loader e header flutuante;
 - hero com mockup de WhatsApp e cards em parallax;
 - demonstração de atendimento, qualificação, orçamento, pagamento e handoff;
 - cenários de uso sem depoimentos inventados;
 - diagnóstico interativo em quatro perguntas;
 - FAQ acessível;
+- animações de entrada que reiniciam quando a seção sai e volta à viewport;
 - layout responsivo;
 - nenhuma precificação ou métrica comercial inventada.

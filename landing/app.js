@@ -34,8 +34,13 @@ function buildDiagnosisResult(answers = []) {
   };
 }
 
+function resolveTheme(storedTheme, prefersDark = false) {
+  if (storedTheme === 'light' || storedTheme === 'dark') return storedTheme;
+  return prefersDark ? 'dark' : 'light';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { buildDiagnosisResult };
+  module.exports = { buildDiagnosisResult, resolveTheme };
 }
 
 if (typeof document !== 'undefined') {
@@ -84,6 +89,41 @@ if (typeof document !== 'undefined') {
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function initTheme() {
+    const buttons = [...document.querySelectorAll('[data-theme-choice]')];
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    let storedTheme = null;
+
+    try {
+      storedTheme = window.localStorage.getItem('modelo-theme');
+    } catch (_) {
+      storedTheme = null;
+    }
+
+    const applyTheme = (theme) => {
+      document.documentElement.dataset.theme = theme;
+      buttons.forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme));
+      });
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.content = theme === 'dark' ? '#0f1110' : '#f5f3ec';
+    };
+
+    applyTheme(resolveTheme(storedTheme, media.matches));
+
+    buttons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const theme = resolveTheme(button.dataset.themeChoice, media.matches);
+        applyTheme(theme);
+        try {
+          window.localStorage.setItem('modelo-theme', theme);
+        } catch (_) {
+          // The preference still applies for this visit when storage is blocked.
+        }
+      });
+    });
+  }
+
   function initLoaderAndHero() {
     const loader = document.getElementById('site-loader');
     const words = document.querySelectorAll('.hero-title .word > span');
@@ -114,10 +154,7 @@ if (typeof document !== 'undefined') {
 
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
+        entry.target.classList.toggle('is-visible', entry.isIntersecting);
       });
     }, { threshold: 0.12, rootMargin: '0px 0px -40px' });
 
@@ -270,6 +307,7 @@ if (typeof document !== 'undefined') {
     renderStep();
   }
 
+  initTheme();
   initLoaderAndHero();
   initHeader();
   initReveal();
