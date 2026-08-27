@@ -32,22 +32,45 @@ test('landing page follows the Mimu section order without extra top-level sectio
   ]);
 });
 
-test('hero reserves its own space and contains an animated upholstery WhatsApp sequence', () => {
+test('hero matches the approved uploaded reference', () => {
   const html = readIndex();
-  const css = read('styles.css');
-  const heroStart = html.indexOf('<section class="hero"');
+  const heroStart = html.indexOf('<section class="hero');
   const productStart = html.indexOf('id="produto"');
   const hero = html.slice(heroStart, productStart);
 
-  assert.match(hero, /class="hero-stage-shell"/);
-  assert.match(hero, /data-chat-sequence/);
-  assert.ok((hero.match(/data-chat-step/g) || []).length >= 8, 'expected at least eight animated chat steps');
-  assert.match(hero, /Suede cinza/i);
-  assert.match(hero, /medida aproximada/i);
-  assert.match(hero, /pedido preparado para orçamento/i);
-  assert.doesNotMatch(hero, /R\$\s*\d/);
-  assert.match(css, /\.hero-stage-shell\s*\{[^}]*min-height:/s);
-  assert.doesNotMatch(css, /\.hero-stage\s*\{[^}]*min-height:\s*760px/s);
+  for (const copy of [
+    'Em piloto na Tapeçaria Robinson &amp; Robinson',
+    'Do primeiro oi ao PIX pago, sem você digitar.',
+    'Um vendedor virtual no WhatsApp que responde na hora, entende o que o cliente quer, conduz até o orçamento e ainda separa quem é lead quente do resto.',
+    'Falar com a gente',
+    'Ver como funciona',
+    'Resposta no mesmo dia. Sem compromisso.',
+    'Lead quente detectado',
+    'WhatsApp Business',
+    'Tapeçaria Robinson',
+    'online agora',
+    'respondeu em 4s',
+    'Pix confirmado',
+    'R$ 1.480,00',
+  ]) {
+    assert.match(hero, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+
+  assert.match(hero, /class="reference-hero/);
+  assert.match(hero, /class="reference-phone/);
+  assert.doesNotMatch(hero, /metric-grid|hero-stage-shell|data-notification-step/);
+});
+
+test('hero WhatsApp example contains only the conversation shown in the uploaded reference', () => {
+  const html = readIndex();
+  const heroStart = html.indexOf('<section class="hero');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
+
+  assert.match(hero, /oi, vocês reformam sofá de canto\?/i);
+  assert.match(hero, /Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada\?/);
+  assert.equal((hero.match(/class="reference-message/g) || []).length, 2);
+  assert.match(hero, /class="reference-typing/);
 });
 
 test('owner panel showcase follows product and contains the main operational states', () => {
@@ -75,17 +98,15 @@ test('owner panel showcase follows product and contains the main operational sta
   }
 });
 
-test('hero keeps the approved chatbot promise and Mimu composition contracts', () => {
+test('hero replacement does not duplicate sections from the rest of the landing', () => {
   const html = readIndex();
-  assert.match(html, /Enquanto você trabalha, seu WhatsApp continua vendendo\./);
-  assert.match(html, /class="hero-stage"/);
-  assert.match(html, /class="phone-wrap"/);
-  assert.match(html, /Quero ver funcionando/);
-  assert.ok((html.match(/data-parallax=/g) || []).length >= 5, 'expected parallax on the phone and four bot notifications');
+  const heroStart = html.indexOf('<section class="hero');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
 
-  for (const metric of ['24h', '>4<', '>1<', '>0<']) {
-    assert.match(html, new RegExp(metric));
-  }
+  assert.doesNotMatch(hero, /Painel do Proprietário|Exemplos de avaliações de clientes|Diagnóstico grátis/);
+  assert.equal((html.match(/id="produto"/g) || []).length, 1);
+  assert.equal((html.match(/id="painel"/g) || []).length, 1);
 });
 
 test('product section has exactly three Mimu-style capability cards', () => {
@@ -112,38 +133,6 @@ test('customer-style review cards are transparent examples, not fabricated testi
   assert.ok((section.match(/class="story-card/g) || []).length >= 4, 'expected four review example cards');
   assert.ok((section.match(/>Exemplo de avaliação</g) || []).length >= 4, 'review examples must be explicitly labeled');
   assert.doesNotMatch(section, /Cenários reais do fluxo/);
-});
-
-test('hero uses ordered bot notifications around the WhatsApp mockup', () => {
-  const html = readIndex();
-  const heroStart = html.indexOf('<section class="hero"');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
-
-  assert.equal((hero.match(/data-notification-step/g) || []).length, 4);
-  for (const copy of [
-    'Novo orçamento',
-    'Orçamento aguardando aprovação',
-    'Lead classificado como quente',
-    'Pagamento aguardando confirmação',
-  ]) {
-    assert.match(hero, new RegExp(copy));
-  }
-  assert.doesNotMatch(hero, /float-avatar|insight-card|takeover-card/);
-});
-
-test('WhatsApp mockup uses a dark conversation surface and friendly bot replies', () => {
-  const html = readIndex();
-  const css = read('styles.css');
-  const heroStart = html.indexOf('<section class="hero"');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
-
-  assert.match(hero, /Perfeito! 😊/);
-  assert.match(hero, /Suede cinza anotado/);
-  assert.match(css, /\.chat-area\s*\{[^}]*#0b141a/s);
-  assert.match(css, /\.bubble\.incoming\s*\{[^}]*#202c33/s);
-  assert.match(css, /\.bubble\.outgoing\s*\{[^}]*#005c4b/s);
 });
 
 test('diagnostic keeps four steps and maps common pain profiles', () => {
