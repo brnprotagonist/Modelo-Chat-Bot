@@ -44,7 +44,7 @@ test('hero reserves its own space and contains an animated upholstery WhatsApp s
   assert.ok((hero.match(/data-chat-step/g) || []).length >= 8, 'expected at least eight animated chat steps');
   assert.match(hero, /Suede cinza/i);
   assert.match(hero, /medida aproximada/i);
-  assert.match(hero, /preparar seu orçamento/i);
+  assert.match(hero, /pedido preparado para orçamento/i);
   assert.doesNotMatch(hero, /R\$\s*\d/);
   assert.match(css, /\.hero-stage-shell\s*\{[^}]*min-height:/s);
   assert.doesNotMatch(css, /\.hero-stage\s*\{[^}]*min-height:\s*760px/s);
@@ -81,7 +81,7 @@ test('hero keeps the approved chatbot promise and Mimu composition contracts', (
   assert.match(html, /class="hero-stage"/);
   assert.match(html, /class="phone-wrap"/);
   assert.match(html, /Quero ver funcionando/);
-  assert.ok((html.match(/data-parallax=/g) || []).length >= 8, 'expected at least eight parallax elements');
+  assert.ok((html.match(/data-parallax=/g) || []).length >= 5, 'expected parallax on the phone and four bot notifications');
 
   for (const metric of ['24h', '>4<', '>1<', '>0<']) {
     assert.match(html, new RegExp(metric));
@@ -100,16 +100,50 @@ test('product section has exactly three Mimu-style capability cards', () => {
   }
 });
 
-test('Mimu testimonial layout is reused as clearly labeled examples, not fabricated testimonials', () => {
+test('customer-style review cards are transparent examples, not fabricated testimonials', () => {
   const html = readIndex();
   const start = html.indexOf('id="depoimentos"');
   const end = html.indexOf('id="diagnostico"');
   const section = html.slice(start, end);
 
-  assert.match(section, /Cenários reais do fluxo/);
-  assert.ok((section.match(/class="story-card/g) || []).length >= 4, 'expected four example cards');
-  assert.ok((section.match(/>Exemplo \d+</g) || []).length >= 4, 'example cards must be explicitly labeled');
-  assert.doesNotMatch(section, /Depoimento \d+/);
+  assert.match(section, /Exemplos de avaliações de clientes/);
+  assert.match(section, /Não são depoimentos publicados/);
+  assert.match(section, /onze da noite/i);
+  assert.ok((section.match(/class="story-card/g) || []).length >= 4, 'expected four review example cards');
+  assert.ok((section.match(/>Exemplo de avaliação</g) || []).length >= 4, 'review examples must be explicitly labeled');
+  assert.doesNotMatch(section, /Cenários reais do fluxo/);
+});
+
+test('hero uses ordered bot notifications around the WhatsApp mockup', () => {
+  const html = readIndex();
+  const heroStart = html.indexOf('<section class="hero"');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
+
+  assert.equal((hero.match(/data-notification-step/g) || []).length, 4);
+  for (const copy of [
+    'Novo orçamento',
+    'Orçamento aguardando aprovação',
+    'Lead classificado como quente',
+    'Pagamento aguardando confirmação',
+  ]) {
+    assert.match(hero, new RegExp(copy));
+  }
+  assert.doesNotMatch(hero, /float-avatar|insight-card|takeover-card/);
+});
+
+test('WhatsApp mockup uses a dark conversation surface and friendly bot replies', () => {
+  const html = readIndex();
+  const css = read('styles.css');
+  const heroStart = html.indexOf('<section class="hero"');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
+
+  assert.match(hero, /Perfeito! 😊/);
+  assert.match(hero, /Suede cinza anotado/);
+  assert.match(css, /\.chat-area\s*\{[^}]*#0b141a/s);
+  assert.match(css, /\.bubble\.incoming\s*\{[^}]*#202c33/s);
+  assert.match(css, /\.bubble\.outgoing\s*\{[^}]*#005c4b/s);
 });
 
 test('diagnostic keeps four steps and maps common pain profiles', () => {
@@ -133,7 +167,7 @@ test('security, pricing and FAQ match the reference section shapes', () => {
   const pricing = html.slice(html.indexOf('id="precos"'), html.indexOf('id="duvidas"'));
 
   assert.equal((security.match(/class="security-card/g) || []).length, 4);
-  assert.match(security, /class="marquee"/);
+  assert.doesNotMatch(security, /class="marquee"/);
   assert.equal((pricing.match(/class="pricing-card/g) || []).length, 3);
   assert.match(pricing, /data-billing="monthly"/);
   assert.match(pricing, /data-billing="annual"/);
