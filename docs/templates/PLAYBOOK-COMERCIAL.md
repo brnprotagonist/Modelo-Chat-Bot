@@ -12,6 +12,17 @@ Status: template padrão para especialização de empresa.
 - Horários:
 - Canais:
 
+## 1.1 Atendimento fora do horário — obrigatório
+
+A Pulso responde mensagens 24 horas por dia, mas precisa respeitar o horário humano e as regras operacionais da empresa. Este bloco é fundamental e deve ser preenchido em todo Playbook antes do piloto.
+
+- Horário padrão de atendimento humano:
+- Como informar ao cliente que está fora do horário:
+- Depois do aviso, a Pulso deve: continuar normalmente / coletar contexto e preparar o próximo passo / limitar o atendimento / outra regra
+- O que a Pulso pode resolver sozinha fora do horário:
+- O que obrigatoriamente deve aguardar o horário humano:
+- Exceções por dia, feriado ou serviço:
+
 ## 2. O que vende/faz
 
 ### Serviços/produtos confirmados

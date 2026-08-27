@@ -88,7 +88,8 @@ O motor continua sendo o mesmo. A especialização ocorre carregando:
 - gatilhos de handoff;
 - políticas de pagamento/logística;
 - evidências de confiança;
-- objetivos comerciais.
+- objetivos comerciais;
+- regra de atendimento fora do horário, incluindo até onde a Pulso pode avançar quando não há humano disponível.
 
 ### 6. Validação antes de produção
 
@@ -101,7 +102,8 @@ Antes do piloto, validar:
 - afirmações que exigem humano;
 - informações que podem gerar promessa financeira/operacional;
 - exemplos de conversa;
-- respostas para dúvidas e objeções principais.
+- respostas para dúvidas e objeções principais;
+- horário humano e comportamento da Pulso fora desse horário.
 
 ---
 

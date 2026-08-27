@@ -17,7 +17,8 @@ O chatbot deve:
 - adaptar a conversa ao interesse demonstrado pelo cliente;
 - evitar repetir informações já fornecidas;
 - saber quando parar de insistir em uma venda;
-- saber quando transferir a conversa para atendimento humano.
+- saber quando transferir a conversa para atendimento humano;
+- responder novas mensagens mesmo fora do horário humano da empresa, informar ao cliente que está fora do expediente e seguir apenas até o limite definido no Playbook daquela empresa.
 
 ## 3. Função comercial
 
