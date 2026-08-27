@@ -23,12 +23,56 @@ test('landing page follows the Mimu section order without extra top-level sectio
   assert.deepEqual(sectionIds, [
     'hero',
     'produto',
+    'painel',
     'depoimentos',
     'diagnostico',
     'seguranca',
     'precos',
     'duvidas',
   ]);
+});
+
+test('hero reserves its own space and contains an animated upholstery WhatsApp sequence', () => {
+  const html = readIndex();
+  const css = read('styles.css');
+  const heroStart = html.indexOf('<section class="hero"');
+  const productStart = html.indexOf('id="produto"');
+  const hero = html.slice(heroStart, productStart);
+
+  assert.match(hero, /class="hero-stage-shell"/);
+  assert.match(hero, /data-chat-sequence/);
+  assert.ok((hero.match(/data-chat-step/g) || []).length >= 8, 'expected at least eight animated chat steps');
+  assert.match(hero, /Suede cinza/i);
+  assert.match(hero, /medida aproximada/i);
+  assert.match(hero, /preparar seu orçamento/i);
+  assert.doesNotMatch(hero, /R\$\s*\d/);
+  assert.match(css, /\.hero-stage-shell\s*\{[^}]*min-height:/s);
+  assert.doesNotMatch(css, /\.hero-stage\s*\{[^}]*min-height:\s*760px/s);
+});
+
+test('owner panel showcase follows product and contains the main operational states', () => {
+  const html = readIndex();
+  const start = html.indexOf('id="painel"');
+  const end = html.indexOf('id="depoimentos"');
+  const panel = html.slice(start, end);
+
+  assert.ok(start > 0, 'owner panel section must exist');
+  assert.match(panel, /Painel do Proprietário/);
+  assert.match(panel, /Quando precisa de você, o painel organiza tudo\./);
+  assert.match(panel, /class="owner-panel-mockup/);
+  assert.match(panel, /data-panel-sequence/);
+  assert.ok((panel.match(/data-panel-step/g) || []).length >= 8, 'expected animated dashboard steps');
+  for (const state of [
+    'Orçamentos aguardando valor',
+    'Pagamentos para confirmar',
+    'Atendimento humano',
+    'Leads quentes',
+    'João Silva',
+    'Assumir conversa',
+    'Devolver para IA',
+  ]) {
+    assert.match(panel, new RegExp(state));
+  }
 });
 
 test('hero keeps the approved chatbot promise and Mimu composition contracts', () => {
