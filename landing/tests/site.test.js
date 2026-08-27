@@ -103,6 +103,36 @@ test('security, pricing and FAQ match the reference section shapes', () => {
   }
 });
 
+test('dark theme uses the approved mint palette with no yellow or lime accents', () => {
+  const html = readIndex();
+  const css = read('styles.css').toLowerCase();
+
+  for (const token of [
+    '--bg: #0a0a0a',
+    '--band: #0c0c0c',
+    '--surface: #0f0f0f',
+    '--surface-2: #101010',
+    '--panel: #141414',
+    '--ink: #f2f1ed',
+    '--muted: #9c9c95',
+    '--muted-card: #8b8b85',
+    '--muted-footer: #6b6b66',
+    '--accent: #8cf2b4',
+    '--accent-hover: #b6f8ce',
+    '--accent-progress: #5fe0a0',
+    '--message-sent: #1f3a2c',
+    '--lead-hot: #ff6b4a',
+    '--lead-cold: #6ea8ff',
+  ]) {
+    assert.match(css, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+
+  for (const yellow of ['#ccff00', '#99cc00', '#f4a653', '#ffc44a', '#ffae24']) {
+    assert.equal(css.includes(yellow), false, `found legacy yellow/lime: ${yellow}`);
+  }
+  assert.doesNotMatch(html, /status-icon amber/);
+});
+
 test('theme selector supports light and dark modes and keeps a persistent preference', () => {
   const html = readIndex();
   const css = read('styles.css');
@@ -111,7 +141,7 @@ test('theme selector supports light and dark modes and keeps a persistent prefer
   assert.match(html, /data-theme-choice="light"/);
   assert.match(html, /data-theme-choice="dark"/);
   assert.match(css, /html\[data-theme="light"\]/);
-  assert.match(css, /--accent:\s*#c(?:c)?ff00/i);
+  assert.match(css, /--accent:\s*#8cf2b4/i);
 
   assert.equal(resolveTheme('dark', false), 'dark');
   assert.equal(resolveTheme('light', true), 'light');
