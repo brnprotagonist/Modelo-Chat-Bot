@@ -84,14 +84,56 @@ A ideia principal que separa a Pulso de um chatbot comum é:
 
 Naturalidade, suporte a texto/áudio/imagem/documento e especialização pelo Playbook reforçam essa ideia, mas não substituem o posicionamento central.
 
+## Condução comercial e Painel ADM
+
+### Intenção de venda sempre ativa
+
+A Pulso deve permanecer comercialmente atenta durante toda conversa. Ela não é uma FAQ passiva. Mesmo quando a intenção de compra ainda é baixa, observa oportunidades de ajudar o cliente a avançar. A intensidade cresce conforme aparecem sinais de compra, sem forçar fechamento ou transformar a conversa em insistência.
+
+Quando existe intenção forte, a Pulso não espera o cliente descobrir sozinho o próximo passo. Ela propõe ativamente a melhor próxima ação, como enviar foto, informar medida, pedir orçamento, confirmar dados ou seguir para pagamento.
+
+### Lead quente e notificações
+
+Quando uma oportunidade passa a `QUENTE`, o proprietário/equipe recebe notificação imediata. A Pulso continua a conversa se ainda puder avançar sozinha. A classificação não significa handoff automático.
+
+Também geram aviso imediato: orçamento aguardando decisão, pagamento/comprovante aguardando conferência, pedido de humano, bloqueio por exceção ou falta de informação, erro operacional que impeça atendimento e venda confirmada.
+
+Notificações de oportunidade não ficam repetindo. Pendências que deixam o cliente bloqueado esperando ação humana devem gerar novo aviso a cada 30 minutos até resolução.
+
+### Papel do Painel ADM
+
+O painel combina central de atendimento e central de decisões, com prioridade clara para a segunda. Sua primeira função narrativa na landing é responder: **"o que precisa da minha atenção agora?"**
+
+O visitante deve entender que não precisa abrir o painel para acompanhar tudo que a Pulso faz. Ele entra principalmente para aprovar, conferir, assumir uma conversa ou agir sobre uma oportunidade que merece atenção.
+
+### Aprovação pontual versus assumir conversa
+
+A Pulso deve preferir pedir apenas a decisão humana que falta quando isso for suficiente. Preço, desconto autorizado, confirmação de pagamento ou exceção podem ser resolvidos sem entregar toda a conversa ao humano.
+
+`Assumir conversa` significa outra coisa: o humano passa a falar diretamente com o cliente e a Pulso fica silenciosa até a devolução permitida, exceto no pós-pagamento da oportunidade fechada, em que o handoff é definitivo para aquela venda.
+
+### Final comercial da jornada
+
+Depois que o pagamento exigido é confirmado, a Pulso envia uma última mensagem curta confirmando o pagamento e avisando que o atendimento será continuado por uma pessoa da equipe. Em seguida, fica silenciosa e entrega o pós-venda ao humano.
+
+Isso reforça a narrativa **"do primeiro Oi ao PIX"**: a Pulso acompanha a jornada comercial desde a primeira mensagem até a venda confirmada, e o humano assume os detalhes do que vem depois.
+
+### Sensação que a landing deve provocar no proprietário
+
+A principal interpretação desejada é:
+
+> "A Pulso pode me ajudar a vender mais sem eu precisar ficar no WhatsApp o dia inteiro."
+
+Tirar atendimento repetitivo das costas do proprietário e organizar a operação são benefícios de apoio. A landing não deve vender a ideia de simplesmente substituir funcionários.
+
 ## Próximas decisões
 
 A próxima rodada deve definir:
 
-- como a Pulso identifica que deve começar a vender com mais intenção;
-- quais sinais tornam um lead quente na percepção comercial da landing;
-- quais situações precisam gerar notificação imediata ao proprietário/equipe;
-- quando uma notificação deve se repetir;
-- o que o Painel ADM deve representar na narrativa da landing;
-- quais ações humanas parecem simples aprovação e quais representam handoff real;
-- qual deve ser a próxima ação padrão depois que a Pulso identifica uma oportunidade forte.
+- tom de voz e nível de informalidade da Pulso;
+- como ela recomenda produtos/serviços sem parecer script de venda;
+- como deve agir diante de preço, desconto, concorrente e indecisão;
+- quando deve contrariar uma escolha do cliente por motivo técnico;
+- como responder quando o cliente pede uma pessoa logo no começo;
+- como adaptar o comportamento a empresas mais formais ou mais informais;
+- quais dessas capacidades precisam aparecer explicitamente na seção Produto da landing.

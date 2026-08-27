@@ -235,6 +235,7 @@ PAYMENT_CONFIRMED
 → contato recebe status comercial CLIENTE
 → exibição preferencial no painel: "Cliente — <nome>"
 → ADM recebe notificação com resumo da venda
+→ Pulso confirma o pagamento ao cliente e informa que uma pessoa da equipe continuará o atendimento
 → conversa = HUMAN_ACTIVE
 → IA é silenciada
 → ADM continua o atendimento pós-venda diretamente com o cliente
@@ -290,7 +291,13 @@ A notificação deve aplicar minimização de dados e mostrar somente o necessá
 
 ### Handoff definitivo pós-pagamento
 
-Após a confirmação:
+Após a confirmação, a Pulso envia uma única mensagem final curta ao cliente. Ela deve confirmar que o pagamento foi reconhecido e avisar claramente que uma pessoa da equipe continuará o atendimento a partir dali. Só depois dessa mensagem a conversa entra em controle humano definitivo para aquela oportunidade.
+
+Exemplo de intenção, adaptado ao tom do Playbook:
+
+> Pagamento confirmado. Obrigado! A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.
+
+Então:
 
 - `conversation_state = HUMAN_ACTIVE`;
 - a IA não responde mensagens do cliente;

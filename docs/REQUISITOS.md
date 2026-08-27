@@ -104,6 +104,22 @@ O proprietário do negócio precisa conseguir:
 
 A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp ainda depende da arquitetura escolhida e está registrada em `DECISOES-PENDENTES.md`.
 
+O Painel ADM deve funcionar como **central de decisões em primeiro lugar** e também permitir atendimento/conversas quando necessário. A tela principal deve priorizar o que exige ação humana agora, sem obrigar o proprietário a acompanhar cada conversa atendida pela IA.
+
+### Notificações operacionais
+
+Eventos relevantes devem avisar imediatamente o proprietário/equipe autorizada. No mínimo:
+
+- lead que acaba de se tornar quente, sem interromper a condução da IA quando ela ainda consegue avançar;
+- orçamento aguardando valor ou aprovação humana;
+- comprovante/pagamento aguardando conferência;
+- cliente solicitando atendimento humano;
+- exceção ou falta de informação que impeça a IA de continuar com segurança;
+- erro operacional que bloqueie o atendimento;
+- venda confirmada.
+
+Notificações de oportunidade, como a entrada de um lead em `QUENTE`, são imediatas mas não devem ficar repetindo sem necessidade. Alertas que mantêm o cliente bloqueado por uma ação humana devem ser reenviados a cada 30 minutos enquanto a pendência continuar.
+
 
 
 ## 7. Memória comercial e oportunidades
@@ -259,6 +275,7 @@ Quando o pagamento exigido for confirmado:
 - marcar a relação do contato como `CUSTOMER` para aquela empresa;
 - exibir preferencialmente `Cliente — <nome>` no painel;
 - notificar o ADM com resumo da venda;
+- enviar ao cliente uma última mensagem curta confirmando o pagamento e informando que o atendimento continuará com uma pessoa da equipe;
 - mudar a conversa para `HUMAN_ACTIVE`;
 - silenciar a IA para aquela oportunidade fechada;
 - deixar retirada, entrega, fotos, vídeos e dúvidas pós-venda sob responsabilidade humana;
