@@ -214,6 +214,12 @@ test('landing page does not publish fabricated proof or pricing', () => {
   }
 });
 
+test('preview has no external font dependency or missing favicon request', () => {
+  const html = readIndex();
+  assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/);
+});
+
 test('landing README documents repeatable preview and validation commands', () => {
   const readmePath = path.join(landingDir, 'README.md');
   assert.equal(fs.existsSync(readmePath), true, 'landing/README.md must exist');
