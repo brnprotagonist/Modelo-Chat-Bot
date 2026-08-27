@@ -226,11 +226,31 @@ Evitar transformar essa seção em documentação técnica. Termos como `tenant`
 
 ### Intenção da seção Produto
 
-A seção Produto deve provar por que a Pulso é diferente de um bot que apenas responde mensagens. A estrutura conceitual continua em três ideias:
+Status: **aprovada**.
 
-1. entende o cliente e o que ele está mandando;
-2. sabe conduzir a conversa para a venda;
-3. sabe quando precisa chamar a equipe.
+Ao terminar essa seção, o visitante deve pensar:
+
+> "Ela não fica soltando resposta pronta. Entende meu cliente, mantém a conversa andando e sabe quando precisa de mim."
+
+A seção deve provar por que a Pulso é diferente de um bot que apenas responde mensagens. A narrativa segue uma sequência simples:
+
+> cliente fala normalmente -> Pulso entende e conduz -> proprietário entra só quando precisa.
+
+Os três cards ficam conceitualmente assim:
+
+1. **O cliente fala do jeito de sempre.** Texto, áudio, foto ou documento podem fazer parte da conversa. A vantagem não é listar formatos, e sim mostrar que o cliente não precisa aprender um jeito novo de falar com a empresa.
+2. **A conversa continua andando.** A Pulso permanece intencionada para venda, percebe sinais de compra e propõe o próximo passo sem ficar insistente. Pede foto, tira dúvida, recomenda, prepara orçamento ou conduz para pagamento conforme o contexto.
+3. **Quando depende da empresa, ela chama.** Orçamento, confirmação, pedido de humano ou outra decisão que realmente exija alguém gera aviso. A Pulso continua sozinha quando a regra permitir.
+
+A classificação comercial não precisa ser explicada com `frio/morno/quente` logo de início. O card pode mostrar o conceito em linguagem comum, como "cliente perto de comprar", e deixar os detalhes de classificação para o Painel ADM.
+
+As notificações demonstrativas também devem usar linguagem comum e mostrar o motivo da ação, por exemplo:
+
+- "Orçamento aguardando valor";
+- "Comprovante recebido para conferir";
+- "Cliente quer falar com uma pessoa".
+
+A especialização por Playbook pode aparecer sem o termo técnico. A ideia comercial é: **a Pulso é configurada com o jeito de atender, serviços e regras de cada negócio**.
 
 Os textos dos cards devem ser **simples, simpáticos e fáceis de entender**. Evitar títulos formais como "qualificação automática", "análise multimodal" ou "handoff humano". A linguagem precisa parecer uma explicação curta feita para um pequeno empresário, não uma apresentação técnica.
 
@@ -280,8 +300,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Hero;
-- Produto;
 - Painel ADM;
 - Situações práticas;
 - Diagnóstico;
