@@ -78,3 +78,100 @@ Logo: `P` construído com balão de conversa e símbolo `>` integrado.
 Manter preto/grafite e verde menta como base. Criar um símbolo simples que funcione sozinho no favicon, loader, painel ADM e avatar. O símbolo deve ter uma animação própria de 0,5 a 1 segundo e não depender de ilustrações complexas.
 
 Antes de adotar qualquer candidato como marca oficial, validar disponibilidade de domínio, redes sociais e marca no INPI.
+
+## Segunda rodada: nomes na direção de Pulso
+
+Critério desta rodada: nomes curtos, sonoros, com significado indireto ligado a presença, ritmo, inteligência comercial, movimento e continuidade. A marca precisa parecer produto antes de parecer tecnologia.
+
+### Ritmo
+Ideia: o atendimento acompanha o ritmo do cliente e não deixa a conversa esfriar.
+
+Assinatura candidata: `Seu comercial no ritmo do cliente.`
+
+Logo: um `R` formado por uma linha contínua que lembra onda/pulso e termina em seta.
+
+### Lume
+Ideia: atendimento e oportunidade continuam acesos mesmo quando o proprietário está ocupado.
+
+Assinatura candidata: `Seu comercial sempre aceso.`
+
+Logo: símbolo mínimo entre chama, ponto de luz e balão de conversa. O ponto acende no loader e nas notificações.
+
+### Sinal
+Ideia: o produto identifica sinais de intenção de compra e mostra quando a equipe precisa agir.
+
+Assinatura candidata: `Entenda o sinal. Avance a venda.`
+
+Logo: duas curvas de sinal formando um `S`, com um ponto central como mensagem recebida.
+
+### Tino
+Ideia: “ter tino comercial” significa perceber a oportunidade e saber como conduzir a conversa.
+
+Assinatura candidata: `Tino comercial em cada conversa.`
+
+Logo: um `T` simples cuja haste termina em seta ou em um pequeno balão de conversa.
+
+### Faro
+Ideia: reconhecer rapidamente onde existe uma oportunidade real e priorizar o que merece atenção.
+
+Assinatura candidata: `Faro para quem está pronto para comprar.`
+
+Logo: um `F` geométrico com um ponto/radar marcando a oportunidade.
+
+### Nexo
+Ideia: conectar mensagem, contexto, intenção, orçamento e próxima ação em uma mesma conversa.
+
+Assinatura candidata: `Toda conversa conectada ao próximo passo.`
+
+Logo: dois pontos conectados formando um `N`, com um dos pontos em verde menta.
+
+### Norte
+Ideia: a IA dá direção à conversa e evita atendimento sem próximo passo.
+
+Assinatura candidata: `Direção para cada conversa.`
+
+Logo: `N` integrado a uma pequena seta de bússola, sem usar uma bússola literal completa.
+
+### Senso
+Ideia: entender contexto e escolher a próxima ação com “senso comercial”.
+
+Assinatura candidata: `Senso comercial em escala.`
+
+Logo: `S` feito por dois balões que se aproximam, com um ponto indicando decisão.
+
+### Elo
+Ideia: conectar cliente, empresa e equipe sem quebrar o contexto quando o atendimento passa da IA para o humano.
+
+Assinatura candidata: `O elo entre conversa e venda.`
+
+Logo: dois elos arredondados que juntos lembram um balão de conversa.
+
+### Fluxo
+Ideia: tirar a conversa da fila e fazê-la avançar até a próxima ação comercial.
+
+Assinatura candidata: `Conversa que continua avançando.`
+
+Logo: duas linhas paralelas entrando em um `F` e convergindo em uma seta.
+
+### Giro
+Ideia: transformar uma conversa parada em movimento comercial.
+
+Assinatura candidata: `Dê giro às suas conversas.`
+
+Logo: um `G` circular aberto cuja ponta vira seta.
+
+### Brio
+Ideia: energia, presença e qualidade no atendimento, com som curto e identidade mais premium.
+
+Assinatura candidata: `Presença comercial, o tempo todo.`
+
+Logo: `B` minimalista com dois pontos que lembram mensagens em sequência.
+
+## Favoritos da segunda rodada
+
+1. `Tino` — curto, brasileiro, ligado diretamente à inteligência comercial sem explicar tecnologia.
+2. `Lume` — premium, visualmente forte e muito animável.
+3. `Ritmo` — próximo da sensação de Pulso, mas enfatiza continuidade e tempo de resposta.
+4. `Sinal` — conecta bem qualificação de lead, notificações e intenção de compra.
+5. `Nexo` — mais tecnológico e B2B, com espaço para a marca crescer além do WhatsApp.
+6. `Faro` — ótimo para destacar a capacidade de identificar oportunidades reais.
