@@ -82,7 +82,8 @@ test('hero WhatsApp mockup follows the approved sales journey', () => {
   }
 
   assert.match(app, /area\.scrollTop = area\.scrollHeight/);
-  assert.match(app, /setTimeout\(tick, 1500\)/);
+  assert.match(app, /setTimeout\(tick, 900\)/);
+  assert.match(app, /n === 0 \? 400 : 650/);
 });
 
 test('owner panel prioritizes decisions and uses the approved customer-friendly states', () => {

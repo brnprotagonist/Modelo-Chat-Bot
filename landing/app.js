@@ -470,8 +470,8 @@ if (typeof document !== 'undefined') {
           appendMessage(referenceChatScript[n]);
           n += 1;
           typing.hidden = n >= referenceChatScript.length;
-          timer = setTimeout(tick, 1500);
-        }, n === 0 ? 500 : 1100);
+          timer = setTimeout(tick, 900);
+        }, n === 0 ? 400 : 650);
       };
 
       if (reducedMotion) {
