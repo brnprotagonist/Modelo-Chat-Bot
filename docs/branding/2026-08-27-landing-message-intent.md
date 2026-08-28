@@ -359,6 +359,95 @@ Exemplos do nível de linguagem desejado, ainda não como copy final:
 - "Percebe quando o cliente está querendo comprar e ajuda a conversa a andar."
 - "Quando depende de você, ela avisa e já deixa tudo organizado."
 
+### Copy final aprovada da seção Produto
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Muito mais do que responder mensagem.
+
+**Texto de apoio**
+
+> Seu cliente fala do jeito de sempre. A Pulso entende o que ele quer, ajuda a conversa a avançar e chama você quando realmente precisa.
+
+**Apoio curto opcional**
+
+> Configurada com os serviços, regras e jeito de atender da sua empresa.
+
+**Card 1**
+
+Título:
+
+> Pode falar do jeito de sempre.
+
+Texto:
+
+> Texto, áudio, foto ou documento. A Pulso entende o que o cliente mandou e continua a conversa sem transformar o atendimento em formulário.
+
+Exemplo visual:
+
+Cliente:
+
+> quanto fica para reformar esse sofá?
+
+Atendimento:
+
+> Me manda uma foto dele e, se souber, a medida aproximada 😊
+
+Cliente:
+
+> vou mandar agora
+
+**Card 2**
+
+Título:
+
+> A conversa não fica parada.
+
+Texto:
+
+> Quando percebe interesse, ela ajuda o cliente a avançar. Tira dúvidas, recomenda, pede o que falta e conduz até orçamento ou pagamento, sem ficar insistindo.
+
+No visual, apresentar primeiro a explicação e só depois a classificação:
+
+> Esse cliente está perto de fechar
+
+Sinais:
+
+- `Pediu orçamento`;
+- `Perguntou prazo`;
+- `Quer resolver esta semana`.
+
+Próximo passo:
+
+> Preparar orçamento
+
+O selo `Quente` pode existir como informação secundária.
+
+**Card 3**
+
+Título:
+
+> Quando precisa de você, ela chama.
+
+Texto:
+
+> Se faltar um valor, uma confirmação ou o cliente quiser falar com alguém, você recebe o aviso com o contexto pronto. Quando puder, a Pulso continua dali.
+
+Notificações demonstrativas:
+
+> Orçamento aguardando valor
+> Cliente já enviou fotos e medidas.
+
+> Comprovante recebido para conferir
+> Pedido e valor já estão organizados.
+
+> Cliente quer falar com uma pessoa
+> A Pulso parou de responder.
+
+A sequência visual da seção deve permanecer clara: **cliente fala -> Pulso conduz -> proprietário entra somente quando necessário -> Painel ADM**.
+
 ### Intenção do Painel ADM
 
 Status: **aprovada**.
