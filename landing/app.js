@@ -490,7 +490,7 @@ if (typeof document !== 'undefined') {
     { x: 300, y: 367, row: 1, hold: 1100 },
     { x: 300, y: 367, row: 1, click: true, hold: 700 },
     { x: 920, y: 460, row: 1, btn: 'assumir', hold: 1100 },
-    { x: 920, y: 460, row: 1, btn: 'assumir', click: true, hum: 2, toast: 'Conversa assumida por Roberto Silva', hold: 900 },
+    { x: 920, y: 460, row: 1, btn: 'assumir', click: true, hum: 2, toast: 'Conversa assumida por Daniel Prado', hold: 900 },
     { x: 304, y: 628, row: 1, btn: 'orc', toast: null, hold: 1200 },
     { x: 304, y: 628, row: 1, btn: 'orc', click: true, orc: 1, toast: 'Valor enviado · R$ 1.200. Pulso continuou o atendimento', hold: 900 },
     { x: 592, y: 628, row: 1, btn: 'pag', toast: null, hold: 1200 },

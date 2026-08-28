@@ -130,7 +130,11 @@ test('owner panel keeps the readable canvas and animates human decisions', () =>
   assert.match(css, /height:\s*800px/);
   assert.match(css, /background:\s*#f4f5f7/i);
 
-  assert.match(app, /Conversa assumida por Roberto Silva/);
+  assert.match(html, /Pulso · Painel ADM · Hoje/);
+  assert.match(html, /\+55 13 99732-4724/);
+  assert.match(html, /Daniel Prado/);
+  assert.match(app, /Conversa assumida por Daniel Prado/);
+  assert.doesNotMatch(html, /painel\.chatbot\.com\.br|99777-8888|Roberto Silva/);
   assert.match(app, /Valor enviado · R\$ 1\.200\. Pulso continuou o atendimento/);
   assert.match(app, /Pagamento confirmado · R\$ 600/);
   assert.match(app, /Venda confirmada\. Atendimento passou para a equipe/);
