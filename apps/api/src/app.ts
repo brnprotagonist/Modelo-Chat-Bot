@@ -2,7 +2,8 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
-import type { SalesExternalAdapters } from './sales/contracts.js';
+import { z } from 'zod';
+import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { startSalesWorker } from './sales/worker.js';
 import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
 
@@ -14,6 +15,7 @@ export type BuildAppOptions = {
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
+  whatsappSender?: WhatsAppTextSender;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -117,6 +119,77 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     return database.listActionCenter(user.id, tenant.id);
+  });
+
+  app.get('/api/conversations/:conversationId', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const conversationId = (request.params as { conversationId: string }).conversationId;
+    const conversation = await database.getConversation(user.id, tenant.id, conversationId);
+    if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
+    return conversation;
+  });
+
+  app.post('/api/conversations/:conversationId/takeover', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const conversationId = (request.params as { conversationId: string }).conversationId;
+    const result = await database.takeoverConversation(user.id, tenant.id, conversationId);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'conversation_not_found' });
+    if (result.status === 'conflict') return reply.code(409).send({ error: 'conversation_busy' });
+    return result;
+  });
+
+  app.post('/api/conversations/:conversationId/return-to-ai', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const conversationId = (request.params as { conversationId: string }).conversationId;
+    const result = await database.returnConversationToAI(user.id, tenant.id, conversationId);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'conversation_not_found' });
+    return result;
+  });
+
+  const humanMessageSchema = z.object({ body: z.string().trim().min(1).max(4096) });
+  app.post('/api/conversations/:conversationId/messages', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = humanMessageSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_message' });
+    const conversationId = (request.params as { conversationId: string }).conversationId;
+    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId);
+    if (prepared.status === 'forbidden')
+      return reply.code(403).send({ error: 'missing_permission' });
+    if (prepared.status === 'not_found')
+      return reply.code(404).send({ error: 'conversation_not_found' });
+    if (prepared.status === 'conflict')
+      return reply.code(409).send({ error: 'conversation_not_human_owned' });
+    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
+    const sent = await sender({
+      phoneNumberId: prepared.phoneNumberId,
+      to: prepared.to,
+      body: parsed.data.body,
+    });
+    await database.recordHumanMessage(
+      user.id,
+      tenant.id,
+      conversationId,
+      sent.messageId,
+      parsed.data.body,
+    );
+    return reply.code(201).send({ messageId: sent.messageId });
   });
 
   app.addHook('onClose', async () => {

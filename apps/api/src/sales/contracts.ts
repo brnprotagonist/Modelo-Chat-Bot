@@ -53,11 +53,13 @@ export type ContextPack = {
   handoff_state: 'AI_ACTIVE';
 };
 
+export type WhatsAppTextSender = (input: {
+  phoneNumberId: string;
+  to: string;
+  body: string;
+}) => Promise<{ messageId: string }>;
+
 export type SalesExternalAdapters = {
   decide(context: ContextPack): Promise<unknown>;
-  sendWhatsAppText(input: {
-    phoneNumberId: string;
-    to: string;
-    body: string;
-  }): Promise<{ messageId: string }>;
+  sendWhatsAppText: WhatsAppTextSender;
 };

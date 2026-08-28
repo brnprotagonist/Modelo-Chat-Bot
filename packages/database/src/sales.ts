@@ -386,6 +386,24 @@ export function createSalesStore(pool: Pool) {
 
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
       return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
+          `SELECT control_state FROM conversations
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [job.tenantId, job.conversationId],
+        );
+        if (control.rows[0]?.control_state !== 'AI_ACTIVE') {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processed_generation = GREATEST(processed_generation, $2),
+                 processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 last_error = 'Conversation is HUMAN_ACTIVE', updated_at = now()
+             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+            [job.id, job.generation, job.claimToken],
+          );
+          return false;
+        }
         const result = await client.query(
           `UPDATE conversation_jobs
            SET send_state = 'SENDING', updated_at = now()

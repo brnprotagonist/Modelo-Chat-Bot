@@ -24,8 +24,12 @@ export type IncomingWhatsAppMessage = {
   sentAt: Date;
 };
 
+export type ConversationControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
+
 export type ConversationListItem = {
   id: string;
+  controlState: ConversationControlState;
+  humanOwnerAuthSubject: string | null;
   contact: { name: string | null; whatsappUserId: string };
   lastMessage: {
     id: string;
@@ -83,6 +87,27 @@ async function withPrincipal<T>(
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
   const sales = createSalesStore(pool);
+
+  async function hasTakeoverPermission(
+    client: PoolClient,
+    authSubject: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const allowed = await client.query(
+      `SELECT 1
+       FROM memberships
+       WHERE tenant_id = $1 AND auth_subject = $2
+         AND (
+           role = 'OWNER'
+           OR EXISTS (
+             SELECT 1 FROM membership_permissions
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'ASSUMIR_CHAT'
+           )
+         )`,
+      [tenantId, authSubject],
+    );
+    return allowed.rowCount === 1;
+  }
 
   async function listVisibleTenants(authSubject: string): Promise<TenantMembership[]> {
     return withPrincipal(pool, authSubject, async (client) => {
@@ -145,12 +170,16 @@ export function createDatabase(connectionString: string) {
             [tenantId, message.from, message.contactName],
           );
           const contactId = contact.rows[0]!.id;
-          const conversation = await client.query<{ id: string }>(
-            `INSERT INTO conversations (tenant_id, contact_id)
-             VALUES ($1, $2)
-             ON CONFLICT (tenant_id, contact_id) DO UPDATE SET updated_at = now()
-             RETURNING id`,
-            [tenantId, contactId],
+          const conversation = await client.query<{
+            id: string;
+            control_state: ConversationControlState;
+          }>(
+            `INSERT INTO conversations (tenant_id, contact_id, phone_number_id)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tenant_id, contact_id) DO UPDATE
+             SET phone_number_id = EXCLUDED.phone_number_id, updated_at = now()
+             RETURNING id, control_state`,
+            [tenantId, contactId, phoneNumberId],
           );
           const insertedMessage = await client.query(
             `INSERT INTO messages (
@@ -167,7 +196,12 @@ export function createDatabase(connectionString: string) {
               message.sentAt,
             ],
           );
-          if (salesReady && insertedMessage.rowCount === 1 && message.messageType === 'text') {
+          if (
+            salesReady &&
+            conversation.rows[0]!.control_state === 'AI_ACTIVE' &&
+            insertedMessage.rowCount === 1 &&
+            message.messageType === 'text'
+          ) {
             await enqueueConversationJob(client, {
               tenantId,
               conversationId: conversation.rows[0]!.id,
@@ -193,6 +227,8 @@ export function createDatabase(connectionString: string) {
       return withPrincipal(pool, authSubject, async (client) => {
         const result = await client.query<{
           id: string;
+          control_state: ConversationControlState;
+          human_owner_auth_subject: string | null;
           display_name: string | null;
           whatsapp_user_id: string;
           last_message_id: string | null;
@@ -209,6 +245,8 @@ export function createDatabase(connectionString: string) {
         }>(
           `SELECT
              conversations.id,
+             conversations.control_state,
+             conversations.human_owner_auth_subject,
              contacts.display_name,
              contacts.whatsapp_user_id,
              latest.id AS last_message_id,
@@ -243,6 +281,8 @@ export function createDatabase(connectionString: string) {
         );
         return result.rows.map((row) => ({
           id: row.id,
+          controlState: row.control_state,
+          humanOwnerAuthSubject: row.human_owner_auth_subject,
           contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
           lastMessage:
             row.last_message_id && row.message_type && row.sent_at
@@ -313,6 +353,202 @@ export function createDatabase(connectionString: string) {
           updatedAt: row.updated_at,
         }));
         return { hotLeadsWithoutNextStep: { count: items.length, items } };
+      });
+    },
+    async getConversation(authSubject: string, tenantId: string, conversationId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        const conversation = await client.query<{
+          id: string;
+          control_state: ConversationControlState;
+          human_owner_auth_subject: string | null;
+          display_name: string | null;
+          whatsapp_user_id: string;
+        }>(
+          `SELECT conversations.id, conversations.control_state,
+                  conversations.human_owner_auth_subject,
+                  contacts.display_name, contacts.whatsapp_user_id
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+          [tenantId, conversationId],
+        );
+        const row = conversation.rows[0];
+        if (!row) return null;
+        const messages = await client.query<{
+          id: string;
+          direction: 'INBOUND' | 'OUTBOUND';
+          message_type: string;
+          text_body: string | null;
+          sent_at: Date;
+        }>(
+          `SELECT id, direction, message_type, text_body, sent_at
+           FROM messages
+           WHERE tenant_id = $1 AND conversation_id = $2
+           ORDER BY sent_at, received_at
+           LIMIT 100`,
+          [tenantId, conversationId],
+        );
+        return {
+          id: row.id,
+          controlState: row.control_state,
+          humanOwnerAuthSubject: row.human_owner_auth_subject,
+          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          messages: messages.rows.map((message) => ({
+            id: message.id,
+            direction: message.direction,
+            type: message.message_type,
+            body: message.text_body,
+            sentAt: message.sent_at,
+          })),
+        };
+      });
+    },
+    async takeoverConversation(authSubject: string, tenantId: string, conversationId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+
+        const conversation = await client.query<{
+          control_state: ConversationControlState;
+          human_owner_auth_subject: string | null;
+        }>(
+          `SELECT control_state, human_owner_auth_subject
+           FROM conversations
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [tenantId, conversationId],
+        );
+        const row = conversation.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.control_state === 'HUMAN_ACTIVE') {
+          return row.human_owner_auth_subject === authSubject
+            ? { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const }
+            : { status: 'conflict' as const };
+        }
+
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+        const sending = await client.query(
+          `SELECT 1 FROM conversation_jobs
+           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state = 'SENDING'
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        if (sending.rowCount) return { status: 'conflict' as const };
+
+        await client.query(
+          `UPDATE conversations
+           SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
+               control_updated_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, conversationId, authSubject],
+        );
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, generation),
+               processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+               last_error = 'Conversation taken over by human', updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state <> 'SENDING'`,
+          [tenantId, conversationId],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
+          [tenantId, authSubject, conversationId],
+        );
+        return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
+      });
+    },
+    async returnConversationToAI(authSubject: string, tenantId: string, conversationId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+        const conversation = await client.query<{ control_state: ConversationControlState }>(
+          `SELECT control_state FROM conversations
+           WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [tenantId, conversationId],
+        );
+        if (!conversation.rows[0]) return { status: 'not_found' as const };
+        await client.query(
+          `UPDATE conversations
+           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+               control_updated_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, conversationId],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3)`,
+          [tenantId, authSubject, conversationId],
+        );
+        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+      });
+    },
+    async prepareHumanMessage(authSubject: string, tenantId: string, conversationId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+        const conversation = await client.query<{
+          control_state: ConversationControlState;
+          human_owner_auth_subject: string | null;
+          whatsapp_user_id: string;
+          phone_number_id: string | null;
+        }>(
+          `SELECT conversations.control_state, conversations.human_owner_auth_subject,
+                  conversations.phone_number_id, contacts.whatsapp_user_id
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+          [tenantId, conversationId],
+        );
+        const row = conversation.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.control_state !== 'HUMAN_ACTIVE' || row.human_owner_auth_subject !== authSubject) {
+          return { status: 'conflict' as const };
+        }
+        if (!row.phone_number_id) return { status: 'conflict' as const };
+        return {
+          status: 'ok' as const,
+          phoneNumberId: row.phone_number_id,
+          to: row.whatsapp_user_id,
+        };
+      });
+    },
+    async recordHumanMessage(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      externalMessageId: string,
+      body: string,
+    ) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const inserted = await client.query(
+          `INSERT INTO messages (
+             tenant_id, conversation_id, external_message_id, direction,
+             message_type, text_body, sent_at
+           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+          [tenantId, conversationId, externalMessageId, body],
+        );
+        await client.query(
+          `UPDATE conversations SET updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, conversationId],
+        );
+        if (inserted.rowCount === 1) {
+          await client.query(
+            `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+             VALUES ($1, $2, 'HUMAN_MESSAGE_SENT', 'CONVERSATION', $3)`,
+            [tenantId, authSubject, conversationId],
+          );
+        }
       });
     },
     ...sales,
