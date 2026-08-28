@@ -816,6 +816,129 @@ Exemplos de direção de resultado:
 
 O CTA principal depois do resultado é **"Quero ver funcionando no meu negócio"**. A direção aprovada é levar para o WhatsApp da Pulso, de preferência já carregando na mensagem o contexto respondido no diagnóstico para a pessoa não precisar explicar tudo novamente.
 
+### Copy final aprovada do Diagnóstico rápido
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Onde seu WhatsApp está deixando clientes esperando?
+
+**Texto de apoio**
+
+> Responda quatro perguntas rápidas e veja por onde a Pulso poderia começar no seu atendimento.
+
+Remover a formulação atual `Quanto atendimento você perde hoje?`, porque ela sugere uma medição que o diagnóstico não calcula.
+
+**Pergunta 1**
+
+> O que mais te dá trabalho no WhatsApp hoje?
+
+Opções:
+
+- `Demoro para responder`;
+- `Algumas mensagens acabam se perdendo`;
+- `Fazer orçamento toma muito tempo`;
+- `É difícil saber quem realmente quer comprar`;
+- `A conversa começa, mas nem sempre chega até a venda`.
+
+**Pergunta 2**
+
+> Em um dia normal, mais ou menos quantas pessoas chamam vocês no WhatsApp?
+
+Opções:
+
+- `Até 10`;
+- `De 10 a 30`;
+- `De 30 a 60`;
+- `Mais de 60`;
+- `Não sei dizer`.
+
+**Pergunta 3**
+
+> Como funciona o preço do que você vende?
+
+Opções:
+
+- `Os preços já são definidos`;
+- `O valor depende de cada caso`;
+- `Temos preços definidos e também fazemos orçamentos`.
+
+Essa pergunta permanece obrigatória porque muda diretamente o quanto a Pulso pode avançar sozinha.
+
+**Pergunta 4**
+
+> O que você mais gostaria de tirar da sua rotina?
+
+Opções:
+
+- `Ter que responder as primeiras mensagens`;
+- `Ficar coletando informações para orçamento`;
+- `Acompanhar cada conversa para saber quem quer comprar`;
+- `Ter que lembrar qual cliente precisa de resposta`;
+- `Conduzir manualmente cada conversa até o fechamento`.
+
+A pergunta deve fazer o empresário pensar primeiro no próprio trabalho, não em uma lista de funções da Pulso.
+
+**Resultado**
+
+Título-base:
+
+> Por onde a Pulso começaria no seu negócio
+
+Não mostrar porcentagem, nota, score, perda financeira estimada ou `potencial alto/médio`. O resultado deve refletir as respostas e indicar uma prioridade concreta.
+
+Exemplo para demora de resposta:
+
+> Primeira resposta + continuidade da conversa
+
+> Hoje seu maior gargalo parece estar no começo do atendimento. A Pulso pode responder na hora, entender o que o cliente precisa e continuar a conversa sem deixar tudo esperando por você.
+
+Exemplo para orçamento:
+
+> Atendimento + preparação de orçamento
+
+> Como o valor depende de cada caso, a Pulso pode coletar fotos, medidas, preferências e outras informações antes de chamar você. Quando chegar na sua mão, falta principalmente a decisão do valor.
+
+Exemplo para alto volume:
+
+> Priorizar quem está mais perto de comprar
+
+> Com várias conversas acontecendo ao mesmo tempo, a Pulso pode continuar atendendo e destacar quem pediu orçamento, perguntou prazo, pagamento ou mostrou intenção de fechar.
+
+Exemplo para preços definidos:
+
+> Atendimento + avanço até a compra
+
+> Como boa parte dos seus preços já está definida, a Pulso pode responder dúvidas, informar valores aprovados e conduzir mais etapas sem depender da equipe a cada mensagem.
+
+Quando houver mais de um gargalo relevante, o resultado pode combinar duas prioridades, por exemplo:
+
+- `Começaria por: resposta rápida + preparação de orçamento`;
+- `Começaria por: atendimento + priorização de clientes`.
+
+**CTA depois do resultado**
+
+Título:
+
+> Quer ver isso funcionando no seu negócio?
+
+Texto:
+
+> A gente já sabe um pouco sobre seu atendimento. Agora podemos te mostrar como a Pulso entraria na sua operação.
+
+CTA principal:
+
+> Quero ver funcionando no meu negócio
+
+O CTA abre o WhatsApp da Pulso usando as respostas do diagnóstico para montar uma mensagem inicial com contexto, sem obrigar o potencial cliente a repetir tudo. Direção de exemplo:
+
+> Oi! Fiz o diagnóstico da Pulso. Hoje meu principal problema é demora para responder, recebo de 10 a 30 contatos por dia e meus valores dependem de orçamento. Queria entender como funcionaria no meu negócio.
+
+CTA secundário:
+
+> Refazer diagnóstico
+
 ### Intenção da seção Como começar
 
 Status: **aprovada**.
