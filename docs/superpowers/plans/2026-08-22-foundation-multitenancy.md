@@ -1,5 +1,8 @@
 # Foundation and Multi-Tenancy Implementation Plan
 
+> **Plano histórico:** este plano foi escrito para Supabase/VPS. A infraestrutura oficial mudou em 26/08/2026 para Railway + Neon + Cloudflare. Não executar as etapas específicas de Supabase deste plano sem regenerar o plano após o Product Definition Gate.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Criar a fundação executável do Modelo Chat Bot com monorepo TypeScript, contratos compartilhados, API backend, banco PostgreSQL/Supabase e isolamento multiempresa validado por testes.

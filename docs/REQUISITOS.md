@@ -119,22 +119,13 @@ Requisitos:
 - isolar memória por empresa/tenant;
 - aplicar minimização de dados e regras de retenção ainda a serem fechadas.
 
-## 8. Reativação manual de leads
+## 8. Reativação de leads — FORA DO MVP
 
-No MVP, **não haverá follow-up comercial automático por padrão**.
+O primeiro MVP **não inicia contato comercial com leads antigos**. Não haverá follow-up automático, campanha manual, seleção de audiência, prévia de disparo nem módulo de reativação dentro do Painel ADM.
 
-Um proprietário/ADM autorizado pode solicitar manualmente uma campanha para um conjunto de oportunidades, por exemplo leads com orçamento enviado que não fecharam.
+Se o responsável pelo Modelo Chat Bot quiser recontatar leads durante esta fase, isso acontece fora do produto. O sistema continua preservando a memória comercial permitida e consegue retomar o contexto quando o próprio cliente voltar a conversar.
 
-Antes do envio, o sistema deve:
-
-1. montar a audiência elegível;
-2. excluir contatos bloqueados ou que não devam receber a mensagem;
-3. mostrar a quantidade de destinatários;
-4. mostrar a mensagem/template proposto;
-5. alertar que pode haver cobrança conforme política vigente da Meta;
-6. exigir confirmação explícita do ADM.
-
-A campanha deve respeitar as regras vigentes da WhatsApp Business Platform e nunca transformar um pedido manual em autorização para disparos automáticos futuros.
+Um módulo de reativação poderá ser projetado depois que o bot principal estiver funcionando e houver evidência de que o benefício justifica custo de mensagens, regras da Meta e complexidade operacional.
 
 
 ## 9. Orçamento com aprovação humana
@@ -299,3 +290,83 @@ O MVP deve registrar eventos suficientes para calcular:
 - custo por oportunidade e `COST_PER_WON` quando os custos estiverem disponíveis.
 
 Falhas críticas devem ser registradas separadamente, com alvo zero, e nunca diluídas em score médio. O piloto não exige uma meta percentual de aumento de vendas antes de existir baseline real.
+
+## 18. Controle de acesso e equipe do piloto
+
+O primeiro piloto inicia com **somente o proprietário** como usuário administrativo. Ele é o único usuário inicial autorizado a receber e decidir orçamentos até adicionar integrantes à equipe.
+
+O proprietário deve poder adicionar integrantes e conceder permissões granulares. Estão aprovadas, no mínimo:
+
+- `ASSUMIR_CHAT`;
+- `APROVAR_PAGAMENTOS`;
+- `VISUALIZAR_ORCAMENTOS`;
+- `APROVAR_REJEITAR_ORCAMENTOS`;
+- `GERENCIAR_EQUIPE`.
+
+O proprietário pode delegar `GERENCIAR_EQUIPE` a outro integrante para administrar os demais membros, sem transferir a propriedade da conta.
+
+Concessões e revogações de permissão têm efeito imediato, e o backend deve verificar a permissão vigente no momento de cada ação sensível.
+
+Ver `docs/product/ACCESS-CONTROL.md`.
+
+## 19. Painel ADM do MVP
+
+O painel deve seguir `docs/product/ADMIN-PANEL.md` e reproduzir com fidelidade máxima a referência visual aprovada em 26/08/2026.
+
+A sidebar do desktop deve manter, nesta ordem:
+
+- `Hoje`;
+- `Conversas`;
+- `Oportunidades`;
+- `Clientes`;
+- `Métricas`;
+- `Configurações`.
+
+A tela `Hoje` deve concentrar as ações principais do piloto: pendências, números rápidos, lista de conversas, chat, contexto comercial, orçamento, verificação de pagamento e resumo do funil. A gestão de equipe fica em `Configurações`, preservando a composição da referência.
+
+A UI nunca substitui autorização do backend. Ações sensíveis continuam condicionadas às permissões definidas no item 18 e em `docs/product/ACCESS-CONTROL.md`.
+
+O painel deve funcionar em desktop e mobile com paridade funcional. Deve oferecer tema `Claro`, `Escuro` e `Automático do sistema`. O tema não altera estrutura, permissões nem ações disponíveis.
+
+A tela `Métricas` deve apresentar o mesmo conjunto de indicadores nos dois formatos: clientes atendidos no mês, oportunidades `WON`, valor de pagamentos confirmados, orçamentos aguardando aprovação, taxa orçamento → venda, tempo até orçamento, pagamentos pendentes, handoffs humanos e principais motivos de perda.
+
+## 20. Infraestrutura oficial do MVP
+
+A implementação nova deve usar a arquitetura escolhida da PR #40:
+
+- Railway para backend/webhook;
+- Neon PostgreSQL multi-tenant;
+- Neon Managed Better Auth para e-mail, senha, recuperação e sessão administrativa;
+- Cloudflare Pages para frontend do painel;
+- Cloudflare DNS/TLS;
+- Cloudflare R2 somente quando mídia/backups justificarem ativação.
+
+Não iniciar novos componentes baseados em Supabase/VPS. Documentos antigos que citam essa arquitetura são históricos quando conflitarem com `docs/SAAS-BOOTSTRAP.md`.
+
+## 21. Notificações operacionais críticas
+
+Toda pendência que **bloqueia o avanço do cliente por exigir ação humana** deve gerar notificação imediata para o proprietário e/ou integrantes que possuam a permissão necessária para resolver aquela ação.
+
+Isso inclui, no mínimo:
+
+- orçamento aguardando valor/decisão humana;
+- desconto, parcelamento, juros ou condição especial aguardando aprovação;
+- pagamento/comprovante aguardando verificação;
+- cliente pedindo atendimento humano;
+- garantia, reclamação ou conflito que exija humano;
+- dúvida técnica/knowledge gap que impeça a IA de avançar com segurança;
+- falha crítica de envio/IA que deixe o cliente sem continuidade.
+
+Não notificar todos por qualquer mensagem recebida. O alerta forte existe para **pendência acionável**. O backend direciona a notificação somente a usuários autorizados para a ação, além do proprietário quando aplicável.
+
+A pendência continua visível até ser assumida/resolvida. Apenas abrir ou marcar a notificação como lida não encerra a necessidade de ação.
+
+Cadência de lembretes aprovada: imediato, 3 minutos, 10 minutos e depois a cada 30 minutos enquanto a pendência continuar aberta. O sistema interrompe os lembretes assim que alguém assumir ou resolver a pendência e deduplica o mesmo evento para não criar múltiplas pendências idênticas.
+
+## 22. Encerramento `LOST`
+
+A IA pode sugerir `LOST`, mas não pode confirmar o encerramento sozinha. A decisão final pertence ao proprietário ou usuário autorizado para a decisão comercial.
+
+O painel exige motivo obrigatório entre: preço, timing/adiou, concorrente, confiança, sem orçamento/condição financeira, sem fit, sem resposta ou outro. `Outro` exige nota curta.
+
+`LOST` exige evidência real de que a oportunidade não avançará. `Vou pensar`, silêncio curto, pedido de desconto, pagamento não localizado ou orçamento vencido não são suficientes por si só. O histórico permanece disponível caso o contato retorne.

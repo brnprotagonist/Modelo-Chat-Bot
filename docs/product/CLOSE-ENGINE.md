@@ -116,6 +116,8 @@ O resumo deve usar minimização de dados e não expor informação pessoal sem 
 
 ### Ações do ADM
 
+A decisão de confirmação/rejeição de pagamento exige `APROVAR_PAGAMENTOS`. A ação de assumir a conversa exige `ASSUMIR_CHAT`, conforme `docs/product/ACCESS-CONTROL.md`.
+
 #### Confirmar pagamento
 
 ```text

@@ -1,5 +1,8 @@
 # Modelo Chat Bot — Design de Arquitetura
 
+> **Nota de arquitetura (26/08/2026):** os trechos de infraestrutura que citam Supabase/VPS foram superados pela escolha da PR #40. A fonte operacional atual é `docs/SAAS-BOOTSTRAP.md`: Railway + Neon + Cloudflare. O restante do design continua válido quando não houver conflito.
+
+
 Data: 22/08/2026  
 Status: arquitetura-base aprovada; implementação pausada enquanto o comportamento funcional do vendedor virtual é revisado.
 

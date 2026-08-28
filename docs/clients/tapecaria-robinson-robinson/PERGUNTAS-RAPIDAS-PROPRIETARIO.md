@@ -1,5 +1,7 @@
 # Perguntas rápidas para o proprietário — Robinson & Robinson Tapeçaria
 
+Status: respondido em grande parte pelos áudios 1–7 de 25/08/2026. Não reenviar o questionário completo. Consultar `PLAYBOOK.md`, `OWNER-AUDIO-REVIEW-2026-08-25.md` e as pendências finais do Playbook.
+
 Objetivo: coletar, em linguagem simples, as informações essenciais para a IA entender exatamente o que a tapeçaria faz e como deve vender.
 
 ## Mensagem pronta para WhatsApp

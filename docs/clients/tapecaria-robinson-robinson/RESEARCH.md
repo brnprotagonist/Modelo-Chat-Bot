@@ -45,7 +45,7 @@ Isso deve ser explorado no Playbook, mas precisamos confirmar com o proprietári
 A listagem local estruturada consultada em 22/08/2026 informa:
 
 - categoria: Upholstery shop / tapeçaria;
-- endereço: **R. Ayrton Senna da Silva, 278 - Centro, Bertioga - SP, 11250-321**;
+- endereço textual confirmado diretamente em 26/08/2026: **Rua Ayrton Senna da Silva, 278, Bertioga, SP**. Bairro e CEP não foram reconfirmados e não devem ser acrescentados pela IA sem nova confirmação;
 - telefone/WhatsApp: **+55 13 99732-4724**;
 - avaliação: **4,4/5**;
 - quantidade de avaliações: **18**;
@@ -71,8 +71,8 @@ Fontes de apoio:
 
 Apesar de esses dados aparecerem em listagens públicas, confirmar antes de colocar no bot:
 
-- se o endereço continua sendo o endereço comercial correto;
-- se o WhatsApp +55 13 99732-4724 será o número do chatbot;
+- endereço textual confirmado diretamente em 26/08/2026; manter o link oficial como referência de localização;
+- WhatsApp +55 13 99732-4724 confirmado em 26/08/2026 como número comercial para clientes;
 - se o horário segunda–sábado, 08h–18h, continua válido;
 - se “entrega no mesmo dia” é realmente uma promessa comercial permitida;
 - como funciona retirada e entrega;
@@ -195,7 +195,7 @@ Fontes:
 
 ### Atenção
 
-O endereço e telefone publicados nesse cadastro não coincidem com a ficha comercial atual da Robinson & Robinson. Portanto, **não assumir que esse CNPJ pertence ao negócio sem confirmação do proprietário**.
+O endereço e telefone publicados nesse cadastro não coincidem com a ficha comercial atual da Robinson & Robinson. Em 26/08/2026 foi decidido que o CNPJ será fornecido posteriormente. Portanto, **este CNPJ pesquisado não pode ser associado ao negócio nem usado pelo bot sem confirmação direta futura**.
 
 Esse dado não deve ser usado pelo chatbot por enquanto.
 

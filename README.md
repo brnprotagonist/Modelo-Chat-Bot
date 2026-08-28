@@ -4,7 +4,7 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend próprio em VPS + OpenAI GPT-5.6 Luna como modelo inicial + Supabase/PostgreSQL + Cloudflare na borda + painel próprio.
+Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
 
 ## Objetivo principal
 
@@ -30,12 +30,18 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 ## Documentação
 
 - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — workflow oficial do projeto usando as skills do Matt Pocock + Ponytail.
+- [`docs/SAAS-BOOTSTRAP.md`](docs/SAAS-BOOTSTRAP.md) — infraestrutura oficial do piloto baseada na PR #40.
+- [`docs/product/ADMIN-PANEL.md`](docs/product/ADMIN-PANEL.md) — contrato visual e funcional aprovado do Painel ADM.
+- [`docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`](docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md) — mapa pré-gate para implementar o painel depois da spec/tickets.
+- [`docs/PILOT.md`](docs/PILOT.md) — fonte de verdade consolidada do primeiro piloto, status, governança de acesso e critérios de validação.
+- [`docs/GO-LIVE-CHECKLIST.md`](docs/GO-LIVE-CHECKLIST.md) — checklist ordenado do que falta para colocar o primeiro piloto em funcionamento.
 
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.
 - [`docs/product/CLOSE-ENGINE.md`](docs/product/CLOSE-ENGINE.md) — fluxo pós-orçamento, cobrança Pix e verificação humana de pagamento.
 - [`docs/product/PRIVACY-RETENTION.md`](docs/product/PRIVACY-RETENTION.md) — política aprovada de minimização, retenção e pedidos de privacidade.
 - [`docs/product/PILOT-METRICS.md`](docs/product/PILOT-METRICS.md) — scorecard aprovado para medir resultado comercial, qualidade e custo do piloto.
+- [`docs/product/ACCESS-CONTROL.md`](docs/product/ACCESS-CONTROL.md) — permissões granulares do proprietário/equipe aprovadas para o primeiro piloto.
 - [`docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md`](docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md) — design técnico aprovado para lifecycle de dados e medição do piloto.
 - [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — design em andamento do Vendedor Consultivo Adaptativo.
 - [`docs/product/BOT-SKELETON.md`](docs/product/BOT-SKELETON.md) — esqueleto padrão herdado por todos os bots, incluindo o sistema Sales Brain Eval-Driven de evolução do vendedor.
@@ -55,6 +61,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 ## Clientes piloto
 
-- [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial inicial da Tapeçaria Robinson & Robinson.
+- [`docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md`](docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md) — Playbook Comercial consolidado da Tapeçaria Robinson & Robinson.
+
+- [`docs/clients/tapecaria-robinson-robinson/OWNER-AUDIO-REVIEW-2026-08-25.md`](docs/clients/tapecaria-robinson-robinson/OWNER-AUDIO-REVIEW-2026-08-25.md) — consolidação dos áudios 1–7, decisões operacionais e perfil de voz do proprietário.
 
 - [`docs/research/2026-08-22-sales-ai-training-and-conversion.md`](docs/research/2026-08-22-sales-ai-training-and-conversion.md) — pesquisa sobre treinamento contínuo de IA de vendas, evals e estratégias de conversão.

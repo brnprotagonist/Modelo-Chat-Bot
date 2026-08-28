@@ -2,14 +2,20 @@
 
 Status: **APROVADO como aplicação do fluxo padrão do motor**
 Data: 22/08/2026
+Atualizado: 26/08/2026
 
 > Esta empresa usa a capacidade genérica descrita em `docs/product/QUOTE-APPROVAL.md`. Este documento mantém somente o detalhamento e exemplos específicos da Robinson & Robinson.
 
 ## Regra de preço da Robinson & Robinson
 
-Para esta empresa, **todos os serviços usam orçamento humano**. Não existe caminho de preço fixo aprovado no Playbook da tapeçaria.
+Para esta empresa, **todos os valores usam orçamento humano**. Não existe preço fixo aprovado no Playbook da tapeçaria.
 
-A função genérica de preço fixo continua existindo no motor para outras empresas, mas fica desativada nesta configuração.
+O humano pode aprovar dois tipos de valor:
+
+1. **estimativa prévia**, baseada em fotos, vídeo, medidas, quantidade e localização;
+2. **valor final**, normalmente confirmado depois da visita e das medidas corretas.
+
+A IA nunca calcula nenhum dos dois. Ela apenas apresenta o que o ADM aprovou. A função genérica de preço fixo continua existindo no motor para outras empresas, mas fica desativada nesta configuração.
 
 ---
 
@@ -22,7 +28,7 @@ O vendedor virtual atende normalmente até o momento em que o cliente pede um pr
 - “me passa o orçamento”;
 - “quanto você cobra nesse sofá?”.
 
-Nesse momento, a IA **não inventa nem estima valor**. O sistema reúne o contexto do pedido e pede uma decisão humana.
+Nesse momento, a IA **não inventa nem calcula valor**. O sistema reúne o contexto do pedido e pede ao humano uma estimativa prévia ou um valor final.
 
 ## Recomendação
 
@@ -45,12 +51,14 @@ Exemplo para reforma de estofado:
 
 - tipo de peça;
 - quantidade;
-- fotos;
+- fotos de vários ângulos;
+- vídeo quando possível;
 - estado atual;
 - material/cor desejados quando informados;
-- medidas quando necessárias;
+- medidas aproximadas;
 - localização;
-- prazo/urgência quando relevante.
+- prazo/urgência quando relevante;
+- almofadas soltas, módulos e detalhes de costura quando existirem.
 
 Se faltar algo essencial, o bot coleta antes de chamar o proprietário.
 
@@ -97,7 +105,13 @@ Formato mínimo recomendado:
 ou, quando necessário:
 
 ```text
-850 | 50% de entrada | prazo 7 dias
+estimado 2000 | pode variar após visita | 50% de sinal
+```
+
+ou, para valor final:
+
+```text
+2000 | 50% de sinal | saldo na entrega | prazo 10 a 15 dias úteis
 ```
 
 O backend valida:
@@ -117,9 +131,9 @@ Exemplo conceitual:
 
 ```text
 Consegui confirmar pra você 😊
-Para fazer essa reforma conforme conversamos, o valor fica em R$ 850.
+Pelas fotos e informações que você mandou, o valor estimado fica em R$ 2.000.
 
-[condições aprovadas, se houver]
+Esse valor ainda depende da visita e das medidas finais. [margem e condições aprovadas, se houver]
 
 Quer que eu já te explique como fazemos para dar andamento?
 ```
@@ -314,18 +328,104 @@ Assim o humano entra apenas onde realmente agrega valor.
 
 ---
 
+## Validade aprovada para a Robinson & Robinson
+
+Estimativas e valores finais aprovados possuem validade padrão de **7 dias corridos** a partir da apresentação ao cliente.
+
+```text
+orçamento apresentado
+→ válido por até 7 dias corridos se o escopo não mudar
+→ venceu
+→ valor vira histórico
+→ bot solicita revalidação/atualização humana
+→ somente depois apresenta novo valor/condições
+```
+
+Mudança relevante de material, quantidade, medida, estrutura ou serviço exige nova aprovação mesmo dentro dos 7 dias.
+
+---
+
+## Política aprovada de parcelamento e juros
+
+No primeiro piloto, quantidade de parcelas e juros são sempre definidos por decisão humana para o orçamento específico. A IA não calcula juros e não promete condição de parcelamento.
+
+```text
+cliente pergunta parcelamento/juros
+→ IA identifica a dúvida
+→ solicita decisão humana
+→ responsável informa condição exata aprovada
+→ IA repassa exatamente parcelas/valores/juros aprovados
+```
+
+Condições aprovadas anteriormente não podem ser reutilizadas automaticamente em outro orçamento. A condição padrão permanece 50% de sinal e 50% na entrega, salvo aprovação humana diferente para o caso.
+
+---
+
+## Política aprovada de desconto
+
+O primeiro piloto não possui desconto automático nem limite percentual pré-autorizado para a IA. Todo desconto é decisão humana caso a caso.
+
+```text
+cliente pede desconto
+→ IA entende a objeção e reforça valor real
+→ se desconto ainda for necessário, cria/usa decisão de orçamento
+→ proprietário ou usuário com APROVAR_REJEITAR_ORCAMENTOS decide
+→ IA comunica somente a condição aprovada
+```
+
+A IA não pode inventar margem, antecipar um percentual possível nem usar descontos anteriores como autorização para novos casos.
+
+---
+
+## Política aprovada de cancelamento após sinal
+
+Depois que o sinal for pago, qualquer pedido de cancelamento exige decisão humana. O bot não pode prometer devolução, retenção ou percentual.
+
+```text
+cliente pede cancelamento após sinal
+→ bot reconhece o pedido
+→ cria/encaminha pendência para responsável autorizado
+→ não promete resultado financeiro
+→ humano avalia estágio do serviço, materiais e contexto
+→ decisão humana é registrada
+→ bot comunica somente a decisão aprovada, se a conversa ainda estiver sob IA
+```
+
+---
+
+## Procedimento aprovado de garantia e retrabalho
+
+A garantia de serviço comunicável pela IA é de **90 dias** para defeito de fabricação ou falha da execução da empresa.
+
+```text
+cliente relata problema
+→ IA coleta identificação + descrição + fotos/vídeo quando útil
+→ IA não admite culpa nem promete cobertura/reparo
+→ encaminha para análise humana
+→ responsável classifica causa e cobertura
+→ se aprovado como garantia, humano define avaliação/retrabalho
+→ IA comunica somente a decisão autorizada, se ainda estiver conduzindo a conversa
+```
+
+Casos fora dos 90 dias também podem ser analisados, mas sem promessa automática. Garantias de materiais dependem das condições do fabricante e nunca são inventadas pela IA.
+
+---
+
+## Identidade operacional aprovada para o piloto
+
+- proprietário inicial: **Daniel Prado**;
+- WhatsApp comercial: **+55 13 99732-4724**;
+- contato pessoal para acesso/notificações internas: registrado em `OWNER-ACCESS.md` e proibido para exposição ao cliente.
+
+---
+
 ## Pontos ainda a decidir com a Robinson & Robinson
 
-1. Qual número será o ADM autorizado?
-2. Qual o tempo esperado para responder um orçamento?
-3. Quais informações são obrigatórias antes de pedir preço para cada serviço?
-4. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
-5. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-6. Depois do preço, quais condições o bot pode negociar sozinho?
-7. O bot pode informar parcelamento sem nova aprovação?
-8. Desconto sempre exige humano?
-9. Quando um orçamento expira?
-10. O que caracteriza uma mudança de escopo que exige novo orçamento?
+1. Qual o tempo esperado para responder um orçamento?
+2. Quais informações são obrigatórias antes de pedir preço para cada serviço?
+3. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
+4. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
+5. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
 
 ---
 

@@ -199,11 +199,11 @@ O ADM também pode assumir toda a conversa. Nesse caso, a IA fica silenciosa at�
 
 Cada Playbook decide qual modo vale para cada serviço.
 
-### 1.13 Reativação comercial
+### 1.13 Retorno de cliente e reativação futura
 
-No MVP, não existe follow-up comercial automático por cadência.
+No MVP, o agente **não inicia reativação comercial**. Não existe follow-up automático nem campanha manual dentro do produto.
 
-Reativação acontece somente após pedido explícito de ADM autorizado. O sistema prepara audiência e mensagem, mostra prévia/quantidade e exige confirmação antes de qualquer envio.
+Quando o próprio contato retorna, o motor usa a memória comercial permitida para continuar do contexto correto ou criar uma nova oportunidade. Um módulo outbound de reativação fica para uma fase futura, depois da validação da estrutura principal.
 
 ### 1.14 Handoff humano
 
@@ -493,7 +493,7 @@ Decisões oficiais:
 - guardrails são aplicados em camadas;
 - falhas de áudio, visão, IA, WhatsApp e conhecimento possuem fallback explícito sem inventar informação;
 - retenção/exclusão devem ser suportadas tecnicamente por classe de dado;
-- reativação manual respeita automaticamente janela/template do WhatsApp;
+- um módulo futuro de reativação deverá respeitar janela/template do WhatsApp quando for implementado;
 - Sales Dojo inclui Core Evals multimodais.
 
 Princípio:

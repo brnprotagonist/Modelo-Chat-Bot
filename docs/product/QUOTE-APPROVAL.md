@@ -205,9 +205,9 @@ O bot deve coletar as informações mínimas definidas no Playbook antes de abri
 
 Cada orçamento possui identificador próprio. Quando o ADM responde por WhatsApp, preferir resposta/reply à notificação original para correlacionar a aprovação ao orçamento correto pelo contexto da mensagem.
 
-### ADM autorizado
+### Usuário autorizado
 
-Somente números/usuários cadastrados para a empresa podem aprovar orçamento ou assumir conversa.
+Estar cadastrado na empresa não basta. Aprovar/rejeitar orçamento exige `APROVAR_REJEITAR_ORCAMENTOS`; assumir conversa exige `ASSUMIR_CHAT`. O proprietário possui a autoridade inicial do piloto e pode delegar essas capacidades por meio das permissões definidas em `docs/product/ACCESS-CONTROL.md`.
 
 ### Lock bot/humano
 

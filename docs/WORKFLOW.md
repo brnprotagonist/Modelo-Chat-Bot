@@ -675,9 +675,10 @@ Decisões já fechadas e que não precisam voltar ao Wayfinder sem nova evidênc
 - motor único + Playbook Comercial por empresa;
 - Meta WhatsApp Cloud API;
 - OpenAI GPT-5.6 Luna como modelo inicial do MVP;
-- Supabase/PostgreSQL;
-- VPS multiempresa;
-- Cloudflare na borda, com Tunnel como estratégia inicial;
+- Neon PostgreSQL multi-tenant;
+- Neon Managed Better Auth para o painel ADM;
+- Railway para backend/webhook;
+- Cloudflare Pages + DNS/TLS + R2 quando necessário;
 - painel próprio;
 - sem alta disponibilidade complexa no MVP.
 - fluxo padrão de orçamento: IA coleta contexto -> ADM aprova preço ou assume -> IA retoma quando autorizado;

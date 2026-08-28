@@ -113,13 +113,15 @@ Estado atual:
 
 ```text
 Pesquisa pública: concluída
-Questionário curto: enviado ao proprietário
-Respostas: aguardando
-Política de preço: orçamento humano em todos os serviços
-Especialização final: pendente das respostas
+Questionário: respondido em áudios 1–7
+Consolidação operacional: concluída no Playbook v0.4
+Política de preço: estimativa e valor final sempre aprovados por humano
+Materiais e catálogo: fornecedores, origens, regra de prévia e conjunto oficial de referências confirmados
+Perfil de voz: consolidado a partir dos áudios originais
+Especialização final: pendente apenas de validação formal; endereço, exemplos e Client Evals definidos
 ```
 
-Enquanto o proprietário não responde, o esqueleto do motor pode continuar sendo definido. Quando as respostas chegarem, voltamos ao Playbook da empresa e substituímos hipóteses por conhecimento confirmado.
+O conteúdo operacional dos áudios já foi consolidado no Playbook v0.4. Os exemplos finais e Client Evals específicos estão definidos. O documento ainda não está autorizado para produção porque falta a validação formal do proprietário. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 
 Próximo fluxo acordado:
 
