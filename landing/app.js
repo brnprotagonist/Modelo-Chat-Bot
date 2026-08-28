@@ -423,15 +423,12 @@ if (typeof document !== 'undefined') {
   }
 
   const referenceChatScript = [
-    { side: 'in', text: 'oi, vocês reformam sofá de canto?' },
-    { side: 'out', text: 'Oi! Reformamos sim 😊 Se quiser, me manda uma foto dele e a medida aproximada.' },
-    { side: 'in', text: 'tem uns 2,80m. quero trocar o tecido' },
-    { side: 'out', text: 'Boa! Você já tem algum tecido em mente ou quer que eu te ajude a escolher?' },
-    { side: 'in', text: 'queria linho' },
-    { side: 'out', text: 'Perfeito. Com essas informações já consigo encaminhar seu orçamento.' },
-    { side: 'in', text: 'gostei, pode mandar o Pix' },
-    { side: 'out', text: 'Claro! Vou te mandar os dados para pagamento por aqui.' },
-    { side: 'out', text: 'Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.' },
+    { side: 'in', text: 'Oi, queria reformar meu sofá.' },
+    { side: 'out', text: 'Claro! Me manda uma foto e a medida aproximada.' },
+    { side: 'in', text: 'Enviei. Tem 2,80 m.' },
+    { side: 'out', text: 'Perfeito. Já consigo preparar seu orçamento.' },
+    { side: 'in', text: 'Gostei. Pode mandar o Pix.' },
+    { side: 'out', text: 'Pagamento confirmado ✅ Nossa equipe continua com você por aqui.' },
   ];
 
   function initReferenceHeroChat() {

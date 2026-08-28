@@ -68,15 +68,12 @@ test('hero WhatsApp mockup follows the approved sales journey', () => {
   assert.equal((hero.match(/class="reference-message/g) || []).length, 0, 'chat messages should be injected by the timeline');
 
   for (const copy of [
-    'oi, vocês reformam sofá de canto?',
-    'Oi! Reformamos sim 😊 Se quiser, me manda uma foto dele e a medida aproximada.',
-    'tem uns 2,80m. quero trocar o tecido',
-    'Boa! Você já tem algum tecido em mente ou quer que eu te ajude a escolher?',
-    'queria linho',
-    'Perfeito. Com essas informações já consigo encaminhar seu orçamento.',
-    'gostei, pode mandar o Pix',
-    'Claro! Vou te mandar os dados para pagamento por aqui.',
-    'Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.',
+    'Oi, queria reformar meu sofá.',
+    'Claro! Me manda uma foto e a medida aproximada.',
+    'Enviei. Tem 2,80 m.',
+    'Perfeito. Já consigo preparar seu orçamento.',
+    'Gostei. Pode mandar o Pix.',
+    'Pagamento confirmado ✅ Nossa equipe continua com você por aqui.',
   ]) {
     assert.match(app, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
@@ -84,6 +81,9 @@ test('hero WhatsApp mockup follows the approved sales journey', () => {
   assert.match(app, /area\.scrollTop = area\.scrollHeight/);
   assert.match(app, /setTimeout\(tick, 900\)/);
   assert.match(app, /n === 0 \? 400 : 650/);
+  assert.match(read('styles.css'), /\.reference-phone\s*\{[^}]*height:\s*470px/s);
+  assert.match(read('styles.css'), /\.reference-chat-area\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(read('styles.css'), /@media \(max-width:\s*560px\)[\s\S]*\.reference-phone\s*\{[^}]*height:\s*428px/s);
 });
 
 test('owner panel prioritizes decisions and uses the approved customer-friendly states', () => {

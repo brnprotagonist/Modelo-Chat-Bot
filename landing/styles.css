@@ -484,7 +484,9 @@ body.ready .theme-switcher { opacity: 1; transform: none; }
   position: relative;
   z-index: 2;
   width: min(320px, 100%);
-  min-height: 470px;
+  height: 470px;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid rgba(255,255,255,.12);
   border-radius: 38px;
@@ -539,10 +541,13 @@ body.ready .theme-switcher { opacity: 1; transform: none; }
 .reference-contact-row strong { font-size: 14px; }
 .reference-contact-row small { margin-top: 2px; color: #8cf2b4; font-size: 11px; font-weight: 700; }
 .reference-chat-area {
-  min-height: 348px;
+  min-height: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px 14px;
   background: #070808;
 }
@@ -687,7 +692,7 @@ body.ready .theme-switcher { opacity: 1; transform: none; }
   .reference-hero .reference-primary,
   .reference-hero .reference-secondary { width: 100%; }
   .reference-hero-visual { min-height: 470px; }
-  .reference-phone { width: 274px; min-height: 428px; border-radius: 32px; }
+  .reference-phone { width: 274px; height: 428px; border-radius: 32px; }
   .reference-pix-card { right: -4px; bottom: 82px; min-width: 118px; }
   .reference-response-badge { left: 0; bottom: 24px; }
   .reference-hot-badge { left: 0; top: 0; }

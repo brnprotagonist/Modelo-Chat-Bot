@@ -103,43 +103,31 @@ Remover a nota atual `Resposta no mesmo dia. Sem compromisso.`.
 
 Cliente:
 
-> oi, vocês reformam sofá de canto?
+> Oi, queria reformar meu sofá.
 
 Atendimento:
 
-> Oi! Reformamos sim 😊 Se quiser, me manda uma foto dele e a medida aproximada.
+> Claro! Me manda uma foto e a medida aproximada.
 
 Cliente:
 
-> tem uns 2,80m. quero trocar o tecido
+> Enviei. Tem 2,80 m.
 
 Atendimento:
 
-> Boa! Você já tem algum tecido em mente ou quer que eu te ajude a escolher?
+> Perfeito. Já consigo preparar seu orçamento.
 
 Cliente:
 
-> queria linho
-
-Atendimento:
-
-> Perfeito. Com essas informações já consigo encaminhar seu orçamento.
+> Gostei. Pode mandar o Pix.
 
 Depois da aprovação de valor, o mockup pode mostrar:
 
 > Orçamento confirmado · R$ 1.480
 
-Cliente:
-
-> gostei, pode mandar o Pix
-
-Atendimento:
-
-> Claro! Vou te mandar os dados para pagamento por aqui.
-
 Depois da confirmação humana do pagamento:
 
-> Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.
+> Pagamento confirmado ✅ Nossa equipe continua com você por aqui.
 
 **Avisos curtos da animação**
 
@@ -149,6 +137,10 @@ Depois da confirmação humana do pagamento:
 - `PIX confirmado`.
 
 Evitar usar `Lead quente detectado` como destaque principal do Hero. O conceito de temperatura comercial deve ser explicado mais tarde no Painel ADM.
+
+**Refinamento aprovado para o mockup no mobile**
+
+O celular deve manter altura fixa durante toda a animação. Novas mensagens não podem aumentar a altura do mockup nem empurrar o restante da página para baixo. Quando o conteúdo ultrapassar a área disponível, a rolagem acontece somente dentro da conversa. O roteiro do Hero permanece curto, com seis mensagens, para que a jornada inteira seja entendida sem ocupar a tela toda.
 
 ## Comportamento aprovado para sustentar a promessa
 
