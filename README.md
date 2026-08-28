@@ -38,6 +38,9 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`](docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md) — mapa pré-gate para implementar o painel depois da spec/tickets.
 - [`docs/PILOT.md`](docs/PILOT.md) — fonte de verdade consolidada do primeiro piloto, status, governança de acesso e critérios de validação.
 - [`docs/GO-LIVE-CHECKLIST.md`](docs/GO-LIVE-CHECKLIST.md) — checklist ordenado do que falta para colocar o primeiro piloto em funcionamento.
+- [`docs/engineering/OPERATIONS-READINESS.md`](docs/engineering/OPERATIONS-READINESS.md) — contrato pré-gate de ambientes, secrets, deploy, rollback, backup e observabilidade.
+- [`docs/engineering/META-WHATSAPP-ONBOARDING.md`](docs/engineering/META-WHATSAPP-ONBOARDING.md) — checklist para conectar os ativos reais da Robinson & Robinson depois do runtime aprovado.
+- [`.env.example`](.env.example) — contrato semântico de configuração, sem valores secretos.
 
 - [`docs/REQUISITOS.md`](docs/REQUISITOS.md) — requisitos funcionais e comportamentais atuais.
 - [`docs/product/QUOTE-APPROVAL.md`](docs/product/QUOTE-APPROVAL.md) — fluxo padrão do motor para orçamento com aprovação humana e retomada da IA.

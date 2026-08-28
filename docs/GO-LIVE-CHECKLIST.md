@@ -211,6 +211,18 @@ Depois da arquitetura final:
 
 Nenhuma chave/token deve ser versionada.
 
+## 8.1 Estrutura operacional pré-gate — PREPARADA
+
+Já estão definidos antes do código funcional:
+
+- contrato de variáveis em `/.env.example`;
+- proteção de `.env` no Git;
+- runbook de ambientes, deploy, rollback, migrations, backup/restore, observabilidade e incidente;
+- checklist de onboarding Meta/WhatsApp da Robinson & Robinson;
+- preflight automático do repositório via GitHub Actions.
+
+Isso não autoriza deploy nem substitui a spec/tickets pós-gate. Serve para impedir que essas decisões operacionais precisem ser redesenhadas durante a implementação.
+
 ## 9. Testar antes de clientes reais
 
 ### Testes automatizados

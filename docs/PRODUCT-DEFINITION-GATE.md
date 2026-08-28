@@ -42,6 +42,9 @@ Nenhuma outra decisão funcional conhecida depende do proprietário neste moment
 - [x] CNPJ foi adiado e não bloqueia o piloto.
 - [x] Baseline histórico foi deliberadamente deixado vazio; começa no piloto.
 - [x] Regra de `LOST`, permissões, notificações críticas e cadência de lembretes estão definidas.
+- [x] Contrato pré-gate de secrets/ambientes e runbook operacional estão preparados.
+- [x] Checklist de onboarding Meta/WhatsApp da Robinson & Robinson está preparado.
+- [x] Preflight automático protege JSON, links locais, arquivos `.env` e a dependência da validação do proprietário.
 
 ## Assim que Daniel aprovar
 
