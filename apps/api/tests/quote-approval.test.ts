@@ -296,7 +296,7 @@ describeWithDatabase('quote approval tracer', () => {
     expect(quoteSends[0]).toEqual(
       expect.objectContaining({
         to: from,
-        body: expect.stringContaining('R$ 2.000,00'),
+        body: expect.stringMatching(/R\$\s2\.000,00/),
       }),
     );
     expect(quoteSends[0]!.body).toContain('50% de entrada e 50% na entrega.');
