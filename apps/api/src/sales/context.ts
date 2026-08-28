@@ -133,6 +133,9 @@ export function buildContextPack(input: {
     .map((message) => message.body ?? '')
     .join('\n');
   const runtimeContent = selectRuntimePlaybook(input.playbookMarkdown, customerText);
+  const needsSecondaryReference = /catalogo|tecido|material|cores?|referencia|mostruario/.test(
+    normalize(customerText),
+  );
   return {
     tenant: input.tenant,
     contact: {
@@ -145,7 +148,8 @@ export function buildContextPack(input: {
       runtime_content: runtimeContent,
     },
     approved_sources: input.approvedSources.filter(
-      (source, index) => index === 0 || runtimeContent.includes(basename(source)),
+      (source, index) =>
+        index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
     opportunity_summary: null,
     recent_messages: input.recentMessages.map((message) => ({
