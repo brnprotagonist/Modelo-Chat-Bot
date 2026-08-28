@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { buildContextPack, selectRuntimePlaybook } from '../src/sales/context.js';
+
+const genericPlaybook = `# Playbook de exemplo
+
+## Identidade
+Sou o assistente virtual da empresa.
+
+## Serviços
+Reforma de sofás e poltronas.
+
+## Orçamento
+Todo preço e valor dependem de orçamento aprovado por humano.
+
+## Materiais
+Catálogo autorizado em CATALOG.md para tecidos e cores.
+
+## Tom de voz
+Falar de forma próxima e objetiva.
+
+## Limites absolutos
+Nunca inventar condição comercial.`;
+
+describe('generic Playbook context selection', () => {
+  it('selects commercial context by meaning without tenant-specific section numbers', () => {
+    const selected = selectRuntimePlaybook(
+      genericPlaybook,
+      'Quanto fica para reformar uma poltrona?',
+    );
+    expect(selected).toContain('## Identidade');
+    expect(selected).toContain('## Serviços');
+    expect(selected).toContain('## Orçamento');
+    expect(selected).toContain('## Tom de voz');
+    expect(selected).toContain('## Limites absolutos');
+    expect(selected).not.toContain('## Materiais');
+  });
+
+  it('includes a secondary approved source only when its reference is in selected context', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Cliente', whatsappUserId: '5513999999999' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md', 'CATALOG.md'],
+      recentMessages: [
+        { direction: 'INBOUND', body: 'Quais tecidos e cores vocês têm?', sentAt: new Date(0) },
+      ],
+    });
+    expect(context.approved_sources).toEqual(['PLAYBOOK.md', 'CATALOG.md']);
+  });
+});

@@ -1,0 +1,408 @@
+import { createHash } from 'node:crypto';
+import { Pool, type PoolClient } from 'pg';
+
+const BURST_WINDOW_MS = 1_200;
+const CLAIM_LEASE_SECONDS = 120;
+
+export type PublishPlaybookInput = {
+  tenantId: string;
+  version: string;
+  contentMarkdown: string;
+  sourceRefs: string[];
+  publishedBy: string;
+};
+
+export type ClaimedSalesJob = {
+  id: string;
+  tenantId: string;
+  conversationId: string;
+  phoneNumberId: string;
+  latestExternalMessageId: string;
+  generation: number;
+  claimToken: string;
+  decision: unknown | null;
+  decisionGeneration: number | null;
+  sendState: 'NONE' | 'SENDING' | 'SENT' | 'UNCERTAIN';
+};
+
+export type SalesContextData = {
+  tenant: { id: string; name: string };
+  contact: { name: string | null; whatsappUserId: string };
+  playbook: {
+    version: string;
+    contentMarkdown: string;
+    sourceRefs: string[];
+  };
+  recentMessages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null; sentAt: Date }>;
+};
+
+async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function enqueueConversationJob(
+  client: PoolClient,
+  input: {
+    tenantId: string;
+    conversationId: string;
+    phoneNumberId: string;
+    latestExternalMessageId: string;
+  },
+): Promise<void> {
+  await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+  await client.query(
+    `INSERT INTO conversation_jobs (
+       tenant_id, conversation_id, phone_number_id, latest_external_message_id, available_at
+     ) VALUES ($1, $2, $3, $4, now() + ($5 * interval '1 millisecond'))
+     ON CONFLICT (tenant_id, conversation_id) DO UPDATE
+     SET phone_number_id = EXCLUDED.phone_number_id,
+         latest_external_message_id = EXCLUDED.latest_external_message_id,
+         generation = conversation_jobs.generation + 1,
+         available_at = EXCLUDED.available_at,
+         updated_at = now()`,
+    [
+      input.tenantId,
+      input.conversationId,
+      input.phoneNumberId,
+      input.latestExternalMessageId,
+      BURST_WINDOW_MS,
+    ],
+  );
+}
+
+export function createSalesStore(pool: Pool) {
+  return {
+    async claimSalesJob(): Promise<ClaimedSalesJob | null> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query<{
+          id: string;
+          tenant_id: string;
+          conversation_id: string;
+          phone_number_id: string;
+          latest_external_message_id: string;
+          generation: string;
+          claim_token: string;
+          decision: unknown | null;
+          decision_generation: string | null;
+          send_state: ClaimedSalesJob['sendState'];
+        }>(
+          `WITH candidate AS (
+             SELECT id
+             FROM conversation_jobs
+             WHERE processed_generation < generation
+               AND available_at <= now()
+               AND (processing_generation IS NULL OR lease_until < now())
+             ORDER BY updated_at
+             FOR UPDATE SKIP LOCKED
+             LIMIT 1
+           )
+           UPDATE conversation_jobs AS jobs
+           SET processing_generation = jobs.generation,
+               claim_token = gen_random_uuid(),
+               lease_until = now() + ($1 * interval '1 second'),
+               updated_at = now()
+           FROM candidate
+           WHERE jobs.id = candidate.id
+           RETURNING jobs.id, jobs.tenant_id, jobs.conversation_id, jobs.phone_number_id,
+                     jobs.latest_external_message_id, jobs.generation, jobs.claim_token, jobs.decision,
+                     jobs.decision_generation, jobs.send_state`,
+          [CLAIM_LEASE_SECONDS],
+        );
+        const row = result.rows[0];
+        if (!row) return null;
+        return {
+          id: row.id,
+          tenantId: row.tenant_id,
+          conversationId: row.conversation_id,
+          phoneNumberId: row.phone_number_id,
+          latestExternalMessageId: row.latest_external_message_id,
+          generation: Number(row.generation),
+          claimToken: row.claim_token,
+          decision: row.decision,
+          decisionGeneration:
+            row.decision_generation === null ? null : Number(row.decision_generation),
+          sendState: row.send_state,
+        };
+      });
+    },
+
+    async renewSalesLease(job: ClaimedSalesJob): Promise<boolean> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query(
+          `UPDATE conversation_jobs
+           SET lease_until = now() + ($4 * interval '1 second'), updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+          [job.id, job.generation, job.claimToken, CLAIM_LEASE_SECONDS],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const header = await client.query<{
+          tenant_name: string;
+          display_name: string | null;
+          whatsapp_user_id: string;
+          version: string;
+          content_markdown: string;
+          source_refs: string[];
+          target_received_at: Date;
+        }>(
+          `SELECT tenants.name AS tenant_name,
+                  contacts.display_name,
+                  contacts.whatsapp_user_id,
+                  playbook_versions.version,
+                  playbook_versions.content_markdown,
+                  playbook_versions.source_refs,
+                  target.received_at AS target_received_at
+           FROM conversations
+           JOIN tenants ON tenants.id = conversations.tenant_id
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           JOIN active_playbooks ON active_playbooks.tenant_id = conversations.tenant_id
+           JOIN playbook_versions
+             ON playbook_versions.tenant_id = active_playbooks.tenant_id
+            AND playbook_versions.id = active_playbooks.playbook_version_id
+           JOIN messages AS target
+             ON target.tenant_id = conversations.tenant_id
+            AND target.conversation_id = conversations.id
+            AND target.external_message_id = $3
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+        );
+        const row = header.rows[0];
+        if (!row) throw new Error('Sales job has no active Playbook or conversation context');
+
+        const recent = await client.query<{
+          direction: 'INBOUND' | 'OUTBOUND';
+          text_body: string | null;
+          sent_at: Date;
+        }>(
+          `SELECT direction, text_body, sent_at
+           FROM messages
+           WHERE tenant_id = $1
+             AND conversation_id = $2
+             AND received_at <= $3
+           ORDER BY sent_at DESC, received_at DESC
+           LIMIT 12`,
+          [job.tenantId, job.conversationId, row.target_received_at],
+        );
+
+        return {
+          tenant: { id: job.tenantId, name: row.tenant_name },
+          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          playbook: {
+            version: row.version,
+            contentMarkdown: row.content_markdown,
+            sourceRefs: row.source_refs,
+          },
+          recentMessages: recent.rows
+            .map((message) => ({
+              direction: message.direction,
+              body: message.text_body,
+              sentAt: message.sent_at,
+            }))
+            .reverse(),
+        };
+      });
+    },
+
+    async saveSalesDecision(job: ClaimedSalesJob, decision: unknown): Promise<boolean> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query(
+          `UPDATE conversation_jobs
+           SET decision = $3::jsonb,
+               decision_generation = $2,
+               send_state = 'NONE',
+               last_error = NULL,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, JSON.stringify(decision), job.claimToken],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query(
+          `UPDATE conversation_jobs
+           SET send_state = 'SENDING', updated_at = now()
+           WHERE id = $1
+             AND processing_generation = $2
+             AND decision_generation = $2
+             AND send_state = 'NONE'
+             AND claim_token = $3`,
+          [job.id, job.generation, job.claimToken],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async completeSalesSend(
+      job: ClaimedSalesJob,
+      externalMessageId: string,
+      body: string,
+    ): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await client.query(
+          `INSERT INTO messages (
+             tenant_id, conversation_id, external_message_id, direction,
+             message_type, text_body, sent_at
+           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+          [job.tenantId, job.conversationId, externalMessageId, body],
+        );
+        await client.query(
+          `UPDATE conversations
+           SET updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [job.tenantId, job.conversationId],
+        );
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, $2),
+               processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = 'SENT',
+               last_error = NULL,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+          [job.id, job.generation, job.claimToken],
+        );
+      });
+    },
+
+    async discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, $2),
+               processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = 'NONE',
+               last_error = $3,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+        );
+      });
+    },
+
+    async retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
+               available_at = GREATEST(available_at, now() + interval '30 seconds'),
+               last_error = $3,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+        );
+      });
+    },
+
+    async markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, $2),
+               processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = 'UNCERTAIN',
+               last_error = $3,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+        );
+      });
+    },
+  };
+}
+
+export async function publishPlaybookVersion(
+  connectionString: string,
+  input: PublishPlaybookInput,
+): Promise<string> {
+  const contentSha256 = createHash('sha256').update(input.contentMarkdown).digest('hex');
+  const sourceRefs = JSON.stringify(input.sourceRefs);
+  const pool = new Pool({ connectionString });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.operator', 'pulso', true)`);
+    const existing = await client.query<{
+      id: string;
+      content_sha256: string;
+      source_refs: string[];
+    }>(
+      `SELECT id, content_sha256, source_refs
+       FROM playbook_versions
+       WHERE tenant_id = $1 AND version = $2`,
+      [input.tenantId, input.version],
+    );
+
+    let playbookId = existing.rows[0]?.id;
+    if (playbookId) {
+      const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
+      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources) {
+        throw new Error(`Playbook ${input.version} is already published and immutable`);
+      }
+    } else {
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO playbook_versions (
+           tenant_id, version, content_markdown, content_sha256, source_refs, published_by
+         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+         RETURNING id`,
+        [
+          input.tenantId,
+          input.version,
+          input.contentMarkdown,
+          contentSha256,
+          sourceRefs,
+          input.publishedBy,
+        ],
+      );
+      playbookId = inserted.rows[0]!.id;
+    }
+
+    await client.query(
+      `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
+       VALUES ($1, $2)
+       ON CONFLICT (tenant_id) DO UPDATE
+       SET playbook_version_id = EXCLUDED.playbook_version_id, activated_at = now()`,
+      [input.tenantId, playbookId],
+    );
+    await client.query('COMMIT');
+    return playbookId;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}

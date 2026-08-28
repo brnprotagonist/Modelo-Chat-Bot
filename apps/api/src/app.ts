@@ -2,6 +2,8 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import type { SalesExternalAdapters } from './sales/contracts.js';
+import { startSalesWorker } from './sales/worker.js';
 import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
 
 export type BuildAppOptions = {
@@ -11,12 +13,16 @@ export type BuildAppOptions = {
   webOrigin: string;
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
+  salesAdapters?: SalesExternalAdapters;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const database = createDatabase(options.databaseUrl);
   const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
+  const salesWorker = options.salesAdapters
+    ? startSalesWorker(database, options.salesAdapters)
+    : null;
 
   await app.register(cors, { origin: options.webOrigin, credentials: true });
 
@@ -105,6 +111,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listConversations(user.id, tenant.id);
   });
 
-  app.addHook('onClose', async () => database.close());
+  app.addHook('onClose', async () => {
+    await salesWorker?.stop();
+    await database.close();
+  });
   return app;
 }

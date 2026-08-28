@@ -1,0 +1,302 @@
+import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Pool } from 'pg';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const tenantId = '11111111-1111-4111-8111-111111111111';
+const appSecret = 'meta-app-secret-ticket-49';
+const verifyToken = 'verify-token-ticket-49';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+const phoneNumberId = 'phone-robinson-sales';
+const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
+const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
+
+const validDecision: SalesTurnDecision = {
+  reply:
+    'Oi! Claro. Para a gente entender direitinho a reforma do sofá, pode me mandar uma foto dele?',
+  intent: 'REFORMA_SOFA',
+  commercial_stage: 'DISCOVERY',
+  temperature: 'MORNO',
+  signals: ['cliente declarou interesse em reforma de sofá'],
+  classification_reason: 'Existe necessidade concreta, mas ainda faltam dados para avançar.',
+  objection: null,
+  facts_learned: [{ key: 'item', value: 'sofá' }],
+  media_observations: [],
+  knowledge_sources_used: ['playbook:0.4'],
+  knowledge_status: 'SUFFICIENT',
+  missing_required_fields: ['fotos'],
+  next_best_action: 'Pedir foto do sofá.',
+  proposed_action: 'REPLY_ONLY',
+  handoff: { requested: false, reason: null },
+  memory_updates: [{ key: 'item', value: 'sofá' }],
+  opportunity_updates: [{ key: 'stage', value: 'DISCOVERY' }],
+};
+
+function payload(from: string, messages: Array<{ id: string; body: string; timestamp?: string }>) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket49',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: 'Cliente Teste' }, wa_id: from }],
+              messages: messages.map((message, index) => ({
+                from,
+                id: message.id,
+                timestamp: message.timestamp ?? String(1_725_000_300 + index),
+                type: 'text',
+                text: { body: message.body },
+              })),
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function signature(body: string) {
+  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
+}
+
+async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/webhooks/meta/whatsapp',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+    payload: body,
+  });
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describeWithDatabase('sales worker tracer', () => {
+  let playbookMarkdown = '';
+  let playbookId = '';
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    playbookMarkdown = await readFile(
+      new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+      'utf8',
+    );
+    playbookId = await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: playbookMarkdown,
+      sourceRefs: [playbookPath, catalogPath],
+      publishedBy: 'test-operator',
+    });
+  });
+
+  it('keeps the published Playbook version immutable', async () => {
+    await expect(
+      publishPlaybookVersion(databaseUrl!, {
+        tenantId,
+        version: '0.4',
+        contentMarkdown: playbookMarkdown,
+        sourceRefs: [playbookPath, catalogPath],
+        publishedBy: 'test-operator',
+      }),
+    ).resolves.toBe(playbookId);
+
+    await expect(
+      publishPlaybookVersion(databaseUrl!, {
+        tenantId,
+        version: '0.4',
+        contentMarkdown: `${playbookMarkdown}\nALTERAÇÃO SILENCIOSA`,
+        sourceRefs: [playbookPath, catalogPath],
+        publishedBy: 'test-operator',
+      }),
+    ).rejects.toThrow('already published and immutable');
+  });
+
+  it('coalesces a text burst and sends one Playbook-grounded reply across two workers', async () => {
+    const contexts: ContextPack[] = [];
+    const sends: Array<{ phoneNumberId: string; to: string; body: string }> = [];
+    const salesAdapters = {
+      decide: async (context: ContextPack) => {
+        contexts.push(context);
+        return validDecision;
+      },
+      sendWhatsAppText: async (input: { phoneNumberId: string; to: string; body: string }) => {
+        sends.push(input);
+        return { messageId: 'wamid.outbound.ticket49.1' };
+      },
+    };
+    const app1 = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters,
+    });
+    const app2 = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters,
+    });
+
+    const body = payload('5513991111111', [
+      { id: 'wamid.ticket49.1', body: 'Oi, quero reformar meu sofá' },
+      { id: 'wamid.ticket49.2', body: 'Posso mandar uma foto?' },
+    ]);
+    expect((await postWebhook(app1, body)).statusCode).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]).toEqual(
+      expect.objectContaining({
+        tenant: expect.objectContaining({ id: tenantId, name: 'Robinson & Robinson Tapeçaria' }),
+        playbook: expect.objectContaining({ version: '0.4' }),
+        recent_messages: [
+          expect.objectContaining({ direction: 'INBOUND', body: 'Oi, quero reformar meu sofá' }),
+          expect.objectContaining({ direction: 'INBOUND', body: 'Posso mandar uma foto?' }),
+        ],
+      }),
+    );
+    expect(contexts[0]!.playbook.runtime_content).toContain('O bot não calcula preços');
+    expect(contexts[0]!.approved_sources).toEqual([playbookPath]);
+    expect(sends[0]).toEqual({
+      phoneNumberId,
+      to: '5513991111111',
+      body: validDecision.reply,
+    });
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const outbound = await pool.query<{ direction: string; text_body: string }>(
+      `SELECT direction, text_body
+       FROM messages
+       WHERE tenant_id = $1 AND external_message_id = $2`,
+      [tenantId, 'wamid.outbound.ticket49.1'],
+    );
+    await pool.end();
+    expect(outbound.rows).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
+
+    expect((await postWebhook(app1, body)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(sends).toHaveLength(1);
+    await Promise.all([app1.close(), app2.close()]);
+  });
+
+  it('recovers a persisted pending job after the process restarts', async () => {
+    const body = payload('5513992222222', [
+      { id: 'wamid.ticket49.restart', body: 'Vocês reformam poltrona?' },
+    ]);
+    const ingestOnly = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    expect((await postWebhook(ingestOnly, body)).statusCode).toBe(200);
+    await ingestOnly.close();
+
+    const recoveredSends: string[] = [];
+    const recovered = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply: 'Sim. A gente reforma poltrona existente.',
+        }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          recoveredSends.push(reply);
+          return { messageId: 'wamid.outbound.ticket49.restart' };
+        },
+      },
+    });
+    await waitFor(() => recoveredSends.length === 1);
+    expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
+    await recovered.close();
+  });
+
+  it('does not send when the model provider errors', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          throw new Error('provider unavailable');
+        },
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'should-not-send-provider-error' };
+        },
+      },
+    });
+    const body = payload('5513994444444', [
+      { id: 'wamid.ticket49.provider-error', body: 'Oi, vocês reformam sofá?' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(sends).toHaveLength(0);
+    await app.close();
+  });
+
+  it('does not send when the model output fails deterministic validation', async () => {
+    const invalidSends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({ ...validDecision, reply: 'Fica R$ 500,00.' }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          invalidSends.push(reply);
+          return { messageId: 'should-not-send' };
+        },
+      },
+    });
+    const body = payload('5513993333333', [{ id: 'wamid.ticket49.invalid', body: 'Quanto fica?' }]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(invalidSends).toHaveLength(0);
+    await app.close();
+  });
+});

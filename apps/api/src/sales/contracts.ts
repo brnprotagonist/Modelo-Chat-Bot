@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+const keyValueSchema = z
+  .object({
+    key: z.string().min(1).max(120),
+    value: z.string().max(1_000),
+  })
+  .strict();
+
+export const salesTurnDecisionSchema = z
+  .object({
+    reply: z.string().min(1).max(2_000),
+    intent: z.string().min(1).max(120),
+    commercial_stage: z.string().min(1).max(120),
+    temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']),
+    signals: z.array(z.string().max(300)).max(12),
+    classification_reason: z.string().min(1).max(1_000),
+    objection: z.string().max(1_000).nullable(),
+    facts_learned: z.array(keyValueSchema).max(20),
+    media_observations: z.array(z.string().max(500)).max(20),
+    knowledge_sources_used: z.array(z.string().max(300)).max(20),
+    knowledge_status: z.enum(['SUFFICIENT', 'GAP', 'CONFLICT']),
+    missing_required_fields: z.array(z.string().max(160)).max(20),
+    next_best_action: z.string().min(1).max(1_000),
+    proposed_action: z.enum(['REPLY_ONLY', 'REQUEST_QUOTE', 'HANDOFF', 'NONE']),
+    handoff: z
+      .object({
+        requested: z.boolean(),
+        reason: z.string().max(1_000).nullable(),
+      })
+      .strict(),
+    memory_updates: z.array(keyValueSchema).max(20),
+    opportunity_updates: z.array(keyValueSchema).max(20),
+  })
+  .strict();
+
+export type SalesTurnDecision = z.infer<typeof salesTurnDecisionSchema>;
+
+export type ContextPack = {
+  tenant: { id: string; name: string };
+  contact: { name: string | null; whatsapp_user_id: string };
+  motor_rules: string[];
+  playbook: { version: string; runtime_content: string };
+  approved_sources: string[];
+  opportunity_summary: string | null;
+  recent_messages: Array<{
+    direction: 'INBOUND' | 'OUTBOUND';
+    body: string | null;
+    sent_at: string;
+  }>;
+  missing_required_fields: string[];
+  quote_state: null;
+  handoff_state: 'AI_ACTIVE';
+};
+
+export type SalesExternalAdapters = {
+  decide(context: ContextPack): Promise<unknown>;
+  sendWhatsAppText(input: {
+    phoneNumberId: string;
+    to: string;
+    body: string;
+  }): Promise<{ messageId: string }>;
+};

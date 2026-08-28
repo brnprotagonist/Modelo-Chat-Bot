@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
+import { createSalesStore, enqueueConversationJob } from './sales.js';
 
 export type TenantMembership = {
   id: string;
@@ -56,6 +57,7 @@ async function withPrincipal<T>(
 
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
+  const sales = createSalesStore(pool);
 
   async function listVisibleTenants(authSubject: string): Promise<TenantMembership[]> {
     return withPrincipal(pool, authSubject, async (client) => {
@@ -102,6 +104,11 @@ export function createDatabase(connectionString: string) {
           return false;
         }
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const activePlaybook = await client.query(
+          'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
+          [tenantId],
+        );
+        const salesReady = activePlaybook.rowCount === 1;
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
@@ -120,7 +127,7 @@ export function createDatabase(connectionString: string) {
              RETURNING id`,
             [tenantId, contactId],
           );
-          await client.query(
+          const insertedMessage = await client.query(
             `INSERT INTO messages (
                tenant_id, conversation_id, external_message_id, message_type,
                text_body, sent_at
@@ -135,6 +142,14 @@ export function createDatabase(connectionString: string) {
               message.sentAt,
             ],
           );
+          if (salesReady && insertedMessage.rowCount === 1 && message.messageType === 'text') {
+            await enqueueConversationJob(client, {
+              tenantId,
+              conversationId: conversation.rows[0]!.id,
+              phoneNumberId,
+              latestExternalMessageId: message.externalMessageId,
+            });
+          }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
         await client.query('COMMIT');
@@ -199,6 +214,7 @@ export function createDatabase(connectionString: string) {
         }));
       });
     },
+    ...sales,
     async close() {
       await pool.end();
     },
@@ -263,3 +279,6 @@ export async function configureWhatsAppIntegration(
     await pool.end();
   }
 }
+
+export { publishPlaybookVersion } from './sales.js';
+export type { ClaimedSalesJob, SalesContextData } from './sales.js';
