@@ -3,7 +3,7 @@
 Data de preparação: 26/08/2026
 Playbook: v0.4
 Responsável esperado pela validação: Daniel Prado
-Status: aguardando confirmação do proprietário
+Status: **APROVADO pelo proprietário em 28/08/2026**
 
 ## Mensagem curta para enviar pelo WhatsApp
 
@@ -38,3 +38,11 @@ Se alguma informação estiver errada, pode responder só com o número do item 
 Uma resposta com a frase de aprovação acima, enviada pelo proprietário ou registrada por quem estiver conduzindo a validação diretamente com ele, encerra a pendência de validação do conteúdo do Playbook.
 
 A aprovação do Playbook não libera produção sozinha. Infraestrutura, implementação, testes e checklist técnico continuam seguindo `docs/GO-LIVE-CHECKLIST.md`.
+
+## Registro da aprovação
+
+Em **28/08/2026**, foi registrada a confirmação de Daniel Prado de que o Playbook v0.4 representa a operação atual da Robinson & Robinson para o piloto.
+
+A orientação operacional para mudanças futuras também ficou definida: se Daniel identificar alguma regra que precise ser alterada depois, ele enviará a correção para a Pulso. A mudança será tratada como solicitação de nova versão do Playbook; a versão já publicada não é editada silenciosamente.
+
+Esta aprovação libera o conteúdo do Playbook para especificação, implementação e testes. **Não autoriza o piloto real por si só**; go-live continua condicionado à implementação, evals, smoke test e checklist técnico.

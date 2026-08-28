@@ -4,7 +4,7 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-A definição do MVP está pronta para o Product Definition Gate. O único bloqueio externo conhecido é a validação formal do Playbook v0.4 da Robinson & Robinson pelo proprietário. A programação funcional permanece pausada até essa validação e a aprovação do gate, conforme `docs/PRODUCT-DEFINITION-GATE.md`. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
+A definição do MVP está pronta para o Product Definition Gate. O Playbook v0.4 da Robinson & Robinson foi aprovado pelo proprietário em 28/08/2026 e o Product Definition Gate está **APROVADO**. O projeto está liberado para spec, tickets verticais, implementação e testes, conforme `docs/PRODUCT-DEFINITION-GATE.md`. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
 
 ## Objetivo principal
 

@@ -1,18 +1,18 @@
 # Product Definition Gate — MVP Pulso
 
-Data da fotografia: **27/08/2026**
+Data da aprovação: **28/08/2026**
 
-Status: **PRONTO PARA APROVAÇÃO — bloqueado somente pela validação formal do Playbook v0.4 da Robinson & Robinson**.
+Status: **APROVADO**.
 
 ## Regra
 
 Este arquivo é o status operacional do gate definido em `docs/WORKFLOW.md`. Enquanto o status não for **APROVADO**, não iniciar spec oficial, tickets de implementação nem código funcional de produção.
 
-## Pré-condição externa restante
+## Pré-condição externa
 
-- [ ] Daniel Prado confirmar formalmente o Playbook v0.4 usando a validação preparada em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`.
+- [x] Daniel Prado confirmou formalmente o Playbook v0.4 em 28/08/2026; registro em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`.
 
-Nenhuma outra decisão funcional conhecida depende do proprietário neste momento.
+Alterações futuras solicitadas pelo proprietário entram como nova versão do Playbook e não reabrem este gate automaticamente, salvo quando mudarem uma decisão estrutural do MVP.
 
 ## Gate de produto
 
@@ -46,17 +46,15 @@ Nenhuma outra decisão funcional conhecida depende do proprietário neste moment
 - [x] Checklist de onboarding Meta/WhatsApp da Robinson & Robinson está preparado.
 - [x] Preflight automático protege JSON, links locais, arquivos `.env` e a dependência da validação do proprietário.
 
-## Assim que Daniel aprovar
+## Próxima fase liberada
 
-1. registrar a aprovação em `OWNER-VALIDATION.md` e atualizar o Playbook para versão validada;
-2. alterar este gate para **APROVADO**;
-3. gerar a spec oficial sem reabrir decisões já fechadas;
-4. gerar tickets verticais/tracer bullets no GitHub Issues;
-5. definir os seams de teste por ticket;
-6. implementar ticket por ticket;
-7. executar Core Evals, Client Evals, testes automatizados e smoke test real de WhatsApp;
-8. somente então autorizar o piloto.
+1. gerar a spec oficial sem reabrir decisões já fechadas;
+2. gerar tickets verticais/tracer bullets no GitHub Issues;
+3. definir os seams de teste por ticket;
+4. implementar ticket por ticket;
+5. executar Core Evals, Client Evals, testes automatizados e smoke test real de WhatsApp;
+6. somente então autorizar o piloto.
 
-## Limite deliberado desta etapa
+## Resultado do gate
 
-O objetivo deste estado é deixar **toda a definição e preparação possíveis antes da validação externa** concluídas. O próprio `docs/WORKFLOW.md` proíbe antecipar spec, tickets de implementação e código funcional antes do gate; portanto esses artefatos não são criados de forma especulativa.
+A Fase 3 do `docs/WORKFLOW.md` está concluída. Spec oficial, tickets verticais e implementação podem começar a partir deste estado, respeitando TDD, Ponytail, segurança, tenant isolation e os limites do MVP.

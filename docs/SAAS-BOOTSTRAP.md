@@ -122,7 +122,7 @@ Medir desde o piloto:
 
 ## Próximo gate
 
-As contas-base, autenticação, permissões e direção do painel estão definidas. O bloqueio funcional restante é a **validação formal do Playbook da Robinson & Robinson por Daniel Prado**.
+As contas-base, autenticação, permissões e direção do painel estão definidas. O Playbook v0.4 foi aprovado por Daniel Prado em 28/08/2026 e o Product Definition Gate está aprovado; a próxima etapa é implementação e validação técnica.
 
 Depois dessa confirmação:
 

@@ -2,7 +2,7 @@
 
 Versão: 0.4
 Data: 26/08/2026
-Status: áudios 1–7 consolidados e revalidados após o reenvio dos arquivos; pendente de validação final e não autorizado para produção
+Status: **VALIDADO pelo proprietário em 28/08/2026; autorizado como fonte do piloto para implementação e testes; go-live ainda condicionado ao checklist técnico**
 
 > Este Playbook especializa o esqueleto definido em `docs/product/BOT-SKELETON.md`. Regras gerais ficam no motor. Este arquivo contém somente conhecimento, operação e limites próprios da Robinson & Robinson.
 
@@ -673,7 +673,8 @@ A medição começa na ativação do piloto. O próprio período inicial cria o 
 
 ## 23. Pendências antes do piloto
 
-- validação formal do proprietário sobre esta versão.
+- nenhuma pendência de conteúdo do Playbook v0.4;
+- implementação, evals, smoke test e checklist técnico continuam obrigatórios antes do go-live.
 
 ## 24. Aprovação
 
@@ -681,6 +682,8 @@ Responsável pela validação: **Daniel Prado**.
 
 Mensagem de validação preparada em `OWNER-VALIDATION.md`.
 
-Status da validação: **aguardando confirmação explícita do proprietário**.
+Status da validação: **APROVADO em 28/08/2026**.
 
-Autorizado para piloto: não.
+Autorizado como conteúdo para implementação/testes: **sim**.
+
+Autorizado para go-live com clientes reais: **não; depende de implementação e validação técnica**.

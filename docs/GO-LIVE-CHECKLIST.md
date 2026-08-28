@@ -2,7 +2,7 @@
 
 Data da fotografia: **27/08/2026**
 
-Status: **definição pronta para o Product Definition Gate; bloqueio externo restante: validação formal do Playbook por Daniel Prado; implementação funcional ainda não iniciada sob a arquitetura final**.
+Status: **definição pronta para o Product Definition Gate; Product Definition Gate aprovado; implementação funcional ainda não iniciada sob a arquitetura final**.
 
 ## Resumo executivo
 
@@ -10,8 +10,8 @@ O maior trabalho conceitual já foi feito: canal, comportamento comercial, quali
 
 O que impede o bot de operar hoje está separado em quatro etapas claras:
 
-1. receber a validação formal do Playbook v0.4 por Daniel Prado;
-2. aprovar o Product Definition Gate e, só então, gerar spec/tickets;
+1. ~~receber a validação formal do Playbook v0.4 por Daniel Prado~~ — **FECHADO em 28/08/2026**;
+2. ~~aprovar o Product Definition Gate~~ — **APROVADO em 28/08/2026**; gerar spec/tickets;
 3. implementar o fluxo de ponta a ponta sob Railway + Neon + Cloudflare;
 4. configurar credenciais reais, executar testes/evals e autorizar o piloto.
 
@@ -62,7 +62,7 @@ O mapa pré-gate de implementação do painel está em `docs/product/ADMIN-PANEL
 
 ## 3. Concluir o Product Definition Gate
 
-O painel mínimo e a infraestrutura já estão fechados. O item funcional ainda aberto é a validação formal do Playbook por Daniel Prado. Assim que ela chegar, podemos concluir o Product Definition Gate sem reabrir decisões.
+O painel mínimo e a infraestrutura já estão fechados. A validação formal do Playbook foi recebida em 28/08/2026 e o Product Definition Gate está aprovado. Não reabrir decisões já fechadas durante a spec.
 
 Antes de codificar produção, o repositório exige:
 
@@ -278,8 +278,8 @@ Somente depois dos passos anteriores:
 ## Ordem prática a partir de agora
 
 ```text
-1. Daniel valida formalmente o Playbook v0.4
-2. marcar Product Definition Gate como APROVADO
+1. ~~Daniel valida formalmente o Playbook v0.4~~ — FECHADO
+2. ~~marcar Product Definition Gate como APROVADO~~ — FECHADO
 3. gerar spec oficial
 4. gerar tickets verticais/tracer bullets e seams de teste
 5. implementar WhatsApp + IA + banco + painel pela arquitetura oficial
@@ -311,6 +311,4 @@ Não reabrir sem nova evidência:
 
 ## Próximo ponto de trabalho
 
-Não há nova rodada de decisão funcional a executar antes da validação do proprietário. A próxima ação de produto é receber a confirmação preparada em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`.
-
-Depois dela, seguir `docs/PRODUCT-DEFINITION-GATE.md` e `docs/WORKFLOW.md` sem reabrir decisões já aprovadas.
+A validação do proprietário foi recebida. Seguir `docs/PRODUCT-DEFINITION-GATE.md` e `docs/WORKFLOW.md`: spec oficial → tickets verticais → implementação/TDD → evals → smoke test, sem reabrir decisões já aprovadas.
