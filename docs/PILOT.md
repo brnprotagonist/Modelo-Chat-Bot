@@ -16,7 +16,7 @@ Fonte operacional da empresa: `docs/clients/tapecaria-robinson-robinson/PLAYBOOK
 
 O conteúdo comercial dos áudios 1–7 do proprietário e o perfil de voz foram consolidados no Playbook v0.4. O piloto ainda não está autorizado para produção.
 
-Antes da liberação real ainda precisam ser fechados os itens mantidos no Playbook e em `docs/DECISOES-PENDENTES.md`, incluindo validação formal do proprietário. Os exemplos finais e a definição dos Client Evals já foram criados; a execução automatizada será conectada ao runtime quando implementado. As referências de catálogo já estão curadas/aprovadas em `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`; o CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
+A definição funcional conhecida está fechada. O único bloqueio externo restante antes do Product Definition Gate é a validação formal do proprietário sobre o Playbook v0.4. Os exemplos finais e a definição dos Client Evals já foram criados; a execução automatizada será conectada ao runtime quando implementado. As referências de catálogo já estão curadas/aprovadas em `docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md`; o CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook. O estado exato do gate está em `docs/PRODUCT-DEFINITION-GATE.md`.
 
 ## 3. Governança de acesso do piloto
 

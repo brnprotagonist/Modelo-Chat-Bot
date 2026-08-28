@@ -69,7 +69,7 @@ O caminho preferencial é **aprovar preço e devolver imediatamente a venda à I
 Ver `docs/product/QUOTE-APPROVAL.md`.
 
 
-## 9. Motor comercial — PARCIALMENTE DECIDIDO
+## 9. Motor comercial — DECIDIDO PARA O MVP
 
 Foi aprovado o **Vendedor Consultivo Adaptativo** como método-base do motor. Também estão decididos: recomendação ativa com fundamento no Playbook, perguntas enxutas, personalidade de especialista próximo, espelhamento moderado, respostas curtas, protocolo AICRA, Next Best Action adaptativa, fechamento progressivo, uma única tentativa de recuperação após recusa e persuasão somente com fatos reais.
 
@@ -79,7 +79,7 @@ A Rodada 4 fechou a **memória comercial**: fatos separados de inferências, con
 
 A Next Best Action não pode pular informações mínimas exigidas pelo Playbook para orçamento.
 
-O design ainda está em andamento principalmente para adaptação final por Playbook, privacidade/retenção e demais limites operacionais.
+Para o primeiro MVP, o comportamento comercial necessário está fechado. Adaptação específica de empresa permanece no Playbook; novas regras globais só entram com evidência dos pilotos e evals.
 
 Ver `docs/product/SALES-ENGINE.md`.
 
@@ -228,7 +228,13 @@ Não marcar `LOST` apenas por `vou pensar`, silêncio curto, pedido de desconto,
 
 As métricas históricas ficarão em branco. Não haverá backfill, estimativa ou tentativa de reconstruir conversão, volume ou ticket anteriores. A coleta começa na ativação do bot e o primeiro período observado cria o baseline real para as métricas oficiais do piloto.
 
-## 17. Bloqueios reais antes da implementação
+## 17. Publicação e versionamento do Playbook — DECIDIDOS
+
+No primeiro piloto, o proprietário solicita alterações, mas não edita nem publica o Playbook diretamente. A equipe interna da Pulso valida a mudança e publica uma nova versão. Versões publicadas são imutáveis; correções geram nova versão. O painel mostra versão ativa e fontes aprovadas. Rollback é operação interna da Pulso para uma versão previamente aprovada e não possui botão self-service no tenant.
+
+Publicação de Playbook não é concedida por `GERENCIAR_EQUIPE` nem por outra permissão operacional do tenant.
+
+## 18. Bloqueios reais antes da implementação
 
 Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
 
@@ -236,14 +242,14 @@ Antes de liberar a integração funcional com o código, ainda precisamos fechar
 
 1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. A mensagem curta de validação está pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
 2. ~~**Painel mínimo**~~ — **FECHADO**. A composição visual e funcional segue `docs/product/ADMIN-PANEL.md`, com fidelidade máxima à imagem aprovada. As permissões continuam sob `docs/product/ACCESS-CONTROL.md`.
-   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. A reativação foi retirada do MVP, a política de notificações críticas foi definida e a regra de `LOST` foi aprovada. Resta somente a regra de publicação do Playbook como decisão menor do painel antes da spec.
-3. **Product Definition Gate** — revisar o checklist final, explicitar funções fora do MVP e confirmar que todos os itens acima estão fechados.
-4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e do Product Definition Gate, revisar a spec oficial e gerar tickets verticais antes de retomar código.
+   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. Reativação, notificações críticas, `LOST` e publicação/versionamento do Playbook estão decididos para o piloto.
+3. **Product Definition Gate** — o checklist já está consolidado em `docs/PRODUCT-DEFINITION-GATE.md` e aguarda somente a validação formal do Playbook pelo proprietário para mudar para `APROVADO`.
+4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e da aprovação do Product Definition Gate, gerar a spec oficial e os tickets verticais antes de retomar código.
 
 Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, decisão de deixar reativação fora do MVP e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
 
 
-## 18. Fluxo final pré-implementação — CONFIRMADO
+## 19. Fluxo final pré-implementação — CONFIRMADO
 
 Foi confirmado o fluxo operacional para sair da definição de produto e chegar ao código:
 
@@ -259,6 +265,6 @@ respostas do proprietário
 
 Os Client Evals validam se o bot especializado segue o Playbook real da empresa. A spec não deve reabrir decisões de produto; ela apenas transforma decisões aprovadas em implementação testável. Os tickets devem entregar comportamento observável de ponta a ponta, evitando divisão horizontal por banco/API/frontend.
 
-## 19. Estado da implementação
+## 20. Estado da implementação
 
 A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.

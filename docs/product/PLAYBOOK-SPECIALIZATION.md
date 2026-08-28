@@ -133,3 +133,26 @@ respostas do proprietário
 → revisar spec e tickets verticais
 → retomar a integração do bot com o código
 ```
+
+## Publicação e versionamento no primeiro piloto
+
+O conteúdo validado não é editado diretamente em produção pelo tenant.
+
+Fluxo aprovado:
+
+```text
+proprietário solicita alteração
+→ Pulso revisa fonte/regra e impacto
+→ nova versão é preparada
+→ versão é validada
+→ Pulso publica
+→ versão anterior permanece no histórico
+```
+
+Regras:
+
+- versão publicada é imutável;
+- correção gera nova versão;
+- o painel mostra a versão ativa e as fontes autorizadas;
+- rollback, quando necessário, é feito pela operação interna da Pulso para uma versão previamente aprovada;
+- não existe editor de prompt/Playbook nem rollback self-service para o tenant no primeiro MVP.

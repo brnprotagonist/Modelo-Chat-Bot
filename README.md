@@ -4,7 +4,7 @@ Modelo reutilizável de chatbot comercial para WhatsApp, com foco em atendimento
 
 ## Status
 
-Projeto em fase de definição funcional do produto. A programação está pausada enquanto o comportamento do vendedor virtual é revisado. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
+A definição do MVP está pronta para o Product Definition Gate. O único bloqueio externo conhecido é a validação formal do Playbook v0.4 da Robinson & Robinson pelo proprietário. A programação funcional permanece pausada até essa validação e a aprovação do gate, conforme `docs/PRODUCT-DEFINITION-GATE.md`. A arquitetura-base está definida: Meta WhatsApp Cloud API + backend no Railway + OpenAI GPT-5.6 Luna como modelo inicial + Neon PostgreSQL + Neon Managed Better Auth + Cloudflare Pages/R2/DNS + painel próprio.
 
 ## Objetivo principal
 
@@ -29,6 +29,9 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 ## Documentação
 
+- [`AGENTS.md`](AGENTS.md) — regras operacionais do repositório para produto, implementação, testes e Git.
+- [`CONTEXT.md`](CONTEXT.md) — glossário canônico do domínio.
+- [`docs/PRODUCT-DEFINITION-GATE.md`](docs/PRODUCT-DEFINITION-GATE.md) — status operacional do gate e único bloqueio externo restante.
 - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — workflow oficial do projeto usando as skills do Matt Pocock + Ponytail.
 - [`docs/SAAS-BOOTSTRAP.md`](docs/SAAS-BOOTSTRAP.md) — infraestrutura oficial do piloto baseada na PR #40.
 - [`docs/product/ADMIN-PANEL.md`](docs/product/ADMIN-PANEL.md) — contrato visual e funcional aprovado do Painel ADM.
@@ -43,11 +46,11 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 - [`docs/product/PILOT-METRICS.md`](docs/product/PILOT-METRICS.md) — scorecard aprovado para medir resultado comercial, qualidade e custo do piloto.
 - [`docs/product/ACCESS-CONTROL.md`](docs/product/ACCESS-CONTROL.md) — permissões granulares do proprietário/equipe aprovadas para o primeiro piloto.
 - [`docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md`](docs/superpowers/specs/2026-08-22-privacy-retention-pilot-metrics-design.md) — design técnico aprovado para lifecycle de dados e medição do piloto.
-- [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — design em andamento do Vendedor Consultivo Adaptativo.
+- [`docs/product/SALES-ENGINE.md`](docs/product/SALES-ENGINE.md) — comportamento aprovado do Vendedor Consultivo Adaptativo para o MVP.
 - [`docs/product/BOT-SKELETON.md`](docs/product/BOT-SKELETON.md) — esqueleto padrão herdado por todos os bots, incluindo o sistema Sales Brain Eval-Driven de evolução do vendedor.
 - [`docs/product/PLAYBOOK-SPECIALIZATION.md`](docs/product/PLAYBOOK-SPECIALIZATION.md) — processo de especialização do esqueleto com dados de cada contratante.
 - [`docs/templates/PLAYBOOK-COMERCIAL.md`](docs/templates/PLAYBOOK-COMERCIAL.md) — template padrão de Playbook para novos clientes.
-- [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — decisões de arquitetura e pontos ainda não definidos.
+- [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) — histórico consolidado de decisões e bloqueios residuais do produto.
 - [`docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md`](docs/superpowers/specs/2026-08-22-modelo-chat-bot-architecture-design.md) — especificação técnica da arquitetura aprovada.
 - [`docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`](docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md) — design aprovado da base de conhecimento, áudio, imagem, documentos, guardrails e decisão estruturada do MVP.
 

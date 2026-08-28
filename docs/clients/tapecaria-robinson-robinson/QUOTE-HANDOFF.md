@@ -34,7 +34,7 @@ Nesse momento, a IA **não inventa nem calcula valor**. O sistema reúne o conte
 
 Usar um fluxo híbrido com duas ações possíveis para o proprietário:
 
-1. **Informar somente o valor** — o proprietário responde a uma notificação interna do orçamento; o bot repassa a proposta ao cliente e continua a venda.
+1. **Informar somente o valor** — o proprietário abre a pendência no Painel ADM, informa valor/condições e escolhe enviar deixando a IA continuar a venda.
 2. **Assumir a conversa** — o bot entra em modo humano e fica totalmente silencioso até a conversa ser devolvida para a IA.
 
 As duas ações devem ser explícitas. Nunca tentar adivinhar se o proprietário quer apenas aprovar preço ou assumir definitivamente o atendimento.
@@ -88,40 +88,27 @@ Observações do cliente:
 
 ### 3. Notificar o ADM
 
-No MVP, a notificação pode ir para o número de WhatsApp autorizado do proprietário.
+A Solicitação de Orçamento aparece imediatamente como pendência no Painel ADM. Como ela bloqueia o avanço do cliente, o sistema também envia a notificação externa configurada para os usuários autorizados, seguindo a cadência aprovada: imediato, 3 minutos, 10 minutos e depois a cada 30 minutos enquanto continuar aberta.
 
-O proprietário deve **responder à própria mensagem de orçamento**, em vez de mandar um valor solto no chat interno.
+A notificação externa serve para chamar atenção e abrir a pendência correta. A decisão sensível acontece no painel autenticado.
 
-A Cloud API inclui contexto de reply nos webhooks: uma resposta pode carregar o ID da mensagem original. Isso permite ligar a resposta do ADM ao orçamento correto sem depender apenas de texto digitado.
+### 4. Decisão do proprietário
 
-### 4. Resposta do proprietário
+Na Solicitação de Orçamento específica, o usuário autorizado informa apenas o necessário para aquele caso, incluindo:
 
-Formato mínimo recomendado:
-
-```text
-850
-```
-
-ou, quando necessário:
-
-```text
-estimado 2000 | pode variar após visita | 50% de sinal
-```
-
-ou, para valor final:
-
-```text
-2000 | 50% de sinal | saldo na entrega | prazo 10 a 15 dias úteis
-```
+- tipo de aprovação: estimativa prévia ou valor final;
+- valor;
+- condições autorizadas;
+- observação necessária para a IA comunicar corretamente.
 
 O backend valida:
 
-- se quem respondeu é um ADM autorizado;
-- se a mensagem foi resposta a uma solicitação de orçamento aberta;
-- se o orçamento ainda está vigente;
-- se o valor é interpretável sem ambiguidade.
+- se o usuário possui `APROVAR_REJEITAR_ORCAMENTOS`;
+- se a solicitação está aberta e pertence ao tenant autorizado;
+- se o orçamento ainda pode ser aprovado para aquele escopo;
+- se os campos obrigatórios estão válidos.
 
-Se houver dúvida, **não enviar ao cliente**; pedir correção ao proprietário.
+Se a decisão estiver incompleta ou inválida, **não enviar ao cliente**; manter a pendência para correção.
 
 ### 5. Bot envia a proposta
 
@@ -172,12 +159,9 @@ Enquanto estiver em `HUMAN_ACTIVE`:
 
 ### Como o proprietário responde
 
-Existem dois caminhos tecnicamente possíveis:
+No primeiro MVP, o atendimento humano usa a inbox do Painel ADM e o mesmo canal oficial da Cloud API. O painel é a fonte de verdade para assumir/devolver conversa e para registrar quem controla o atendimento.
 
-1. responder por uma inbox/painel nosso usando a Cloud API e o mesmo número comercial;
-2. usar o WhatsApp Business App no mesmo número quando o recurso de **Coexistence** estiver habilitado e elegível na conta Meta.
-
-A segunda opção é a experiência mais natural para uma pequena empresa, mas a disponibilidade/onboarding do Coexistence deve ser validada na conta real da Robinson & Robinson durante a configuração Meta. Não construir dependência irreversível dessa opção antes dessa validação.
+**Coexistence** com o WhatsApp Business App não é dependência do MVP. Se a conta real for elegível e o recurso trouxer benefício operacional, ele pode ser avaliado depois sem alterar a regra central de `HUMAN_ACTIVE` nem a autorização do backend.
 
 ### Retorno ao bot
 
@@ -225,9 +209,9 @@ Não misturar “estado da conversa” com “estado do orçamento”.
 
 ### 1. Dois orçamentos sendo confundidos
 
-**Risco:** proprietário recebe vários clientes e responde apenas “850”.
+**Risco:** proprietário possui várias solicitações abertas e aplica um valor ao cliente errado.
 
-**Proteção:** cada solicitação tem ID próprio e a resposta do ADM deve ser um reply à notificação correspondente. O webhook da Meta fornece contexto com o ID da mensagem respondida.
+**Proteção:** cada solicitação tem ID próprio e a decisão acontece dentro da pendência específica no Painel ADM, já vinculada a tenant, contato, oportunidade e conversa.
 
 ### 2. Bot chamar o proprietário antes de coletar dados suficientes
 
@@ -243,9 +227,9 @@ Nunca prometer “já volto em 2 minutos” sem SLA real.
 
 ### 4. Proprietário demorar a responder
 
-**Proteção inicial:** registrar `requested_at`, mostrar orçamentos pendentes e enviar lembrete ao ADM após um tempo configurável.
+**Proteção:** registrar `requested_at`, manter a pendência visível e usar a cadência aprovada de alertas: imediato, 3 minutos, 10 minutos e depois a cada 30 minutos enquanto a ação continuar bloqueando o cliente.
 
-Não criar escalonamento complexo no MVP. Primeiro medir o tempo real de resposta do proprietário.
+O bot não promete ao cliente um SLA de orçamento que a empresa não tenha assumido. O piloto mede o tempo real antes de criar qualquer promessa operacional.
 
 ### 5. Bot e humano responderem ao mesmo tempo
 
@@ -419,13 +403,13 @@ Casos fora dos 90 dias também podem ser analisados, mas sem promessa automátic
 
 ---
 
-## Pontos ainda a decidir com a Robinson & Robinson
+## Decisões operacionais consolidadas para o piloto
 
-1. Qual o tempo esperado para responder um orçamento?
-2. Quais informações são obrigatórias antes de pedir preço para cada serviço?
-3. O proprietário prefere responder valor por WhatsApp interno, painel, ou ambos?
-4. O mesmo número comercial atual será mantido no WhatsApp Business App via Coexistence, se elegível?
-5. O que caracteriza mudança de escopo que exige novo orçamento além dos exemplos já definidos?
+1. **Tempo de resposta:** não existe SLA prometido ao cliente. A pendência gera alertas imediato, 3 minutos, 10 minutos e depois a cada 30 minutos; o tempo real será medido no piloto.
+2. **Quote Ready:** não haverá questionário rígido por serviço no MVP. A IA deve obter tipo de peça, quantidade, evidência visual suficiente, medidas quando relevantes, localização e problema/objetivo; material, vídeo, urgência, uso e detalhes estruturais entram quando mudarem a capacidade de precificar. Se o ADM ainda não tiver contexto suficiente, a solicitação volta para coleta sem inventar dado.
+3. **Canal de decisão:** aprovação/rejeição de orçamento e condições acontece no Painel ADM. Notificação externa apenas alerta e direciona para a pendência.
+4. **Coexistence:** não é requisito nem bloqueio do MVP. Pode ser avaliado depois se a conta real for elegível.
+5. **Mudança de escopo:** qualquer alteração que possa mudar preço, trabalho ou viabilidade — peça/quantidade, medidas, material, estrutura/reparo, acabamento, localização/logística ou outro componente precificado — invalida a aprovação anterior quando não houver regra expressa de preservação. Na dúvida, exigir nova aprovação humana.
 
 ---
 
@@ -450,4 +434,4 @@ Referências:
 
 ### Coexistence
 
-Há implementações/documentação recentes no ecossistema do WhatsApp Business descrevendo o uso simultâneo do WhatsApp Business App e Cloud API no mesmo número. Como esse onboarding possui requisitos próprios e pode depender da configuração/elegibilidade da conta, o projeto deve **validar o recurso diretamente durante o onboarding Meta da empresa antes de torná-lo requisito do MVP**.
+O uso simultâneo do WhatsApp Business App e Cloud API pode depender de elegibilidade/onboarding específico. Para este projeto, Coexistence ficou explicitamente **fora das dependências do MVP**. A operação inicial usa Cloud API + Painel ADM; qualquer adoção futura precisa preservar o lock de conversa e a autorização do backend.

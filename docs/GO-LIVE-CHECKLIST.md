@@ -1,25 +1,27 @@
 # Checklist para colocar o bot em funcionamento
 
-Data da fotografia: **26/08/2026**
+Data da fotografia: **27/08/2026**
 
-Status: **produto bem definido; implementação funcional ainda incompleta; piloto não autorizado para produção**.
+Status: **definição pronta para o Product Definition Gate; bloqueio externo restante: validação formal do Playbook por Daniel Prado; implementação funcional ainda não iniciada sob a arquitetura final**.
 
 ## Resumo executivo
 
 O maior trabalho conceitual já foi feito: canal, comportamento comercial, qualificação, memória, orçamento humano, cobrança Pix, handoff, privacidade, métricas e controle de acesso estão definidos.
 
-O que impede o bot de operar hoje é a combinação de quatro grupos de bloqueios:
+O que impede o bot de operar hoje está separado em quatro etapas claras:
 
-1. fechar as últimas regras específicas da Robinson & Robinson e o painel mínimo;
-2. concluir Product Definition Gate, Client Evals, spec e tickets;
-3. implementar o fluxo de ponta a ponta;
-4. configurar credenciais/infraestrutura reais e validar antes do piloto.
+1. receber a validação formal do Playbook v0.4 por Daniel Prado;
+2. aprovar o Product Definition Gate e, só então, gerar spec/tickets;
+3. implementar o fluxo de ponta a ponta sob Railway + Neon + Cloudflare;
+4. configurar credenciais reais, executar testes/evals e autorizar o piloto.
+
+Todas as decisões de produto conhecidas que não dependem dessa validação já estão fechadas. O estado canônico do gate fica em `docs/PRODUCT-DEFINITION-GATE.md`.
 
 ---
 
 ## 1. Fechar o Playbook da Robinson & Robinson — BLOQUEIO DE PRODUTO
 
-Ainda precisamos confirmar/preencher:
+Todos os itens comerciais conhecidos estão fechados; resta apenas a validação formal. Histórico:
 
 - ~~nome/identidade do assistente~~ — **FECHADO: Assistente virtual da Robinson & Robinson**;
 - ~~identidade e números oficiais do piloto~~ — **FECHADOS: proprietário e canais definidos**;
@@ -140,7 +142,7 @@ Precisamos implementar:
 - Playbook/fontes de conhecimento;
 - solicitações de orçamento;
 - verificação de pagamento;
-- estados `IA_ACTIVE` / `HUMAN_ACTIVE`;
+- estados `AI_ACTIVE` / `HUMAN_ACTIVE`;
 - auditoria;
 - retenção/exclusão;
 - eventos das métricas do piloto.
@@ -261,21 +263,18 @@ Somente depois dos passos anteriores:
 - proprietário treinado no painel;
 - piloto marcado como `AUTORIZADO`.
 
-## Ordem prática recomendada a partir de agora
+## Ordem prática a partir de agora
 
 ```text
-1. fechar as poucas regras restantes da tapeçaria
-2. fechar painel mínimo
-3. ~~resolver Supabase/VPS vs Neon/Railway~~ — FECHADO: PR #40 / Railway + Neon + Cloudflare
-4. concluir Product Definition Gate
-5. criar Client Evals
-6. gerar spec
-7. gerar tickets verticais
-8. retomar PR de implementação / nova branch conforme workflow
-9. implementar WhatsApp + IA + banco + painel
-10. configurar Meta/OpenAI/infra reais
-11. rodar testes e smoke test
-12. liberar piloto controlado
+1. Daniel valida formalmente o Playbook v0.4
+2. marcar Product Definition Gate como APROVADO
+3. gerar spec oficial
+4. gerar tickets verticais/tracer bullets e seams de teste
+5. implementar WhatsApp + IA + banco + painel pela arquitetura oficial
+6. configurar Meta/OpenAI/infra reais no ambiente
+7. rodar testes automatizados + Core Evals + Client Evals
+8. executar smoke test real no WhatsApp
+9. liberar piloto controlado
 ```
 
 ## O que NÃO falta mais decidir
@@ -298,30 +297,8 @@ Não reabrir sem nova evidência:
 - proprietário como acesso inicial;
 - equipe com permissões granulares e efeito imediato.
 
-## Próximo ponto de trabalho — ordem aprovada para continuar
+## Próximo ponto de trabalho
 
-Para evitar começar por detalhes cosméticos, a próxima sessão deve fechar primeiro as regras comerciais que mudam comportamento, estados e permissões do sistema.
+Não há nova rodada de decisão funcional a executar antes da validação do proprietário. A próxima ação de produto é receber a confirmação preparada em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`.
 
-### Rodada A — regras comerciais críticas da Robinson & Robinson
-
-Fechar nesta ordem:
-
-1. ~~validade do orçamento~~ — **FECHADA: 7 dias corridos**;
-2. ~~política de cancelamento após sinal~~ — **FECHADA: decisão humana**;
-3. ~~limite e autoridade para desconto~~ — **FECHADO: decisão humana, sem teto automático**;
-4. ~~regras de parcelas e juros~~ — **FECHADAS: decisão humana por orçamento**;
-5. ~~procedimento de garantia e retrabalho~~ — **FECHADO: triagem pela IA, decisão humana**;
-6. ~~horário de atendimento humano~~ — **FECHADO: seg–sáb 08h–18h; domingo sob disponibilidade**;
-7. ~~identidade/números/endereço~~ — **FECHADOS: Rua Ayrton Senna da Silva, 278, Bertioga, SP**; CNPJ foi adiado para cadastro posterior.
-
-Nome do assistente e detalhes visuais podem ser fechados depois porque não devem bloquear a arquitetura nem o fluxo comercial.
-
-### Rodada B — painel mínimo
-
-Depois das regras acima, fechar somente as telas/ações indispensáveis para o piloto: Hoje/Action Center, Conversas, Orçamentos/Pagamentos e Equipe.
-
-### Rodada C — infraestrutura oficial
-
-A divergência de infraestrutura foi resolvida: novas implementações seguem PR #40 / Railway + Neon + Cloudflare. A fonte operacional é `docs/SAAS-BOOTSTRAP.md`.
-
-Somente depois dessas três rodadas concluir o Product Definition Gate, Client Evals, spec e tickets.
+Depois dela, seguir `docs/PRODUCT-DEFINITION-GATE.md` e `docs/WORKFLOW.md` sem reabrir decisões já aprovadas.

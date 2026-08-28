@@ -101,7 +101,7 @@ O proprietário do negócio precisa conseguir:
 - assumir manualmente uma conversa quando necessário;
 - priorizar o atendimento humano nos contatos com maior potencial de venda.
 
-A forma exata de exibir essa classificação dentro do ecossistema do WhatsApp ainda depende da arquitetura escolhida e está registrada em `DECISOES-PENDENTES.md`.
+A classificação é exibida no Painel ADM conforme `docs/product/ADMIN-PANEL.md`, sempre com temperatura atual, motivo/sinais e próxima ação. A experiência de interface não substitui a autorização do backend.
 
 
 

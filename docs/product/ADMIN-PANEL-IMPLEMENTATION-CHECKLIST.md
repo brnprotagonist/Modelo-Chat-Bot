@@ -10,7 +10,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 ## 0. Gate antes do código
 
 - [ ] receber validação formal de Daniel Prado sobre o Playbook v0.4;
-- [ ] fechar somente a regra de publicação do Playbook; `LOST` e a cadência de notificações já estão decididos;
+- [x] regra de publicação do Playbook fechada; `LOST` e a cadência de notificações também estão decididos;
 - [ ] concluir o Product Definition Gate de `docs/WORKFLOW.md`;
 - [ ] gerar a spec oficial usando a arquitetura Railway + Neon + Cloudflare;
 - [ ] gerar tickets verticais/tracer bullets a partir da spec;
@@ -68,7 +68,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [ ] resumo comercial vivo;
 - [ ] temperatura + motivo;
 - [ ] Next Best Action;
-- [ ] estado `IA_ACTIVE` / `HUMAN_ACTIVE`;
+- [ ] estado `AI_ACTIVE` / `HUMAN_ACTIVE`;
 - [ ] resposta humana somente quando a ação for autorizada;
 - [ ] auditoria relevante visível sem criar um painel de logs genérico.
 
@@ -396,16 +396,19 @@ Se o cliente voltar depois, o histórico permanece. O sistema pode criar uma nov
 
 A regra é ser agressivo com **bloqueio acionável**, não com toda mensagem recebida.
 
-### 10.4 Publicação do Playbook
+### 10.4 Publicação do Playbook — DECIDIDA
 
-A tela de Configurações mostra versão e fontes, mas falta definir:
+No primeiro piloto:
 
-- [ ] quem pode solicitar alteração;
-- [ ] quem pode publicar nova versão;
-- [ ] se o proprietário edita diretamente ou apenas solicita mudança;
-- [ ] como rollback/versionamento aparece no painel, se aparecer.
+- [x] o proprietário pode solicitar alteração de Playbook;
+- [x] integrantes do tenant não recebem permissão de publicação;
+- [x] a equipe interna da Pulso publica a nova versão depois de validar a alteração;
+- [x] o proprietário não edita prompt/Playbook diretamente no painel;
+- [x] cada versão publicada é imutável; correções geram uma nova versão;
+- [x] o painel mostra versão ativa, data de publicação e fontes aprovadas;
+- [x] rollback é uma operação interna da Pulso para uma versão previamente aprovada; não existe botão de rollback para o tenant no MVP.
 
-Recomendação atual, ainda não aprovada: no piloto o proprietário solicita mudanças e a equipe do Modelo Chat Bot publica a versão, sem editor de Playbook exposto.
+A ação visível para o proprietário pode ser `Solicitar alteração`. Ela cria contexto para atendimento da Pulso, mas não altera comportamento em produção até uma nova versão ser publicada. Isso evita editor de prompt, workflow builder e risco de mudança não validada durante o piloto.
 
 ## 11. Testes obrigatórios do painel
 
