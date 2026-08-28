@@ -1062,6 +1062,161 @@ CTA aprovado em intenção: **"Quero ver funcionando no meu negócio"**. Evitar 
 
 O equilíbrio que a seção precisa transmitir é: **a tecnologia já existe; ela é preparada com as regras e o jeito de trabalhar de cada negócio antes de atender clientes reais.**
 
+### Copy final aprovada da seção Como começar
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Não é só ligar um bot. Primeiro a Pulso aprende como sua empresa trabalha.
+
+**Texto de apoio**
+
+> A gente entende seu atendimento, prepara as regras, testa com você e só depois coloca a Pulso para falar com clientes reais.
+
+A seção deve mostrar personalização sem sugerir desenvolvimento do zero para cada empresa.
+
+**Etapa 1**
+
+Título:
+
+> A gente entende seu negócio
+
+Texto:
+
+> Primeiro, entendemos como vocês atendem hoje.
+
+Apoio:
+
+> Serviços, preços, dúvidas comuns, horários, formas de pagamento, jeito de conversar e situações que precisam de uma pessoa.
+
+Exemplos visuais:
+
+- `Serviços ✓`;
+- `Horários ✓`;
+- `Preços e orçamentos ✓`;
+- `Forma de atendimento ✓`;
+- `Regras importantes ✓`.
+
+Evitar termos como `levantamento de requisitos` na copy comercial.
+
+**Etapa 2**
+
+Título:
+
+> Preparamos a Pulso
+
+Texto principal:
+
+> Depois, ensinamos o que ela pode e não pode fazer.
+
+Apoio:
+
+> A Pulso recebe as informações da empresa, aprende como conduzir cada tipo de atendimento e em quais situações precisa chamar sua equipe.
+
+Exemplo visual:
+
+Pode resolver:
+
+- `Dúvidas comuns`;
+- `Preços já aprovados`;
+- `Coletar informações`;
+- `Recomendar próximo passo`.
+
+Precisa chamar você:
+
+- `Valor de orçamento`;
+- `Desconto fora da regra`;
+- `Confirmar pagamento`;
+- `Cliente pediu uma pessoa`.
+
+A seção explica a lógica do Playbook sem precisar usar `Playbook` como termo principal.
+
+**Etapa 3**
+
+Título:
+
+> Testamos junto com você
+
+Texto principal:
+
+> Antes de atender clientes, você testa.
+
+Apoio:
+
+> Fazemos conversas de exemplo, revisamos as respostas e ajustamos o atendimento até ele estar de acordo com sua empresa.
+
+Exemplo visual:
+
+- `Teste 1 ✓`;
+- `Teste 2 ✓`;
+- `Ajuste realizado`;
+- `Pronto para piloto`.
+
+Destaque:
+
+> Nada vai para seus clientes sem passar por validação primeiro.
+
+**Etapa 4**
+
+Título:
+
+> Começamos o atendimento
+
+Texto principal:
+
+> Aí sim a Pulso entra em ação.
+
+Apoio:
+
+> O atendimento começa de forma acompanhada. A gente observa o que acontece nas conversas reais e faz os ajustes necessários conforme sua operação.
+
+Destaque:
+
+> Piloto acompanhado
+
+Apoios visuais:
+
+- `Clientes reais`;
+- `Atendimento real`;
+- `Ajustes com base no uso`.
+
+Evitar termos como `versão beta` na apresentação comercial.
+
+**Preço**
+
+Remover a estrutura atual `Piloto / Equipe / Escala`. Enquanto a precificação ainda não estiver validada, usar apenas:
+
+> Valor sob consulta
+
+Texto:
+
+> Cada empresa tem uma operação diferente. Primeiro entendemos o que precisa ser configurado para então definir o formato do projeto.
+
+Não usar `a partir de`, descontos ou planos provisórios sem base real.
+
+**CTA**
+
+Título:
+
+> Quer preparar a Pulso para o seu negócio?
+
+Texto:
+
+> Conte um pouco sobre seu atendimento e a gente mostra como seria o primeiro passo.
+
+Botão:
+
+> Quero ver funcionando no meu negócio
+
+**Fluxo visual aprovado**
+
+`1. Entendemos sua empresa -> 2. Preparamos a Pulso -> 3. Você testa -> 4. Começamos o atendimento`.
+
+Sensação final da seção:
+
+> Não vou soltar uma IA genérica no meu WhatsApp. Ela vai ser preparada e testada antes.
+
 ### Linguagem da landing
 
 Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que um empresário entende sem conhecer IA, CRM ou automação. Termos técnicos podem existir dentro de um mockup do produto quando forem parte real da interface, mas não devem carregar a explicação comercial.
