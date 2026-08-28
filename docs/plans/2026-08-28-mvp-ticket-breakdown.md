@@ -1,10 +1,30 @@
 # Proposta de tickets verticais — Pulso MVP
 
 Data: 28/08/2026
-Status: **AGUARDANDO APROVAÇÃO DE GRANULARIDADE ANTES DE PUBLICAR NO GITHUB ISSUES**
+Status: **APROVADO E PUBLICADO EM 28/08/2026**
 Spec pai: GitHub Issue #46 / `docs/specs/2026-08-28-pulso-mvp-pilot.md`
 
 > Regra: cada ticket deve caber em uma sessão, entregar comportamento verificável de ponta a ponta e declarar blockers reais. Não criar tickets horizontais de “banco”, “API” ou “frontend”.
+
+
+## Issues publicados
+
+1. #47 — Daniel entra no painel isolado da Robinson & Robinson
+2. #48 — Mensagem de WhatsApp entra uma vez e aparece em Conversas
+3. #49 — IA responde uma conversa de texto usando o Playbook ativo
+4. #50 — Daniel assume, responde e devolve a conversa sem concorrência da IA
+5. #51 — Lead recebe temperatura, motivo e Next Best Action visíveis
+6. #52 — Pedido de preço vira Solicitação de Orçamento e volta como proposta aprovada
+7. #53 — Comprovante vira verificação humana e pagamento confirmado fecha a venda
+8. #54 — Pendências acionáveis alertam até alguém resolver
+9. #55 — Fotos, áudios e documentos entram no mesmo Motor
+10. #56 — Oportunidades, Clientes e LOST refletem o estado comercial real
+11. #57 — Métricas mostram somente resultado real do período
+12. #58 — Daniel gerencia equipe, permissões e configurações com segurança
+13. #59 — Lifecycle de dados, privacidade e auditoria ficam executáveis
+14. #60 — Painel fica fiel ao design aprovado em mobile e desktop
+15. #61 — Core Evals e Client Evals rodam no runtime e bloqueiam falhas críticas
+16. #62 — Ambiente controlado fica pronto para o smoke test real
 
 ## 1. Daniel entra no painel isolado da Robinson & Robinson
 
