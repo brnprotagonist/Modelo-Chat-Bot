@@ -66,8 +66,14 @@ test('a new WhatsApp message appears in Conversas through polling', async ({ pag
   await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
 
-test('Daniel assumes, replies, and returns a conversation to AI', async ({ page, request }) => {
+test('Daniel assumes, replies, and returns a conversation to AI', async ({
+  page,
+  request,
+}, testInfo) => {
   await signIn(page);
+  const contactName = `Carlos E2E ${testInfo.retry}`;
+  const whatsappUserId = `55137777777${88 + testInfo.retry}`;
+  const inboundMessageId = `wamid.e2e.ticket50.${testInfo.retry}`;
   const body = JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [
@@ -82,11 +88,11 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({ page,
                 display_phone_number: '5513000000000',
                 phone_number_id: 'phone-robinson-e2e',
               },
-              contacts: [{ profile: { name: 'Carlos E2E' }, wa_id: '5513777777788' }],
+              contacts: [{ profile: { name: contactName }, wa_id: whatsappUserId }],
               messages: [
                 {
-                  from: '5513777777788',
-                  id: 'wamid.e2e.ticket50',
+                  from: whatsappUserId,
+                  id: inboundMessageId,
                   timestamp: '1725000300',
                   type: 'text',
                   text: { body: 'Quero falar com uma pessoa' },
@@ -109,14 +115,16 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({ page,
   expect(webhook.ok()).toBeTruthy();
 
   await page.getByRole('link', { name: 'Conversas' }).click();
-  await page.getByRole('button', { name: /Carlos E2E/ }).click();
+  await page.getByRole('button', { name: new RegExp(contactName) }).click();
   await expect(page.getByText('IA ativa')).toBeVisible();
   await page.getByRole('button', { name: 'Assumir conversa' }).click();
   await expect(page.getByText('Atendimento humano')).toBeVisible();
 
   await page.getByLabel('Responder como humano').fill('Oi, aqui é o Daniel. Como posso te ajudar?');
   await page.getByRole('button', { name: 'Enviar mensagem' }).click();
-  await expect(page.getByText('Oi, aqui é o Daniel. Como posso te ajudar?')).toBeVisible();
+  await expect(
+    page.getByLabel('Conversa aberta').getByText('Oi, aqui é o Daniel. Como posso te ajudar?'),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
   await expect(page.getByText('IA ativa')).toBeVisible();
