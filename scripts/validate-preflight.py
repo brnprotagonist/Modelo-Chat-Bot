@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SKIP_PARTS = {'.git', 'node_modules', 'dist', 'coverage', 'playwright-report', 'test-results'}
 
 
 def fail(message: str) -> None:
@@ -17,7 +18,7 @@ def fail(message: str) -> None:
 
 def validate_json() -> None:
     for path in ROOT.rglob("*.json"):
-        if ".git" in path.parts:
+        if SKIP_PARTS.intersection(path.parts):
             continue
         try:
             json.loads(path.read_text(encoding="utf-8"))
@@ -29,7 +30,7 @@ def validate_markdown_links() -> None:
     pattern = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
     broken: list[str] = []
     for path in ROOT.rglob("*.md"):
-        if ".git" in path.parts:
+        if SKIP_PARTS.intersection(path.parts):
             continue
         text = path.read_text(encoding="utf-8")
         for raw in pattern.findall(text):
