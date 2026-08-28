@@ -79,9 +79,9 @@ async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: stri
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 5_000) {
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -194,14 +194,19 @@ describeWithDatabase('sales worker tracer', () => {
     });
 
     const pool = new Pool({ connectionString: databaseUrl! });
-    const outbound = await pool.query<{ direction: string; text_body: string }>(
-      `SELECT direction, text_body
-       FROM messages
-       WHERE tenant_id = $1 AND external_message_id = $2`,
-      [tenantId, 'wamid.outbound.ticket49.1'],
-    );
+    let outbound: Array<{ direction: string; text_body: string }> = [];
+    await waitFor(async () => {
+      const result = await pool.query<{ direction: string; text_body: string }>(
+        `SELECT direction, text_body
+         FROM messages
+         WHERE tenant_id = $1 AND external_message_id = $2`,
+        [tenantId, 'wamid.outbound.ticket49.1'],
+      );
+      outbound = result.rows;
+      return outbound.length === 1;
+    });
     await pool.end();
-    expect(outbound.rows).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
+    expect(outbound).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
 
     expect((await postWebhook(app1, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
