@@ -1245,6 +1245,48 @@ Perguntas aprovadas para a direção final:
 
 Evitar respostas longas, jurídicas ou cheias de siglas. Quando a resposta puder começar com `Sim` ou `Não`, começar diretamente e explicar em seguida.
 
+### Copy final aprovada do FAQ
+
+Status: **aprovada para implementação futura**.
+
+**1. A Pulso funciona no meu próprio WhatsApp?**
+
+> Sim. O cliente continua falando com sua empresa pelo WhatsApp normalmente. A configuração depende de como sua empresa usa o WhatsApp hoje.
+
+**2. Ela consegue falar do jeito da minha empresa?**
+
+> Sim. Antes de começar, configuramos seus serviços, regras, dúvidas comuns, limites e o jeito que sua empresa costuma conversar com os clientes.
+
+**3. Ela entende áudio, foto e documentos?**
+
+> Sim. A Pulso consegue usar essas informações durante o atendimento para entender melhor o que o cliente precisa e continuar a conversa.
+
+**4. E se meu preço depender de orçamento?**
+
+> Se o valor já estiver definido, a Pulso pode informar. Se depender de cada caso, ela coleta as informações necessárias e chama você só para a decisão que falta. Depois, continua o atendimento quando puder.
+
+**5. O que acontece quando eu ou alguém da equipe assume a conversa?**
+
+> A Pulso para de responder e deixa o atendimento com a pessoa da equipe. Quando fizer sentido, a conversa pode voltar para a Pulso.
+
+**6. Ela pode confirmar um PIX sozinha?**
+
+> Não. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.
+
+**7. Posso adicionar pessoas da minha equipe?**
+
+> Sim. Você pode adicionar pessoas e definir o que cada uma pode fazer, como acompanhar conversas, assumir atendimentos ou aprovar determinadas ações.
+
+**8. O que acontece fora do horário de atendimento?**
+
+> A Pulso responde normalmente, avisa que sua equipe está fora do expediente e continua a conversa até onde as regras da sua empresa permitirem.
+
+**9. A Pulso substitui minha equipe?**
+
+> Não é essa a ideia. Ela cuida do que consegue resolver sozinha e chama sua equipe quando realmente precisa de uma pessoa.
+
+Manter o FAQ com respostas curtas, diretas e sem siglas desnecessárias.
+
 ## Intenção do CTA final
 
 Status: **aprovada**.
