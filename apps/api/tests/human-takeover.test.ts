@@ -6,7 +6,7 @@ import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { startFakeNeonAuth } from './fake-neon-auth.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const tenantId = '11111111-1111-4111-8111-111111111111';
@@ -47,21 +47,6 @@ function payload(id: string, from: string, body: string) {
 
 function signature(body: string) {
   return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
-
-async function signIn(app: Awaited<ReturnType<typeof buildApp>>, email: string): Promise<string> {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/auth/sign-in/email',
-    headers: { origin: 'http://127.0.0.1:5173', 'content-type': 'application/json' },
-    payload: { email, password: 'segredo-teste' },
-  });
-  expect(response.statusCode).toBe(200);
-  const raw = response.headers['set-cookie'];
-  return (Array.isArray(raw) ? raw : [raw])
-    .filter(Boolean)
-    .map((value) => String(value).split(';')[0])
-    .join('; ');
 }
 
 async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
@@ -155,7 +140,7 @@ describeWithDatabase('human takeover tracer', () => {
     });
     const body = payload('wamid.ticket50.human', '5513995000001', 'Quero falar com alguém');
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    const danielCookie = await signIn(app, 'daniel@example.test');
+    const danielCookie = fakeNeonSessionCookie('auth-daniel');
     const list = await app.inject({
       method: 'GET',
       url: '/api/conversations',
@@ -171,7 +156,7 @@ describeWithDatabase('human takeover tracer', () => {
     const takeover = await app.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/takeover`,
-      headers: { cookie: await signIn(app, 'daniel@example.test') },
+      headers: { cookie: danielCookie },
     });
     expect(takeover.statusCode).toBe(200);
     expect(takeover.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
@@ -180,7 +165,7 @@ describeWithDatabase('human takeover tracer', () => {
       method: 'POST',
       url: `/api/conversations/${conversation.id}/messages`,
       headers: {
-        cookie: await signIn(app, 'daniel@example.test'),
+        cookie: danielCookie,
         'content-type': 'application/json',
       },
       payload: { body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.' },
@@ -197,7 +182,7 @@ describeWithDatabase('human takeover tracer', () => {
     const detail = await app.inject({
       method: 'GET',
       url: `/api/conversations/${conversation.id}`,
-      headers: { cookie: await signIn(app, 'daniel@example.test') },
+      headers: { cookie: danielCookie },
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json()).toEqual(
@@ -225,7 +210,7 @@ describeWithDatabase('human takeover tracer', () => {
     const returned = await app.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/return-to-ai`,
-      headers: { cookie: await signIn(app, 'daniel@example.test') },
+      headers: { cookie: danielCookie },
     });
     expect(returned.statusCode).toBe(200);
     expect(returned.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
@@ -241,7 +226,7 @@ describeWithDatabase('human takeover tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
     });
-    const memberCookie = await signIn(app, 'member@example.test');
+    const memberCookie = fakeNeonSessionCookie('auth-member-ticket50');
     const response = await app.inject({
       method: 'POST',
       url: '/api/conversations/11111111-1111-4111-8111-111111111111/takeover?tenant_id=11111111-1111-4111-8111-111111111111',
@@ -282,7 +267,7 @@ describeWithDatabase('human takeover tracer', () => {
     });
     const body = payload('wamid.ticket50.race', '5513995000002', 'Pode me responder?');
     expect((await postWebhook(ingestOnly, body)).statusCode).toBe(200);
-    const danielCookie = await signIn(ingestOnly, 'daniel@example.test');
+    const danielCookie = fakeNeonSessionCookie('auth-daniel');
     const list = await ingestOnly.inject({
       method: 'GET',
       url: '/api/conversations',
@@ -307,7 +292,7 @@ describeWithDatabase('human takeover tracer', () => {
     const takeover = await ingestOnly.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/takeover`,
-      headers: { cookie: await signIn(ingestOnly, 'daniel@example.test') },
+      headers: { cookie: danielCookie },
     });
     expect(takeover.statusCode).toBe(200);
     await ingestOnly.close();

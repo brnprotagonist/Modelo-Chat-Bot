@@ -1,10 +1,43 @@
 import { createServer, type Server } from 'node:http';
 
+type FakeUser = {
+  subject: string;
+  email: string;
+  name: string;
+};
+
+const fakeUsers: FakeUser[] = [
+  { subject: 'auth-daniel', email: 'daniel@example.test', name: 'Daniel Prado' },
+  {
+    subject: 'auth-member-ticket50',
+    email: 'member@example.test',
+    name: 'Integrante Teste',
+  },
+  { subject: 'auth-other', email: 'other@example.test', name: 'Outro Usuário' },
+];
+
+function sessionToken(subject: string) {
+  return `session-token-${subject}`;
+}
+
+function userFromCookie(cookie: string | undefined): FakeUser | null {
+  if (!cookie) return null;
+  for (const user of fakeUsers) {
+    if (cookie.includes(`__Secure-neon-auth.session_token=${sessionToken(user.subject)}`)) {
+      return user;
+    }
+  }
+  return null;
+}
+
+export function fakeNeonSessionCookie(subject: string): string {
+  return `__Secure-neon-auth.session_token=${sessionToken(subject)}`;
+}
+
 export async function startFakeNeonAuth(port = 0): Promise<{
   baseUrl: string;
   close: () => Promise<void>;
 }> {
-  let activeEmail = 'daniel@example.test';
   const server: Server = createServer(async (request, response) => {
     if (request.url === '/health') {
       response.writeHead(200).end('ok');
@@ -17,15 +50,15 @@ export async function startFakeNeonAuth(port = 0): Promise<{
 
     if (request.url === '/sign-in/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string };
-      if (parsed.password !== 'segredo-teste') {
+      const user = fakeUsers.find((candidate) => candidate.email === parsed.email);
+      if (parsed.password !== 'segredo-teste' || !user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid credentials' }));
         return;
       }
-      activeEmail = parsed.email;
       response.setHeader(
         'set-cookie',
-        '__Secure-neon-auth.session_token=session-token; Path=/; HttpOnly; Secure; SameSite=Strict',
+        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
       );
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ ok: true }));
@@ -33,38 +66,28 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (request.url === '/get-session' && request.method === 'GET') {
-      if (!request.headers.cookie?.includes('__Secure-neon-auth.session_token=session-token')) {
+      const user = userFromCookie(request.headers.cookie);
+      if (!user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'unauthenticated' }));
         return;
       }
-      const subject =
-        activeEmail === 'daniel@example.test'
-          ? 'auth-daniel'
-          : activeEmail === 'member@example.test'
-            ? 'auth-member-ticket50'
-            : 'auth-other';
       const now = new Date().toISOString();
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
         JSON.stringify({
           session: {
-            id: 'session-id',
-            userId: subject,
+            id: `session-${user.subject}`,
+            userId: user.subject,
             token: 'jwt-placeholder',
             expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
             createdAt: now,
             updatedAt: now,
           },
           user: {
-            id: subject,
-            name:
-              activeEmail === 'daniel@example.test'
-                ? 'Daniel Prado'
-                : activeEmail === 'member@example.test'
-                  ? 'Integrante Teste'
-                  : 'Outro Usuário',
-            email: activeEmail,
+            id: user.subject,
+            name: user.name,
+            email: user.email,
             emailVerified: true,
             createdAt: now,
             updatedAt: now,
