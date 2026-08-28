@@ -1339,6 +1339,19 @@ A intenção de todas as seções está aprovada. A ordem narrativa oficial fica
 
 > Hero -> Produto -> Painel ADM -> Na prática, o que muda -> Diagnóstico rápido -> Segurança -> Como começar -> FAQ -> CTA final.
 
-Status final: **100% da copy comercial da landing está aprovada para implementação**.
+Status final: **100% da copy comercial da landing está aprovada e implementada na branch `feat/chatbot-landing-v1`**.
 
-Próxima etapa: aplicar as copies aprovadas na landing, preservando a identidade visual e os componentes que não precisam mudar, ajustar os mockups e animações afetados pela nova narrativa e validar desktop/mobile antes de publicar.
+A implementação foi concluída nos commits `7c1f0d7` e `befba6b`, cobrindo copy, estrutura das seções, mockups, animações, Diagnóstico rápido, CTAs, FAQ, responsividade e testes automatizados.
+
+Validação realizada antes do fechamento desta etapa:
+
+- `node --check landing/app.js`;
+- `node --test landing/tests/site.test.js`, com 19 testes aprovados;
+- QA em navegador desktop, viewport equivalente a iPhone e viewport equivalente a Android, sem overflow horizontal ou erros de console;
+- fluxo completo do Diagnóstico rápido, FAQ, troca de tema e CTAs exercitados no navegador;
+- auditoria automática WCAG 2 A/AA sem violações confirmadas;
+- animação do Hero validada até a mensagem final de pagamento e transição para a equipe em menos de 15 segundos no mobile.
+
+O repositório ainda não define um **número público de WhatsApp da Pulso**. Por isso, os CTAs usam temporariamente `https://wa.me/?text=...` com a mensagem aprovada e aceitam um destino futuro via `data-whatsapp-number` no `<body>`. Não publicar um telefone inventado. Quando o número comercial for definido, configurar esse atributo e revalidar os CTAs.
+
+A publicação/deploy permanece uma etapa separada e não foi realizada automaticamente.
