@@ -1307,10 +1307,38 @@ O botão deve levar para o WhatsApp da Pulso. Quando vier do diagnóstico, a men
 
 Evitar prometer `resposta no mesmo dia` sem compromisso operacional formal. `Sem compromisso` não é necessário para o fechamento funcionar e pode ser omitido para manter o CTA limpo.
 
+### Copy final aprovada do CTA final
+
+Status: **aprovada para implementação futura**.
+
+**Título**
+
+> Quer ver como isso funcionaria na sua empresa?
+
+**Texto de apoio**
+
+> Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar.
+
+**CTA principal**
+
+> Quero ver funcionando no meu negócio
+
+**Mensagem padrão ao abrir o WhatsApp**
+
+> Oi! Vi a Pulso e queria entender como funcionaria no meu negócio.
+
+Quando o acesso vier do Diagnóstico rápido, a mensagem deve aproveitar as respostas já fornecidas para levar contexto útil ao contato comercial.
+
+Remover do fechamento atual as frases `Enquanto você trabalha, seu WhatsApp continua vendendo.` e `Faça o diagnóstico e veja por onde o vendedor virtual começaria.` para evitar repetição.
+
+Não adicionar urgência falsa, desconto, contagem regressiva ou promessa de resposta no mesmo dia. O fechamento deve permanecer simples e de baixa pressão.
+
 ## Fechamento da arquitetura de mensagem
 
 A intenção de todas as seções está aprovada. A ordem narrativa oficial fica:
 
 > Hero -> Produto -> Painel ADM -> Na prática, o que muda -> Diagnóstico rápido -> Segurança -> Como começar -> FAQ -> CTA final.
 
-Próxima etapa: escrever a **copy final de cada seção, uma por vez**, começando pelo Hero. Nenhum texto da landing deve ser alterado antes da aprovação da copy correspondente.
+Status final: **100% da copy comercial da landing está aprovada para implementação**.
+
+Próxima etapa: aplicar as copies aprovadas na landing, preservando a identidade visual e os componentes que não precisam mudar, ajustar os mockups e animações afetados pela nova narrativa e validar desktop/mobile antes de publicar.
