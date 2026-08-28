@@ -1,7 +1,7 @@
 # Onboarding Meta / WhatsApp — Robinson & Robinson
 
 Data: 28/08/2026
-Status: **CHECKLIST PRONTO; execução com ativos reais somente após Product Definition Gate e ambiente controlado funcional**.
+Status: **PRODUCT DEFINITION GATE APROVADO; ativos reais continuam bloqueados até ambiente controlado funcional e smoke test preparado**.
 
 ## Objetivo
 
