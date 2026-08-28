@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 
@@ -7,6 +7,31 @@ export type TenantMembership = {
   slug: string;
   name: string;
   role: 'OWNER' | 'MEMBER';
+};
+
+export type WhatsAppIntegrationInput = {
+  tenantId: string;
+  phoneNumberId: string;
+};
+
+export type IncomingWhatsAppMessage = {
+  externalMessageId: string;
+  from: string;
+  contactName: string | null;
+  messageType: string;
+  textBody: string | null;
+  sentAt: Date;
+};
+
+export type ConversationListItem = {
+  id: string;
+  contact: { name: string | null; whatsappUserId: string };
+  lastMessage: {
+    id: string;
+    type: string;
+    body: string | null;
+    sentAt: Date;
+  } | null;
 };
 
 async function withPrincipal<T>(
@@ -61,15 +86,126 @@ export function createDatabase(connectionString: string) {
         );
       return tenants[0] ?? null;
     },
+    async ingestWhatsAppMessages(phoneNumberId: string, messages: IncomingWhatsAppMessage[]) {
+      if (messages.length === 0) return true;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+        const integration = await client.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
+          [phoneNumberId],
+        );
+        const tenantId = integration.rows[0]?.tenant_id;
+        if (!tenantId) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+
+        for (const message of messages) {
+          const contact = await client.query<{ id: string }>(
+            `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tenant_id, whatsapp_user_id) DO UPDATE
+             SET display_name = COALESCE(EXCLUDED.display_name, contacts.display_name), updated_at = now()
+             RETURNING id`,
+            [tenantId, message.from, message.contactName],
+          );
+          const contactId = contact.rows[0]!.id;
+          const conversation = await client.query<{ id: string }>(
+            `INSERT INTO conversations (tenant_id, contact_id)
+             VALUES ($1, $2)
+             ON CONFLICT (tenant_id, contact_id) DO UPDATE SET updated_at = now()
+             RETURNING id`,
+            [tenantId, contactId],
+          );
+          await client.query(
+            `INSERT INTO messages (
+               tenant_id, conversation_id, external_message_id, message_type,
+               text_body, sent_at
+             ) VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+            [
+              tenantId,
+              conversation.rows[0]!.id,
+              message.externalMessageId,
+              message.messageType,
+              message.textBody,
+              message.sentAt,
+            ],
+          );
+        }
+        // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
+        await client.query('COMMIT');
+        return true;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async listConversations(
+      authSubject: string,
+      tenantId: string,
+    ): Promise<ConversationListItem[]> {
+      return withPrincipal(pool, authSubject, async (client) => {
+        const result = await client.query<{
+          id: string;
+          display_name: string | null;
+          whatsapp_user_id: string;
+          last_message_id: string | null;
+          message_type: string | null;
+          text_body: string | null;
+          sent_at: Date | null;
+        }>(
+          `SELECT
+             conversations.id,
+             contacts.display_name,
+             contacts.whatsapp_user_id,
+             latest.id AS last_message_id,
+             latest.message_type,
+             latest.text_body,
+             latest.sent_at
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           LEFT JOIN LATERAL (
+             SELECT messages.id, messages.message_type, messages.text_body, messages.sent_at
+             FROM messages
+             WHERE messages.tenant_id = conversations.tenant_id
+               AND messages.conversation_id = conversations.id
+             ORDER BY messages.sent_at DESC, messages.received_at DESC
+             LIMIT 1
+           ) latest ON true
+           WHERE conversations.tenant_id = $1
+           ORDER BY COALESCE(latest.sent_at, conversations.updated_at) DESC`,
+          [tenantId],
+        );
+        return result.rows.map((row) => ({
+          id: row.id,
+          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          lastMessage:
+            row.last_message_id && row.message_type && row.sent_at
+              ? {
+                  id: row.last_message_id,
+                  type: row.message_type,
+                  body: row.text_body,
+                  sentAt: row.sent_at,
+                }
+              : null,
+        }));
+      });
+    },
     async close() {
       await pool.end();
     },
   };
 }
 
-const migrationFile = fileURLToPath(
-  new URL('../migrations/0001_tenant_membership.sql', import.meta.url),
-);
+const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 
 export async function migrate(connectionString: string): Promise<void> {
   const pool = new Pool({ connectionString });
@@ -81,15 +217,18 @@ export async function migrate(connectionString: string): Promise<void> {
       version text PRIMARY KEY,
       applied_at timestamptz NOT NULL DEFAULT now()
     )`);
-    const applied = await client.query<{ version: string }>(
-      'SELECT version FROM schema_migrations WHERE version = $1',
-      ['0001_tenant_membership'],
-    );
-    if (applied.rowCount === 0) {
-      await client.query(await readFile(migrationFile, 'utf8'));
-      await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [
-        '0001_tenant_membership',
+    const migrationFiles = (await readdir(migrationsDir))
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    for (const filename of migrationFiles) {
+      const version = filename.replace(/\.sql$/, '');
+      const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
+        version,
       ]);
+      if (applied.rowCount === 0) {
+        await client.query(await readFile(`${migrationsDir}/${filename}`, 'utf8'));
+        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
+      }
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -97,6 +236,30 @@ export async function migrate(connectionString: string): Promise<void> {
     throw error;
   } finally {
     client.release();
+    await pool.end();
+  }
+}
+
+export async function configureWhatsAppIntegration(
+  connectionString: string,
+  input: WhatsAppIntegrationInput,
+): Promise<void> {
+  await migrate(connectionString);
+  const pool = new Pool({ connectionString });
+  try {
+    const result = await pool.query(
+      `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id)
+       VALUES ($1, $2)
+       ON CONFLICT (phone_number_id) DO UPDATE
+       SET phone_number_id = EXCLUDED.phone_number_id
+       WHERE whatsapp_integrations.tenant_id = EXCLUDED.tenant_id
+       RETURNING tenant_id`,
+      [input.tenantId, input.phoneNumberId],
+    );
+    if (result.rowCount === 0) {
+      throw new Error('Phone Number ID is already assigned to another tenant');
+    }
+  } finally {
     await pool.end();
   }
 }
