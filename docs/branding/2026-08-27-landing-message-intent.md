@@ -215,6 +215,12 @@ Além de assumir conversas individualmente, o proprietário deve poder pausar o 
 
 ### Intenção da seção Segurança
 
+Status: **aprovada**.
+
+Ao terminar essa seção, o visitante deve pensar:
+
+> "Posso deixar isso atendendo meus clientes sem perder o controle da minha empresa."
+
 A seção precisa quebrar os medos nesta ordem:
 
 1. a Pulso não fala qualquer coisa para o cliente;
@@ -222,7 +228,27 @@ A seção precisa quebrar os medos nesta ordem:
 3. a Pulso sabe quando precisa de uma pessoa;
 4. os dados de cada empresa permanecem separados.
 
-Evitar transformar essa seção em documentação técnica. Termos como `tenant`, `handoff`, `WON`, `IA_ACTIVE` e `auditoria` não devem aparecer na copy comercial quando uma frase comum explica a mesma coisa.
+A linguagem deve ser simples e humana. Evitar transformar essa seção em documentação técnica ou jurídica. Termos como `tenant`, `handoff`, `WON`, `IA_ACTIVE` e `auditoria` não devem aparecer na copy comercial quando uma frase comum explica a mesma coisa.
+
+Título de direção aprovado: **"Ela atende sozinha, mas quem manda continua sendo você."**
+
+A estrutura recomendada é de quatro cards:
+
+1. **Não promete qualquer coisa.** Preço, prazo, desconto, disponibilidade e condições seguem as regras aprovadas da empresa. Quando falta uma decisão, a Pulso pergunta em vez de inventar.
+2. **Você continua no controle.** O proprietário pode assumir uma conversa, devolver para a Pulso quando permitido ou pausar todo o atendimento inteligente da empresa.
+3. **Quando precisa de uma pessoa, ela sabe parar.** Pedido explícito de humano, situação fora da autonomia ou outra regra de handoff chama a equipe e silencia a Pulso enquanto a pessoa atende.
+4. **Cada empresa no seu lugar.** Conversas, regras, materiais e informações de um negócio não podem ser usados para responder clientes de outro.
+
+Privacidade e retenção podem aparecer como apoio, em linguagem curta, sem transformar a seção em política de dados. A ideia é comunicar que os dados têm regra e finalidade, não que tudo fica guardado sem motivo. Detalhes ficam para FAQ e documentação apropriada.
+
+O fluxo de Pix é um bom exemplo de limite concreto: receber um comprovante não significa pagamento confirmado. Uma pessoa autorizada confere antes de a venda seguir como paga.
+
+A seção não pode passar dois extremos errados:
+
+- uma IA tão travada que não consegue fazer nada sozinha;
+- uma IA totalmente autônoma que age sem regra e sem supervisão.
+
+O equilíbrio aprovado é: **a Pulso trabalha com autonomia dentro das regras da empresa; quando chega no limite, chama uma pessoa.**
 
 ### Intenção da seção Produto
 
@@ -378,7 +404,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Segurança;
 - Como começar;
 - FAQ;
 - CTA final.
