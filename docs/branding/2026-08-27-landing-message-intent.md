@@ -1,6 +1,6 @@
 # Intenção e mensagem da landing da Pulso
 
-Status: **em definição com o proprietário do produto**.
+Status: **intenção comercial aprovada**.
 
 Este documento registra apenas decisões já aprovadas durante a revisão da copy da landing. O texto final de cada seção será escrito depois que a intenção comercial estiver fechada.
 
@@ -423,11 +423,54 @@ O equilíbrio que a seção precisa transmitir é: **a tecnologia já existe; el
 
 Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que um empresário entende sem conhecer IA, CRM ou automação. Termos técnicos podem existir dentro de um mockup do produto quando forem parte real da interface, mas não devem carregar a explicação comercial.
 
-## Próximas decisões
+## Intenção do FAQ
 
-A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
+Status: **aprovada**.
 
-- FAQ;
-- CTA final.
+Ao terminar o FAQ, o visitante deve pensar:
 
-Para cada seção, precisamos decidir o que o visitante deve pensar ao terminar de lê-la, qual dúvida ela resolve e qual informação deve ficar para a seção seguinte.
+> "Minhas principais dúvidas já foram respondidas e não apareceu nenhuma surpresa que me impeça de conversar com a Pulso."
+
+O FAQ não deve repetir a landing inteira nem virar documentação técnica. Sua função é remover as últimas objeções antes do contato comercial. Manter respostas curtas, diretas, simpáticas e em linguagem comum.
+
+Perguntas aprovadas para a direção final:
+
+1. **A Pulso funciona no meu próprio WhatsApp?** Explicar que o cliente continua falando com a empresa normalmente e que a configuração final depende da estrutura atual do negócio, sem começar pela terminologia da WhatsApp Business Platform.
+2. **Ela consegue falar do jeito da minha empresa?** Explicar que antes de começar são configurados serviços, regras, dúvidas, limites e jeito de conversar, sem depender do termo técnico `Playbook Comercial`.
+3. **Ela entende áudio, foto e documentos?** Confirmar de forma simples que esses formatos fazem parte do atendimento quando aplicável.
+4. **E se meu preço depender de orçamento?** Se o valor já estiver aprovado, a Pulso pode informar. Se depender do caso, coleta o que precisa e chama a empresa somente para a decisão que falta; depois continua quando permitido.
+5. **O que acontece quando eu ou alguém da equipe assume a conversa?** A Pulso fica silenciosa enquanto a pessoa atende e só volta quando a conversa for devolvida, exceto no pós-pagamento definitivo daquela venda.
+6. **Ela pode confirmar um PIX sozinha?** Não. Pode enviar cobrança e pedir comprovante quando configurado, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.
+7. **Posso adicionar pessoas da minha equipe?** Sim, com permissões conforme a operação, sem transformar essa resposta em especificação completa do sistema de acesso.
+8. **O que acontece fora do horário de atendimento?** A Pulso responde, informa que a equipe humana está fora do expediente e continua apenas até onde as regras daquela empresa permitirem.
+9. **A Pulso substitui minha equipe?** A proposta não é retirar pessoas da operação. A Pulso cuida do que consegue resolver sozinha e chama a equipe quando realmente precisa.
+
+Evitar respostas longas, jurídicas ou cheias de siglas. Quando a resposta puder começar com `Sim` ou `Não`, começar diretamente e explicar em seguida.
+
+## Intenção do CTA final
+
+Status: **aprovada**.
+
+Ao chegar ao fim da landing, o visitante deve pensar:
+
+> "Isso parece fazer sentido para minha empresa. Quero ver como ficaria no meu caso."
+
+O CTA final não tenta vender o produto novamente nem pressiona por contratação imediata. Ele transforma entendimento em uma conversa comercial de baixa fricção.
+
+Título de direção aprovado: **"Quer ver como isso funcionaria na sua empresa?"**
+
+Texto de apoio de direção: **"Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar."**
+
+CTA principal: **"Quero ver funcionando no meu negócio"**.
+
+O botão deve levar para o WhatsApp da Pulso. Quando vier do diagnóstico, a mensagem deve aproveitar o contexto já respondido. Quando vier de outras partes da landing, pode abrir uma mensagem simples na direção de: `Oi! Vi a Pulso e queria entender como funcionaria no meu negócio.`
+
+Evitar prometer `resposta no mesmo dia` sem compromisso operacional formal. `Sem compromisso` não é necessário para o fechamento funcionar e pode ser omitido para manter o CTA limpo.
+
+## Fechamento da arquitetura de mensagem
+
+A intenção de todas as seções está aprovada. A ordem narrativa oficial fica:
+
+> Hero -> Produto -> Painel ADM -> Na prática, o que muda -> Diagnóstico rápido -> Segurança -> Como começar -> FAQ -> CTA final.
+
+Próxima etapa: escrever a **copy final de cada seção, uma por vez**, começando pelo Hero. Nenhum texto da landing deve ser alterado antes da aprovação da copy correspondente.
