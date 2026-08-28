@@ -33,6 +33,11 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (request.url === '/get-session' && request.method === 'GET') {
+      if (!request.headers.cookie?.includes('__Secure-neon-auth.session_token=session-token')) {
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'unauthenticated' }));
+        return;
+      }
       const subject = activeEmail === 'daniel@example.test' ? 'auth-daniel' : 'auth-other';
       const now = new Date().toISOString();
       response.writeHead(200, { 'content-type': 'application/json' });
