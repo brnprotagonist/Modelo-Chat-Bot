@@ -51,7 +51,7 @@ export type OpportunityQualificationInput = {
   opportunityUpdates: KeyValue[];
 };
 
-type OpportunitySummary = {
+export type OpportunitySummary = {
   facts: KeyValue[];
   updates: KeyValue[];
   objection: string | null;
@@ -61,6 +61,22 @@ function mergeKeyValues(current: KeyValue[], incoming: KeyValue[]): KeyValue[] {
   const merged = new Map(current.map((item) => [item.key, item]));
   for (const item of incoming) merged.set(item.key, item);
   return [...merged.values()];
+}
+
+export function quoteScopeSnapshot(summary: OpportunitySummary) {
+  const sort = (items: KeyValue[]) =>
+    [...items].sort((left, right) =>
+      left.key === right.key
+        ? left.value.localeCompare(right.value)
+        : left.key.localeCompare(right.key),
+    );
+  return { facts: sort(summary.facts), updates: sort(summary.updates) };
+}
+
+export function quoteScopeFingerprint(summary: OpportunitySummary): string {
+  return createHash('sha256')
+    .update(JSON.stringify(quoteScopeSnapshot(summary)))
+    .digest('hex');
 }
 
 async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -365,6 +381,99 @@ export function createSalesStore(pool: Pool) {
         const opportunityId = inserted.rows[0]?.id;
         if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
         return opportunityId;
+      });
+    },
+
+    async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const opportunity = await client.query<{
+          contact_id: string;
+          summary: OpportunitySummary;
+        }>(
+          `SELECT contact_id, summary
+           FROM opportunities
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [job.tenantId, opportunityId],
+        );
+        const row = opportunity.rows[0];
+        if (!row) return null;
+        const scope = quoteScopeSnapshot(row.summary);
+        const fingerprint = quoteScopeFingerprint(row.summary);
+
+        await client.query(
+          `UPDATE quote_requests AS requests
+           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE requests.tenant_id = $1
+             AND requests.opportunity_id = $2
+             AND requests.status = 'SENT'
+             AND EXISTS (
+               SELECT 1
+               FROM quote_versions AS versions
+               WHERE versions.tenant_id = requests.tenant_id
+                 AND versions.quote_request_id = requests.id
+                 AND versions.version = (
+                   SELECT max(latest.version)
+                   FROM quote_versions AS latest
+                   WHERE latest.tenant_id = requests.tenant_id
+                     AND latest.quote_request_id = requests.id
+                 )
+                 AND versions.send_state = 'SENT'
+                 AND versions.expires_at <= now()
+             )`,
+          [job.tenantId, opportunityId],
+        );
+        await client.query(
+          `UPDATE quote_requests
+           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE tenant_id = $1
+             AND opportunity_id = $2
+             AND status IN ('PENDING', 'APPROVED', 'SENT')
+             AND scope_fingerprint <> $3`,
+          [job.tenantId, opportunityId, fingerprint],
+        );
+
+        const existing = await client.query<{ id: string; status: string }>(
+          `SELECT id, status
+           FROM quote_requests
+           WHERE tenant_id = $1
+             AND opportunity_id = $2
+             AND scope_fingerprint = $3
+             AND status IN ('PENDING', 'APPROVED', 'SENT')
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [job.tenantId, opportunityId, fingerprint],
+        );
+        if (existing.rows[0]?.status === 'PENDING' || existing.rows[0]?.status === 'APPROVED') {
+          return existing.rows[0].id;
+        }
+        if (existing.rows[0]?.status === 'SENT') return null;
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO quote_requests (
+             tenant_id, contact_id, conversation_id, opportunity_id,
+             source_external_message_id, scope_snapshot, scope_fingerprint
+           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+           ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+           RETURNING id`,
+          [
+            job.tenantId,
+            row.contact_id,
+            job.conversationId,
+            opportunityId,
+            job.latestExternalMessageId,
+            JSON.stringify(scope),
+            fingerprint,
+          ],
+        );
+        if (inserted.rows[0]) return inserted.rows[0].id;
+        const duplicate = await client.query<{ id: string }>(
+          `SELECT id FROM quote_requests
+           WHERE tenant_id = $1 AND source_external_message_id = $2`,
+          [job.tenantId, job.latestExternalMessageId],
+        );
+        return duplicate.rows[0]?.id ?? null;
       });
     },
 

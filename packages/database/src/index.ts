@@ -1,7 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
-import { createSalesStore, enqueueConversationJob } from './sales.js';
+import {
+  createSalesStore,
+  enqueueConversationJob,
+  quoteScopeFingerprint,
+  type OpportunitySummary,
+} from './sales.js';
 
 export type TenantMembership = {
   id: string;
@@ -64,6 +69,25 @@ export type HotLeadActionItem = {
   updatedAt: Date;
 };
 
+export type QuoteRequestView = {
+  id: string;
+  status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED';
+  conversationId: string;
+  opportunityId: string;
+  contact: { name: string | null; whatsappUserId: string };
+  scope: {
+    facts: Array<{ key: string; value: string }>;
+    updates: Array<{ key: string; value: string }>;
+  };
+  createdAt: Date;
+};
+
+export type QuoteApprovalInput = {
+  valueType: 'ESTIMATE' | 'FINAL';
+  amountCents: number;
+  conditions: string | null;
+};
+
 async function withPrincipal<T>(
   pool: Pool,
   authSubject: string,
@@ -105,6 +129,32 @@ export function createDatabase(connectionString: string) {
            )
          )`,
       [tenantId, authSubject],
+    );
+    return allowed.rowCount === 1;
+  }
+
+  async function hasQuotePermission(
+    client: PoolClient,
+    authSubject: string,
+    tenantId: string,
+    mode: 'view' | 'approve',
+  ): Promise<boolean> {
+    const permissions =
+      mode === 'approve'
+        ? ['APROVAR_REJEITAR_ORCAMENTOS']
+        : ['VISUALIZAR_ORCAMENTOS', 'APROVAR_REJEITAR_ORCAMENTOS'];
+    const allowed = await client.query(
+      `SELECT 1
+       FROM memberships
+       WHERE tenant_id = $1 AND auth_subject = $2
+         AND (
+           role = 'OWNER'
+           OR EXISTS (
+             SELECT 1 FROM membership_permissions
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = ANY($3::text[])
+           )
+         )`,
+      [tenantId, authSubject, permissions],
     );
     return allowed.rowCount === 1;
   }
@@ -352,9 +402,291 @@ export function createDatabase(connectionString: string) {
           nextBestAction: row.next_best_action,
           updatedAt: row.updated_at,
         }));
-        return { hotLeadsWithoutNextStep: { count: items.length, items } };
+
+        let quoteItems: QuoteRequestView[] = [];
+        if (await hasQuotePermission(client, authSubject, tenantId, 'view')) {
+          const quotes = await client.query<{
+            id: string;
+            status: QuoteRequestView['status'];
+            conversation_id: string;
+            opportunity_id: string;
+            display_name: string | null;
+            whatsapp_user_id: string;
+            scope_snapshot: QuoteRequestView['scope'];
+            created_at: Date;
+          }>(
+            `SELECT quote_requests.id, quote_requests.status,
+                    quote_requests.conversation_id, quote_requests.opportunity_id,
+                    contacts.display_name, contacts.whatsapp_user_id,
+                    quote_requests.scope_snapshot, quote_requests.created_at
+             FROM quote_requests
+             JOIN contacts
+               ON contacts.tenant_id = quote_requests.tenant_id
+              AND contacts.id = quote_requests.contact_id
+             WHERE quote_requests.tenant_id = $1 AND quote_requests.status = 'PENDING'
+             ORDER BY quote_requests.created_at`,
+            [tenantId],
+          );
+          quoteItems = quotes.rows.map((row) => ({
+            id: row.id,
+            status: row.status,
+            conversationId: row.conversation_id,
+            opportunityId: row.opportunity_id,
+            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+            scope: row.scope_snapshot,
+            createdAt: row.created_at,
+          }));
+        }
+        return {
+          quotesAwaitingValue: { count: quoteItems.length, items: quoteItems },
+          hotLeadsWithoutNextStep: { count: items.length, items },
+        };
       });
     },
+    async getQuoteRequest(authSubject: string, tenantId: string, requestId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasQuotePermission(client, authSubject, tenantId, 'view'))) {
+          return { status: 'forbidden' as const };
+        }
+        const request = await client.query<{
+          id: string;
+          status: QuoteRequestView['status'];
+          conversation_id: string;
+          opportunity_id: string;
+          display_name: string | null;
+          whatsapp_user_id: string;
+          scope_snapshot: QuoteRequestView['scope'];
+          created_at: Date;
+        }>(
+          `SELECT quote_requests.id, quote_requests.status,
+                  quote_requests.conversation_id, quote_requests.opportunity_id,
+                  contacts.display_name, contacts.whatsapp_user_id,
+                  quote_requests.scope_snapshot, quote_requests.created_at
+           FROM quote_requests
+           JOIN contacts
+             ON contacts.tenant_id = quote_requests.tenant_id
+            AND contacts.id = quote_requests.contact_id
+           WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2`,
+          [tenantId, requestId],
+        );
+        const row = request.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        const versions = await client.query<{
+          version: number;
+          value_type: 'ESTIMATE' | 'FINAL';
+          amount_cents: string;
+          conditions: string | null;
+          approved_by_auth_subject: string;
+          approved_at: Date;
+          send_state: 'SENDING' | 'SENT' | 'UNCERTAIN';
+          external_message_id: string | null;
+          presented_at: Date | null;
+          expires_at: Date | null;
+        }>(
+          `SELECT version, value_type, amount_cents, conditions, approved_by_auth_subject,
+                  approved_at, send_state, external_message_id, presented_at, expires_at
+           FROM quote_versions
+           WHERE tenant_id = $1 AND quote_request_id = $2
+           ORDER BY version`,
+          [tenantId, requestId],
+        );
+        return {
+          status: 'ok' as const,
+          quote: {
+            id: row.id,
+            status: row.status,
+            conversationId: row.conversation_id,
+            opportunityId: row.opportunity_id,
+            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+            scope: row.scope_snapshot,
+            createdAt: row.created_at,
+            versions: versions.rows.map((version) => ({
+              version: version.version,
+              valueType: version.value_type,
+              amountCents: Number(version.amount_cents),
+              conditions: version.conditions,
+              approvedByAuthSubject: version.approved_by_auth_subject,
+              approvedAt: version.approved_at,
+              sendState: version.send_state,
+              externalMessageId: version.external_message_id,
+              presentedAt: version.presented_at,
+              expiresAt: version.expires_at,
+            })),
+          },
+        };
+      });
+    },
+    async prepareQuoteApproval(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      input: QuoteApprovalInput,
+    ) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasQuotePermission(client, authSubject, tenantId, 'approve'))) {
+          return { status: 'forbidden' as const };
+        }
+        const request = await client.query<{
+          status: QuoteRequestView['status'];
+          scope_fingerprint: string;
+          opportunity_summary: OpportunitySummary;
+          conversation_id: string;
+          control_state: ConversationControlState;
+          phone_number_id: string | null;
+          whatsapp_user_id: string;
+        }>(
+          `SELECT quote_requests.status, quote_requests.scope_fingerprint,
+                  opportunities.summary AS opportunity_summary,
+                  quote_requests.conversation_id, conversations.control_state,
+                  conversations.phone_number_id, contacts.whatsapp_user_id
+           FROM quote_requests
+           JOIN opportunities
+             ON opportunities.tenant_id = quote_requests.tenant_id
+            AND opportunities.id = quote_requests.opportunity_id
+           JOIN conversations
+             ON conversations.tenant_id = quote_requests.tenant_id
+            AND conversations.id = quote_requests.conversation_id
+           JOIN contacts
+             ON contacts.tenant_id = quote_requests.tenant_id
+            AND contacts.id = quote_requests.contact_id
+           WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2
+           FOR UPDATE OF quote_requests`,
+          [tenantId, requestId],
+        );
+        const row = request.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.status !== 'PENDING') return { status: 'conflict' as const };
+        if (quoteScopeFingerprint(row.opportunity_summary) !== row.scope_fingerprint) {
+          await client.query(
+            `UPDATE quote_requests
+             SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, requestId],
+          );
+          return { status: 'stale' as const };
+        }
+        if (row.control_state !== 'AI_ACTIVE' || !row.phone_number_id) {
+          return { status: 'conflict' as const };
+        }
+        const versionNumber = await client.query<{ next_version: number }>(
+          `SELECT COALESCE(max(version), 0) + 1 AS next_version
+           FROM quote_versions WHERE tenant_id = $1 AND quote_request_id = $2`,
+          [tenantId, requestId],
+        );
+        const version = Number(versionNumber.rows[0]?.next_version ?? 1);
+        await client.query(
+          `INSERT INTO quote_versions (
+             tenant_id, quote_request_id, version, value_type, amount_cents,
+             conditions, approved_by_auth_subject
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            tenantId,
+            requestId,
+            version,
+            input.valueType,
+            input.amountCents,
+            input.conditions,
+            authSubject,
+          ],
+        );
+        await client.query(
+          `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, requestId],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'QUOTE_APPROVED', 'QUOTE_REQUEST', $3)`,
+          [tenantId, authSubject, requestId],
+        );
+        return {
+          status: 'ok' as const,
+          version,
+          conversationId: row.conversation_id,
+          phoneNumberId: row.phone_number_id,
+          to: row.whatsapp_user_id,
+          ...input,
+        };
+      });
+    },
+    async completeQuoteSend(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      version: number,
+      externalMessageId: string,
+      body: string,
+    ) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const prepared = await client.query<{ conversation_id: string }>(
+          `SELECT quote_requests.conversation_id
+           FROM quote_requests
+           JOIN quote_versions
+             ON quote_versions.tenant_id = quote_requests.tenant_id
+            AND quote_versions.quote_request_id = quote_requests.id
+           WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2
+             AND quote_requests.status = 'APPROVED'
+             AND quote_versions.version = $3
+             AND quote_versions.send_state = 'SENDING'
+             AND quote_versions.approved_by_auth_subject = $4
+           FOR UPDATE OF quote_requests, quote_versions`,
+          [tenantId, requestId, version, authSubject],
+        );
+        const row = prepared.rows[0];
+        if (!row) return false;
+        await client.query(
+          `INSERT INTO messages (
+             tenant_id, conversation_id, external_message_id, direction,
+             message_type, text_body, sent_at
+           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+          [tenantId, row.conversation_id, externalMessageId, body],
+        );
+        await client.query(
+          `UPDATE quote_versions
+           SET send_state = 'SENT', external_message_id = $4,
+               presented_at = now(), expires_at = now() + interval '7 days'
+           WHERE tenant_id = $1 AND quote_request_id = $2 AND version = $3`,
+          [tenantId, requestId, version, externalMessageId],
+        );
+        await client.query(
+          `UPDATE quote_requests SET status = 'SENT', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, requestId],
+        );
+        await client.query(
+          `UPDATE conversations
+           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+               control_updated_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, row.conversation_id],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'QUOTE_SENT', 'QUOTE_REQUEST', $3)`,
+          [tenantId, authSubject, requestId],
+        );
+        return true;
+      });
+    },
+    async markQuoteSendUncertain(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      version: number,
+    ) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        await client.query(
+          `UPDATE quote_versions
+           SET send_state = 'UNCERTAIN'
+           WHERE tenant_id = $1 AND quote_request_id = $2 AND version = $3
+             AND approved_by_auth_subject = $4 AND send_state = 'SENDING'`,
+          [tenantId, requestId, version, authSubject],
+        );
+      });
+    },
+
     async getConversation(authSubject: string, tenantId: string, conversationId: string) {
       return withPrincipal(pool, authSubject, async (client) => {
         const conversation = await client.query<{
@@ -433,6 +765,15 @@ export function createDatabase(connectionString: string) {
         const sending = await client.query(
           `SELECT 1 FROM conversation_jobs
            WHERE tenant_id = $1 AND conversation_id = $2 AND send_state = 'SENDING'
+           UNION ALL
+           SELECT 1
+           FROM quote_requests
+           JOIN quote_versions
+             ON quote_versions.tenant_id = quote_requests.tenant_id
+            AND quote_versions.quote_request_id = quote_requests.id
+           WHERE quote_requests.tenant_id = $1
+             AND quote_requests.conversation_id = $2
+             AND quote_versions.send_state = 'SENDING'
            LIMIT 1`,
           [tenantId, conversationId],
         );

@@ -305,6 +305,7 @@ describeWithDatabase('lead qualification tracer', () => {
     });
     expect(actionCenter.statusCode).toBe(200);
     expect(actionCenter.json()).toEqual({
+      quotesAwaitingValue: { count: 0, items: [] },
       hotLeadsWithoutNextStep: {
         count: 1,
         items: [

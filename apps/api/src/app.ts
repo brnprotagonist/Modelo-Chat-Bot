@@ -7,6 +7,25 @@ import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contract
 import { startSalesWorker } from './sales/worker.js';
 import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
 
+function renderQuoteProposal(input: {
+  valueType: 'ESTIMATE' | 'FINAL';
+  amountCents: number;
+  conditions: string | null;
+}): string {
+  const value = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(input.amountCents / 100);
+  const label = input.valueType === 'ESTIMATE' ? 'valor estimado' : 'valor final';
+  const parts = [`Consegui confirmar pra você. O ${label} fica em ${value}.`];
+  if (input.conditions) parts.push(input.conditions);
+  parts.push('Esse valor é válido por 7 dias se o escopo não mudar.');
+  if (input.valueType === 'ESTIMATE') {
+    parts.push('A estimativa ainda depende da visita e das medidas finais.');
+  }
+  return parts.join(' ');
+}
+
 export type BuildAppOptions = {
   databaseUrl: string;
   neonAuthBaseUrl: string;
@@ -119,6 +138,80 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     return database.listActionCenter(user.id, tenant.id);
+  });
+
+  app.get('/api/quote-requests/:requestId', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.getQuoteRequest(user.id, tenant.id, requestId);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
+    return result.quote;
+  });
+
+  const quoteApprovalSchema = z
+    .object({
+      valueType: z.enum(['ESTIMATE', 'FINAL']),
+      amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      conditions: z.string().trim().min(1).max(2_000).nullable().optional(),
+    })
+    .strict();
+  app.post('/api/quote-requests/:requestId/approve', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = quoteApprovalSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_quote_approval' });
+    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const prepared = await database.prepareQuoteApproval(user.id, tenant.id, requestId, {
+      ...parsed.data,
+      conditions: parsed.data.conditions ?? null,
+    });
+    if (prepared.status === 'forbidden') {
+      return reply.code(403).send({ error: 'missing_permission' });
+    }
+    if (prepared.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
+    if (prepared.status === 'stale') {
+      return reply.code(409).send({ error: 'quote_revalidation_required' });
+    }
+    if (prepared.status === 'conflict') return reply.code(409).send({ error: 'quote_not_pending' });
+
+    const body = renderQuoteProposal(prepared);
+    try {
+      const sent = await sender({
+        phoneNumberId: prepared.phoneNumberId,
+        to: prepared.to,
+        body,
+      });
+      if (
+        !(await database.completeQuoteSend(
+          user.id,
+          tenant.id,
+          requestId,
+          prepared.version,
+          sent.messageId,
+          body,
+        ))
+      ) {
+        await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version);
+        return reply.code(502).send({ error: 'quote_send_uncertain' });
+      }
+      return reply.code(201).send({
+        id: requestId,
+        version: prepared.version,
+        status: 'SENT',
+        messageId: sent.messageId,
+      });
+    } catch {
+      await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version);
+      return reply.code(502).send({ error: 'quote_send_uncertain' });
+    }
   });
 
   app.get('/api/conversations/:conversationId', async (request, reply) => {

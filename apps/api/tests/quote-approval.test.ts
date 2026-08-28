@@ -1,0 +1,354 @@
+import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { InjectOptions } from 'fastify';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const tenantId = '11111111-1111-4111-8111-111111111111';
+const phoneNumberId = 'phone-robinson-ticket52';
+const appSecret = 'meta-app-secret-ticket-52';
+const verifyToken = 'verify-token-ticket-52';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+
+const collectingDecision: SalesTurnDecision = {
+  reply:
+    'Consigo confirmar o valor pra você. Antes, me passa a quantidade, as medidas aproximadas e a localização?',
+  intent: 'PEDIDO_ORCAMENTO',
+  commercial_stage: 'DISCOVERY',
+  temperature: 'MORNO',
+  signals: ['cliente pediu orçamento'],
+  classification_reason: 'Há intenção de preço, mas ainda faltam dados para precificar.',
+  objection: null,
+  facts_learned: [{ key: 'item', value: 'sofá' }],
+  media_observations: [],
+  knowledge_sources_used: ['playbook:0.4'],
+  knowledge_status: 'SUFFICIENT',
+  missing_required_fields: ['quantidade', 'medidas', 'localização'],
+  next_best_action: 'Coletar os dados mínimos para orçamento.',
+  proposed_action: 'REQUEST_QUOTE',
+  handoff: { requested: false, reason: null },
+  memory_updates: [{ key: 'item', value: 'sofá' }],
+  opportunity_updates: [{ key: 'interesse', value: 'reforma de sofá' }],
+};
+
+const quoteReadyDecision: SalesTurnDecision = {
+  ...collectingDecision,
+  reply: 'Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.',
+  commercial_stage: 'QUOTE_READY',
+  temperature: 'QUENTE',
+  signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],
+  classification_reason: 'O pedido tem contexto suficiente para decisão humana de preço.',
+  facts_learned: [
+    { key: 'quantidade', value: '1' },
+    { key: 'medidas', value: '2,10 m' },
+    { key: 'localização', value: 'Centro, Bertioga' },
+    { key: 'problema', value: 'tecido descascando' },
+  ],
+  missing_required_fields: [],
+  next_best_action: 'Aguardar aprovação humana do orçamento.',
+  proposed_action: 'REQUEST_QUOTE',
+  opportunity_updates: [{ key: 'interesse', value: 'reforma de sofá com estimativa prévia' }],
+};
+
+function payload(id: string, from: string, body: string, timestamp: string) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket52',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: 'Cliente Orçamento' }, wa_id: from }],
+              messages: [
+                {
+                  from,
+                  id,
+                  timestamp,
+                  type: 'text',
+                  text: { body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function signature(body: string) {
+  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
+}
+
+async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/webhooks/meta/whatsapp',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+    payload: body,
+  });
+}
+
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
+
+function authenticatedSession(subject: string) {
+  const cookies = new Map<string, string>();
+  const initial = fakeNeonSessionCookie(subject);
+  const separator = initial.indexOf('=');
+  cookies.set(initial.slice(0, separator), initial.slice(separator + 1));
+
+  function absorb(raw: string | string[] | undefined) {
+    for (const value of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+      const first = value.split(';', 1)[0]!;
+      const equals = first.indexOf('=');
+      if (equals <= 0) continue;
+      const name = first.slice(0, equals);
+      const cookieValue = first.slice(equals + 1);
+      if (cookieValue) cookies.set(name, cookieValue);
+      else cookies.delete(name);
+    }
+  }
+
+  return {
+    async inject(app: TestApp, options: InjectOptions) {
+      const cookie = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+      const response = await app.inject({
+        ...options,
+        headers: { ...(options.headers ?? {}), cookie },
+      });
+      absorb(response.headers['set-cookie']);
+      return response;
+    },
+  };
+}
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 7_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await predicate())) {
+    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describeWithDatabase('quote approval tracer', () => {
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [
+        'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md',
+        'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md',
+      ],
+      publishedBy: 'test-operator',
+    });
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
+      VALUES ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
+      ON CONFLICT (auth_subject) DO NOTHING`);
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+       VALUES ($1, 'auth-member-ticket50', 'MEMBER')
+       ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+      [tenantId],
+    );
+    authServer = await startFakeNeonAuth();
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await authServer.close();
+    await pool.end();
+  });
+
+  it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
+    const salesSends: Array<{ to: string; body: string }> = [];
+    const quoteSends: Array<{ to: string; body: string }> = [];
+    let turn = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          turn += 1;
+          return turn === 1 ? collectingDecision : quoteReadyDecision;
+        },
+        sendWhatsAppText: async ({ to, body }) => {
+          salesSends.push({ to, body });
+          return { messageId: `wamid.ai.ticket52.${salesSends.length}` };
+        },
+      },
+      whatsappSender: async ({ to, body }) => {
+        quoteSends.push({ to, body });
+        return { messageId: `wamid.quote.ticket52.${quoteSends.length}` };
+      },
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    const member = authenticatedSession('auth-member-ticket50');
+    const from = '5513995200001';
+
+    const early = payload(
+      'wamid.ticket52.early',
+      from,
+      'Quanto fica para reformar meu sofá?',
+      '1725005201',
+    );
+    expect((await postWebhook(app, early)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 1);
+    expect(salesSends[0]?.body).not.toMatch(/R\$\s*\d/);
+
+    const beforeReady = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(beforeReady.statusCode).toBe(200);
+    expect(beforeReady.json()).toEqual(
+      expect.objectContaining({ quotesAwaitingValue: { count: 0, items: [] } }),
+    );
+
+    const ready = payload(
+      'wamid.ticket52.ready',
+      from,
+      'É 1 sofá de 2,10 m, no Centro de Bertioga. O tecido está descascando.',
+      '1725005202',
+    );
+    expect((await postWebhook(app, ready)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 2);
+    expect(salesSends[1]?.body).not.toMatch(/R\$\s*\d/);
+
+    const actionCenter = await daniel.inject(app, {
+      method: 'GET',
+      url: '/api/action-center?tenant_id=22222222-2222-4222-8222-222222222222',
+    });
+    expect(actionCenter.statusCode).toBe(200);
+    const pending = actionCenter.json().quotesAwaitingValue;
+    expect(pending.count).toBe(1);
+    expect(pending.items).toHaveLength(1);
+    expect(pending.items[0]).toEqual(
+      expect.objectContaining({
+        status: 'PENDING',
+        contact: { name: 'Cliente Orçamento', whatsappUserId: from },
+        scope: expect.objectContaining({
+          facts: expect.arrayContaining([
+            { key: 'item', value: 'sofá' },
+            { key: 'quantidade', value: '1' },
+            { key: 'medidas', value: '2,10 m' },
+            { key: 'localização', value: 'Centro, Bertioga' },
+          ]),
+        }),
+      }),
+    );
+    const requestId = pending.items[0].id as string;
+    const conversationId = pending.items[0].conversationId as string;
+    const opportunityId = pending.items[0].opportunityId as string;
+
+    const forbidden = await member.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve?tenant_id=${tenantId}`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'ESTIMATE',
+        amountCents: 200_000,
+        conditions: '50% de entrada e 50% na entrega.',
+      },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(quoteSends).toHaveLength(0);
+
+    const approved = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'ESTIMATE',
+        amountCents: 200_000,
+        conditions: '50% de entrada e 50% na entrega.',
+      },
+    });
+    expect(approved.statusCode).toBe(201);
+    await waitFor(() => quoteSends.length === 1);
+    expect(quoteSends[0]).toEqual(
+      expect.objectContaining({
+        to: from,
+        body: expect.stringContaining('R$ 2.000,00'),
+      }),
+    );
+    expect(quoteSends[0]!.body).toContain('50% de entrada e 50% na entrega.');
+    expect(quoteSends[0]!.body).toContain('7 dias');
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const quote = detail.json();
+    expect(quote).toEqual(
+      expect.objectContaining({
+        id: requestId,
+        status: 'SENT',
+        conversationId,
+        opportunityId,
+        versions: [
+          expect.objectContaining({
+            version: 1,
+            valueType: 'ESTIMATE',
+            amountCents: 200_000,
+            conditions: '50% de entrada e 50% na entrega.',
+            approvedByAuthSubject: 'auth-daniel',
+            sendState: 'SENT',
+          }),
+        ],
+      }),
+    );
+    const presentedAt = new Date(quote.versions[0].presentedAt as string).getTime();
+    const expiresAt = new Date(quote.versions[0].expiresAt as string).getTime();
+    expect(expiresAt - presentedAt).toBe(7 * 24 * 60 * 60 * 1000);
+
+    const conversation = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${conversationId}`,
+    });
+    expect(conversation.statusCode).toBe(200);
+    expect(conversation.json()).toEqual(
+      expect.objectContaining({
+        controlState: 'AI_ACTIVE',
+        messages: expect.arrayContaining([
+          expect.objectContaining({ direction: 'OUTBOUND', body: quoteSends[0]!.body }),
+        ]),
+      }),
+    );
+
+    const afterSend = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(afterSend.statusCode).toBe(200);
+    expect(afterSend.json()).toEqual(
+      expect.objectContaining({ quotesAwaitingValue: { count: 0, items: [] } }),
+    );
+    await app.close();
+  });
+});

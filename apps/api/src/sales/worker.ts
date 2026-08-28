@@ -67,7 +67,7 @@ async function processJob(
       decision = validateDecision(await adapters.decide(context), context);
       if (!(await database.saveSalesDecision(job, decision))) return;
     }
-    await database.upsertOpportunityQualification(job, {
+    const opportunityId = await database.upsertOpportunityQualification(job, {
       commercialStage: decision.commercial_stage,
       temperature: decision.temperature,
       signals: decision.signals,
@@ -78,6 +78,13 @@ async function processJob(
       factsLearned: decision.facts_learned,
       opportunityUpdates: decision.opportunity_updates,
     });
+    if (
+      decision.proposed_action === 'REQUEST_QUOTE' &&
+      decision.commercial_stage === 'QUOTE_READY' &&
+      decision.missing_required_fields.length === 0
+    ) {
+      await database.ensureQuoteRequest(job, opportunityId);
+    }
   } catch (error) {
     if (error instanceof RejectedDecisionError) {
       await database.discardSalesGeneration(job, error.message);
