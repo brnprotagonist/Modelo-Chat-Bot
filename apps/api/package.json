@@ -1,0 +1,24 @@
+{
+  "name": "@pulso/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "test": "pnpm --dir ../.. exec vitest run --project api",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev:e2e": "tsx tests/prepare-e2e-db.ts && tsx src/server.ts",
+    "bootstrap:pilot": "tsx src/bootstrap-pilot.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.1.0",
+    "@neondatabase/auth": "0.5.0-beta",
+    "@pulso/database": "workspace:*",
+    "fastify": "5.12.1",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "pg": "8.16.3",
+    "@types/pg": "8.15.5"
+  }
+}

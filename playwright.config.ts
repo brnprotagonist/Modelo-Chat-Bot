@@ -1,0 +1,41 @@
+import { defineConfig } from '@playwright/test';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const enabled = Boolean(databaseUrl);
+
+export default defineConfig({
+  testDir: './e2e',
+  retries: process.env.CI ? 1 : 0,
+  use: {
+    baseURL: 'http://localhost:5173',
+    trace: 'retain-on-failure',
+  },
+  webServer: enabled
+    ? [
+        {
+          command: 'pnpm --filter @pulso/api exec tsx tests/fake-neon-auth-server.ts',
+          url: 'http://localhost:4010/health',
+          reuseExistingServer: !process.env.CI,
+        },
+        {
+          command: 'pnpm --filter @pulso/api run dev:e2e',
+          url: 'http://localhost:3001/readiness',
+          reuseExistingServer: !process.env.CI,
+          env: {
+            TEST_DATABASE_URL: databaseUrl!,
+            DATABASE_URL: databaseUrl!,
+            NEON_AUTH_BASE_URL: 'http://localhost:4010',
+            NEON_AUTH_COOKIE_SECRET: 'e2e-cookie-secret-that-is-longer-than-32-bytes',
+            WEB_ORIGIN: 'http://localhost:5173',
+            PORT: '3001',
+          },
+        },
+        {
+          command: 'pnpm --filter @pulso/web run dev -- --port 5173',
+          url: 'http://localhost:5173',
+          reuseExistingServer: !process.env.CI,
+          env: { VITE_API_BASE_URL: 'http://localhost:3001' },
+        },
+      ]
+    : undefined,
+});
