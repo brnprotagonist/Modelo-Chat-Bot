@@ -335,11 +335,34 @@ A linguagem deve ser narrativa e cotidiana. Evitar títulos como `Cenário de us
 
 ### Intenção do diagnóstico
 
-O diagnóstico deve ter valor para os dois lados. Para o visitante, ajuda a perceber onde o atendimento está perdendo tempo ou oportunidades. Para a Pulso, registra contexto comercial útil para uma conversa posterior, como tamanho da equipe, tipo de preço, principal gargalo e prioridade.
+Status: **aprovada**.
 
-Continuar curto. Quatro perguntas são suficientes enquanto conseguirem cumprir essa função.
+Ao terminar o diagnóstico, o visitante deve pensar:
 
-O CTA principal depois do resultado deve caminhar para **"Quero ver funcionando no meu negócio"**.
+> "Entendi onde meu atendimento pode estar deixando clientes para trás e por onde a Pulso começaria no meu negócio."
+
+O diagnóstico deve ter valor para os dois lados. Para o visitante, ajuda a perceber onde o atendimento está perdendo tempo ou oportunidades. Para a Pulso, registra contexto comercial útil para uma conversa posterior sem transformar a landing em um formulário longo.
+
+Direção de nome aprovada: **"Diagnóstico rápido"**. Evitar usar `grátis` como argumento principal.
+
+A estrutura permanece curta, com quatro perguntas:
+
+1. **Principal gargalo no WhatsApp.** Identifica a dor dominante, como demora para responder, mensagens perdidas, orçamento manual ou dificuldade para perceber quem está pronto para comprar. A pergunta deve usar linguagem cotidiana, por exemplo: "O que mais te dá trabalho no WhatsApp hoje?"
+2. **Volume aproximado de atendimento.** Perguntar por faixa quantas pessoas chamam em um dia normal. O volume é mais útil nesta etapa do que perguntar quem atende hoje. Incluir uma opção como `Não sei dizer` para não forçar precisão falsa.
+3. **Como funciona o preço.** Essa pergunta é obrigatória porque muda diretamente até onde a Pulso pode avançar sozinha: preço fixo/tabelado, valor que depende de cada caso ou combinação dos dois.
+4. **O que o empresário quer tirar da rotina primeiro.** Usar uma formulação próxima de "O que você gostaria de tirar da sua rotina primeiro?" e respostas ligadas a resultado, como responder na hora, parar de perder mensagens, organizar orçamento, identificar quem está perto de comprar ou conduzir mais conversas até o fechamento.
+
+O diagnóstico deve mostrar o resultado **antes** de pedir qualquer contato. Não bloquear a conclusão atrás de nome, telefone ou WhatsApp. Primeiro entregamos valor; depois convidamos a continuar a conversa.
+
+O resultado precisa refletir as respostas, mas sem inventar score, porcentagem, perda financeira ou estimativa de vendas. Em vez de classificar o negócio como `potencial alto/médio`, mostrar **por onde começar**.
+
+Exemplos de direção de resultado:
+
+- `Começaria por: primeira resposta + continuidade da conversa`;
+- `Começaria por: atendimento + preparação de orçamento`;
+- `Começaria por: priorização de clientes + próximo passo comercial`.
+
+O CTA principal depois do resultado é **"Quero ver funcionando no meu negócio"**. A direção aprovada é levar para o WhatsApp da Pulso, de preferência já carregando na mensagem o contexto respondido no diagnóstico para a pessoa não precisar explicar tudo novamente.
 
 ### Intenção da seção comercial enquanto o preço não está fechado
 
@@ -355,7 +378,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Diagnóstico;
 - Segurança;
 - Como começar;
 - FAQ;
