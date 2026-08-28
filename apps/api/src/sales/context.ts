@@ -122,6 +122,7 @@ export function buildContextPack(input: {
   playbookVersion: string;
   playbookMarkdown: string;
   approvedSources: string[];
+  opportunitySummary: string | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
@@ -151,7 +152,7 @@ export function buildContextPack(input: {
       (source, index) =>
         index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
-    opportunity_summary: null,
+    opportunity_summary: input.opportunitySummary,
     recent_messages: input.recentMessages.map((message) => ({
       direction: message.direction,
       body: message.body,

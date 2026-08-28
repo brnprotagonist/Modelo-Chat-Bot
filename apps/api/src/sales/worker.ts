@@ -61,11 +61,23 @@ async function processJob(
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
+        opportunitySummary: data.opportunitySummary,
         recentMessages: data.recentMessages,
       });
       decision = validateDecision(await adapters.decide(context), context);
       if (!(await database.saveSalesDecision(job, decision))) return;
     }
+    await database.upsertOpportunityQualification(job, {
+      commercialStage: decision.commercial_stage,
+      temperature: decision.temperature,
+      signals: decision.signals,
+      classificationReason: decision.classification_reason,
+      nextBestAction: decision.next_best_action,
+      proposedAction: decision.proposed_action,
+      objection: decision.objection,
+      factsLearned: decision.facts_learned,
+      opportunityUpdates: decision.opportunity_updates,
+    });
   } catch (error) {
     if (error instanceof RejectedDecisionError) {
       await database.discardSalesGeneration(job, error.message);

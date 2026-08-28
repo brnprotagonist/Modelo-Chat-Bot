@@ -33,8 +33,35 @@ export type SalesContextData = {
     contentMarkdown: string;
     sourceRefs: string[];
   };
+  opportunitySummary: string | null;
   recentMessages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null; sentAt: Date }>;
 };
+
+type KeyValue = { key: string; value: string };
+
+export type OpportunityQualificationInput = {
+  commercialStage: string;
+  temperature: 'FRIO' | 'MORNO' | 'QUENTE';
+  signals: string[];
+  classificationReason: string;
+  nextBestAction: string;
+  proposedAction: 'REPLY_ONLY' | 'REQUEST_QUOTE' | 'HANDOFF' | 'NONE';
+  objection: string | null;
+  factsLearned: KeyValue[];
+  opportunityUpdates: KeyValue[];
+};
+
+type OpportunitySummary = {
+  facts: KeyValue[];
+  updates: KeyValue[];
+  objection: string | null;
+};
+
+function mergeKeyValues(current: KeyValue[], incoming: KeyValue[]): KeyValue[] {
+  const merged = new Map(current.map((item) => [item.key, item]));
+  for (const item of incoming) merged.set(item.key, item);
+  return [...merged.values()];
+}
 
 async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -160,13 +187,25 @@ export function createSalesStore(pool: Pool) {
           version: string;
           content_markdown: string;
           source_refs: string[];
+          opportunity_summary: OpportunitySummary | null;
+          commercial_stage: string | null;
+          temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
+          signals: string[] | null;
+          classification_reason: string | null;
+          next_best_action: string | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
-                  playbook_versions.source_refs
+                  playbook_versions.source_refs,
+                  opportunities.summary AS opportunity_summary,
+                  opportunities.commercial_stage,
+                  opportunities.temperature,
+                  opportunities.signals,
+                  opportunities.classification_reason,
+                  opportunities.next_best_action
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -180,6 +219,9 @@ export function createSalesStore(pool: Pool) {
              ON target.tenant_id = conversations.tenant_id
             AND target.conversation_id = conversations.id
             AND target.external_message_id = $3
+           LEFT JOIN opportunities
+             ON opportunities.tenant_id = conversations.tenant_id
+            AND opportunities.conversation_id = conversations.id
            WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
@@ -215,6 +257,22 @@ export function createSalesStore(pool: Pool) {
             contentMarkdown: row.content_markdown,
             sourceRefs: row.source_refs,
           },
+          opportunitySummary:
+            row.opportunity_summary &&
+            row.commercial_stage &&
+            row.temperature &&
+            row.signals &&
+            row.classification_reason &&
+            row.next_best_action
+              ? JSON.stringify({
+                  ...row.opportunity_summary,
+                  commercialStage: row.commercial_stage,
+                  temperature: row.temperature,
+                  signals: row.signals,
+                  classificationReason: row.classification_reason,
+                  nextBestAction: row.next_best_action,
+                })
+              : null,
           recentMessages: recent.rows
             .map((message) => ({
               direction: message.direction,
@@ -223,6 +281,90 @@ export function createSalesStore(pool: Pool) {
             }))
             .reverse(),
         };
+      });
+    },
+
+    async upsertOpportunityQualification(
+      job: ClaimedSalesJob,
+      input: OpportunityQualificationInput,
+    ): Promise<string> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const existing = await client.query<{
+          id: string;
+          signal_history: string[];
+          summary: OpportunitySummary;
+        }>(
+          `SELECT id, signal_history, summary
+           FROM opportunities
+           WHERE tenant_id = $1 AND conversation_id = $2
+           FOR UPDATE`,
+          [job.tenantId, job.conversationId],
+        );
+        const current = existing.rows[0];
+        const summary: OpportunitySummary = {
+          facts: mergeKeyValues(current?.summary.facts ?? [], input.factsLearned),
+          updates: mergeKeyValues(current?.summary.updates ?? [], input.opportunityUpdates),
+          objection: input.objection,
+        };
+        const signalHistory = [...new Set([...(current?.signal_history ?? []), ...input.signals])];
+
+        if (current) {
+          await client.query(
+            `UPDATE opportunities
+             SET commercial_stage = $3,
+                 temperature = $4,
+                 signals = $5::jsonb,
+                 signal_history = $6::jsonb,
+                 classification_reason = $7,
+                 next_best_action = $8,
+                 proposed_action = $9,
+                 summary = $10::jsonb,
+                 updated_at = now()
+             WHERE tenant_id = $1 AND conversation_id = $2`,
+            [
+              job.tenantId,
+              job.conversationId,
+              input.commercialStage,
+              input.temperature,
+              JSON.stringify(input.signals),
+              JSON.stringify(signalHistory),
+              input.classificationReason,
+              input.nextBestAction,
+              input.proposedAction,
+              JSON.stringify(summary),
+            ],
+          );
+          return current.id;
+        }
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO opportunities (
+             tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+             signals, signal_history, classification_reason, next_best_action,
+             proposed_action, summary
+           )
+           SELECT $1, conversations.id, conversations.contact_id, $3, $4,
+                  $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb
+           FROM conversations
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           RETURNING id`,
+          [
+            job.tenantId,
+            job.conversationId,
+            input.commercialStage,
+            input.temperature,
+            JSON.stringify(input.signals),
+            JSON.stringify(signalHistory),
+            input.classificationReason,
+            input.nextBestAction,
+            input.proposedAction,
+            JSON.stringify(summary),
+          ],
+        );
+        const opportunityId = inserted.rows[0]?.id;
+        if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
+        return opportunityId;
       });
     },
 

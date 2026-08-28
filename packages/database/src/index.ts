@@ -33,6 +33,31 @@ export type ConversationListItem = {
     body: string | null;
     sentAt: Date;
   } | null;
+  opportunity: OpportunityView | null;
+};
+
+export type OpportunityView = {
+  id: string;
+  commercialStage: string;
+  temperature: 'FRIO' | 'MORNO' | 'QUENTE';
+  signals: string[];
+  classificationReason: string;
+  nextBestAction: string;
+  summary: {
+    facts: Array<{ key: string; value: string }>;
+    updates: Array<{ key: string; value: string }>;
+    objection: string | null;
+  };
+};
+
+export type HotLeadActionItem = {
+  opportunityId: string;
+  conversationId: string;
+  contact: { name: string | null; whatsappUserId: string };
+  temperature: 'QUENTE';
+  classificationReason: string;
+  nextBestAction: string;
+  updatedAt: Date;
 };
 
 async function withPrincipal<T>(
@@ -174,6 +199,13 @@ export function createDatabase(connectionString: string) {
           message_type: string | null;
           text_body: string | null;
           sent_at: Date | null;
+          opportunity_id: string | null;
+          commercial_stage: string | null;
+          temperature: OpportunityView['temperature'] | null;
+          signals: string[] | null;
+          classification_reason: string | null;
+          next_best_action: string | null;
+          opportunity_summary: OpportunityView['summary'] | null;
         }>(
           `SELECT
              conversations.id,
@@ -182,7 +214,14 @@ export function createDatabase(connectionString: string) {
              latest.id AS last_message_id,
              latest.message_type,
              latest.text_body,
-             latest.sent_at
+             latest.sent_at,
+             opportunities.id AS opportunity_id,
+             opportunities.commercial_stage,
+             opportunities.temperature,
+             opportunities.signals,
+             opportunities.classification_reason,
+             opportunities.next_best_action,
+             opportunities.summary AS opportunity_summary
            FROM conversations
            JOIN contacts
              ON contacts.tenant_id = conversations.tenant_id
@@ -195,6 +234,9 @@ export function createDatabase(connectionString: string) {
              ORDER BY messages.sent_at DESC, messages.received_at DESC
              LIMIT 1
            ) latest ON true
+           LEFT JOIN opportunities
+             ON opportunities.tenant_id = conversations.tenant_id
+            AND opportunities.conversation_id = conversations.id
            WHERE conversations.tenant_id = $1
            ORDER BY COALESCE(latest.sent_at, conversations.updated_at) DESC`,
           [tenantId],
@@ -211,7 +253,66 @@ export function createDatabase(connectionString: string) {
                   sentAt: row.sent_at,
                 }
               : null,
+          opportunity:
+            row.opportunity_id &&
+            row.commercial_stage &&
+            row.temperature &&
+            row.signals &&
+            row.classification_reason &&
+            row.next_best_action &&
+            row.opportunity_summary
+              ? {
+                  id: row.opportunity_id,
+                  commercialStage: row.commercial_stage,
+                  temperature: row.temperature,
+                  signals: row.signals,
+                  classificationReason: row.classification_reason,
+                  nextBestAction: row.next_best_action,
+                  summary: row.opportunity_summary,
+                }
+              : null,
         }));
+      });
+    },
+    async listActionCenter(authSubject: string, tenantId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        // `NONE` means the engine did not propose another structured action for this hot lead.
+        const result = await client.query<{
+          opportunity_id: string;
+          conversation_id: string;
+          display_name: string | null;
+          whatsapp_user_id: string;
+          classification_reason: string;
+          next_best_action: string;
+          updated_at: Date;
+        }>(
+          `SELECT opportunities.id AS opportunity_id,
+                  opportunities.conversation_id,
+                  contacts.display_name,
+                  contacts.whatsapp_user_id,
+                  opportunities.classification_reason,
+                  opportunities.next_best_action,
+                  opportunities.updated_at
+           FROM opportunities
+           JOIN contacts
+             ON contacts.tenant_id = opportunities.tenant_id
+            AND contacts.id = opportunities.contact_id
+           WHERE opportunities.tenant_id = $1
+             AND opportunities.temperature = 'QUENTE'
+             AND opportunities.proposed_action = 'NONE'
+           ORDER BY opportunities.updated_at DESC`,
+          [tenantId],
+        );
+        const items: HotLeadActionItem[] = result.rows.map((row) => ({
+          opportunityId: row.opportunity_id,
+          conversationId: row.conversation_id,
+          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          temperature: 'QUENTE',
+          classificationReason: row.classification_reason,
+          nextBestAction: row.next_best_action,
+          updatedAt: row.updated_at,
+        }));
+        return { hotLeadsWithoutNextStep: { count: items.length, items } };
       });
     },
     ...sales,

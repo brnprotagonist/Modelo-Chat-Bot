@@ -42,10 +42,12 @@ describe('generic Playbook context selection', () => {
       playbookVersion: '1.0',
       playbookMarkdown: genericPlaybook,
       approvedSources: ['PLAYBOOK.md', 'CATALOG.md'],
+      opportunitySummary: '{"temperature":"MORNO","nextBestAction":"Pedir foto"}',
       recentMessages: [
         { direction: 'INBOUND', body: 'Quais tecidos e cores vocês têm?', sentAt: new Date(0) },
       ],
     });
     expect(context.approved_sources).toEqual(['PLAYBOOK.md', 'CATALOG.md']);
+    expect(context.opportunity_summary).toContain('Pedir foto');
   });
 });

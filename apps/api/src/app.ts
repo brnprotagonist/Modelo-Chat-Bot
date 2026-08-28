@@ -111,6 +111,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listConversations(user.id, tenant.id);
   });
 
+  app.get('/api/action-center', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    return database.listActionCenter(user.id, tenant.id);
+  });
+
   app.addHook('onClose', async () => {
     await salesWorker?.stop();
     await database.close();
