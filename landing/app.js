@@ -2,36 +2,102 @@
 
 function buildDiagnosisResult(answers = []) {
   const selected = new Set(answers);
+  const hasBudgetWork = selected.has('orcamento-manual')
+    || selected.has('preco-variavel')
+    || selected.has('preco-misto')
+    || selected.has('orcamento-rotina');
+  const hasSpeedWork = selected.has('demora')
+    || selected.has('responder')
+    || selected.has('lembrar-resposta');
+  const hasPriorityWork = selected.has('qualificacao')
+    || selected.has('acompanhar-intencao')
+    || (selected.has('perco-mensagens') && (selected.has('volume-30-60') || selected.has('volume-mais-60')));
+  const hasClosingWork = selected.has('fechamento')
+    || selected.has('conduzir-fechamento');
 
-  if (selected.has('perco-mensagens') && (selected.has('qualificacao') || selected.has('equipe'))) {
+  if (hasSpeedWork && hasBudgetWork) {
     return {
-      focus: 'Triagem + priorização de leads',
-      title: 'Seu gargalo parece estar em separar atendimento de oportunidade.',
-      body: 'O bot pode responder a fila, manter contexto e destacar quem demonstra intenção real de compra para sua equipe entrar com prioridade.',
+      focus: 'Resposta rápida + preparação de orçamento',
+      title: 'Por onde a Pulso começaria no seu negócio',
+      body: 'A Pulso pode responder na hora e, quando o valor depender de cada caso, coletar fotos, medidas, preferências e outras informações antes de chamar você para decidir o preço.',
     };
   }
 
-  if (selected.has('orcamento-manual') || selected.has('preco-variavel')) {
+  if (hasBudgetWork) {
     return {
-      focus: 'Atendimento + pré-orçamento',
-      title: 'Seu maior ganho tende a aparecer antes do orçamento chegar no proprietário.',
-      body: 'O bot pode atender na hora, coletar as informações que realmente mudam o preço e chamar o humano apenas quando a decisão de valor for necessária.',
+      focus: 'Atendimento + preparação de orçamento',
+      title: 'Por onde a Pulso começaria no seu negócio',
+      body: 'Como o valor depende de cada caso, a Pulso pode coletar fotos, medidas, preferências e outras informações antes de chamar você. Quando chegar na sua mão, falta principalmente a decisão do valor.',
     };
   }
 
-  if (selected.has('demora')) {
+  if (hasPriorityWork) {
     return {
-      focus: 'Primeira resposta + continuidade',
-      title: 'Seu primeiro ganho tende a ser velocidade sem perder contexto.',
-      body: 'O bot assume as perguntas iniciais, entende o que o cliente precisa e continua a conversa até existir uma próxima ação clara.',
+      focus: 'Priorizar quem está mais perto de comprar',
+      title: 'Por onde a Pulso começaria no seu negócio',
+      body: 'Com várias conversas acontecendo ao mesmo tempo, a Pulso pode continuar atendendo e destacar quem pediu orçamento, perguntou prazo, pagamento ou mostrou intenção de fechar.',
+    };
+  }
+
+  if (hasClosingWork && (selected.has('preco-fixo') || selected.has('preco-misto'))) {
+    return {
+      focus: 'Atendimento + avanço até a compra',
+      title: 'Por onde a Pulso começaria no seu negócio',
+      body: 'Como boa parte dos seus preços já está definida, a Pulso pode responder dúvidas, informar valores aprovados e conduzir mais etapas sem depender da equipe a cada mensagem.',
+    };
+  }
+
+  if (hasSpeedWork || selected.has('perco-mensagens')) {
+    return {
+      focus: 'Primeira resposta + continuidade da conversa',
+      title: 'Por onde a Pulso começaria no seu negócio',
+      body: 'Hoje seu maior gargalo parece estar no começo do atendimento. A Pulso pode responder na hora, entender o que o cliente precisa e continuar a conversa sem deixar tudo esperando por você.',
     };
   }
 
   return {
-    focus: 'Atendimento + qualificação',
-    title: 'Seu fluxo pode começar pelo atendimento e evoluir conforme o piloto medir resultado.',
-    body: 'A V1 pode responder dúvidas, manter contexto e registrar sinais de intenção sem tentar automatizar decisões que ainda precisam de alguém da empresa.',
+    focus: 'Atendimento + continuidade da conversa',
+    title: 'Por onde a Pulso começaria no seu negócio',
+    body: 'A Pulso pode assumir as etapas repetitivas do atendimento, manter o contexto e chamar sua equipe apenas quando aparecer uma decisão que realmente precise de uma pessoa.',
   };
+}
+
+function buildDiagnosisMessage(answers = []) {
+  const selected = new Set(answers);
+  const pain = [
+    ['demora', 'demora para responder'],
+    ['perco-mensagens', 'algumas mensagens acabam se perdendo'],
+    ['orcamento-manual', 'fazer orçamento toma muito tempo'],
+    ['qualificacao', 'é difícil saber quem realmente quer comprar'],
+    ['fechamento', 'a conversa começa, mas nem sempre chega até a venda'],
+  ].find(([value]) => selected.has(value))?.[1] || 'quero melhorar meu atendimento no WhatsApp';
+  const volume = [
+    ['volume-ate-10', 'até 10 contatos por dia'],
+    ['volume-10-30', '10 a 30 contatos por dia'],
+    ['volume-30-60', '30 a 60 contatos por dia'],
+    ['volume-mais-60', 'mais de 60 contatos por dia'],
+    ['volume-nao-sei', 'não sei dizer quantos contatos recebo por dia'],
+  ].find(([value]) => selected.has(value))?.[1] || 'não informei meu volume diário';
+  const pricing = [
+    ['preco-fixo', 'meus preços já são definidos'],
+    ['preco-variavel', 'meus valores dependem de orçamento'],
+    ['preco-misto', 'tenho preços definidos e também faço orçamentos'],
+  ].find(([value]) => selected.has(value))?.[1] || 'não informei como meus preços funcionam';
+  const routine = [
+    ['responder', 'responder as primeiras mensagens'],
+    ['orcamento-rotina', 'coletar informações para orçamento'],
+    ['acompanhar-intencao', 'acompanhar cada conversa para saber quem quer comprar'],
+    ['lembrar-resposta', 'lembrar qual cliente precisa de resposta'],
+    ['conduzir-fechamento', 'conduzir manualmente cada conversa até o fechamento'],
+  ].find(([value]) => selected.has(value))?.[1] || 'tirar trabalho repetitivo da rotina';
+
+  return `Oi! Fiz o diagnóstico da Pulso. Hoje meu principal problema é ${pain}, recebo ${volume}, ${pricing} e quero tirar da rotina: ${routine}. Queria entender como funcionaria no meu negócio.`;
+}
+
+function buildWhatsAppUrl(message, number = '') {
+  const digits = String(number).replace(/\D/g, '');
+  const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/';
+  return `${base}?text=${encodeURIComponent(message)}`;
 }
 
 function resolveTheme(storedTheme, prefersDark = false) {
@@ -40,47 +106,51 @@ function resolveTheme(storedTheme, prefersDark = false) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { buildDiagnosisResult, resolveTheme };
+  module.exports = { buildDiagnosisResult, buildDiagnosisMessage, buildWhatsAppUrl, resolveTheme };
 }
 
 if (typeof document !== 'undefined') {
   const diagnosisSteps = [
     {
-      question: 'O que mais pesa no seu WhatsApp hoje?',
-      help: 'Marque só uma.',
+      question: 'O que mais te dá trabalho no WhatsApp hoje?',
+      help: 'Escolha o que mais pesa na sua rotina.',
       options: [
         ['demora', 'Demoro para responder'],
-        ['perco-mensagens', 'Perco mensagens no meio do movimento'],
-        ['orcamento-manual', 'Faço orçamento manualmente'],
-        ['qualificacao', 'Não sei quais clientes estão prontos para comprar'],
+        ['perco-mensagens', 'Algumas mensagens acabam se perdendo'],
+        ['orcamento-manual', 'Fazer orçamento toma muito tempo'],
+        ['qualificacao', 'É difícil saber quem realmente quer comprar'],
+        ['fechamento', 'A conversa começa, mas nem sempre chega até a venda'],
       ],
     },
     {
-      question: 'Quem atende os clientes hoje?',
-      help: 'Isso mostra onde a fila realmente trava.',
+      question: 'Em um dia normal, mais ou menos quantas pessoas chamam vocês no WhatsApp?',
+      help: 'Uma faixa aproximada já é suficiente.',
       options: [
-        ['solo', 'Eu mesmo faço praticamente tudo'],
-        ['equipe', 'Tenho uma pequena equipe atendendo'],
-        ['varias-pessoas', 'Várias pessoas entram nas conversas'],
+        ['volume-ate-10', 'Até 10'],
+        ['volume-10-30', 'De 10 a 30'],
+        ['volume-30-60', 'De 30 a 60'],
+        ['volume-mais-60', 'Mais de 60'],
+        ['volume-nao-sei', 'Não sei dizer'],
       ],
     },
     {
       question: 'Como funciona o preço do que você vende?',
-      help: 'O bot precisa saber quando pode responder e quando deve pedir uma decisão.',
+      help: 'Isso mostra até onde o atendimento pode avançar sem pedir uma decisão.',
       options: [
-        ['preco-fixo', 'Tenho preços fixos ou tabelados'],
+        ['preco-fixo', 'Os preços já são definidos'],
         ['preco-variavel', 'O valor depende de cada caso'],
-        ['preco-misto', 'Tenho os dois modelos'],
+        ['preco-misto', 'Temos preços definidos e também fazemos orçamentos'],
       ],
     },
     {
-      question: 'O que você mais gostaria que o bot resolvesse primeiro?',
-      help: 'Escolha o primeiro gargalo que vale tirar da sua rotina.',
+      question: 'O que você mais gostaria de tirar da sua rotina?',
+      help: 'Escolha o trabalho que você gostaria de deixar de acompanhar manualmente primeiro.',
       options: [
-        ['responder', 'Responder clientes na hora'],
-        ['qualificacao', 'Qualificar e priorizar leads'],
-        ['orcamento-manual', 'Preparar o caminho para orçamento'],
-        ['fluxo-completo', 'Atender, qualificar e conduzir até o fechamento'],
+        ['responder', 'Ter que responder as primeiras mensagens'],
+        ['orcamento-rotina', 'Ficar coletando informações para orçamento'],
+        ['acompanhar-intencao', 'Acompanhar cada conversa para saber quem quer comprar'],
+        ['lembrar-resposta', 'Ter que lembrar qual cliente precisa de resposta'],
+        ['conduzir-fechamento', 'Conduzir manualmente cada conversa até o fechamento'],
       ],
     },
   ];
@@ -223,19 +293,12 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  function initBilling() {
-    const buttons = [...document.querySelectorAll('[data-billing]')];
-    const note = document.getElementById('billing-note');
-    if (!buttons.length || !note) return;
-
-    buttons.forEach((button) => {
-      button.addEventListener('click', () => {
-        const annual = button.dataset.billing === 'annual';
-        buttons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
-        note.textContent = annual
-          ? 'Valores anuais serão publicados quando a operação do piloto estiver medida. Nenhum desconto foi definido ainda.'
-          : 'Valores mensais serão publicados quando a operação do piloto estiver medida.';
-      });
+  function initWhatsAppCtas() {
+    const whatsAppNumber = document.body.dataset.whatsappNumber || '';
+    const message = 'Oi! Vi a Pulso e queria entender como funcionaria no meu negócio.';
+    const url = buildWhatsAppUrl(message, whatsAppNumber);
+    document.querySelectorAll('[data-whatsapp-cta]').forEach((link) => {
+      link.href = url;
     });
   }
 
@@ -325,14 +388,21 @@ if (typeof document !== 'undefined') {
     };
 
     const renderResult = () => {
-      const result = buildDiagnosisResult(answers.filter(Boolean));
+      const selectedAnswers = answers.filter(Boolean);
+      const result = buildDiagnosisResult(selectedAnswers);
+      const whatsAppNumber = document.body.dataset.whatsappNumber || '';
+      const whatsAppUrl = buildWhatsAppUrl(buildDiagnosisMessage(selectedAnswers), whatsAppNumber);
       app.innerHTML = `
         <div class="diagnosis-result">
           <span class="result-focus">${result.focus}</span>
           <h3>${result.title}</h3>
           <p>${result.body}</p>
+          <div class="diagnosis-result-cta">
+            <strong>Quer ver isso funcionando no seu negócio?</strong>
+            <span>A gente já sabe um pouco sobre seu atendimento. Agora podemos te mostrar como a Pulso entraria na sua operação.</span>
+          </div>
           <div class="result-actions">
-            <a class="button" href="#precos">Ver como começar <span aria-hidden="true">›</span></a>
+            <a class="button" href="${whatsAppUrl}" target="_blank" rel="noopener">Quero ver funcionando no meu negócio <span aria-hidden="true">›</span></a>
             <button class="text-button" id="diagnosis-restart" type="button">Refazer diagnóstico</button>
           </div>
         </div>`;
@@ -354,11 +424,14 @@ if (typeof document !== 'undefined') {
 
   const referenceChatScript = [
     { side: 'in', text: 'oi, vocês reformam sofá de canto?' },
-    { side: 'out', text: 'Oi! Reformamos sim 🙌 Me manda uma foto do sofá e a medida aproximada?' },
+    { side: 'out', text: 'Oi! Reformamos sim 😊 Se quiser, me manda uma foto dele e a medida aproximada.' },
     { side: 'in', text: 'tem uns 2,80m. quero trocar o tecido' },
-    { side: 'out', text: 'Perfeito. Em linho fica R$ 1.480 com espuma nova, prazo de 12 dias. Quer que eu reserve a agenda?' },
-    { side: 'in', text: 'quero sim, pode mandar o Pix' },
-    { side: 'out', text: 'Mandei a chave aí em cima. Assim que cair eu te confirmo por aqui ✅' },
+    { side: 'out', text: 'Boa! Você já tem algum tecido em mente ou quer que eu te ajude a escolher?' },
+    { side: 'in', text: 'queria linho' },
+    { side: 'out', text: 'Perfeito. Com essas informações já consigo encaminhar seu orçamento.' },
+    { side: 'in', text: 'gostei, pode mandar o Pix' },
+    { side: 'out', text: 'Claro! Vou te mandar os dados para pagamento por aqui.' },
+    { side: 'out', text: 'Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.' },
   ];
 
   function initReferenceHeroChat() {
@@ -378,6 +451,7 @@ if (typeof document !== 'undefined') {
         bubble.className = `reference-message ${message.side === 'out' ? 'reference-message-bot' : 'reference-message-customer'}`;
         bubble.textContent = message.text;
         area.insertBefore(bubble, typing);
+        area.scrollTop = area.scrollHeight;
       };
       const reset = () => {
         clearMessages();
@@ -410,7 +484,7 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  const panelBaseFrame = { x: 560, y: 300, click: false, row: 0, btn: null, orc: 4, pag: 2, hum: 1, quentes: 3, vendas: 2, won: false, toast: null, paid: false, hold: 1500 };
+  const panelBaseFrame = { x: 560, y: 300, click: false, row: 0, btn: null, orc: 2, pag: 1, hum: 1, quentes: 3, vendas: 2, won: false, toast: null, paid: false, hold: 1500 };
   const panelRawFrames = [
     {},
     { x: 300, y: 367, row: 1, hold: 1100 },
@@ -418,10 +492,10 @@ if (typeof document !== 'undefined') {
     { x: 920, y: 460, row: 1, btn: 'assumir', hold: 1100 },
     { x: 920, y: 460, row: 1, btn: 'assumir', click: true, hum: 2, toast: 'Conversa assumida por Roberto Silva', hold: 900 },
     { x: 304, y: 628, row: 1, btn: 'orc', toast: null, hold: 1200 },
-    { x: 304, y: 628, row: 1, btn: 'orc', click: true, orc: 3, toast: 'Orçamento #1042 enviado · R$ 1.200', hold: 900 },
+    { x: 304, y: 628, row: 1, btn: 'orc', click: true, orc: 1, toast: 'Valor enviado · R$ 1.200. Pulso continuou o atendimento', hold: 900 },
     { x: 592, y: 628, row: 1, btn: 'pag', toast: null, hold: 1200 },
-    { x: 592, y: 628, row: 1, btn: 'pag', click: true, pag: 1, paid: true, toast: 'Pagamento confirmado · R$ 600', hold: 900 },
-    { x: 950, y: 566, row: 1, paid: true, won: true, vendas: 3, quentes: 2, toast: 'Reforma sofá movida para WON', hold: 1800 },
+    { x: 592, y: 628, row: 1, btn: 'pag', click: true, pag: 0, paid: true, toast: 'Pagamento confirmado · R$ 600', hold: 900 },
+    { x: 950, y: 566, row: 1, paid: true, won: true, vendas: 3, quentes: 2, toast: 'Venda confirmada. Atendimento passou para a equipe', hold: 1800 },
     { x: 560, y: 300, row: 0, paid: true, won: true, vendas: 3, quentes: 2, toast: null, hold: 1400 },
   ];
   const panelFrames = panelRawFrames.reduce((frames, frame, index) => {
@@ -443,7 +517,7 @@ if (typeof document !== 'undefined') {
     const toastText = toast?.querySelector('span');
     const activeName = stage.querySelector('[data-panel-active-name]');
     const activeInitials = stage.querySelector('[data-panel-active-initials]');
-    const detailName = stage.querySelector('[data-panel-detail-name]');
+    const detailHeading = stage.querySelector('[data-panel-detail-heading]');
     const humanSub = stage.querySelector('[data-panel-human-sub]');
     const humanTag = stage.querySelector('[data-panel-human-tag]');
     const nextAction = stage.querySelector('[data-panel-next-action]');
@@ -486,16 +560,16 @@ if (typeof document !== 'undefined') {
       });
       if (activeName) activeName.textContent = selected.name;
       if (activeInitials) activeInitials.textContent = selected.initials;
-      if (detailName) detailName.textContent = selected.name;
+      if (detailHeading) detailHeading.textContent = `${selected.name.split(' ')[0]} está perto de fechar`;
 
       const humanActive = frame.hum > 1;
-      if (humanSub) humanSub.textContent = humanActive ? 'Roberto atendendo' : 'IA atendendo';
+      if (humanSub) humanSub.textContent = humanActive ? 'Roberto atendendo' : 'Pulso atendendo';
       if (humanTag) {
         humanTag.textContent = humanActive ? 'Humano' : 'Morno';
         humanTag.classList.toggle('human', humanActive);
       }
-      if (nextAction) nextAction.textContent = frame.orc < 4 ? 'Aguardar aceite do cliente' : 'Informar preço';
-      if (state) state.textContent = humanActive ? 'HUMANO_ATIVO · #1042' : 'IA_ACTIVE · #1042';
+      if (nextAction) nextAction.textContent = frame.orc < 2 ? 'Aguardar resposta do cliente' : 'Informar o valor';
+      if (state) state.textContent = humanActive ? 'Equipe atendendo' : 'Pulso atendendo';
 
       stage.querySelectorAll('[data-panel-card],[data-panel-action]').forEach((element) => {
         const key = element.dataset.panelCard || element.dataset.panelAction;
@@ -579,7 +653,7 @@ if (typeof document !== 'undefined') {
   initSequenceReplay();
   initReferenceAdminPanel();
   initParallax();
-  initBilling();
+  initWhatsAppCtas();
   initFaq();
   initDiagnosis();
 }

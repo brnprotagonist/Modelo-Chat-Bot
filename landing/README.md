@@ -23,19 +23,21 @@ node --test landing/tests/site.test.js
 
 ## Estrutura desta versão
 
-- identidade Pulso baseada na matriz aprovada: wordmark escrito sempre sem o ícone do app ao lado; símbolo `P` com robô reservado a favicon, loader, notificações, estados e outros usos iconográficos;
-- loader e header flutuante equivalentes à estrutura da Mimu;
-- hero centralizado com mockup de WhatsApp em HTML/CSS, conversa de tapeçaria animada passo a passo, avatares, cards e parallax;
-- hero com reserva própria de espaço para impedir o celular de invadir métricas ou a seção seguinte;
-- seção dedicada do Painel do Proprietário, reconstruída em HTML/CSS com KPIs, conversas, lead, orçamento e ações animadas;
-- quatro métricas factuais;
-- Produto com três cards grandes;
-- seção de exemplos usando o mesmo layout alternado das histórias da Mimu, sem depoimentos inventados;
-- diagnóstico interativo em quatro perguntas;
-- Segurança em grid 2x2 e marquee;
-- seção de modalidades usando o layout de preços da Mimu, sem preço inventado;
-- FAQ acessível em accordion;
+- identidade Pulso baseada na matriz aprovada: wordmark escrito sem o ícone do app ao lado; símbolo `P` com robô reservado a favicon, loader, notificações e estados;
+- hero com mockup de WhatsApp em HTML/CSS e jornada comercial animada do primeiro oi até o pagamento confirmado;
+- Produto com três cards: conversa natural, avanço comercial e chamada da equipe quando necessário;
+- Painel do Proprietário reconstruído em HTML/CSS, priorizando decisões, contexto pronto, orçamento, pagamento e atendimento humano;
+- seção `Na prática, o que muda` com quatro situações de uso, sem avaliações ou depoimentos simulados;
+- Diagnóstico rápido em quatro perguntas, com recomendação baseada nas respostas e mensagem contextual para WhatsApp;
+- Segurança em quatro cards, com limites claros da Pulso e confirmação humana de pagamento;
+- `Como começar` em quatro etapas, substituindo a antiga tabela provisória de planos; preço aparece apenas como `Valor sob consulta`;
+- FAQ acessível com nove perguntas aprovadas;
+- CTA final para WhatsApp com mensagem pré-preenchida;
 - tema claro/escuro com preferência salva;
 - animações de entrada, conversa e painel que reiniciam quando a seção sai e volta à viewport;
-- layout responsivo;
-- nenhuma precificação, prova social ou métrica comercial inventada.
+- layout responsivo para desktop e mobile;
+- nenhuma precificação, prova social, desconto, urgência ou métrica comercial inventada.
+
+## WhatsApp comercial
+
+Os CTAs usam a mensagem aprovada e aceitam um número configurado em `data-whatsapp-number` no `<body>`. Enquanto o número público da Pulso não estiver definido no repositório, o link usa `https://wa.me/?text=...`, deixando o WhatsApp escolher o destinatário sem inventar um telefone.
