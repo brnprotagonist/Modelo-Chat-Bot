@@ -237,16 +237,18 @@ test('diagnostic uses the approved four questions and returns a useful starting 
   );
 });
 
-test('diagnostic builds a contextual WhatsApp handoff without requiring a stored Pulso number', () => {
+test('diagnostic sends the contextual WhatsApp handoff to the official Pulso number', () => {
+  const html = readIndex();
   const answers = ['demora', 'volume-10-30', 'preco-variavel', 'orcamento-rotina'];
   const message = buildDiagnosisMessage(answers);
-  const url = buildWhatsAppUrl(message);
+  const url = buildWhatsAppUrl(message, '5513991597588');
 
+  assert.match(html, /<body data-whatsapp-number="5513991597588">/);
   assert.match(message, /demora para responder/i);
   assert.match(message, /10 a 30 contatos por dia/i);
   assert.match(message, /dependem de orçamento/i);
   assert.match(message, /coletar informações para orçamento/i);
-  assert.match(url, /^https:\/\/wa\.me\/\?text=/);
+  assert.match(url, /^https:\/\/wa\.me\/5513991597588\?text=/);
   assert.match(decodeURIComponent(url), /Fiz o diagnóstico da Pulso/);
 });
 
@@ -309,6 +311,7 @@ test('security, onboarding, FAQ and final CTA use the approved simple commercial
   assert.match(footer, /Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar\./);
   assert.match(footer, /Quero ver funcionando no meu negócio/);
   assert.match(footer, /data-whatsapp-cta/);
+  assert.match(footer, /href="https:\/\/wa\.me\/5513991597588"/);
   assert.doesNotMatch(footer, /Enquanto você trabalha, seu WhatsApp continua vendendo|Faça o diagnóstico e veja por onde o vendedor virtual começaria/);
   assert.match(app, /function initWhatsAppCtas\(\)/);
   assert.match(app, /Oi! Vi a Pulso e queria entender como funcionaria no meu negócio\./);

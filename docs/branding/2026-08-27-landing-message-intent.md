@@ -1352,6 +1352,6 @@ Validação realizada antes do fechamento desta etapa:
 - auditoria automática WCAG 2 A/AA sem violações confirmadas;
 - animação do Hero validada até a mensagem final de pagamento e transição para a equipe em menos de 15 segundos no mobile.
 
-O repositório ainda não define um **número público de WhatsApp da Pulso**. Por isso, os CTAs usam temporariamente `https://wa.me/?text=...` com a mensagem aprovada e aceitam um destino futuro via `data-whatsapp-number` no `<body>`. Não publicar um telefone inventado. Quando o número comercial for definido, configurar esse atributo e revalidar os CTAs.
+O número comercial oficial da Pulso foi definido como **+55 13 99159-7588**. A landing usa `data-whatsapp-number="5513991597588"` no `<body>`, e todos os CTAs comerciais, inclusive o Diagnóstico rápido, abrem o WhatsApp para esse destinatário com a mensagem correspondente já preenchida.
 
 A publicação/deploy permanece uma etapa separada e não foi realizada automaticamente.

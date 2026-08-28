@@ -40,4 +40,4 @@ node --test landing/tests/site.test.js
 
 ## WhatsApp comercial
 
-Os CTAs usam a mensagem aprovada e aceitam um número configurado em `data-whatsapp-number` no `<body>`. Enquanto o número público da Pulso não estiver definido no repositório, o link usa `https://wa.me/?text=...`, deixando o WhatsApp escolher o destinatário sem inventar um telefone.
+Os CTAs usam a mensagem aprovada e o número comercial oficial da Pulso, `+55 13 99159-7588`, configurado em `data-whatsapp-number="5513991597588"` no `<body>`. O JavaScript reaproveita esse valor tanto nos CTAs gerais quanto no contato que leva o contexto do Diagnóstico rápido.
