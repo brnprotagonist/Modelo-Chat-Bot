@@ -310,9 +310,28 @@ O painel é uma central de decisões primeiro e uma central de atendimento tamb�
 
 ### Situações práticas no lugar de avaliações simuladas
 
-A seção atual "Exemplos de avaliações de clientes" deve virar uma seção de **situações práticas**, com uma direção como "Na prática, o que muda".
+Status: **aprovada**.
 
-Ela deve mostrar cenas plausíveis do uso do produto sem parecer depoimento de cliente real. Exemplos: mensagem às 23h, pedido de orçamento já organizado, lead quente identificado e comprovante aguardando conferência. Depoimentos reais podem entrar depois, quando existirem.
+Título de direção aprovado: **"Na prática, o que muda"**.
+
+Ao terminar essa seção, o visitante deve pensar:
+
+> "Consigo imaginar isso funcionando no meu negócio amanhã."
+
+A seção atual "Exemplos de avaliações de clientes" deve virar uma seção de situações práticas. Ela não usa depoimentos simulados, linguagem de case corporativo nem tenta parecer prova social que ainda não existe. Depoimentos reais podem entrar depois, quando existirem.
+
+A estrutura recomendada é de quatro cenas curtas, com contexto real e consequência simples:
+
+1. **Mensagem fora do horário.** O cliente chama, a Pulso responde na hora, informa que a equipe humana está fora do expediente e continua somente até onde as regras daquela empresa permitirem. O objetivo é provar disponibilidade sem fingir que todo humano trabalha 24 horas.
+2. **Orçamento já organizado.** Antes de chamar o proprietário, a Pulso coleta o que realmente importa, como foto, medida, material, preferência e necessidade. O dono recebe o pedido pronto e entra principalmente para fornecer a decisão que faltou.
+3. **Cliente perto de fechar.** A história explica os sinais antes do rótulo: pediu orçamento, perguntou prazo, pagamento ou demonstrou urgência. O selo `Quente` pode existir visualmente, mas não é a explicação principal.
+4. **Pagamento e transição para humano.** O comprovante chega, a Pulso organiza cliente, pedido e valor, chama o responsável para conferir e, depois da confirmação, avisa o cliente que uma pessoa da equipe continuará o atendimento.
+
+A seção também deve transmitir que a Pulso sabe parar. Pedido explícito de humano, situação fora da autonomia ou outra regra de handoff pode aparecer dentro de uma das cenas ou como detalhe de apoio.
+
+Os exemplos podem usar segmentos diferentes de forma leve, para evitar que a Pulso pareça um produto exclusivo de tapeçaria. Não transformar cada card em uma apresentação de empresa fictícia. A situação é o foco.
+
+A linguagem deve ser narrativa e cotidiana. Evitar títulos como `Cenário de uso`, `Case`, `Benefício operacional` ou `Automação 24/7`.
 
 ### Intenção do diagnóstico
 
@@ -336,7 +355,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Situações práticas;
 - Diagnóstico;
 - Segurança;
 - Como começar;
