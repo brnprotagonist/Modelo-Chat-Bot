@@ -678,6 +678,113 @@ Os exemplos podem usar segmentos diferentes de forma leve, para evitar que a Pul
 
 A linguagem deve ser narrativa e cotidiana. Evitar títulos como `Cenário de uso`, `Case`, `Benefício operacional` ou `Automação 24/7`.
 
+### Copy final aprovada de "Na prática, o que muda"
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Na prática, o que muda
+
+**Texto de apoio**
+
+> A Pulso cuida das conversas que normalmente ficam esperando, se perdem no movimento ou acabam sobrando para você resolver depois.
+
+**Situação 1**
+
+Título:
+
+> Chamaram depois do horário? A conversa não fica para amanhã.
+
+Texto:
+
+> O cliente manda mensagem às 23h. A Pulso responde na hora, avisa que a equipe está fora do expediente e continua o atendimento até onde sua empresa permitir.
+
+Exemplo curto:
+
+Cliente:
+
+> Oi, vocês fazem esse serviço?
+
+Atendimento:
+
+> Fazemos sim 😊 Nossa equipe já encerrou o atendimento de hoje, mas posso adiantar algumas informações com você agora.
+
+Destaque:
+
+> Resposta na hora, mesmo fora do expediente
+
+**Situação 2**
+
+Título:
+
+> O orçamento chega para você quase pronto.
+
+Texto:
+
+> Em vez de você perguntar foto, tamanho, material e preferência um por um, a Pulso coleta essas informações durante a conversa e chama você só quando falta uma decisão.
+
+Exemplo visual:
+
+- `Foto recebida`;
+- `Medida: 2,50 m`;
+- `Material: suede cinza`;
+- `Cliente quer fazer nesta semana`.
+
+Destaque:
+
+> Só falta o valor
+
+Ideia central do card: **você decide, não coleta**.
+
+**Situação 3**
+
+Título:
+
+> Quem está perto de comprar não passa despercebido.
+
+Texto:
+
+> Quando um cliente começa a demonstrar intenção de fechar, a Pulso percebe os sinais, continua conduzindo a conversa e avisa sua equipe.
+
+Exemplo:
+
+- `Pediu orçamento`;
+- `Perguntou prazo`;
+- `Perguntou forma de pagamento`.
+
+Destaque:
+
+> Esse cliente está perto de fechar
+
+O selo `Quente` pode aparecer como apoio visual, sem depender de linguagem de CRM.
+
+**Situação 4**
+
+Título:
+
+> Chegou o comprovante? Você só precisa conferir.
+
+Texto:
+
+> A Pulso recebe o comprovante, organiza cliente, pedido e valor e chama uma pessoa autorizada para confirmar o pagamento.
+
+Depois da confirmação:
+
+> Pagamento confirmado
+
+Mensagem final ao cliente:
+
+> Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.
+
+**Detalhe de confiança**
+
+> E se o cliente pedir uma pessoa? A Pulso chama sua equipe e para de responder.
+
+Não usar nesta seção avaliações simuladas, `case de sucesso`, promessas de redução percentual ou qualquer resultado numérico que ainda não tenha evidência real.
+
+A função da seção é simples: **mostrar situações que o empresário já vive e como a rotina muda com a Pulso**.
+
 ### Intenção do diagnóstico
 
 Status: **aprovada**.
