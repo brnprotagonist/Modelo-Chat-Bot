@@ -447,4 +447,115 @@ describeWithDatabase('quote approval tracer', () => {
     expect(old.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
     await app.close();
   });
+
+  it('requires a new approval after the seven-day proposal validity expires', async () => {
+    const scopeDecision: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      facts_learned: [
+        { key: 'item', value: 'sofá' },
+        { key: 'quantidade', value: '1' },
+        { key: 'medidas', value: '2,00 m' },
+        { key: 'localização', value: 'Centro, Bertioga' },
+        { key: 'problema', value: 'tecido rasgado' },
+      ],
+    };
+    let turn = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => scopeDecision,
+        sendWhatsAppText: async () => {
+          turn += 1;
+          return { messageId: `wamid.ai.ticket52.expiry.${turn}` };
+        },
+      },
+      whatsappSender: async () => ({ messageId: 'wamid.quote.ticket52.expiry' }),
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    const from = '5513995200003';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.expiry.1',
+            from,
+            'É 1 sofá de 2 m no Centro, com tecido rasgado. Quero orçamento.',
+            '1725005221',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let originalRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      originalRequestId = item?.id ?? '';
+      return Boolean(originalRequestId);
+    });
+
+    const approved = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${originalRequestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
+    });
+    expect(approved.statusCode).toBe(201);
+
+    // Time travel only the fixture; the behavior under test remains HTTP -> engine -> Action Center.
+    await pool.query(
+      `UPDATE quote_versions
+       SET presented_at = now() - interval '8 days', expires_at = now() - interval '1 day'
+       WHERE tenant_id = $1 AND quote_request_id = $2`,
+      [tenantId, originalRequestId],
+    );
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.expiry.2',
+            from,
+            'Quero seguir com aquele orçamento.',
+            '1725005222',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let replacementRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string }; id: string }) =>
+            candidate.contact.whatsappUserId === from && candidate.id !== originalRequestId,
+        );
+      replacementRequestId = item?.id ?? '';
+      return Boolean(replacementRequestId);
+    });
+    expect(replacementRequestId).not.toBe(originalRequestId);
+
+    const expired = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${originalRequestId}`,
+    });
+    expect(expired.statusCode).toBe(200);
+    expect(expired.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
+    await app.close();
+  });
 });
