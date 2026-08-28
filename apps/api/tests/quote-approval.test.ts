@@ -351,4 +351,100 @@ describeWithDatabase('quote approval tracer', () => {
     );
     await app.close();
   });
+
+  it('invalidates a pending quote when a price-relevant scope field changes', async () => {
+    const firstScope: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      facts_learned: [
+        { key: 'item', value: 'sofá' },
+        { key: 'quantidade', value: '1' },
+        { key: 'medidas', value: '2,10 m' },
+        { key: 'localização', value: 'Centro, Bertioga' },
+        { key: 'problema', value: 'tecido descascando' },
+      ],
+    };
+    const changedScope: SalesTurnDecision = {
+      ...firstScope,
+      facts_learned: [{ key: 'medidas', value: '2,30 m' }],
+      classification_reason: 'A medida mudou e o preço precisa ser revalidado.',
+    };
+    let turn = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          turn += 1;
+          return turn === 1 ? firstScope : changedScope;
+        },
+        sendWhatsAppText: async () => ({ messageId: `wamid.ai.ticket52.scope.${turn}` }),
+      },
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    const from = '5513995200002';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.scope.1',
+            from,
+            'É 1 sofá de 2,10 m no Centro. Quero orçamento.',
+            '1725005211',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+    let firstRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      firstRequestId = item?.id ?? '';
+      return Boolean(firstRequestId);
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket52.scope.2', from, 'Corrigindo: a medida é 2,30 m.', '1725005212'),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let replacement: {
+      id: string;
+      scope: { facts: Array<{ key: string; value: string }> };
+    } | null = null;
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      replacement =
+        center
+          .json()
+          .quotesAwaitingValue.items.find(
+            (candidate: { contact: { whatsappUserId: string }; id: string }) =>
+              candidate.contact.whatsappUserId === from && candidate.id !== firstRequestId,
+          ) ?? null;
+      return replacement !== null;
+    });
+    expect(replacement!.scope.facts).toContainEqual({ key: 'medidas', value: '2,30 m' });
+
+    const old = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${firstRequestId}`,
+    });
+    expect(old.statusCode).toBe(200);
+    expect(old.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
+    await app.close();
+  });
 });
