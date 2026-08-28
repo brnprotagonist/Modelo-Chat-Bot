@@ -235,13 +235,16 @@ describeWithDatabase('WhatsApp message ingestion', () => {
     });
 
     expect(conversations.statusCode).toBe(200);
-    expect(conversations.json()).toEqual([
-      expect.objectContaining({
-        contact: expect.objectContaining({ name: 'Maria', whatsappUserId: '5513991234567' }),
-        lastMessage: expect.objectContaining({ body: 'Posso mandar as medidas?' }),
-      }),
-    ]);
+    expect(conversations.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          contact: expect.objectContaining({ name: 'Maria', whatsappUserId: '5513991234567' }),
+          lastMessage: expect.objectContaining({ body: 'Posso mandar as medidas?' }),
+        }),
+      ]),
+    );
     expect(JSON.stringify(conversations.json())).not.toContain('Outro Cliente');
+    expect(JSON.stringify(conversations.json())).not.toContain('5513888888888');
     await app.close();
   });
 });

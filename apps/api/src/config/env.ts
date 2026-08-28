@@ -9,10 +9,29 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().url(),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),
+  SALES_WORKER_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+});
+
+const salesProviderEnvSchema = z.object({
+  OPENAI_API_KEY: z.string().min(1),
+  OPENAI_MODEL: z.string().min(1),
+  META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
+  META_GRAPH_API_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/)
+    .default('v26.0'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
+export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 
 export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return envSchema.parse(input);
+}
+
+export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
+  return salesProviderEnvSchema.parse(input);
 }

@@ -30,6 +30,7 @@ export default defineConfig({
             PORT: '3001',
             META_APP_SECRET: 'e2e-meta-app-secret',
             META_WEBHOOK_VERIFY_TOKEN: 'e2e-meta-verify-token',
+            SALES_WORKER_ENABLED: 'false',
           },
         },
         {

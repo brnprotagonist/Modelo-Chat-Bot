@@ -1,0 +1,157 @@
+import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import { buildContextPack } from './context.js';
+import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
+import { salesTurnDecisionSchema } from './contracts.js';
+import { MetaSendError } from './meta.js';
+
+type Database = ReturnType<typeof createDatabase>;
+
+class RejectedDecisionError extends Error {}
+
+function validateDecision(input: unknown, context: ContextPack): SalesTurnDecision {
+  const parsed = salesTurnDecisionSchema.safeParse(input);
+  if (!parsed.success)
+    throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
+
+  const unapprovedCommercialValue =
+    /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
+  if (unapprovedCommercialValue.test(parsed.data.reply)) {
+    throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
+  }
+
+  const allowedSources = new Set([
+    `playbook:${context.playbook.version}`,
+    ...context.approved_sources,
+  ]);
+  if (parsed.data.knowledge_sources_used.some((source) => !allowedSources.has(source))) {
+    throw new RejectedDecisionError(
+      'AI decision cited a knowledge source outside the Context Pack',
+    );
+  }
+  return parsed.data;
+}
+
+async function processJob(
+  database: Database,
+  adapters: SalesExternalAdapters,
+  job: ClaimedSalesJob,
+): Promise<void> {
+  if (job.sendState === 'SENDING' && job.decisionGeneration === job.generation) {
+    await database.markSalesSendUncertain(
+      job,
+      'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    );
+    return;
+  }
+
+  let decision: SalesTurnDecision;
+  try {
+    if (job.decisionGeneration === job.generation && job.decision) {
+      const parsed = salesTurnDecisionSchema.safeParse(job.decision);
+      if (!parsed.success) {
+        await database.discardSalesGeneration(job, 'Persisted SalesTurnDecision is invalid');
+        return;
+      }
+      decision = parsed.data;
+    } else {
+      const data = await database.loadSalesContextData(job);
+      const context = buildContextPack({
+        tenant: data.tenant,
+        contact: data.contact,
+        playbookVersion: data.playbook.version,
+        playbookMarkdown: data.playbook.contentMarkdown,
+        approvedSources: data.playbook.sourceRefs,
+        recentMessages: data.recentMessages,
+      });
+      decision = validateDecision(await adapters.decide(context), context);
+      if (!(await database.saveSalesDecision(job, decision))) return;
+    }
+  } catch (error) {
+    if (error instanceof RejectedDecisionError) {
+      await database.discardSalesGeneration(job, error.message);
+      return;
+    }
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Sales decision failed',
+    );
+    return;
+  }
+
+  if (!(await database.beginSalesSend(job))) return;
+
+  try {
+    const context = await database.loadSalesContextData(job);
+    const sent = await adapters.sendWhatsAppText({
+      phoneNumberId: job.phoneNumberId,
+      to: context.contact.whatsappUserId,
+      body: decision.reply,
+    });
+    await database.completeSalesSend(job, sent.messageId, decision.reply);
+  } catch (error) {
+    if (error instanceof MetaSendError) {
+      if (error.outcome === 'retryable') {
+        await database.retrySalesGeneration(job, error.message);
+        return;
+      }
+      if (error.outcome === 'permanent') {
+        await database.discardSalesGeneration(job, error.message);
+        return;
+      }
+    }
+    await database.markSalesSendUncertain(
+      job,
+      error instanceof Error ? error.message : 'Meta send outcome is uncertain',
+    );
+  }
+}
+
+export function startSalesWorker(database: Database, adapters: SalesExternalAdapters) {
+  let stopped = false;
+  let activeTick: Promise<void> | null = null;
+
+  async function tick() {
+    if (activeTick || stopped) return;
+    activeTick = (async () => {
+      const job = await database.claimSalesJob();
+      if (!job) return;
+
+      const leaseTimer = setInterval(() => {
+        void database.renewSalesLease(job).catch((error: unknown) => {
+          console.error(
+            'sales worker lease renewal failed:',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        });
+      }, 30_000);
+      leaseTimer.unref();
+      try {
+        await processJob(database, adapters, job);
+      } finally {
+        clearInterval(leaseTimer);
+      }
+    })()
+      .catch((error: unknown) => {
+        console.error(
+          'sales worker tick failed:',
+          error instanceof Error ? error.message : 'unknown error',
+        );
+      })
+      .finally(() => {
+        activeTick = null;
+      });
+    await activeTick;
+  }
+
+  const timer = setInterval(() => void tick(), 250);
+  timer.unref();
+  void tick();
+
+  return {
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      await activeTick;
+    },
+  };
+}
