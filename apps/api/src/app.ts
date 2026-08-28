@@ -2,12 +2,15 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
 
 export type BuildAppOptions = {
   databaseUrl: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
   webOrigin: string;
+  metaAppSecret: string;
+  metaWebhookVerifyToken: string;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -25,6 +28,52 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     } catch {
       return reply.code(503).send({ status: 'not-ready', database: 'error' });
     }
+  });
+
+  app.get('/webhooks/meta/whatsapp', async (request, reply) => {
+    const query = request.query as Record<string, string | undefined>;
+    if (
+      query['hub.mode'] !== 'subscribe' ||
+      query['hub.verify_token'] !== options.metaWebhookVerifyToken ||
+      !query['hub.challenge']
+    ) {
+      return reply.code(403).send('Forbidden');
+    }
+    return reply.type('text/plain').send(query['hub.challenge']);
+  });
+
+  await app.register(async (metaRoutes) => {
+    metaRoutes.removeAllContentTypeParsers();
+    metaRoutes.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
+      done(null, body),
+    );
+    metaRoutes.post('/webhooks/meta/whatsapp', async (request, reply) => {
+      const rawBody = request.body as Buffer;
+      const signature = request.headers['x-hub-signature-256'];
+      if (
+        !validMetaSignature(
+          rawBody,
+          Array.isArray(signature) ? signature[0] : signature,
+          options.metaAppSecret,
+        )
+      ) {
+        return reply.code(401).send('Invalid signature');
+      }
+
+      let batches: ReturnType<typeof parseWhatsAppWebhook>;
+      try {
+        batches = parseWhatsAppWebhook(rawBody);
+      } catch {
+        return reply.code(400).send('Invalid payload');
+      }
+
+      for (const [phoneNumberId, messages] of batches) {
+        if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
+          return reply.code(422).send('Unknown phone number integration');
+        }
+      }
+      return reply.code(200).send('EVENT_RECEIVED');
+    });
   });
 
   await app.register(async (authRoutes) => {
@@ -46,6 +95,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
 
     return { user, tenant };
+  });
+
+  app.get('/api/conversations', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    return database.listConversations(user.id, tenant.id);
   });
 
   app.addHook('onClose', async () => database.close());

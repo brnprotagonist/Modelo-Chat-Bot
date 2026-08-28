@@ -182,3 +182,45 @@ input {
     text-align: left;
   }
 }
+
+.conversation-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 32px;
+}
+.conversation-card,
+.empty-state {
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid #dfe7e2;
+  border-radius: 14px;
+  background: white;
+}
+.conversation-card {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.4fr) 1fr;
+  gap: 22px;
+  align-items: center;
+}
+.conversation-card > div {
+  display: grid;
+  gap: 3px;
+}
+.conversation-card span,
+.conversation-card p,
+.empty-state {
+  color: #68736d;
+}
+.conversation-card p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .conversation-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}

@@ -7,6 +7,8 @@ const envSchema = z.object({
   NEON_AUTH_BASE_URL: z.string().url(),
   NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   WEB_ORIGIN: z.string().url(),
+  META_APP_SECRET: z.string().min(1),
+  META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

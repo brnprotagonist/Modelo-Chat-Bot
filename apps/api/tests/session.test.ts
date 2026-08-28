@@ -43,6 +43,8 @@ describeWithDatabase('authenticated tenant shell', () => {
       neonAuthBaseUrl: authServer.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
     });
     const response = await app.inject({ method: 'GET', url: '/readiness' });
     expect(response.statusCode).toBe(200);
@@ -56,6 +58,8 @@ describeWithDatabase('authenticated tenant shell', () => {
       neonAuthBaseUrl: authServer.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
     });
     const signIn = await app.inject({
       method: 'POST',
@@ -93,6 +97,8 @@ describeWithDatabase('authenticated tenant shell', () => {
       neonAuthBaseUrl: authServer.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
     });
     const response = await app.inject({ method: 'GET', url: '/api/me' });
     expect(response.statusCode).toBe(401);

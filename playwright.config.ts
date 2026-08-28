@@ -28,6 +28,8 @@ export default defineConfig({
             NEON_AUTH_COOKIE_SECRET: 'e2e-cookie-secret-that-is-longer-than-32-bytes',
             WEB_ORIGIN: 'http://localhost:5173',
             PORT: '3001',
+            META_APP_SECRET: 'e2e-meta-app-secret',
+            META_WEBHOOK_VERIFY_TOKEN: 'e2e-meta-verify-token',
           },
         },
         {

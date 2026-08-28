@@ -5,6 +5,12 @@ type SessionView = {
   tenant: { id: string; slug: string; name: string; role: 'OWNER' | 'MEMBER' };
 };
 
+type Conversation = {
+  id: string;
+  contact: { name: string | null; whatsappUserId: string };
+  lastMessage: { id: string; type: string; body: string | null; sentAt: string } | null;
+};
+
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '';
 
 async function loadSession(): Promise<SessionView | null> {
@@ -14,11 +20,19 @@ async function loadSession(): Promise<SessionView | null> {
   return response.json() as Promise<SessionView>;
 }
 
+async function loadConversations(): Promise<Conversation[]> {
+  const response = await fetch(`${apiBase}/api/conversations`, { credentials: 'include' });
+  if (!response.ok) throw new Error('Não foi possível carregar as conversas.');
+  return response.json() as Promise<Conversation[]>;
+}
+
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [page, setPage] = useState<'hoje' | 'conversas'>('hoje');
+  const [conversations, setConversations] = useState<Conversation[]>([]);
 
   useEffect(() => {
     loadSession()
@@ -26,6 +40,24 @@ export function App() {
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        void loadConversations()
+          .then(setConversations)
+          .catch(() => undefined);
+      }
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 3_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [session]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,26 +123,61 @@ export function App() {
       <aside>
         <div className="brand">pulso</div>
         <nav aria-label="Navegação principal">
-          <a className="active" href="#hoje">
+          <a
+            className={page === 'hoje' ? 'active' : undefined}
+            href="#hoje"
+            onClick={() => setPage('hoje')}
+          >
             Hoje
+          </a>
+          <a
+            className={page === 'conversas' ? 'active' : undefined}
+            href="#conversas"
+            onClick={() => setPage('conversas')}
+          >
+            Conversas
           </a>
         </nav>
       </aside>
-      <main id="hoje">
+      <main id={page}>
         <header>
           <div>
             <span className="eyebrow">Empresa</span>
-            <h1>{session.tenant.name}</h1>
+            <h1>{page === 'hoje' ? session.tenant.name : 'Conversas'}</h1>
           </div>
           <div className="user">
             <strong>{session.user.name ?? session.user.email}</strong>
             <span>{session.tenant.role === 'OWNER' ? 'Proprietário' : 'Integrante'}</span>
           </div>
         </header>
-        <section className="welcome-card">
-          <h2>Painel conectado</h2>
-          <p>Seu acesso está vinculado somente a esta empresa.</p>
-        </section>
+
+        {page === 'hoje' ? (
+          <section className="welcome-card">
+            <h2>Painel conectado</h2>
+            <p>Seu acesso está vinculado somente a esta empresa.</p>
+          </section>
+        ) : (
+          <section className="conversation-list" aria-label="Conversas do WhatsApp">
+            {conversations.length === 0 ? (
+              <p className="empty-state">Nenhuma conversa ainda.</p>
+            ) : (
+              conversations.map((conversation) => (
+                <article className="conversation-card" key={conversation.id}>
+                  <div>
+                    <strong>
+                      {conversation.contact.name ?? conversation.contact.whatsappUserId}
+                    </strong>
+                    <span>{conversation.contact.whatsappUserId}</span>
+                  </div>
+                  <p>
+                    {conversation.lastMessage?.body ??
+                      (conversation.lastMessage ? `Mensagem ${conversation.lastMessage.type}` : '')}
+                  </p>
+                </article>
+              ))
+            )}
+          </section>
+        )}
       </main>
     </div>
   );
