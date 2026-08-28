@@ -1,0 +1,343 @@
+import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { InjectOptions } from 'fastify';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const tenantId = '11111111-1111-4111-8111-111111111111';
+const phoneNumberId = 'phone-robinson-ticket50';
+const appSecret = 'meta-app-secret-ticket-50';
+const verifyToken = 'verify-token-ticket-50';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+
+function payload(id: string, from: string, body: string) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket50',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: 'Cliente Takeover' }, wa_id: from }],
+              messages: [
+                {
+                  from,
+                  id,
+                  timestamp: '1725000500',
+                  type: 'text',
+                  text: { body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function signature(body: string) {
+  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
+}
+
+async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/webhooks/meta/whatsapp',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+    payload: body,
+  });
+}
+
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
+
+function authenticatedSession(subject: string) {
+  const cookies = new Map<string, string>();
+  const initial = fakeNeonSessionCookie(subject);
+  const separator = initial.indexOf('=');
+  cookies.set(initial.slice(0, separator), initial.slice(separator + 1));
+
+  function absorb(raw: string | string[] | undefined) {
+    for (const value of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+      const first = value.split(';', 1)[0]!;
+      const equals = first.indexOf('=');
+      if (equals <= 0) continue;
+      const name = first.slice(0, equals);
+      const cookieValue = first.slice(equals + 1);
+      if (cookieValue) cookies.set(name, cookieValue);
+      else cookies.delete(name);
+    }
+  }
+
+  return {
+    async inject(app: TestApp, options: InjectOptions) {
+      const cookie = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+      const headers = { ...(options.headers ?? {}), cookie };
+      const response = await app.inject({ ...options, headers });
+      absorb(response.headers['set-cookie']);
+      return response;
+    },
+  };
+}
+
+describe('human takeover auth boundary', () => {
+  it('rejects an unauthenticated takeover request', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl ?? 'postgresql://invalid:invalid@127.0.0.1:1/invalid',
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/conversations/11111111-1111-4111-8111-111111111111/takeover',
+    });
+    expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+});
+
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+
+describeWithDatabase('human takeover tracer', () => {
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [
+        'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md',
+        'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md',
+      ],
+      publishedBy: 'test-operator',
+    });
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
+      VALUES ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
+      ON CONFLICT (auth_subject) DO NOTHING`);
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+      VALUES ($1, 'auth-member-ticket50', 'MEMBER')
+      ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+      [tenantId],
+    );
+    authServer = await startFakeNeonAuth();
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await authServer.close();
+    await pool.end();
+  });
+
+  it('lets Daniel take over, reply through Meta, and return the conversation to AI', async () => {
+    const sends: Array<{ phoneNumberId: string; to: string; body: string }> = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async (input) => {
+        sends.push(input);
+        return { messageId: 'wamid.human.ticket50' };
+      },
+    });
+    const body = payload('wamid.ticket50.human', '5513995000001', 'Quero falar com alguém');
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(app, {
+      method: 'GET',
+      url: '/api/conversations',
+    });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000001',
+      );
+
+    const takeover = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/takeover`,
+    });
+    expect(takeover.statusCode).toBe(200);
+    expect(takeover.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+
+    const send = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      headers: { 'content-type': 'application/json' },
+      payload: { body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.' },
+    });
+    expect(send.statusCode).toBe(201);
+    expect(sends).toEqual([
+      {
+        phoneNumberId,
+        to: '5513995000001',
+        body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.',
+      },
+    ]);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${conversation.id}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        controlState: 'HUMAN_ACTIVE',
+        messages: expect.arrayContaining([
+          expect.objectContaining({
+            direction: 'OUTBOUND',
+            body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.',
+          }),
+        ]),
+      }),
+    );
+
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1 AND actor_auth_subject = 'auth-daniel'
+         AND target_id = $2 ORDER BY created_at`,
+      [tenantId, conversation.id],
+    );
+    expect(audit.rows.map((row) => row.action)).toEqual(
+      expect.arrayContaining(['CONVERSATION_TAKEOVER', 'HUMAN_MESSAGE_SENT']),
+    );
+
+    const returned = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/return-to-ai`,
+    });
+    expect(returned.statusCode).toBe(200);
+    expect(returned.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
+    await app.close();
+  });
+
+  it('blocks a member without ASSUMIR_CHAT even when the request is manipulated', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const member = authenticatedSession('auth-member-ticket50');
+    const session = await member.inject(app, { method: 'GET', url: '/api/auth/get-session' });
+    expect(session.statusCode).toBe(200);
+    const response = await member.inject(app, {
+      method: 'POST',
+      url: '/api/conversations/11111111-1111-4111-8111-111111111111/takeover?tenant_id=11111111-1111-4111-8111-111111111111',
+    });
+    expect(response.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it('blocks a ready AI decision when Daniel wins the takeover race before send', async () => {
+    const sends: string[] = [];
+    const decision: SalesTurnDecision = {
+      reply: 'Resposta que não pode sair depois do takeover.',
+      intent: 'TESTE_CORRIDA',
+      commercial_stage: 'DISCOVERY',
+      temperature: 'MORNO',
+      signals: ['teste'],
+      classification_reason: 'teste',
+      objection: null,
+      facts_learned: [],
+      media_observations: [],
+      knowledge_sources_used: ['playbook:0.4'],
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      next_best_action: 'Responder',
+      proposed_action: 'REPLY_ONLY',
+      handoff: { requested: false, reason: null },
+      memory_updates: [],
+      opportunity_updates: [],
+    };
+    const ingestOnly = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const body = payload('wamid.ticket50.race', '5513995000002', 'Pode me responder?');
+    expect((await postWebhook(ingestOnly, body)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(ingestOnly, {
+      method: 'GET',
+      url: '/api/conversations',
+    });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000002',
+      );
+
+    await pool.query(
+      `UPDATE conversation_jobs
+       SET decision = $3::jsonb, decision_generation = generation,
+           processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+           available_at = now(), send_state = 'NONE'
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversation.id, JSON.stringify(decision)],
+    );
+
+    const takeover = await daniel.inject(ingestOnly, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/takeover`,
+    });
+    expect(takeover.statusCode).toBe(200);
+    await ingestOnly.close();
+
+    const worker = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => decision,
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'should-not-send-ticket50-race' };
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(sends).toHaveLength(0);
+    await worker.close();
+  });
+});
