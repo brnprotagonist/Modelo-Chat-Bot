@@ -29,7 +29,11 @@ function requestHeaders(request: FastifyRequest): Headers {
   return headers;
 }
 
-export function toFetchRequest(request: FastifyRequest, body?: Buffer): Request {
+export function toFetchRequest(
+  request: FastifyRequest,
+  body?: Buffer,
+  method: string = request.method,
+): Request {
   const proto = request.headers['x-forwarded-proto'] ?? 'http';
   const host = request.headers.host ?? 'localhost';
   const url = new URL(
@@ -37,7 +41,7 @@ export function toFetchRequest(request: FastifyRequest, body?: Buffer): Request 
     `${Array.isArray(proto) ? proto[0] : proto}://${host}`,
   );
   const init: RequestInit & { duplex?: 'half' } = {
-    method: request.method,
+    method,
     headers: requestHeaders(request),
   };
   if (body && body.length > 0) {
@@ -83,7 +87,7 @@ export async function getAuthenticatedUser(
   config: NeonAuthConfig,
 ): Promise<{ id: string; name: string | null; email: string } | null> {
   const response = await handleAuthProxyRequest({
-    request: toFetchRequest(request),
+    request: toFetchRequest(request, undefined, 'GET'),
     path: 'get-session',
     baseUrl: config.baseUrl,
     cookieSecret: config.cookieSecret,
