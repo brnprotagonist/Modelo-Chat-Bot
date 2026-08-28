@@ -114,7 +114,10 @@ describeWithDatabase('human takeover tracer', () => {
         new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
         'utf8',
       ),
-      sourceRefs: ['docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md'],
+      sourceRefs: [
+        'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md',
+        'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md',
+      ],
       publishedBy: 'test-operator',
     });
     pool = new Pool({ connectionString: databaseUrl });
@@ -168,7 +171,7 @@ describeWithDatabase('human takeover tracer', () => {
     const takeover = await app.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/takeover`,
-      headers: { cookie: danielCookie },
+      headers: { cookie: await signIn(app, 'daniel@example.test') },
     });
     expect(takeover.statusCode).toBe(200);
     expect(takeover.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
@@ -176,7 +179,10 @@ describeWithDatabase('human takeover tracer', () => {
     const send = await app.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/messages`,
-      headers: { cookie: danielCookie, 'content-type': 'application/json' },
+      headers: {
+        cookie: await signIn(app, 'daniel@example.test'),
+        'content-type': 'application/json',
+      },
       payload: { body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.' },
     });
     expect(send.statusCode).toBe(201);
@@ -191,7 +197,7 @@ describeWithDatabase('human takeover tracer', () => {
     const detail = await app.inject({
       method: 'GET',
       url: `/api/conversations/${conversation.id}`,
-      headers: { cookie: danielCookie },
+      headers: { cookie: await signIn(app, 'daniel@example.test') },
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json()).toEqual(
@@ -219,7 +225,7 @@ describeWithDatabase('human takeover tracer', () => {
     const returned = await app.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/return-to-ai`,
-      headers: { cookie: danielCookie },
+      headers: { cookie: await signIn(app, 'daniel@example.test') },
     });
     expect(returned.statusCode).toBe(200);
     expect(returned.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
@@ -301,7 +307,7 @@ describeWithDatabase('human takeover tracer', () => {
     const takeover = await ingestOnly.inject({
       method: 'POST',
       url: `/api/conversations/${conversation.id}/takeover`,
-      headers: { cookie: danielCookie },
+      headers: { cookie: await signIn(ingestOnly, 'daniel@example.test') },
     });
     expect(takeover.statusCode).toBe(200);
     await ingestOnly.close();
