@@ -38,7 +38,12 @@ export async function startFakeNeonAuth(port = 0): Promise<{
         response.end(JSON.stringify({ error: 'unauthenticated' }));
         return;
       }
-      const subject = activeEmail === 'daniel@example.test' ? 'auth-daniel' : 'auth-other';
+      const subject =
+        activeEmail === 'daniel@example.test'
+          ? 'auth-daniel'
+          : activeEmail === 'member@example.test'
+            ? 'auth-member-ticket50'
+            : 'auth-other';
       const now = new Date().toISOString();
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
@@ -53,7 +58,12 @@ export async function startFakeNeonAuth(port = 0): Promise<{
           },
           user: {
             id: subject,
-            name: activeEmail === 'daniel@example.test' ? 'Daniel Prado' : 'Outro Usuário',
+            name:
+              activeEmail === 'daniel@example.test'
+                ? 'Daniel Prado'
+                : activeEmail === 'member@example.test'
+                  ? 'Integrante Teste'
+                  : 'Outro Usuário',
             email: activeEmail,
             emailVerified: true,
             createdAt: now,

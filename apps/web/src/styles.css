@@ -224,3 +224,89 @@ input {
     gap: 10px;
   }
 }
+
+.conversation-workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(0, 1.6fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.conversation-card {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  background: var(--surface, #fff);
+  border: 1px solid rgba(20, 30, 40, 0.12);
+}
+
+.conversation-card.selected {
+  border-color: currentColor;
+}
+
+.conversation-detail {
+  min-height: 420px;
+  padding: 22px;
+  border: 1px solid rgba(20, 30, 40, 0.12);
+  border-radius: 18px;
+  background: var(--surface, #fff);
+}
+
+.conversation-detail-header,
+.conversation-card > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+}
+
+.conversation-detail-header h2 {
+  margin: 0 0 4px;
+}
+
+.control-badge {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.message-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+  margin: 22px 0;
+}
+
+.message {
+  max-width: 78%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(20, 30, 40, 0.08);
+}
+
+.message.outbound {
+  align-self: flex-end;
+  background: rgba(20, 120, 80, 0.12);
+}
+
+.human-controls form,
+.human-controls label {
+  display: grid;
+  gap: 10px;
+}
+
+.human-controls textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.human-controls .secondary {
+  margin-top: 10px;
+}
+
+@media (max-width: 760px) {
+  .conversation-workspace {
+    grid-template-columns: 1fr;
+  }
+}

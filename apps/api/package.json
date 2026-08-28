@@ -6,7 +6,7 @@
     "dev": "tsx src/server.ts",
     "test": "pnpm --dir ../.. exec vitest run --project api",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dev:e2e": "tsx tests/prepare-e2e-db.ts && tsx src/server.ts",
+    "dev:e2e": "tsx tests/prepare-e2e-db.ts && tsx tests/e2e-server.ts",
     "bootstrap:pilot": "tsx src/bootstrap-pilot.ts"
   },
   "dependencies": {
