@@ -496,6 +496,163 @@ Frase-resumo aprovada em intenção: **"Você não acompanha tudo. Só entra qua
 
 O painel é uma central de decisões primeiro e uma central de atendimento também.
 
+### Copy final aprovada do Painel ADM
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Você não acompanha tudo. Só entra quando precisa.
+
+**Texto de apoio**
+
+> A Pulso continua atendendo seus clientes. Quando falta um valor, uma confirmação ou alguém pede atendimento humano, o painel mostra o que precisa de você e já deixa o contexto pronto.
+
+**Pontos de apoio**
+
+- `Veja o que precisa de você agora`;
+- `Saiba quem está mais perto de fechar`;
+- `Aprove sem precisar reler toda a conversa`;
+- `Assuma o atendimento quando quiser`.
+
+**Primeira visão do painel**
+
+Título:
+
+> Precisa de você agora
+
+Cards de prioridade:
+
+> 2 orçamentos
+> Aguardando valor
+
+> 1 pagamento
+> Aguardando conferência
+
+> 1 atendimento
+> Cliente pediu uma pessoa
+
+> 3 oportunidades
+> Clientes perto de fechar
+
+Métricas gerais continuam visíveis como apoio, sem virar a mensagem principal:
+
+- `18 Conversas`;
+- `7 Oportunidades`;
+- `4 Orçamentos`;
+- `2 Vendas`.
+
+**Lista de conversas**
+
+Usar estados fáceis de entender:
+
+- `João Silva` · `Aguardando seu valor` · `Quente`;
+- `Maria Souza` · `Pulso atendendo` · `Morno`;
+- `Carlos Lima` · `Equipe atendendo` · `Cliente`;
+- `Fernanda Alves` · `Pulso atendendo` · `Morno`;
+- `Juliana Rocha` · `Precisa da equipe` · `Cliente`.
+
+Evitar usar `IA atendendo` e `Aguardando ADM` como linguagem principal da demonstração.
+
+**Cliente perto de fechar**
+
+Título:
+
+> João está perto de fechar
+
+Motivos:
+
+- `Pediu orçamento`;
+- `Já enviou as fotos`;
+- `Perguntou forma de pagamento`.
+
+Próximo passo:
+
+> Informar o valor
+
+O selo `Quente` permanece como resumo visual, não como explicação única.
+
+**Orçamento**
+
+Título:
+
+> Só falta o valor
+
+Resumo:
+
+> João Silva
+> Reforma de sofá
+
+O que já sabemos:
+
+- `Sofá 3 lugares`;
+- `Suede cinza`;
+- `2,50 m`;
+- `Fotos recebidas`;
+- `Quer resolver esta semana`.
+
+Campo:
+
+> Qual o valor?
+
+CTA principal:
+
+> Enviar valor e deixar a Pulso continuar
+
+CTA secundário:
+
+> Assumir conversa
+
+Esse bloco deve provar que o proprietário não vira coletor de informação. Ele recebe o contexto pronto e fornece a decisão que faltou.
+
+**Pagamento**
+
+Título:
+
+> Comprovante recebido
+
+Resumo:
+
+> João Silva
+> Reforma de sofá
+
+Valor esperado:
+
+> R$ 600
+
+Ações:
+
+- `Confirmar pagamento`;
+- `Valor diferente`;
+- `Não encontrei o pagamento`;
+- `Assumir conversa`.
+
+Depois da confirmação, mostrar `Pagamento confirmado` e a transição da Pulso para atendimento humano.
+
+**Controle global**
+
+> Pausar atendimento inteligente
+
+Texto de apoio:
+
+> A Pulso para de responder até você reativar.
+
+**Notificações**
+
+> Você não precisa ficar com o painel aberto. Quando algo importante precisar de você, sua equipe recebe um aviso.
+
+**Sequência aprovada da animação**
+
+`Pulso já coletou tudo -> proprietário informa o valor -> Pulso volta para a venda -> comprovante chega -> proprietário confirma -> venda fechada`.
+
+Em uma segunda cena curta:
+
+`Cliente pediu uma pessoa -> proprietário toca em Assumir conversa -> Pulso para de responder`.
+
+Frase de fechamento da intenção visual:
+
+> A Pulso trabalha. O painel mostra onde você entra.
+
 ### Situações práticas no lugar de avaliações simuladas
 
 Status: **aprovada**.
