@@ -160,15 +160,13 @@ export function createSalesStore(pool: Pool) {
           version: string;
           content_markdown: string;
           source_refs: string[];
-          target_received_at: Date;
         }>(
           `SELECT tenants.name AS tenant_name,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
-                  playbook_versions.source_refs,
-                  target.received_at AS target_received_at
+                  playbook_versions.source_refs
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -197,10 +195,16 @@ export function createSalesStore(pool: Pool) {
            FROM messages
            WHERE tenant_id = $1
              AND conversation_id = $2
-             AND received_at <= $3
+             AND received_at <= (
+               SELECT target.received_at
+               FROM messages AS target
+               WHERE target.tenant_id = $1
+                 AND target.conversation_id = $2
+                 AND target.external_message_id = $3
+             )
            ORDER BY sent_at DESC, received_at DESC
            LIMIT 12`,
-          [job.tenantId, job.conversationId, row.target_received_at],
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
 
         return {
