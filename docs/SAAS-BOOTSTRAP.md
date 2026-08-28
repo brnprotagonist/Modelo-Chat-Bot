@@ -93,8 +93,10 @@ A conta/app da Meta será configurada em etapa própria porque depende do Busine
 3. [x] Criar Cloudflare.
 4. [x] Configurar autenticação administrativa e isolamento multi-tenant no design. **Login funcional aprovado: e-mail + senha + recuperação. Provedor: Neon Managed Better Auth.**
 5. [x] Fechar direção funcional/visual do painel ADM em `docs/product/ADMIN-PANEL.md`; o design técnico de implementação entra na spec.
-6. Depois do Product Definition Gate, gerar spec e tickets verticais.
-7. Gerar o plano de implementação a partir desses tickets e só então realizar o primeiro deploy/ativar o mínimo pago necessário.
+6. [x] Preparar contrato de ambientes/secrets, runbook de deploy/rollback/backup/observabilidade e checklist de onboarding Meta em `docs/engineering/`.
+7. [x] Adicionar preflight automático do repositório para JSON, links locais, higiene de `.env` e invariantes do gate.
+8. Depois do Product Definition Gate, gerar spec e tickets verticais.
+9. Gerar o plano de implementação a partir desses tickets e só então realizar o primeiro deploy/ativar o mínimo pago necessário.
 
 ## Regra financeira
 
@@ -120,7 +122,7 @@ Medir desde o piloto:
 
 ## Próximo gate
 
-As contas-base, autenticação, permissões e direção do painel estão definidas. O bloqueio funcional restante é a **validação formal do Playbook da Robinson & Robinson por Daniel Prado**.
+As contas-base, autenticação, permissões e direção do painel estão definidas. O Playbook v0.4 foi aprovado por Daniel Prado em 28/08/2026 e o Product Definition Gate está aprovado; a próxima etapa é implementação e validação técnica.
 
 Depois dessa confirmação:
 

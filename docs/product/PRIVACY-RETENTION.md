@@ -36,6 +36,8 @@ Se um dado sensível ou irrelevante for enviado espontaneamente, o motor não de
 
 ## Aviso de privacidade
 
+O texto curto padrão do MVP está definido em `docs/product/PRIVACY-NOTICE.md`.
+
 O produto deve permitir que a empresa publique:
 
 - um aviso curto e claro no atendimento;

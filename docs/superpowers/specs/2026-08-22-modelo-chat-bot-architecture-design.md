@@ -1,10 +1,10 @@
 # Modelo Chat Bot — Design de Arquitetura
 
-> **Nota de arquitetura (26/08/2026):** os trechos de infraestrutura que citam Supabase/VPS foram superados pela escolha da PR #40. A fonte operacional atual é `docs/SAAS-BOOTSTRAP.md`: Railway + Neon + Cloudflare. O restante do design continua válido quando não houver conflito.
+> **Consolidação de arquitetura (28/08/2026):** este documento foi alinhado às decisões atuais do MVP. A fonte operacional de contas/deploy continua sendo `docs/SAAS-BOOTSTRAP.md`; o status do gate fica em `docs/PRODUCT-DEFINITION-GATE.md`.
 
 
 Data: 22/08/2026  
-Status: arquitetura-base aprovada; implementação pausada enquanto o comportamento funcional do vendedor virtual é revisado.
+Status: arquitetura-base consolidada para o MVP; implementação funcional bloqueada somente pelo Product Definition Gate.
 
 ## 1. Objetivo
 
@@ -19,11 +19,12 @@ A solução oficial será composta por:
 - WhatsApp Business Platform / Cloud API da Meta como canal principal;
 - backend próprio para webhooks, regras de negócio, segurança e integrações;
 - OpenAI como provedor inicial de IA, começando por `gpt-5.6-luna`;
-- PostgreSQL como banco principal, gerenciado pelo Supabase;
-- painel web próprio para proprietários e atendentes;
-- backend hospedado inicialmente em uma VPS multiempresa;
-- Cloudflare na borda da VPS, com Cloudflare Tunnel como estratégia inicial de publicação segura;
-- armazenamento de conhecimento e busca semântica no mesmo ecossistema de dados quando adequado;
+- PostgreSQL como banco principal, gerenciado pelo Neon;
+- Neon Managed Better Auth para identidade administrativa;
+- painel web próprio para proprietários e atendentes, publicado no Cloudflare Pages;
+- backend/webhook compartilhado publicado no Railway;
+- Cloudflare para Pages, DNS/TLS e R2 somente quando mídia/backups justificarem ativação;
+- armazenamento e recuperação de conhecimento usando a solução mais simples que atenda o Playbook; busca vetorial não é requisito automático do MVP;
 - arquitetura multiempresa desde o modelo de dados.
 
 Princípio central: **a IA conversa; o backend controla**.
@@ -43,7 +44,7 @@ Incluído:
 5. consultar base de conhecimento da empresa;
 6. gerar resposta humanizada;
 7. detectar intenção e estágio comercial;
-8. atualizar score e temperatura do lead;
+8. atualizar temperatura, sinais, motivo e Next Best Action da oportunidade;
 9. decidir se a IA continua ou solicita atendimento humano;
 10. enviar a resposta pelo WhatsApp;
 11. exibir conversas, contatos e leads no painel;
@@ -90,11 +91,13 @@ Outbound Message Service
         v
 WhatsApp Cloud API
 
-Serviços compartilham:
-- PostgreSQL / Supabase
-- fila de jobs
-- storage de documentos
+Componentes compartilham:
+- PostgreSQL / Neon
+- contratos de domínio e validação
+- armazenamento de mídia/objetos quando ativado
 - auditoria e observabilidade
+
+Processamento assíncrono durável pode ser introduzido quando a spec provar necessidade; nenhum Redis/fila externa é pré-requisito antes disso.
 
 Painel Web <--> Backend API <--> PostgreSQL
 ```
@@ -112,10 +115,10 @@ Responsabilidades:
 - montar contexto para IA;
 - consultar conhecimento;
 - validar saída estruturada da IA;
-- calcular ou consolidar score do lead;
+- consolidar temperatura, sinais, motivo e Next Best Action;
 - decidir handoff;
 - persistir eventos;
-- enfileirar respostas;
+- persistir respostas pendentes antes do envio;
 - enviar mensagens;
 - expor API do painel;
 - aplicar autorização e isolamento multiempresa.
@@ -136,7 +139,7 @@ Contém:
 - políticas comerciais;
 - horários;
 - regras de handoff;
-- thresholds de qualificação;
+- critérios adicionais de qualificação definidos pelo Playbook;
 - recursos de conhecimento e catálogo.
 
 ### 6.2 Contacts
@@ -160,7 +163,6 @@ Agrupa a interação comercial entre empresa e contato.
 Estados operacionais iniciais:
 
 - `AI_ACTIVE` — bot autorizado a responder;
-- `WAITING_HUMAN` — IA não deve avançar até triagem humana ou decisão comercial pendente;
 - `HUMAN_ACTIVE` — atendente humano assumiu;
 - `CLOSED` — conversa considerada encerrada.
 
@@ -208,7 +210,7 @@ Papéis:
 - **Qualificador:** extrai sinais, propõe temperatura e justifica a classificação;
 - **Supervisor:** avalia confiança, risco, ausência de informação e necessidade de handoff.
 
-O MVP usa OpenAI GPT-5.6 Luna. Não construir roteamento multi-modelo nem abstração complexa de providers antes de existir uma segunda implementação real; apenas manter o ponto de chamada concentrado o suficiente para permitir substituição futura sem espalhar SDK pelo domínio.
+O MVP usa o provedor/modelo OpenAI aprovado nas decisões vigentes. Não construir roteamento multi-modelo nem abstração complexa de providers antes de existir uma segunda implementação real; apenas manter o ponto de chamada concentrado o suficiente para permitir substituição futura sem espalhar SDK pelo domínio.
 
 ### 6.7 Lead Qualification
 
@@ -308,7 +310,7 @@ Essa separação evita reduzir todo o comportamento comercial a um único score.
 11. Knowledge Retrieval recupera informações relevantes.
 12. IA produz saída estruturada contendo resposta, intenção, sinais comerciais, confiança e ação sugerida.
 13. Backend valida a saída.
-14. Lead Qualification recalcula score e temperatura.
+14. Lead Qualification atualiza temperatura, sinais, motivo e Next Best Action.
 15. Handoff Policy decide se a IA pode responder.
 16. Resposta aprovada é persistida como pendente de envio.
 17. Outbound Message Service envia ao WhatsApp.
@@ -369,9 +371,9 @@ Orçamentos permanecem auditáveis como histórico. Valor antigo nunca é assumi
 
 A memória não deve armazenar indiscriminadamente toda informação recebida. O produto seguirá minimização de dados, separará dados operacionais de conhecimento comercial persistente e nunca compartilhará memória comercial entre empresas diferentes.
 
-### 10.8 Reativação manual
+### 10.8 Retorno espontâneo de contato
 
-O MVP não executa follow-up comercial automático por cadência. Reativação de oportunidades paradas exige pedido explícito de ADM autorizado, montagem de audiência, prévia de quantidade/mensagem e confirmação final antes de qualquer envio. A execução deve respeitar as regras vigentes da WhatsApp Business Platform.
+Reativação outbound está fora do primeiro MVP. Quando o próprio contato voltar a conversar, o motor pode usar a memória ainda válida para retomar contexto sem reaproveitar automaticamente preço, escopo ou autorização antiga.
 
 ## 11. Modelo de dados inicial
 
@@ -381,15 +383,9 @@ Tabelas principais:
 
 Representa empresas/tenants.
 
-### `business_users`
+### `memberships`
 
-Relaciona usuários do painel a empresas e papéis.
-
-Papéis iniciais:
-
-- owner;
-- admin;
-- agent.
+Relaciona identidades autenticadas a empresas/tenants, distinguindo proprietário e integrantes e carregando as permissões granulares aprovadas em `docs/product/ACCESS-CONTROL.md`.
 
 ### `whatsapp_integrations`
 
@@ -413,37 +409,21 @@ Mensagens recebidas e enviadas.
 
 Memória resumida controlada.
 
-### `products`
+### `playbook_versions`
 
-Catálogo comercial estruturado.
+Versões publicadas e imutáveis do Playbook Comercial do tenant.
 
-### `services`
+### `knowledge_sources`
 
-Serviços, quando aplicável.
+Fontes de conhecimento autorizadas, com origem, versão/status e validade.
 
-### `knowledge_documents`
+### `opportunity_qualification`
 
-Documentos e textos de conhecimento.
+Temperatura, sinais, motivo e Next Best Action atuais da oportunidade, com histórico auditável quando necessário.
 
-### `knowledge_chunks`
+### Configuração comercial
 
-Trechos indexados para recuperação semântica.
-
-### `lead_profiles`
-
-Score e temperatura atuais.
-
-### `lead_score_history`
-
-Histórico explicável de alterações.
-
-### `bot_configs`
-
-Persona, tom de voz e comportamento.
-
-### `sales_rules`
-
-Regras comerciais e critérios específicos.
+Persona, regras, limites e critérios específicos pertencem ao Playbook publicado; o schema físico final será definido na spec pós-gate sem duplicar a mesma regra em tabelas paralelas.
 
 ### `human_handoffs`
 
@@ -481,57 +461,43 @@ O painel inicial deve conter:
 - botão para devolver ao bot;
 - perfil resumido do contato.
 
-### Leads
+### Oportunidades
 
 - filtros por quente/morno/frio;
-- score;
 - estágio comercial;
 - interesse principal;
-- sinais que justificam classificação;
-- próxima ação sugerida;
-- ordenação por prioridade.
+- sinais e motivo que justificam a classificação;
+- Next Best Action;
+- pendências e prioridade operacional.
 
-### Base de conhecimento
+### Configurações
 
-- produtos e serviços;
-- FAQ;
-- documentos;
-- políticas;
-- ativação/desativação de fontes.
+- equipe e permissões;
+- integração WhatsApp;
+- versão publicada do Playbook;
+- fontes autorizadas;
+- templates e política de retenção;
+- estado das integrações.
 
-### Configuração do bot
-
-- nome/persona;
-- tom de voz;
-- instruções comerciais;
-- limites do atendimento;
-- gatilhos de handoff;
-- mensagens institucionais.
-
-### Administração
-
-- usuários e papéis da empresa;
-- estado da integração do WhatsApp;
-- auditoria básica.
+O contrato visual e funcional detalhado fica em `docs/product/ADMIN-PANEL.md`.
 
 ## 14. Stack recomendada para o primeiro ciclo
 
 A implementação deve privilegiar TypeScript ponta a ponta para reduzir custo cognitivo e compartilhar contratos.
 
-Proposta:
+Decisões já fechadas:
 
-- **Monorepo:** workspace JavaScript/TypeScript;
-- **Backend:** Node.js + TypeScript com framework HTTP modular;
-- **Frontend:** React/Next.js para painel web;
-- **Banco:** PostgreSQL gerenciado pelo Supabase;
-- **Autenticação do painel:** serviço de auth integrado ao banco ou equivalente, preservando abstração na camada de domínio;
-- **Busca semântica:** PostgreSQL com extensão vetorial quando necessária;
-- **Storage:** objeto gerenciado para documentos da base de conhecimento;
-- **Fila:** sistema de jobs persistente para processamento e envio assíncrono;
-- **Contratos:** schemas compartilhados e validados em runtime;
-- **Deploy:** serviços conteinerizados, sem dependência obrigatória de uma única plataforma de hospedagem.
+- **Linguagem:** TypeScript ponta a ponta onde aplicável;
+- **Backend/webhook:** Railway;
+- **Banco:** PostgreSQL gerenciado pelo Neon;
+- **Autenticação administrativa:** Neon Managed Better Auth;
+- **Frontend/painel:** Cloudflare Pages;
+- **DNS/TLS:** Cloudflare;
+- **Storage:** R2 somente quando a necessidade de mídia/backups justificar ativação;
+- **Canal:** WhatsApp Business Platform / Cloud API oficial da Meta;
+- **IA:** OpenAI como provedor inicial aprovado.
 
-A escolha de bibliotecas específicas e versões pertence ao plano de implementação e deve ser validada na data em que o código for iniciado.
+Framework HTTP, framework web, biblioteca de acesso ao banco e mecanismo exato de processamento assíncrono pertencem à spec pós-gate. Não pré-selecionar Redis, vector database, ORM ou framework apenas para “deixar preparado”.
 
 ## 15. Confiabilidade e processamento assíncrono
 
@@ -543,7 +509,7 @@ Requisitos:
 - retries controlados;
 - estados explícitos de processamento;
 - mensagens de saída persistidas antes do envio;
-- capacidade de reprocessar jobs com segurança;
+- capacidade de reprocessar eventos/mensagens com segurança;
 - nenhuma resposta duplicada ao cliente em retries normais;
 - tratamento de indisponibilidade temporária do provedor de IA ou WhatsApp.
 
@@ -620,7 +586,7 @@ Métricas mínimas:
 - falhas do provedor de IA;
 - handoffs;
 - distribuição de leads;
-- mudanças de score;
+- mudanças de temperatura e classificação;
 - conversas marcadas `WON`/`LOST`.
 
 Logs devem conter correlation IDs para seguir uma mensagem por todo o pipeline sem depender de conteúdo sensível.
@@ -631,8 +597,7 @@ Logs devem conter correlation IDs para seguir uma mensagem por todo o pipeline s
 
 Cobrir:
 
-- cálculo de score;
-- thresholds;
+- classificação frio/morno/quente e sinais explicáveis;
 - regras de handoff;
 - transições de estado;
 - autorização por tenant;
@@ -643,7 +608,7 @@ Cobrir:
 Cobrir:
 
 - webhook -> persistência;
-- persistência -> job;
+- persistência -> processamento;
 - recuperação de conhecimento;
 - IA simulada -> decisão;
 - envio simulado -> atualização de status;
@@ -675,7 +640,7 @@ O MVP estará funcional quando uma empresa piloto puder:
 - receber uma mensagem real no backend;
 - obter uma resposta contextual da IA;
 - cadastrar conhecimento comercial sem alterar código;
-- observar score e temperatura mudarem conforme a conversa;
+- observar temperatura, sinais e Next Best Action mudarem conforme a conversa;
 - filtrar leads por prioridade;
 - entender os sinais usados na qualificação;
 - assumir uma conversa no painel e interromper a IA;
@@ -685,31 +650,17 @@ O MVP estará funcional quando uma empresa piloto puder:
 
 ## 22. Ordem de construção recomendada
 
-1. fundação do monorepo e contratos;
-2. banco e multi-tenancy;
-3. webhook e persistência de mensagens;
-4. pipeline assíncrono;
-5. abstração de IA e resposta simples;
-6. conhecimento/RAG;
-7. qualificação de leads;
-8. handoff;
-9. painel de inbox;
-10. painel de leads;
-11. configuração de empresa/bot;
-12. observabilidade e endurecimento;
-13. piloto real;
-14. aprendizado do piloto e só então expansão SaaS.
+A ordem de implementação será gerada somente depois do Product Definition Gate, a partir da spec e de tickets verticais. Este documento não prescreve uma sequência horizontal por banco/API/frontend.
 
 ## 23. Decisões deliberadamente adiadas
 
 Não são requisitos indefinidos; são decisões de implementação que devem ser tomadas no plano técnico porque dependem de validação de versões, custo, ergonomia e operação no momento da implementação:
 
 - framework HTTP específico do backend;
+- framework web específico do painel;
 - ORM/query builder específico;
-- provedor e modelo inicial de IA;
-- provedor de fila/Redis;
-- plataforma de deploy;
-- ferramenta de observabilidade.
+- mecanismo de processamento assíncrono, se necessário;
+- ferramenta de observabilidade além dos recursos nativos inicialmente disponíveis.
 
 Essas escolhas não alteram as interfaces de domínio definidas aqui.
 

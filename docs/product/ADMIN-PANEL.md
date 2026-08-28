@@ -134,7 +134,7 @@ Mostrar, nesta ordem visual:
 - motivo da classificação;
 - próxima ação;
 - oportunidade atual;
-- estado da conversa, como `IA_ACTIVE` ou `HUMAN_ACTIVE`;
+- estado da conversa, como `AI_ACTIVE` ou `HUMAN_ACTIVE`;
 - botão `Assumir conversa`;
 - botão `Devolver para IA` quando permitido.
 
@@ -325,6 +325,17 @@ Concentra o que não aparece como item separado na sidebar:
 - política de retenção;
 - integrações ativas;
 - perfil/conta quando aplicável.
+
+### Playbook
+
+No primeiro piloto, `Configurações` mostra:
+
+- versão atualmente publicada;
+- data da publicação;
+- fontes aprovadas associadas;
+- ação `Solicitar alteração` disponível ao proprietário.
+
+O proprietário não recebe editor de prompt/Playbook nem botão de publicação. A solicitação não altera produção automaticamente: a equipe interna da Pulso revisa, prepara e publica uma nova versão validada. Versões publicadas são imutáveis. Rollback, se necessário, é operação interna para uma versão previamente aprovada e não aparece como ação self-service no MVP.
 
 ### Equipe
 

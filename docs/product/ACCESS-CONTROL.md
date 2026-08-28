@@ -91,6 +91,17 @@ Devem permanecer auditáveis as ações já previstas em `docs/product/PRIVACY-R
 - alterações administrativas;
 - pedidos de privacidade.
 
+## Publicação do Playbook no piloto
+
+Publicar Playbook **não é uma permissão de integrante do tenant** no primeiro MVP.
+
+- o proprietário pode solicitar mudança;
+- integrantes podem relatar informação incorreta pela operação normal, mas isso não lhes dá autoridade de publicação;
+- a equipe interna da Pulso valida e publica a nova versão;
+- nenhuma das permissões `ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS` ou `GERENCIAR_EQUIPE` concede poder para editar/publicar Playbook.
+
+Essa separação evita que uma permissão operacional do cliente altere conhecimento ou regras críticas do agente sem revisão.
+
 ## Limites desta decisão
 
 Ainda não foram definidos neste documento:

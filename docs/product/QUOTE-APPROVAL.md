@@ -203,7 +203,7 @@ O bot deve coletar as informações mínimas definidas no Playbook antes de abri
 
 ### Correlação inequívoca
 
-Cada orçamento possui identificador próprio. Quando o ADM responde por WhatsApp, preferir resposta/reply à notificação original para correlacionar a aprovação ao orçamento correto pelo contexto da mensagem.
+Cada orçamento possui identificador próprio. No primeiro MVP, decisões sensíveis de orçamento são executadas no Painel ADM sobre a Solicitação de Orçamento específica. Notificações externas podem alertar e direcionar o usuário para a pendência, mas não substituem a ação autenticada/autorizada no painel.
 
 ### Usuário autorizado
 

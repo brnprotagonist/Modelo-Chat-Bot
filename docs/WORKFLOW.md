@@ -310,6 +310,8 @@ Definir como saberemos se o produto funciona:
 
 # Fase 3 — Product Definition Gate
 
+O status operacional atual deste gate fica em `docs/PRODUCT-DEFINITION-GATE.md`.
+
 Nenhum código começa antes deste gate.
 
 Para liberar desenvolvimento, precisamos conseguir responder **sim** para tudo abaixo.
