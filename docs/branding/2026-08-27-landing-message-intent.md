@@ -390,11 +390,34 @@ Exemplos de direção de resultado:
 
 O CTA principal depois do resultado é **"Quero ver funcionando no meu negócio"**. A direção aprovada é levar para o WhatsApp da Pulso, de preferência já carregando na mensagem o contexto respondido no diagnóstico para a pessoa não precisar explicar tudo novamente.
 
-### Intenção da seção comercial enquanto o preço não está fechado
+### Intenção da seção Como começar
 
-Enquanto não existe precificação validada, a landing não deve simular uma tabela de três planos em definição. A seção deve explicar **como uma empresa começa com a Pulso**.
+Status: **aprovada**.
 
-A narrativa recomendada é: entender a operação, montar o Playbook, configurar e validar o atendimento, iniciar o piloto. O valor pode permanecer sob consulta durante essa fase.
+Ao terminar essa seção, o visitante deve pensar:
+
+> "Entendi como a Pulso seria preparada para funcionar no meu negócio e sei qual é o próximo passo para começar."
+
+A seção substitui a aparência atual de tabela de planos enquanto a precificação comercial ainda não está validada. Não mostrar `Piloto / Equipe / Escala`, valores fictícios ou cards com `em definição`.
+
+Mensagem principal: **não é só ligar um bot; primeiro a Pulso é preparada com o jeito que a empresa atende e vende.** Ao mesmo tempo, a landing não pode dar a impressão de que cada cliente exige desenvolver um sistema novo do zero. Existe uma base pronta, especializada para cada operação.
+
+A narrativa visual aprovada tem quatro passos simples:
+
+1. **A gente entende seu negócio.** Levantamos serviços, preços, operação, dúvidas comuns, jeito de atender e situações que exigem uma pessoa.
+2. **Preparamos a Pulso.** Organizamos essas informações e regras para que o atendimento saiba o que pode responder, recomendar, cobrar ou encaminhar. A copy comercial não precisa usar `Playbook Comercial` como termo principal.
+3. **Testamos junto com você.** Fazemos conversas de teste, revisamos comportamento e corrigimos o que for necessário antes de liberar o atendimento para clientes reais. O responsável da empresa aprova a configuração antes do piloto.
+4. **Começamos o atendimento.** O piloto entra de forma acompanhada, observando conversas reais e ajustando o atendimento com base no que acontece de verdade.
+
+O piloto deve ser apresentado como **implantação acompanhada**, não como desculpa para um produto inacabado. A ideia é começar de forma controlada, medir o que acontece e evoluir com evidência real.
+
+Enquanto não houver preço comercial validado, usar apenas **"Valor sob consulta"** quando preço precisar aparecer. Explicar que o valor depende da operação e do que precisa ser configurado, sem simular descontos, planos ou faixas ainda não definidas.
+
+Não prometer prazo de implantação enquanto não existir histórico suficiente para sustentar esse prazo.
+
+CTA aprovado em intenção: **"Quero ver funcionando no meu negócio"**. Evitar `Contratar agora` nesta fase.
+
+O equilíbrio que a seção precisa transmitir é: **a tecnologia já existe; ela é preparada com as regras e o jeito de trabalhar de cada negócio antes de atender clientes reais.**
 
 ### Linguagem da landing
 
@@ -404,7 +427,6 @@ Resultado primeiro, tecnologia depois. A copy principal deve usar palavras que u
 
 A próxima rodada deve fechar a intenção e a hierarquia de mensagem de cada trecho em ordem:
 
-- Como começar;
 - FAQ;
 - CTA final.
 
