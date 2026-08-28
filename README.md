@@ -31,7 +31,8 @@ O proprietário do negócio precisa conseguir identificar facilmente quais conve
 
 - [`AGENTS.md`](AGENTS.md) — regras operacionais do repositório para produto, implementação, testes e Git.
 - [`CONTEXT.md`](CONTEXT.md) — glossário canônico do domínio.
-- [`docs/PRODUCT-DEFINITION-GATE.md`](docs/PRODUCT-DEFINITION-GATE.md) — status operacional do gate e único bloqueio externo restante.
+- [`docs/PRODUCT-DEFINITION-GATE.md`](docs/PRODUCT-DEFINITION-GATE.md) — gate de produto aprovado em 28/08/2026.
+- [`docs/specs/2026-08-28-pulso-mvp-pilot.md`](docs/specs/2026-08-28-pulso-mvp-pilot.md) — spec oficial pós-gate para o MVP e piloto Robinson & Robinson.
 - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — workflow oficial do projeto usando as skills do Matt Pocock + Ponytail.
 - [`docs/SAAS-BOOTSTRAP.md`](docs/SAAS-BOOTSTRAP.md) — infraestrutura oficial do piloto baseada na PR #40.
 - [`docs/product/ADMIN-PANEL.md`](docs/product/ADMIN-PANEL.md) — contrato visual e funcional aprovado do Painel ADM.

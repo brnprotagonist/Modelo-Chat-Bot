@@ -1,22 +1,22 @@
 # Checklist de implementação do Painel ADM
 
 Data: 26/08/2026
-Status: **MAPA DE EXECUÇÃO PRÉ-GATE**
+Status: **SPEC OFICIAL GERADA; aguardando publicação dos tickets verticais**
 Referência funcional/visual: `docs/product/ADMIN-PANEL.md`
 Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
-> Este checklist organiza a implementação aprovada, mas **não autoriza iniciar código de produção antes do Product Definition Gate**. Depois da validação formal do Playbook por Daniel Prado, ele deve alimentar a spec oficial e os tickets verticais. Não criar tickets ou implementar partes isoladas apenas para “adiantar”.
+> O Product Definition Gate foi aprovado em 28/08/2026 e a spec oficial está em `docs/specs/2026-08-28-pulso-mvp-pilot.md`. Este checklist continua como mapa de cobertura; a execução real deve seguir os tickets verticais publicados a partir da spec.
 
 ## 0. Gate antes do código
 
-- [ ] receber validação formal de Daniel Prado sobre o Playbook v0.4;
+- [x] validação formal de Daniel Prado sobre o Playbook v0.4 recebida em 28/08/2026;
 - [x] regra de publicação do Playbook fechada; `LOST` e a cadência de notificações também estão decididos;
-- [ ] concluir o Product Definition Gate de `docs/WORKFLOW.md`;
-- [ ] gerar a spec oficial usando a arquitetura Railway + Neon + Cloudflare;
+- [x] Product Definition Gate de `docs/WORKFLOW.md` aprovado em 28/08/2026;
+- [x] spec oficial gerada em `docs/specs/2026-08-28-pulso-mvp-pilot.md` usando Railway + Neon + Cloudflare;
 - [ ] gerar tickets verticais/tracer bullets a partir da spec;
-- [ ] definir seams de teste dos tickets;
-- [ ] regenerar o plano de implementação antigo que ainda pressupõe Supabase/VPS;
-- [ ] não retomar literalmente o plano histórico `2026-08-22-foundation-multitenancy.md`.
+- [x] seams de teste definidos na spec: HTTP Fastify + adapters externos + Playwright + smoke real;
+- [x] plano antigo substituído pela spec oficial pós-gate;
+- [x] plano histórico `2026-08-22-foundation-multitenancy.md` permanece somente como referência; não será retomado literalmente.
 
 ## 1. Frontend
 

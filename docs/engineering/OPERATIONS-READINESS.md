@@ -1,7 +1,7 @@
 # Prontidão operacional — Pulso MVP
 
 Data: 28/08/2026
-Status: **PREPARAÇÃO PRÉ-GATE APROVADA; execução de deploy permanece bloqueada até o Product Definition Gate**.
+Status: **PRODUCT DEFINITION GATE APROVADO; execução de deploy continua condicionada aos tickets implementados e checks de release**.
 
 ## Objetivo
 
@@ -49,7 +49,7 @@ Nenhum segredo é documentado com valor real no GitHub.
 
 ## 4. Deploy
 
-Depois do gate e dos tickets implementados, uma release só pode avançar quando:
+Com o gate aprovado, uma release só pode avançar depois dos tickets aplicáveis implementados e quando:
 
 - CI/checks estiverem verdes;
 - migrations necessárias tiverem sido revisadas;
