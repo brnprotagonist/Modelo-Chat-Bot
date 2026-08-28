@@ -271,7 +271,7 @@ Somente depois dos passos anteriores:
 - Client Evals sem falha crítica conhecida;
 - fluxo ponta a ponta aprovado;
 - backups/restore e observabilidade mínima validados;
-- aviso de privacidade definido;
+- aviso curto de privacidade definido em `docs/product/PRIVACY-NOTICE.md` e configuração final do canal/URL validada;
 - proprietário treinado no painel;
 - piloto marcado como `AUTORIZADO`.
 

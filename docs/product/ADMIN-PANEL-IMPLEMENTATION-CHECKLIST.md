@@ -553,7 +553,7 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 - [ ] integração/status;
 - [ ] tema;
 - [ ] versão do Playbook/fontes;
-- [ ] publicação de Playbook somente após decisão 10.4.
+- [ ] mostrar versão/fontes e ação `Solicitar alteração`; publicação/rollback permanecem exclusivos da operação Pulso conforme decisão 10.4.
 
 ### Fase 8 — fidelidade visual e hardening
 
