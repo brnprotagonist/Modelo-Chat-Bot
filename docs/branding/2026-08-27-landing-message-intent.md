@@ -77,6 +77,79 @@ O Hero não pode transmitir três interpretações erradas:
 
 A sensação final desejada é: **"isso atende meus clientes de verdade e mantém a venda andando enquanto eu estou ocupado."**
 
+### Copy final aprovada do Hero
+
+Status: **aprovada para implementação futura**.
+
+**Título**
+
+> Do primeiro oi ao PIX pago, sem você digitar.
+
+**Texto de apoio**
+
+> Enquanto você trabalha, seus clientes recebem resposta na hora. A conversa continua avançando até a venda, e você só entra quando realmente precisa.
+
+**CTA principal**
+
+> Quero ver funcionando
+
+**CTA secundário**
+
+> Ver como funciona
+
+Remover a nota atual `Resposta no mesmo dia. Sem compromisso.`.
+
+**Roteiro aprovado para o mockup do WhatsApp**
+
+Cliente:
+
+> oi, vocês reformam sofá de canto?
+
+Atendimento:
+
+> Oi! Reformamos sim 😊 Se quiser, me manda uma foto dele e a medida aproximada.
+
+Cliente:
+
+> tem uns 2,80m. quero trocar o tecido
+
+Atendimento:
+
+> Boa! Você já tem algum tecido em mente ou quer que eu te ajude a escolher?
+
+Cliente:
+
+> queria linho
+
+Atendimento:
+
+> Perfeito. Com essas informações já consigo encaminhar seu orçamento.
+
+Depois da aprovação de valor, o mockup pode mostrar:
+
+> Orçamento confirmado · R$ 1.480
+
+Cliente:
+
+> gostei, pode mandar o Pix
+
+Atendimento:
+
+> Claro! Vou te mandar os dados para pagamento por aqui.
+
+Depois da confirmação humana do pagamento:
+
+> Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.
+
+**Avisos curtos da animação**
+
+- `Respondeu agora`;
+- `Cliente perto de fechar`;
+- `Orçamento pronto`;
+- `PIX confirmado`.
+
+Evitar usar `Lead quente detectado` como destaque principal do Hero. O conceito de temperatura comercial deve ser explicado mais tarde no Painel ADM.
+
 ## Comportamento aprovado para sustentar a promessa
 
 ### Resposta imediata e atendimento fora do horário
