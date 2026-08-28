@@ -268,6 +268,10 @@ describeWithDatabase('quote approval tracer', () => {
     const conversationId = pending.items[0].conversationId as string;
     const opportunityId = pending.items[0].opportunityId as string;
 
+    const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(memberCenter.statusCode).toBe(200);
+    expect(memberCenter.json().quotesAwaitingValue).toEqual({ count: 0, items: [] });
+
     const forbidden = await member.inject(app, {
       method: 'POST',
       url: `/api/quote-requests/${requestId}/approve?tenant_id=${tenantId}`,
@@ -321,6 +325,7 @@ describeWithDatabase('quote approval tracer', () => {
             amountCents: 200_000,
             conditions: '50% de entrada e 50% na entrega.',
             approvedByAuthSubject: 'auth-daniel',
+            approvedAt: expect.any(String),
             sendState: 'SENT',
           }),
         ],
@@ -556,6 +561,64 @@ describeWithDatabase('quote approval tracer', () => {
     });
     expect(expired.statusCode).toBe(200);
     expect(expired.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
+    await app.close();
+  });
+
+  it('lets an authorized human take over directly from a pending quote', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => quoteReadyDecision,
+        sendWhatsAppText: async () => ({ messageId: 'wamid.ai.ticket52.takeover' }),
+      },
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    const from = '5513995200004';
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.takeover',
+            from,
+            'Quero orçamento e prefiro falar com o responsável depois.',
+            '1725005231',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let conversationId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      conversationId = item?.conversationId ?? '';
+      return Boolean(conversationId);
+    });
+
+    const takeover = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversationId}/takeover`,
+    });
+    expect(takeover.statusCode).toBe(200);
+    expect(takeover.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+
+    const conversation = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${conversationId}`,
+    });
+    expect(conversation.statusCode).toBe(200);
+    expect(conversation.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
     await app.close();
   });
 });
