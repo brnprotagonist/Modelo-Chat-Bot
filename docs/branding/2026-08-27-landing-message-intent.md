@@ -323,6 +323,100 @@ A seção não pode passar dois extremos errados:
 
 O equilíbrio aprovado é: **a Pulso trabalha com autonomia dentro das regras da empresa; quando chega no limite, chama uma pessoa.**
 
+### Copy final aprovada da seção Segurança
+
+Status: **aprovada para implementação futura**.
+
+**Título da seção**
+
+> Ela atende sozinha, mas quem manda continua sendo você.
+
+**Texto de apoio**
+
+> A Pulso trabalha dentro das regras da sua empresa. Se faltar uma decisão, o cliente pedir alguém ou alguma coisa sair do combinado, ela chama sua equipe.
+
+**Card 1**
+
+Título:
+
+> Não promete qualquer coisa.
+
+Texto:
+
+> Preço, prazo, desconto e condições seguem o que sua empresa definiu. Se a informação não estiver clara ou depender de uma decisão, a Pulso pergunta em vez de inventar.
+
+Exemplos visuais:
+
+> Preço aprovado
+> R$ 1.480
+
+> Prazo confirmado
+> 12 dias
+
+> Desconto solicitado
+> Precisa de você
+
+**Card 2**
+
+Título:
+
+> Você continua no controle.
+
+Texto:
+
+> Quer entrar na conversa? É só assumir. Também dá para pausar todo o atendimento inteligente e reativar quando quiser.
+
+Ações visuais:
+
+- `Assumir conversa`;
+- `Pausar atendimento inteligente`.
+
+Texto de apoio:
+
+> A Pulso para de responder até você reativar.
+
+**Card 3**
+
+Título:
+
+> Quando precisa de uma pessoa, ela sabe parar.
+
+Texto:
+
+> Se o cliente pedir alguém da equipe ou surgir uma situação que a Pulso não pode resolver sozinha, ela avisa e fica em silêncio enquanto uma pessoa atende.
+
+Exemplo visual:
+
+> Cliente pediu uma pessoa
+
+> Equipe avisada
+
+> Pulso em silêncio
+
+**Card 4**
+
+Título:
+
+> Cada empresa no seu lugar.
+
+Texto:
+
+> Conversas, regras, materiais e informações de um negócio não se misturam com os de outro.
+
+Não usar `isolamento por tenant` como copy comercial. A landing deve explicar a consequência para o cliente, não a arquitetura interna.
+
+**Destaque sobre Pix**
+
+> Comprovante não é confirmação de pagamento.
+
+Texto:
+
+> A Pulso pode receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.
+
+**Fechamento da seção**
+
+> A Pulso trabalha sozinha dentro das suas regras. Quando chega no limite, chama você.
+
 ### Intenção da seção Produto
 
 Status: **aprovada**.
