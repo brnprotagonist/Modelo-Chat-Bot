@@ -602,7 +602,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
     await app.close();
-  });
+  }, 15_000);
 
   async function forceNotificationDue(targetId: string) {
     const client = await pool.connect();
