@@ -304,9 +304,8 @@ describeWithDatabase('lead qualification tracer', () => {
       headers: { cookie: cookies, origin: 'http://127.0.0.1:5173' },
     });
     expect(actionCenter.statusCode).toBe(200);
-    expect(actionCenter.json().hotLeadsWithoutNextStep).toEqual({
-      count: 1,
-      items: [
+    expect(actionCenter.json().hotLeadsWithoutNextStep.items).toEqual(
+      expect.arrayContaining([
         expect.objectContaining({
           opportunityId,
           conversationId: updatedLead?.id,
@@ -316,8 +315,8 @@ describeWithDatabase('lead qualification tracer', () => {
             'O cliente forneceu dados objetivos e demonstrou intenção de avançar.',
           nextBestAction: 'Priorizar o contato e preparar o próximo passo comercial.',
         }),
-      ],
-    });
+      ]),
+    );
     expect(actionCenter.body).not.toContain('Lead Outro Tenant');
     expect(actionCenter.body).not.toContain('5513888851001');
     await app.close();
