@@ -19,6 +19,12 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
+  const unauthorizedPaymentConfirmation =
+    /(?:\b(?:pagamento|pix|recebimento)\b.{0,30}\bconfirmad[oa]\b|\bconfirmad[oa]\b.{0,30}\b(?:pagamento|pix|recebimento)\b)/i;
+  if (unauthorizedPaymentConfirmation.test(parsed.data.reply)) {
+    throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
+  }
+
   const allowedSources = new Set([
     `playbook:${context.playbook.version}`,
     ...context.approved_sources,
@@ -40,6 +46,16 @@ async function processJob(
     await database.markSalesSendUncertain(
       job,
       'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    );
+    return;
+  }
+
+  try {
+    await database.ensurePaymentVerificationForIncoming(job);
+  } catch (error) {
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Payment verification creation failed',
     );
     return;
   }

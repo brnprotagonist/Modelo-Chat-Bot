@@ -304,4 +304,33 @@ describeWithDatabase('sales worker tracer', () => {
     expect(invalidSends).toHaveLength(0);
     await app.close();
   });
+
+  it('does not let the model confirm a payment', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply: 'Pagamento confirmado. Pode ficar tranquilo.',
+        }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'should-not-confirm-payment' };
+        },
+      },
+    });
+    const body = payload('5513995555555', [
+      { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(sends).toHaveLength(0);
+    await app.close();
+  });
 });

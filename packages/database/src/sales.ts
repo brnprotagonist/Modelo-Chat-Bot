@@ -4,6 +4,9 @@ import { Pool, type PoolClient } from 'pg';
 const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
 
+const paymentEvidencePattern =
+  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
+
 export type PublishPlaybookInput = {
   tenantId: string;
   version: string;
@@ -190,6 +193,72 @@ export function createSalesStore(pool: Pool) {
           [job.id, job.generation, job.claimToken, CLAIM_LEASE_SECONDS],
         );
         return result.rowCount === 1;
+      });
+    },
+
+    async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const target = await client.query<{ text_body: string | null; sent_at: Date }>(
+          `SELECT text_body, sent_at
+           FROM messages
+           WHERE tenant_id = $1 AND conversation_id = $2 AND external_message_id = $3`,
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+        );
+        const message = target.rows[0];
+        if (!message || !paymentEvidencePattern.test(message.text_body ?? '')) return null;
+
+        const closeContext = await client.query<{
+          contact_id: string;
+          opportunity_id: string;
+          quote_request_id: string;
+          quote_version: number;
+        }>(
+          `SELECT opportunities.contact_id, opportunities.id AS opportunity_id,
+                  quote_requests.id AS quote_request_id, quote_versions.version AS quote_version
+           FROM opportunities
+           JOIN quote_requests
+             ON quote_requests.tenant_id = opportunities.tenant_id
+            AND quote_requests.opportunity_id = opportunities.id
+            AND quote_requests.status = 'SENT'
+           JOIN quote_versions
+             ON quote_versions.tenant_id = quote_requests.tenant_id
+            AND quote_versions.quote_request_id = quote_requests.id
+            AND quote_versions.send_state = 'SENT'
+           WHERE opportunities.tenant_id = $1 AND opportunities.conversation_id = $2
+             AND opportunities.result IS NULL
+           ORDER BY quote_versions.version DESC, quote_versions.presented_at DESC NULLS LAST
+           LIMIT 1`,
+          [job.tenantId, job.conversationId],
+        );
+        const row = closeContext.rows[0];
+        if (!row) return null;
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO payment_verifications (
+             tenant_id, contact_id, conversation_id, opportunity_id,
+             quote_request_id, quote_version, source_external_message_id, receipt_received_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+           RETURNING id`,
+          [
+            job.tenantId,
+            row.contact_id,
+            job.conversationId,
+            row.opportunity_id,
+            row.quote_request_id,
+            row.quote_version,
+            job.latestExternalMessageId,
+            message.sent_at,
+          ],
+        );
+        if (inserted.rows[0]) return inserted.rows[0].id;
+        const existing = await client.query<{ id: string }>(
+          `SELECT id FROM payment_verifications
+           WHERE tenant_id = $1 AND source_external_message_id = $2`,
+          [job.tenantId, job.latestExternalMessageId],
+        );
+        return existing.rows[0]?.id ?? null;
       });
     },
 

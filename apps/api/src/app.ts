@@ -214,6 +214,62 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
   });
 
+  app.get('/api/payment-verifications/:verificationId', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const verificationId = (request.params as { verificationId: string }).verificationId;
+    const result = await database.getPaymentVerification(user.id, tenant.id, verificationId);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') {
+      return reply.code(404).send({ error: 'payment_verification_not_found' });
+    }
+    return result.verification;
+  });
+
+  const paymentDecisionSchema = z
+    .object({
+      result: z.enum(['CONFIRMED', 'AMOUNT_MISMATCH', 'NOT_FOUND']),
+      amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+      note: z.string().trim().min(1).max(2_000).nullable().optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (value.result === 'CONFIRMED' && !value.amountCents) {
+        context.addIssue({
+          code: 'custom',
+          path: ['amountCents'],
+          message: 'confirmed payment requires amountCents',
+        });
+      }
+    });
+
+  app.post('/api/payment-verifications/:verificationId/decision', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = paymentDecisionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_payment_decision' });
+    const verificationId = (request.params as { verificationId: string }).verificationId;
+    const result = await database.decidePaymentVerification(user.id, tenant.id, verificationId, {
+      result: parsed.data.result,
+      amountCents: parsed.data.amountCents ?? null,
+      note: parsed.data.note ?? null,
+    });
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') {
+      return reply.code(404).send({ error: 'payment_verification_not_found' });
+    }
+    if (result.status === 'invalid')
+      return reply.code(400).send({ error: 'invalid_payment_decision' });
+    if (result.status === 'busy') return reply.code(409).send({ error: 'conversation_busy' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'payment_already_decided' });
+    return { id: verificationId, status: result.result, idempotent: result.idempotent };
+  });
+
   app.get('/api/conversations/:conversationId', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
@@ -249,6 +305,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
+    if (result.status === 'closed_won') {
+      return reply.code(409).send({ error: 'won_conversation_is_human_only' });
+    }
     return result;
   });
 

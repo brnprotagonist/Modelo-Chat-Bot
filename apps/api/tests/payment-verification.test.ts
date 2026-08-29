@@ -1,0 +1,459 @@
+import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { InjectOptions } from 'fastify';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const tenantId = '11111111-1111-4111-8111-111111111111';
+const phoneNumberId = 'phone-robinson-ticket53';
+const appSecret = 'meta-app-secret-ticket-53';
+const verifyToken = 'verify-token-ticket-53';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+
+const quoteReadyDecision: SalesTurnDecision = {
+  reply: 'Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.',
+  intent: 'PEDIDO_ORCAMENTO',
+  commercial_stage: 'QUOTE_READY',
+  temperature: 'QUENTE',
+  signals: ['pediu orçamento', 'informou dados suficientes'],
+  classification_reason: 'O pedido tem contexto suficiente para decisão humana de preço.',
+  objection: null,
+  facts_learned: [
+    { key: 'item', value: 'sofá' },
+    { key: 'quantidade', value: '1' },
+    { key: 'medidas', value: '2,10 m' },
+    { key: 'localização', value: 'Centro, Bertioga' },
+  ],
+  media_observations: [],
+  knowledge_sources_used: ['playbook:0.4'],
+  knowledge_status: 'SUFFICIENT',
+  missing_required_fields: [],
+  next_best_action: 'Aguardar aprovação humana do orçamento.',
+  proposed_action: 'REQUEST_QUOTE',
+  handoff: { requested: false, reason: null },
+  memory_updates: [],
+  opportunity_updates: [{ key: 'interesse', value: 'reforma de sofá' }],
+};
+
+const paymentDecision: SalesTurnDecision = {
+  ...quoteReadyDecision,
+  reply:
+    'Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.',
+  intent: 'COMPROVANTE_PAGAMENTO',
+  commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
+  signals: ['cliente informou pagamento e enviou comprovante'],
+  classification_reason: 'Há alegação de pagamento aguardando validação humana.',
+  facts_learned: [],
+  next_best_action: 'Aguardar conferência humana do pagamento.',
+  proposed_action: 'NONE',
+  opportunity_updates: [],
+};
+
+function payload(id: string, from: string, body: string, timestamp: string) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket53',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: `Cliente ${from.slice(-4)}` }, wa_id: from }],
+              messages: [
+                {
+                  from,
+                  id,
+                  timestamp,
+                  type: 'text',
+                  text: { body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function signature(body: string) {
+  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
+}
+
+async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/webhooks/meta/whatsapp',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+    payload: body,
+  });
+}
+
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
+
+function authenticatedSession(subject: string) {
+  const cookies = new Map<string, string>();
+  const initial = fakeNeonSessionCookie(subject);
+  const separator = initial.indexOf('=');
+  cookies.set(initial.slice(0, separator), initial.slice(separator + 1));
+
+  function absorb(raw: string | string[] | undefined) {
+    for (const value of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+      const first = value.split(';', 1)[0]!;
+      const equals = first.indexOf('=');
+      if (equals <= 0) continue;
+      const name = first.slice(0, equals);
+      const cookieValue = first.slice(equals + 1);
+      if (cookieValue) cookies.set(name, cookieValue);
+      else cookies.delete(name);
+    }
+  }
+
+  return {
+    async inject(app: TestApp, options: InjectOptions) {
+      const cookie = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+      const response = await app.inject({
+        ...options,
+        headers: { ...(options.headers ?? {}), cookie },
+      });
+      absorb(response.headers['set-cookie']);
+      return response;
+    },
+  };
+}
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 7_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await predicate())) {
+    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describeWithDatabase('payment verification tracer', () => {
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [
+        'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md',
+        'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md',
+      ],
+      publishedBy: 'test-operator',
+    });
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
+      VALUES ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
+      ON CONFLICT (auth_subject) DO NOTHING`);
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+       VALUES ($1, 'auth-member-ticket50', 'MEMBER')
+       ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+      [tenantId],
+    );
+    authServer = await startFakeNeonAuth();
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await authServer.close();
+    await pool.end();
+  });
+
+  function buildPaymentApp() {
+    let aiMessage = 0;
+    let quoteMessage = 0;
+    return buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          const latest = context.recent_messages.at(-1)?.body ?? '';
+          return /paguei|comprovante/i.test(latest) ? paymentDecision : quoteReadyDecision;
+        },
+        sendWhatsAppText: async () => {
+          aiMessage += 1;
+          return { messageId: `wamid.ai.ticket53.${aiMessage}` };
+        },
+      },
+      whatsappSender: async () => {
+        quoteMessage += 1;
+        return { messageId: `wamid.quote.ticket53.${quoteMessage}` };
+      },
+    });
+  }
+
+  async function createPendingPayment(app: TestApp, from: string, sequence: number) {
+    const daniel = authenticatedSession('auth-daniel');
+    const quoteBody = payload(
+      `wamid.ticket53.quote.${sequence}`,
+      from,
+      'Quero o orçamento para 1 sofá de 2,10 m no Centro de Bertioga.',
+      String(1725005300 + sequence * 10),
+    );
+    expect((await postWebhook(app, quoteBody)).statusCode).toBe(200);
+
+    let quoteId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      quoteId = item?.id ?? '';
+      return Boolean(quoteId);
+    });
+
+    const approval = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${quoteId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'FINAL',
+        amountCents: 100_000,
+        conditions: '50% de sinal e 50% na entrega.',
+      },
+    });
+    expect(approval.statusCode).toBe(201);
+
+    const paymentBody = payload(
+      `wamid.ticket53.payment.${sequence}`,
+      from,
+      'Paguei o sinal. Segue o comprovante para conferência.',
+      String(1725005301 + sequence * 10),
+    );
+    expect((await postWebhook(app, paymentBody)).statusCode).toBe(200);
+
+    let payment: { id: string; conversationId: string; opportunityId: string } | null = null;
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      payment =
+        center
+          .json()
+          .paymentsAwaitingVerification.items.find(
+            (candidate: { contact: { whatsappUserId: string } }) =>
+              candidate.contact.whatsappUserId === from,
+          ) ?? null;
+      return payment !== null;
+    });
+    return { daniel, payment: payment! };
+  }
+
+  it('keeps a payment claim pending and blocks a user without APROVAR_PAGAMENTOS', async () => {
+    const app = await buildPaymentApp();
+    const from = '5513995300001';
+    const { daniel, payment } = await createPendingPayment(app, from, 1);
+
+    const before = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = before
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) => item.contact.whatsappUserId === from,
+      );
+    expect(conversation).toEqual(
+      expect.objectContaining({
+        controlState: 'AI_ACTIVE',
+        contact: expect.objectContaining({ relationship: 'LEAD' }),
+        opportunity: expect.objectContaining({ result: null }),
+      }),
+    );
+
+    const member = authenticatedSession('auth-member-ticket50');
+    const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(memberCenter.statusCode).toBe(200);
+    expect(memberCenter.json().paymentsAwaitingVerification).toEqual({ count: 0, items: [] });
+
+    const forbidden = await member.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${payment.id}/decision?tenant_id=${tenantId}`,
+      headers: { 'content-type': 'application/json' },
+      payload: { result: 'CONFIRMED', amountCents: 50_000 },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/payment-verifications/${payment.id}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'PENDING_VERIFICATION',
+        verifiedByAuthSubject: null,
+        verifiedAt: null,
+      }),
+    );
+    await app.close();
+  });
+
+  it.each([
+    ['AMOUNT_MISMATCH', 2, 40_000],
+    ['NOT_FOUND', 3, null],
+  ] as const)(
+    'records %s without closing the opportunity',
+    async (result, sequence, amountCents) => {
+      const app = await buildPaymentApp();
+      const from = `551399530000${sequence}`;
+      const { daniel, payment } = await createPendingPayment(app, from, sequence);
+      const decision = await daniel.inject(app, {
+        method: 'POST',
+        url: `/api/payment-verifications/${payment.id}/decision`,
+        headers: { 'content-type': 'application/json' },
+        payload: {
+          result,
+          ...(amountCents ? { amountCents } : {}),
+          note:
+            result === 'AMOUNT_MISMATCH'
+              ? 'Valor recebido não bate com o sinal.'
+              : 'Pix não localizado.',
+        },
+      });
+      expect(decision.statusCode).toBe(200);
+
+      const detail = await daniel.inject(app, {
+        method: 'GET',
+        url: `/api/payment-verifications/${payment.id}`,
+      });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).toEqual(
+        expect.objectContaining({
+          status: result,
+          verifiedByAuthSubject: 'auth-daniel',
+          verifiedAt: expect.any(String),
+        }),
+      );
+
+      const conversations = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+      const conversation = conversations
+        .json()
+        .find(
+          (item: { contact: { whatsappUserId: string } }) => item.contact.whatsappUserId === from,
+        );
+      expect(conversation).toEqual(
+        expect.objectContaining({
+          controlState: 'AI_ACTIVE',
+          contact: expect.objectContaining({ relationship: 'LEAD' }),
+          opportunity: expect.objectContaining({ result: null }),
+        }),
+      );
+      await app.close();
+    },
+  );
+
+  it('confirms payment exactly once, closes WON, converts the contact, updates revenue and permanently silences AI', async () => {
+    const app = await buildPaymentApp();
+    const from = '5513995300004';
+    const { daniel, payment } = await createPendingPayment(app, from, 4);
+
+    const baseline = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    const baselineValue = baseline.json().confirmedValueCents as number;
+
+    const payloadDecision = { result: 'CONFIRMED', amountCents: 50_000 };
+    await pool.query(
+      `UPDATE conversation_jobs SET send_state = 'SENDING'
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, payment.conversationId],
+    );
+    const busy = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${payment.id}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: payloadDecision,
+    });
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json()).toEqual({ error: 'conversation_busy' });
+    await pool.query(
+      `UPDATE conversation_jobs SET send_state = 'SENT'
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, payment.conversationId],
+    );
+
+    const confirmed = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${payment.id}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: payloadDecision,
+    });
+    expect(confirmed.statusCode).toBe(200);
+    expect(confirmed.json()).toEqual(expect.objectContaining({ status: 'CONFIRMED' }));
+
+    const retry = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${payment.id}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: payloadDecision,
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toEqual(
+      expect.objectContaining({ status: 'CONFIRMED', idempotent: true }),
+    );
+
+    const conversations = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = conversations
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) => item.contact.whatsappUserId === from,
+      );
+    expect(conversation).toEqual(
+      expect.objectContaining({
+        controlState: 'HUMAN_ACTIVE',
+        contact: expect.objectContaining({ relationship: 'CUSTOMER' }),
+        opportunity: expect.objectContaining({ result: 'WON' }),
+      }),
+    );
+
+    const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(center.json().confirmedValueCents).toBe(baselineValue + 50_000);
+    expect(
+      center
+        .json()
+        .paymentsAwaitingVerification.items.some((item: { id: string }) => item.id === payment.id),
+    ).toBe(false);
+
+    const returnToAi = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${payment.conversationId}/return-to-ai`,
+    });
+    expect(returnToAi.statusCode).toBe(409);
+
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1 AND target_type = 'PAYMENT_VERIFICATION' AND target_id = $2
+       ORDER BY created_at`,
+      [tenantId, payment.id],
+    );
+    expect(audit.rows.map((row) => row.action)).toEqual(['PAYMENT_CONFIRMED']);
+    await app.close();
+  });
+});

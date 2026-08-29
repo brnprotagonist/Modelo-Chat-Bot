@@ -35,7 +35,7 @@ export type ConversationListItem = {
   id: string;
   controlState: ConversationControlState;
   humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string };
+  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
   lastMessage: {
     id: string;
     type: string;
@@ -47,6 +47,7 @@ export type ConversationListItem = {
 
 export type OpportunityView = {
   id: string;
+  result: 'WON' | 'LOST' | null;
   commercialStage: string;
   temperature: 'FRIO' | 'MORNO' | 'QUENTE';
   signals: string[];
@@ -86,6 +87,32 @@ export type QuoteApprovalInput = {
   valueType: 'ESTIMATE' | 'FINAL';
   amountCents: number;
   conditions: string | null;
+};
+
+export type PaymentVerificationView = {
+  id: string;
+  status: 'PENDING_VERIFICATION' | 'CONFIRMED' | 'AMOUNT_MISMATCH' | 'NOT_FOUND' | 'CANCELLED';
+  conversationId: string;
+  opportunityId: string;
+  quoteRequestId: string;
+  quoteVersion: number;
+  contact: { name: string | null; whatsappUserId: string };
+  quoteAmountCents: number;
+  quoteConditions: string | null;
+  expectedAmountCents: number | null;
+  confirmedAmountCents: number | null;
+  paymentPurpose: string;
+  sourceExternalMessageId: string;
+  receiptReceivedAt: Date;
+  verifiedByAuthSubject: string | null;
+  verifiedAt: Date | null;
+  decisionNote: string | null;
+};
+
+export type PaymentDecisionInput = {
+  result: 'CONFIRMED' | 'AMOUNT_MISMATCH' | 'NOT_FOUND';
+  amountCents: number | null;
+  note: string | null;
 };
 
 async function withPrincipal<T>(
@@ -155,6 +182,27 @@ export function createDatabase(connectionString: string) {
            )
          )`,
       [tenantId, authSubject, permissions],
+    );
+    return allowed.rowCount === 1;
+  }
+
+  async function hasPaymentPermission(
+    client: PoolClient,
+    authSubject: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const allowed = await client.query(
+      `SELECT 1
+       FROM memberships
+       WHERE tenant_id = $1 AND auth_subject = $2
+         AND (
+           role = 'OWNER'
+           OR EXISTS (
+             SELECT 1 FROM membership_permissions
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'APROVAR_PAGAMENTOS'
+           )
+         )`,
+      [tenantId, authSubject],
     );
     return allowed.rowCount === 1;
   }
@@ -281,11 +329,13 @@ export function createDatabase(connectionString: string) {
           human_owner_auth_subject: string | null;
           display_name: string | null;
           whatsapp_user_id: string;
+          relationship: 'LEAD' | 'CUSTOMER';
           last_message_id: string | null;
           message_type: string | null;
           text_body: string | null;
           sent_at: Date | null;
           opportunity_id: string | null;
+          opportunity_result: 'WON' | 'LOST' | null;
           commercial_stage: string | null;
           temperature: OpportunityView['temperature'] | null;
           signals: string[] | null;
@@ -299,11 +349,13 @@ export function createDatabase(connectionString: string) {
              conversations.human_owner_auth_subject,
              contacts.display_name,
              contacts.whatsapp_user_id,
+             contacts.relationship,
              latest.id AS last_message_id,
              latest.message_type,
              latest.text_body,
              latest.sent_at,
              opportunities.id AS opportunity_id,
+             opportunities.result AS opportunity_result,
              opportunities.commercial_stage,
              opportunities.temperature,
              opportunities.signals,
@@ -333,7 +385,11 @@ export function createDatabase(connectionString: string) {
           id: row.id,
           controlState: row.control_state,
           humanOwnerAuthSubject: row.human_owner_auth_subject,
-          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          contact: {
+            name: row.display_name,
+            whatsappUserId: row.whatsapp_user_id,
+            relationship: row.relationship,
+          },
           lastMessage:
             row.last_message_id && row.message_type && row.sent_at
               ? {
@@ -353,6 +409,7 @@ export function createDatabase(connectionString: string) {
             row.opportunity_summary
               ? {
                   id: row.opportunity_id,
+                  result: row.opportunity_result,
                   commercialStage: row.commercial_stage,
                   temperature: row.temperature,
                   signals: row.signals,
@@ -390,6 +447,7 @@ export function createDatabase(connectionString: string) {
            WHERE opportunities.tenant_id = $1
              AND opportunities.temperature = 'QUENTE'
              AND opportunities.proposed_action = 'NONE'
+             AND opportunities.result IS NULL
            ORDER BY opportunities.updated_at DESC`,
           [tenantId],
         );
@@ -437,8 +495,89 @@ export function createDatabase(connectionString: string) {
             createdAt: row.created_at,
           }));
         }
+        let paymentItems: PaymentVerificationView[] = [];
+        let confirmedValueCents = 0;
+        if (await hasPaymentPermission(client, authSubject, tenantId)) {
+          const payments = await client.query<{
+            id: string;
+            status: PaymentVerificationView['status'];
+            conversation_id: string;
+            opportunity_id: string;
+            quote_request_id: string;
+            quote_version: number;
+            display_name: string | null;
+            whatsapp_user_id: string;
+            quote_amount_cents: string;
+            quote_conditions: string | null;
+            expected_amount_cents: string | null;
+            confirmed_amount_cents: string | null;
+            payment_purpose: string;
+            source_external_message_id: string;
+            receipt_received_at: Date;
+            verified_by_auth_subject: string | null;
+            verified_at: Date | null;
+            decision_note: string | null;
+          }>(
+            `SELECT payment_verifications.id, payment_verifications.status,
+                    payment_verifications.conversation_id, payment_verifications.opportunity_id,
+                    payment_verifications.quote_request_id, payment_verifications.quote_version,
+                    contacts.display_name, contacts.whatsapp_user_id,
+                    quote_versions.amount_cents AS quote_amount_cents,
+                    quote_versions.conditions AS quote_conditions,
+                    payment_verifications.expected_amount_cents,
+                    payment_verifications.confirmed_amount_cents,
+                    payment_verifications.payment_purpose,
+                    payment_verifications.source_external_message_id,
+                    payment_verifications.receipt_received_at,
+                    payment_verifications.verified_by_auth_subject,
+                    payment_verifications.verified_at,
+                    payment_verifications.decision_note
+             FROM payment_verifications
+             JOIN contacts
+               ON contacts.tenant_id = payment_verifications.tenant_id
+              AND contacts.id = payment_verifications.contact_id
+             JOIN quote_versions
+               ON quote_versions.tenant_id = payment_verifications.tenant_id
+              AND quote_versions.quote_request_id = payment_verifications.quote_request_id
+              AND quote_versions.version = payment_verifications.quote_version
+             WHERE payment_verifications.tenant_id = $1
+               AND payment_verifications.status = 'PENDING_VERIFICATION'
+             ORDER BY payment_verifications.receipt_received_at`,
+            [tenantId],
+          );
+          paymentItems = payments.rows.map((row) => ({
+            id: row.id,
+            status: row.status,
+            conversationId: row.conversation_id,
+            opportunityId: row.opportunity_id,
+            quoteRequestId: row.quote_request_id,
+            quoteVersion: row.quote_version,
+            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteConditions: row.quote_conditions,
+            expectedAmountCents:
+              row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
+            confirmedAmountCents:
+              row.confirmed_amount_cents === null ? null : Number(row.confirmed_amount_cents),
+            paymentPurpose: row.payment_purpose,
+            sourceExternalMessageId: row.source_external_message_id,
+            receiptReceivedAt: row.receipt_received_at,
+            verifiedByAuthSubject: row.verified_by_auth_subject,
+            verifiedAt: row.verified_at,
+            decisionNote: row.decision_note,
+          }));
+          const financial = await client.query<{ total: string }>(
+            `SELECT COALESCE(sum(confirmed_amount_cents), 0)::text AS total
+             FROM payment_verifications
+             WHERE tenant_id = $1 AND status = 'CONFIRMED'`,
+            [tenantId],
+          );
+          confirmedValueCents = Number(financial.rows[0]?.total ?? 0);
+        }
         return {
           quotesAwaitingValue: { count: quoteItems.length, items: quoteItems },
+          paymentsAwaitingVerification: { count: paymentItems.length, items: paymentItems },
+          confirmedValueCents,
           hotLeadsWithoutNextStep: { count: items.length, items },
         };
       });
@@ -687,6 +826,218 @@ export function createDatabase(connectionString: string) {
       });
     },
 
+    async getPaymentVerification(authSubject: string, tenantId: string, verificationId: string) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasPaymentPermission(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+        const result = await client.query<{
+          id: string;
+          status: PaymentVerificationView['status'];
+          conversation_id: string;
+          opportunity_id: string;
+          quote_request_id: string;
+          quote_version: number;
+          display_name: string | null;
+          whatsapp_user_id: string;
+          quote_amount_cents: string;
+          quote_conditions: string | null;
+          expected_amount_cents: string | null;
+          confirmed_amount_cents: string | null;
+          payment_purpose: string;
+          source_external_message_id: string;
+          receipt_received_at: Date;
+          verified_by_auth_subject: string | null;
+          verified_at: Date | null;
+          decision_note: string | null;
+        }>(
+          `SELECT payment_verifications.id, payment_verifications.status,
+                  payment_verifications.conversation_id, payment_verifications.opportunity_id,
+                  payment_verifications.quote_request_id, payment_verifications.quote_version,
+                  contacts.display_name, contacts.whatsapp_user_id,
+                  quote_versions.amount_cents AS quote_amount_cents,
+                  quote_versions.conditions AS quote_conditions,
+                  payment_verifications.expected_amount_cents,
+                  payment_verifications.confirmed_amount_cents,
+                  payment_verifications.payment_purpose,
+                  payment_verifications.source_external_message_id,
+                  payment_verifications.receipt_received_at,
+                  payment_verifications.verified_by_auth_subject,
+                  payment_verifications.verified_at,
+                  payment_verifications.decision_note
+           FROM payment_verifications
+           JOIN contacts
+             ON contacts.tenant_id = payment_verifications.tenant_id
+            AND contacts.id = payment_verifications.contact_id
+           JOIN quote_versions
+             ON quote_versions.tenant_id = payment_verifications.tenant_id
+            AND quote_versions.quote_request_id = payment_verifications.quote_request_id
+            AND quote_versions.version = payment_verifications.quote_version
+           WHERE payment_verifications.tenant_id = $1 AND payment_verifications.id = $2`,
+          [tenantId, verificationId],
+        );
+        const row = result.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        return {
+          status: 'ok' as const,
+          verification: {
+            id: row.id,
+            status: row.status,
+            conversationId: row.conversation_id,
+            opportunityId: row.opportunity_id,
+            quoteRequestId: row.quote_request_id,
+            quoteVersion: row.quote_version,
+            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteConditions: row.quote_conditions,
+            expectedAmountCents:
+              row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
+            confirmedAmountCents:
+              row.confirmed_amount_cents === null ? null : Number(row.confirmed_amount_cents),
+            paymentPurpose: row.payment_purpose,
+            sourceExternalMessageId: row.source_external_message_id,
+            receiptReceivedAt: row.receipt_received_at,
+            verifiedByAuthSubject: row.verified_by_auth_subject,
+            verifiedAt: row.verified_at,
+            decisionNote: row.decision_note,
+          } satisfies PaymentVerificationView,
+        };
+      });
+    },
+    async decidePaymentVerification(
+      authSubject: string,
+      tenantId: string,
+      verificationId: string,
+      input: PaymentDecisionInput,
+    ) {
+      return withPrincipal(pool, authSubject, async (client) => {
+        if (!(await hasPaymentPermission(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+        const verification = await client.query<{
+          status: PaymentVerificationView['status'];
+          opportunity_id: string;
+          opportunity_result: 'WON' | 'LOST' | null;
+          contact_id: string;
+          conversation_id: string;
+        }>(
+          `SELECT payment_verifications.status, payment_verifications.opportunity_id,
+                  opportunities.result AS opportunity_result,
+                  payment_verifications.contact_id, payment_verifications.conversation_id
+           FROM payment_verifications
+           JOIN opportunities
+             ON opportunities.tenant_id = payment_verifications.tenant_id
+            AND opportunities.id = payment_verifications.opportunity_id
+           JOIN conversations
+             ON conversations.tenant_id = payment_verifications.tenant_id
+            AND conversations.id = payment_verifications.conversation_id
+           WHERE payment_verifications.tenant_id = $1 AND payment_verifications.id = $2
+           FOR UPDATE OF payment_verifications, opportunities, conversations`,
+          [tenantId, verificationId],
+        );
+        const row = verification.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.status !== 'PENDING_VERIFICATION') {
+          return row.status === input.result
+            ? { status: 'ok' as const, result: row.status, idempotent: true }
+            : { status: 'conflict' as const };
+        }
+
+        if (input.result !== 'CONFIRMED') {
+          await client.query(
+            `UPDATE payment_verifications
+             SET status = $3, confirmed_amount_cents = NULL,
+                 verified_by_auth_subject = $4, verified_at = now(),
+                 decision_note = $5, updated_at = now()
+             WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_VERIFICATION'`,
+            [tenantId, verificationId, input.result, authSubject, input.note],
+          );
+          await client.query(
+            `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+             VALUES ($1, $2, $3, 'PAYMENT_VERIFICATION', $4)`,
+            [
+              tenantId,
+              authSubject,
+              input.result === 'AMOUNT_MISMATCH' ? 'PAYMENT_AMOUNT_MISMATCH' : 'PAYMENT_NOT_FOUND',
+              verificationId,
+            ],
+          );
+          return { status: 'ok' as const, result: input.result, idempotent: false };
+        }
+
+        if (row.opportunity_result === 'LOST') return { status: 'conflict' as const };
+        if (row.opportunity_result === 'WON') {
+          await client.query(
+            `UPDATE payment_verifications
+             SET status = 'CANCELLED', verified_by_auth_subject = $3, verified_at = now(),
+                 decision_note = 'Opportunity already closed as WON', updated_at = now()
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, verificationId, authSubject],
+          );
+          return { status: 'conflict' as const };
+        }
+        if (!input.amountCents) return { status: 'invalid' as const };
+        const sending = await client.query(
+          `SELECT 1 FROM conversation_jobs
+           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state = 'SENDING'
+           LIMIT 1`,
+          [tenantId, row.conversation_id],
+        );
+        if (sending.rowCount) return { status: 'busy' as const };
+
+        await client.query(
+          `UPDATE payment_verifications
+           SET status = 'CONFIRMED', confirmed_amount_cents = $3,
+               verified_by_auth_subject = $4, verified_at = now(),
+               decision_note = $5, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_VERIFICATION'`,
+          [tenantId, verificationId, input.amountCents, authSubject, input.note],
+        );
+        await client.query(
+          `UPDATE opportunities
+           SET result = 'WON', commercial_stage = 'WON', won_at = now(),
+               won_by_auth_subject = $3, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
+          [tenantId, row.opportunity_id, authSubject],
+        );
+        await client.query(
+          `UPDATE contacts SET relationship = 'CUSTOMER', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, row.contact_id],
+        );
+        const canOwnConversation = await hasTakeoverPermission(client, authSubject, tenantId);
+        await client.query(
+          `UPDATE conversations
+           SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
+               control_updated_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, row.conversation_id, canOwnConversation ? authSubject : null],
+        );
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, generation),
+               processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+               last_error = 'Opportunity closed WON after payment confirmation', updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state <> 'SENDING'`,
+          [tenantId, row.conversation_id],
+        );
+        await client.query(
+          `UPDATE payment_verifications
+           SET status = 'CANCELLED', updated_at = now(),
+               decision_note = 'Superseded by confirmed payment verification'
+           WHERE tenant_id = $1 AND opportunity_id = $2 AND id <> $3
+             AND status = 'PENDING_VERIFICATION'`,
+          [tenantId, row.opportunity_id, verificationId],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'PAYMENT_CONFIRMED', 'PAYMENT_VERIFICATION', $3)`,
+          [tenantId, authSubject, verificationId],
+        );
+        return { status: 'ok' as const, result: 'CONFIRMED' as const, idempotent: false };
+      });
+    },
+
     async getConversation(authSubject: string, tenantId: string, conversationId: string) {
       return withPrincipal(pool, authSubject, async (client) => {
         const conversation = await client.query<{
@@ -756,9 +1107,24 @@ export function createDatabase(connectionString: string) {
         const row = conversation.rows[0];
         if (!row) return { status: 'not_found' as const };
         if (row.control_state === 'HUMAN_ACTIVE') {
-          return row.human_owner_auth_subject === authSubject
-            ? { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const }
-            : { status: 'conflict' as const };
+          if (row.human_owner_auth_subject === authSubject) {
+            return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
+          }
+          if (row.human_owner_auth_subject === null) {
+            await client.query(
+              `UPDATE conversations
+               SET human_owner_auth_subject = $3, control_updated_at = now(), updated_at = now()
+               WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, conversationId, authSubject],
+            );
+            await client.query(
+              `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+               VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
+              [tenantId, authSubject, conversationId],
+            );
+            return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
+          }
+          return { status: 'conflict' as const };
         }
 
         await client.query(`SELECT set_config('app.worker', 'sales', true)`);
@@ -807,12 +1173,22 @@ export function createDatabase(connectionString: string) {
         if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
           return { status: 'forbidden' as const };
         }
-        const conversation = await client.query<{ control_state: ConversationControlState }>(
-          `SELECT control_state FROM conversations
-           WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        const conversation = await client.query<{
+          control_state: ConversationControlState;
+          opportunity_result: 'WON' | 'LOST' | null;
+        }>(
+          `SELECT conversations.control_state, opportunities.result AS opportunity_result
+           FROM conversations
+           LEFT JOIN opportunities
+             ON opportunities.tenant_id = conversations.tenant_id
+            AND opportunities.conversation_id = conversations.id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           FOR UPDATE OF conversations`,
           [tenantId, conversationId],
         );
-        if (!conversation.rows[0]) return { status: 'not_found' as const };
+        const row = conversation.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.opportunity_result === 'WON') return { status: 'closed_won' as const };
         await client.query(
           `UPDATE conversations
            SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
