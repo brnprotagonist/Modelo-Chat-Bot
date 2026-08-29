@@ -405,6 +405,14 @@ describeWithDatabase('actionable alert tracer', () => {
         .json()
         .paymentsAwaitingVerification.items.some((item: { id: string }) => item.id === paymentId),
     ).toBe(true);
+
+    const resolved = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${paymentId}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: { result: 'NOT_FOUND', note: 'cleanup do tracer' },
+    });
+    expect(resolved.statusCode).toBe(200);
     await app.close();
   });
 
@@ -494,6 +502,12 @@ describeWithDatabase('actionable alert tracer', () => {
         .map((item) => item.recipientAuthSubject)
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
+
+    const takeover = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${critical!.conversationId}/takeover`,
+    });
+    expect(takeover.statusCode).toBe(200);
     await app.close();
   });
 
@@ -582,14 +596,29 @@ describeWithDatabase('actionable alert tracer', () => {
         )
       ).statusCode,
     ).toBe(200);
+    let criticalConversationId = '';
+    await waitFor(async () => {
+      const conversations = await owner.inject(app, { method: 'GET', url: '/api/conversations' });
+      const conversation = conversations
+        .json()
+        .find(
+          (item: { contact: { whatsappUserId: string } }) =>
+            item.contact.whatsappUserId === '5513995400004',
+        );
+      criticalConversationId = conversation?.id ?? '';
+      return Boolean(criticalConversationId);
+    });
+
     let criticalItem: { id: string; conversationId: string } | null = null;
     await waitFor(async () => {
       const center = await owner.inject(app, { method: 'GET', url: '/api/action-center' });
       criticalItem =
         center
           .json()
-          .humanAttention.items.find((item: { kind: string }) => item.kind === 'CRITICAL_BLOCK') ??
-        null;
+          .humanAttention.items.find(
+            (item: { kind: string; conversationId: string }) =>
+              item.kind === 'CRITICAL_BLOCK' && item.conversationId === criticalConversationId,
+          ) ?? null;
       return criticalItem !== null;
     });
     await waitFor(
@@ -601,6 +630,16 @@ describeWithDatabase('actionable alert tracer', () => {
         .map((item) => item.recipientAuthSubject)
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
+
+    const criticalTakeover = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${criticalConversationId}/takeover`,
+    });
+    expect(criticalTakeover.statusCode).toBe(200);
+    const criticalBefore = notifications.length;
+    await forcePendencyDue(criticalItem!.id);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(notifications).toHaveLength(criticalBefore);
     await app.close();
   }, 15_000);
 
