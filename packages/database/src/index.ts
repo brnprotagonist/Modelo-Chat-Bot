@@ -2,6 +2,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import {
+  closeActionablePendencies,
+  createNotificationStore,
+  ensureActionablePendency,
+} from './notifications.js';
+import {
   createSalesStore,
   enqueueConversationJob,
   quoteScopeFingerprint,
@@ -115,6 +120,15 @@ export type PaymentDecisionInput = {
   note: string | null;
 };
 
+export type HumanAttentionItem = {
+  id: string;
+  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
+  conversationId: string | null;
+  targetId: string;
+  reasonCode: string | null;
+  openedAt: Date;
+};
+
 async function withPrincipal<T>(
   pool: Pool,
   authSubject: string,
@@ -138,6 +152,7 @@ async function withPrincipal<T>(
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
   const sales = createSalesStore(pool);
+  const notifications = createNotificationStore(pool);
 
   async function hasTakeoverPermission(
     client: PoolClient,
@@ -574,9 +589,33 @@ export function createDatabase(connectionString: string) {
           );
           confirmedValueCents = Number(financial.rows[0]?.total ?? 0);
         }
+        const humanAttention = await client.query<{
+          id: string;
+          kind: HumanAttentionItem['kind'];
+          conversation_id: string | null;
+          target_id: string;
+          reason_code: string | null;
+          opened_at: Date;
+        }>(
+          `SELECT id, kind, conversation_id, target_id, reason_code, opened_at
+           FROM actionable_pendencies
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind IN ('HUMAN_REQUEST', 'CRITICAL_BLOCK')
+           ORDER BY opened_at`,
+          [tenantId],
+        );
+        const humanItems: HumanAttentionItem[] = humanAttention.rows.map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          conversationId: row.conversation_id,
+          targetId: row.target_id,
+          reasonCode: row.reason_code,
+          openedAt: row.opened_at,
+        }));
         return {
           quotesAwaitingValue: { count: quoteItems.length, items: quoteItems },
           paymentsAwaitingVerification: { count: paymentItems.length, items: paymentItems },
+          humanAttention: { count: humanItems.length, items: humanItems },
           confirmedValueCents,
           hotLeadsWithoutNextStep: { count: items.length, items },
         };
@@ -702,6 +741,13 @@ export function createDatabase(connectionString: string) {
              WHERE tenant_id = $1 AND id = $2`,
             [tenantId, requestId],
           );
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'REPLACED',
+            kind: 'QUOTE_REQUEST',
+            targetId: requestId,
+          });
           return { status: 'stale' as const };
         }
         if (row.control_state !== 'AI_ACTIVE' || !row.phone_number_id) {
@@ -733,6 +779,13 @@ export function createDatabase(connectionString: string) {
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, requestId],
         );
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'RESOLVED',
+          kind: 'QUOTE_REQUEST',
+          targetId: requestId,
+        });
         await client.query(
           `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
            VALUES ($1, $2, 'QUOTE_APPROVED', 'QUOTE_REQUEST', $3)`,
@@ -816,13 +869,34 @@ export function createDatabase(connectionString: string) {
       version: number,
     ) {
       return withPrincipal(pool, authSubject, async (client) => {
-        await client.query(
-          `UPDATE quote_versions
+        const updated = await client.query<{ conversation_id: string }>(
+          `UPDATE quote_versions AS versions
            SET send_state = 'UNCERTAIN'
-           WHERE tenant_id = $1 AND quote_request_id = $2 AND version = $3
-             AND approved_by_auth_subject = $4 AND send_state = 'SENDING'`,
+           FROM quote_requests AS requests
+           WHERE versions.tenant_id = $1
+             AND versions.quote_request_id = $2
+             AND versions.version = $3
+             AND versions.approved_by_auth_subject = $4
+             AND versions.send_state = 'SENDING'
+             AND requests.tenant_id = versions.tenant_id
+             AND requests.id = versions.quote_request_id
+           RETURNING requests.conversation_id`,
           [tenantId, requestId, version, authSubject],
         );
+        const conversationId = updated.rows[0]?.conversation_id;
+        if (!conversationId) return;
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: `quote-send:${requestId}`,
+          targetType: 'CONVERSATION',
+          targetId: conversationId,
+          conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'QUOTE_SEND_UNCERTAIN',
+        });
       });
     },
 
@@ -962,6 +1036,13 @@ export function createDatabase(connectionString: string) {
               verificationId,
             ],
           );
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'PAYMENT_VERIFICATION',
+            targetId: verificationId,
+          });
           return { status: 'ok' as const, result: input.result, idempotent: false };
         }
 
@@ -1034,6 +1115,18 @@ export function createDatabase(connectionString: string) {
            VALUES ($1, $2, 'PAYMENT_CONFIRMED', 'PAYMENT_VERIFICATION', $3)`,
           [tenantId, authSubject, verificationId],
         );
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'RESOLVED',
+          kind: 'PAYMENT_VERIFICATION',
+          targetId: verificationId,
+        });
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'ASSUMED',
+          conversationId: row.conversation_id,
+        });
         return { status: 'ok' as const, result: 'CONFIRMED' as const, idempotent: false };
       });
     },
@@ -1122,6 +1215,12 @@ export function createDatabase(connectionString: string) {
                VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
               [tenantId, authSubject, conversationId],
             );
+            await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+            await closeActionablePendencies(client, {
+              tenantId,
+              status: 'ASSUMED',
+              conversationId,
+            });
             return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
           }
           return { status: 'conflict' as const };
@@ -1165,6 +1264,12 @@ export function createDatabase(connectionString: string) {
            VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
           [tenantId, authSubject, conversationId],
         );
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'ASSUMED',
+          conversationId,
+        });
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
       });
     },
@@ -1269,6 +1374,7 @@ export function createDatabase(connectionString: string) {
       });
     },
     ...sales,
+    ...notifications,
     async close() {
       await pool.end();
     },
@@ -1336,3 +1442,5 @@ export async function configureWhatsAppIntegration(
 
 export { publishPlaybookVersion } from './sales.js';
 export type { ClaimedSalesJob, SalesContextData } from './sales.js';
+
+export type { NotificationDispatch } from './notifications.js';

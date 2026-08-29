@@ -3,6 +3,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
+import {
+  startNotificationWorker,
+  type NotificationExternalAdapter,
+} from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { startSalesWorker } from './sales/worker.js';
 import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
@@ -35,6 +39,7 @@ export type BuildAppOptions = {
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
   whatsappSender?: WhatsAppTextSender;
+  notificationAdapter?: NotificationExternalAdapter;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -43,6 +48,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
   const salesWorker = options.salesAdapters
     ? startSalesWorker(database, options.salesAdapters)
+    : null;
+  const notificationWorker = options.notificationAdapter
+    ? startNotificationWorker(database, options.notificationAdapter)
     : null;
 
   await app.register(cors, { origin: options.webOrigin, credentials: true });
@@ -346,6 +354,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook('onClose', async () => {
     await salesWorker?.stop();
+    await notificationWorker?.stop();
     await database.close();
   });
   return app;

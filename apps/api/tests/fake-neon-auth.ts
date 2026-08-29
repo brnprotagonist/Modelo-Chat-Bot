@@ -14,6 +14,11 @@ const fakeUsers: FakeUser[] = [
     name: 'Integrante Teste',
   },
   { subject: 'auth-other', email: 'other@example.test', name: 'Outro Usuário' },
+  {
+    subject: 'auth-notify-owner',
+    email: 'notify-owner@example.test',
+    name: 'Owner Notificações',
+  },
 ];
 
 function sessionToken(subject: string) {

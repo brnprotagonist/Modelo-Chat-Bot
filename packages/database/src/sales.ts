@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
+import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
 const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
@@ -252,13 +253,27 @@ export function createSalesStore(pool: Pool) {
             message.sent_at,
           ],
         );
-        if (inserted.rows[0]) return inserted.rows[0].id;
-        const existing = await client.query<{ id: string }>(
-          `SELECT id FROM payment_verifications
-           WHERE tenant_id = $1 AND source_external_message_id = $2`,
-          [job.tenantId, job.latestExternalMessageId],
-        );
-        return existing.rows[0]?.id ?? null;
+        let verificationId = inserted.rows[0]?.id ?? null;
+        if (!verificationId) {
+          const existing = await client.query<{ id: string; status: string }>(
+            `SELECT id, status FROM payment_verifications
+             WHERE tenant_id = $1 AND source_external_message_id = $2`,
+            [job.tenantId, job.latestExternalMessageId],
+          );
+          if (existing.rows[0]?.status !== 'PENDING_VERIFICATION')
+            return existing.rows[0]?.id ?? null;
+          verificationId = existing.rows[0].id;
+        }
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'PAYMENT_VERIFICATION',
+          dedupeKey: verificationId,
+          targetType: 'PAYMENT_VERIFICATION',
+          targetId: verificationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'APROVAR_PAGAMENTOS',
+        });
+        return verificationId;
       });
     },
 
@@ -471,7 +486,7 @@ export function createSalesStore(pool: Pool) {
         const scope = quoteScopeSnapshot(row.summary);
         const fingerprint = quoteScopeFingerprint(row.summary);
 
-        await client.query(
+        const expired = await client.query<{ id: string }>(
           `UPDATE quote_requests AS requests
            SET status = 'REVALIDATION_REQUIRED', updated_at = now()
            WHERE requests.tenant_id = $1
@@ -490,18 +505,28 @@ export function createSalesStore(pool: Pool) {
                  )
                  AND versions.send_state = 'SENT'
                  AND versions.expires_at <= now()
-             )`,
+             )
+           RETURNING requests.id`,
           [job.tenantId, opportunityId],
         );
-        await client.query(
+        const stale = await client.query<{ id: string }>(
           `UPDATE quote_requests
            SET status = 'REVALIDATION_REQUIRED', updated_at = now()
            WHERE tenant_id = $1
              AND opportunity_id = $2
              AND status IN ('PENDING', 'APPROVED', 'SENT')
-             AND scope_fingerprint <> $3`,
+             AND scope_fingerprint <> $3
+           RETURNING id`,
           [job.tenantId, opportunityId, fingerprint],
         );
+        for (const request of [...expired.rows, ...stale.rows]) {
+          await closeActionablePendencies(client, {
+            tenantId: job.tenantId,
+            status: 'REPLACED',
+            kind: 'QUOTE_REQUEST',
+            targetId: request.id,
+          });
+        }
 
         const existing = await client.query<{ id: string; status: string }>(
           `SELECT id, status
@@ -514,9 +539,19 @@ export function createSalesStore(pool: Pool) {
            LIMIT 1`,
           [job.tenantId, opportunityId, fingerprint],
         );
-        if (existing.rows[0]?.status === 'PENDING' || existing.rows[0]?.status === 'APPROVED') {
+        if (existing.rows[0]?.status === 'PENDING') {
+          await ensureActionablePendency(client, {
+            tenantId: job.tenantId,
+            kind: 'QUOTE_REQUEST',
+            dedupeKey: existing.rows[0].id,
+            targetType: 'QUOTE_REQUEST',
+            targetId: existing.rows[0].id,
+            conversationId: job.conversationId,
+            requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+          });
           return existing.rows[0].id;
         }
+        if (existing.rows[0]?.status === 'APPROVED') return existing.rows[0].id;
         if (existing.rows[0]?.status === 'SENT') return null;
 
         const inserted = await client.query<{ id: string }>(
@@ -536,13 +571,26 @@ export function createSalesStore(pool: Pool) {
             fingerprint,
           ],
         );
-        if (inserted.rows[0]) return inserted.rows[0].id;
-        const duplicate = await client.query<{ id: string }>(
-          `SELECT id FROM quote_requests
-           WHERE tenant_id = $1 AND source_external_message_id = $2`,
-          [job.tenantId, job.latestExternalMessageId],
-        );
-        return duplicate.rows[0]?.id ?? null;
+        let requestId = inserted.rows[0]?.id ?? null;
+        if (!requestId) {
+          const duplicate = await client.query<{ id: string; status: string }>(
+            `SELECT id, status FROM quote_requests
+             WHERE tenant_id = $1 AND source_external_message_id = $2`,
+            [job.tenantId, job.latestExternalMessageId],
+          );
+          if (duplicate.rows[0]?.status !== 'PENDING') return duplicate.rows[0]?.id ?? null;
+          requestId = duplicate.rows[0].id;
+        }
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'QUOTE_REQUEST',
+          dedupeKey: requestId,
+          targetType: 'QUOTE_REQUEST',
+          targetId: requestId,
+          conversationId: job.conversationId,
+          requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+        });
+        return requestId;
       });
     },
 
@@ -629,6 +677,12 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
           [job.id, job.generation, job.claimToken],
         );
+        await closeActionablePendencies(client, {
+          tenantId: job.tenantId,
+          status: 'RESOLVED',
+          kind: 'CRITICAL_BLOCK',
+          conversationId: job.conversationId,
+        });
       });
     },
 
@@ -646,6 +700,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_DECISION_REJECTED',
+        });
       });
     },
 
@@ -663,6 +728,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_RETRY_BLOCKED',
+        });
       });
     },
 
@@ -680,6 +756,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_SEND_UNCERTAIN',
+        });
       });
     },
   };

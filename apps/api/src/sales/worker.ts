@@ -94,6 +94,18 @@ async function processJob(
       factsLearned: decision.facts_learned,
       opportunityUpdates: decision.opportunity_updates,
     });
+    if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
+      await database.ensureActionablePendency({
+        tenantId: job.tenantId,
+        kind: 'HUMAN_REQUEST',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+      });
+    }
     if (
       decision.proposed_action === 'REQUEST_QUOTE' &&
       decision.commercial_stage === 'QUOTE_READY' &&
