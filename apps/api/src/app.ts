@@ -58,7 +58,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ? startNotificationWorker(database, options.notificationAdapter)
     : null;
 
-  await app.register(cors, { origin: options.webOrigin, credentials: true });
+  await app.register(cors, {
+    origin: options.webOrigin,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
+  });
 
   app.get('/health', async () => ({ status: 'ok' as const }));
   app.get('/readiness', async (_request, reply) => {

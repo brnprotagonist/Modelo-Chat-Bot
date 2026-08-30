@@ -34,6 +34,33 @@ async function signIn(app: Awaited<ReturnType<typeof buildApp>>, email: string) 
     .join('; ');
 }
 
+describe('team settings browser contract', () => {
+  it('allows browser preflight for settings mutations', async () => {
+    const app = await buildApp({
+      databaseUrl: 'postgresql://unused:unused@127.0.0.1:1/unused',
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'team-app-secret',
+      metaWebhookVerifyToken: 'team-verify-token',
+    });
+    for (const method of ['PUT', 'DELETE']) {
+      const response = await app.inject({
+        method: 'OPTIONS',
+        url: '/api/settings/team/auth-team-member/permissions',
+        headers: {
+          origin: 'http://127.0.0.1:5173',
+          'access-control-request-method': method,
+          'access-control-request-headers': 'content-type',
+        },
+      });
+      expect(response.statusCode).toBe(204);
+      expect(response.headers['access-control-allow-methods']).toContain(method);
+    }
+    await app.close();
+  });
+});
+
 describeWithDatabase('team and settings tracer', () => {
   let pool: Pool;
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
