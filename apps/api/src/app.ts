@@ -153,6 +153,95 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listActionCenter(user.id, tenant.id);
   });
 
+  const opportunityFilterSchema = z.enum(['ALL', 'OPEN', 'WON', 'LOST']);
+  app.get('/api/opportunities', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const query = request.query as { result?: string };
+    const parsed = opportunityFilterSchema.safeParse(query.result ?? 'ALL');
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_opportunity_filter' });
+    return database.listOpportunities(user.id, tenant.id, parsed.data);
+  });
+
+  app.get('/api/clients', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    return database.listClients(user.id, tenant.id);
+  });
+
+  const newOpportunitySchema = z.object({ interest: z.string().trim().min(1).max(500) }).strict();
+  app.post('/api/clients/:contactId/opportunities', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = newOpportunitySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_new_opportunity' });
+    const contactId = (request.params as { contactId: string }).contactId;
+    const result = await database.createOpportunityForClient(
+      user.id,
+      tenant.id,
+      contactId,
+      parsed.data.interest,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'client_not_found' });
+    if (result.status === 'conflict') {
+      return reply.code(409).send({ error: 'active_opportunity_exists' });
+    }
+    return reply.code(201).send(result.opportunity);
+  });
+
+  const lostReasonSchema = z.enum([
+    'PRICE',
+    'TIMING_POSTPONED',
+    'COMPETITOR',
+    'TRUST',
+    'FINANCIAL_CONSTRAINT',
+    'NO_FIT',
+    'NO_RESPONSE',
+    'OTHER',
+  ]);
+  const lostOpportunitySchema = z
+    .object({
+      reason: lostReasonSchema,
+      note: z.string().trim().min(1).max(500).nullable().optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (value.reason === 'OTHER' && !value.note) {
+        context.addIssue({
+          code: 'custom',
+          path: ['note'],
+          message: 'OTHER requires a note',
+        });
+      }
+    });
+  app.post('/api/opportunities/:opportunityId/lost', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = lostOpportunitySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_lost_decision' });
+    const opportunityId = (request.params as { opportunityId: string }).opportunityId;
+    const result = await database.markOpportunityLost(user.id, tenant.id, opportunityId, {
+      reason: parsed.data.reason,
+      note: parsed.data.note ?? null,
+    });
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'opportunity_not_found' });
+    if (result.status === 'busy') return reply.code(409).send({ error: 'conversation_busy' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'opportunity_already_closed' });
+    return { id: opportunityId, ...result };
+  });
+
   app.get('/api/quote-requests/:requestId', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
@@ -320,6 +409,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply.code(404).send({ error: 'conversation_not_found' });
     if (result.status === 'closed_won') {
       return reply.code(409).send({ error: 'won_conversation_is_human_only' });
+    }
+    if (result.status === 'closed_lost') {
+      return reply.code(409).send({ error: 'lost_opportunity_requires_new_opportunity' });
     }
     return result;
   });

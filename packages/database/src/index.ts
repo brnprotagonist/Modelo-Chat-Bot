@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
+import { createOpportunityStore } from './opportunities.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import {
   closeActionablePendencies,
@@ -88,7 +89,7 @@ export type HotLeadActionItem = {
 
 export type QuoteRequestView = {
   id: string;
-  status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED';
+  status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
   conversationId: string;
   opportunityId: string;
   contact: { name: string | null; whatsappUserId: string };
@@ -165,6 +166,7 @@ export function createDatabase(connectionString: string) {
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
+  const opportunities = createOpportunityStore(pool);
 
   async function hasTakeoverPermission(
     client: PoolClient,
@@ -424,9 +426,14 @@ export function createDatabase(connectionString: string) {
              ORDER BY messages.sent_at DESC, messages.received_at DESC
              LIMIT 1
            ) latest ON true
-           LEFT JOIN opportunities
-             ON opportunities.tenant_id = conversations.tenant_id
-            AND opportunities.conversation_id = conversations.id
+           LEFT JOIN LATERAL (
+             SELECT opportunity.*
+             FROM opportunities AS opportunity
+             WHERE opportunity.tenant_id = conversations.tenant_id
+               AND opportunity.conversation_id = conversations.id
+             ORDER BY (opportunity.result IS NULL) DESC, opportunity.updated_at DESC
+             LIMIT 1
+           ) AS opportunities ON true
            WHERE conversations.tenant_id = $1
            ORDER BY COALESCE(latest.sent_at, conversations.updated_at) DESC`,
           [tenantId],
@@ -1342,20 +1349,40 @@ export function createDatabase(connectionString: string) {
         }
         const conversation = await client.query<{
           control_state: ConversationControlState;
-          opportunity_result: 'WON' | 'LOST' | null;
+          active_opportunity_id: string | null;
+          latest_closed_result: 'WON' | 'LOST' | null;
         }>(
-          `SELECT conversations.control_state, opportunities.result AS opportunity_result
+          `SELECT conversations.control_state,
+                  active.id AS active_opportunity_id,
+                  latest_closed.result AS latest_closed_result
            FROM conversations
-           LEFT JOIN opportunities
-             ON opportunities.tenant_id = conversations.tenant_id
-            AND opportunities.conversation_id = conversations.id
+           LEFT JOIN LATERAL (
+             SELECT id FROM opportunities
+             WHERE opportunities.tenant_id = conversations.tenant_id
+               AND opportunities.conversation_id = conversations.id
+               AND opportunities.result IS NULL
+             LIMIT 1
+           ) AS active ON true
+           LEFT JOIN LATERAL (
+             SELECT result FROM opportunities
+             WHERE opportunities.tenant_id = conversations.tenant_id
+               AND opportunities.conversation_id = conversations.id
+               AND opportunities.result IS NOT NULL
+             ORDER BY opportunities.updated_at DESC
+             LIMIT 1
+           ) AS latest_closed ON true
            WHERE conversations.tenant_id = $1 AND conversations.id = $2
            FOR UPDATE OF conversations`,
           [tenantId, conversationId],
         );
         const row = conversation.rows[0];
         if (!row) return { status: 'not_found' as const };
-        if (row.opportunity_result === 'WON') return { status: 'closed_won' as const };
+        if (!row.active_opportunity_id && row.latest_closed_result === 'WON') {
+          return { status: 'closed_won' as const };
+        }
+        if (!row.active_opportunity_id && row.latest_closed_result === 'LOST') {
+          return { status: 'closed_lost' as const };
+        }
         await client.query(
           `UPDATE conversations
            SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
@@ -1438,6 +1465,7 @@ export function createDatabase(connectionString: string) {
     ...sales,
     ...notifications,
     ...media,
+    ...opportunities,
     async close() {
       await pool.end();
     },
@@ -1509,3 +1537,10 @@ export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 export type { NotificationDispatch } from './notifications.js';
 
 export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';
+
+export type {
+  ClientHistoryItem,
+  LostReason,
+  OpportunityBoardItem,
+  OpportunityResultFilter,
+} from './opportunities.js';

@@ -304,6 +304,7 @@ export function createSalesStore(pool: Pool) {
           signals: string[] | null;
           classification_reason: string | null;
           next_best_action: string | null;
+          opportunity_started_at: Date | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   contacts.display_name,
@@ -316,7 +317,8 @@ export function createSalesStore(pool: Pool) {
                   opportunities.temperature,
                   opportunities.signals,
                   opportunities.classification_reason,
-                  opportunities.next_best_action
+                  opportunities.next_best_action,
+                  opportunities.started_at AS opportunity_started_at
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -333,6 +335,7 @@ export function createSalesStore(pool: Pool) {
            LEFT JOIN opportunities
              ON opportunities.tenant_id = conversations.tenant_id
             AND opportunities.conversation_id = conversations.id
+            AND opportunities.result IS NULL
            WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
@@ -360,6 +363,7 @@ export function createSalesStore(pool: Pool) {
             AND media.message_id = messages.id
            WHERE messages.tenant_id = $1
              AND messages.conversation_id = $2
+             AND ($4::timestamptz IS NULL OR messages.received_at >= $4)
              AND messages.received_at <= (
                SELECT target.received_at
                FROM messages AS target
@@ -369,7 +373,12 @@ export function createSalesStore(pool: Pool) {
              )
            ORDER BY messages.sent_at DESC, messages.received_at DESC
            LIMIT 12`,
-          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+          [
+            job.tenantId,
+            job.conversationId,
+            job.latestExternalMessageId,
+            row.opportunity_started_at,
+          ],
         );
 
         return {
@@ -429,7 +438,7 @@ export function createSalesStore(pool: Pool) {
         }>(
           `SELECT id, signal_history, summary
            FROM opportunities
-           WHERE tenant_id = $1 AND conversation_id = $2
+           WHERE tenant_id = $1 AND conversation_id = $2 AND result IS NULL
            FOR UPDATE`,
           [job.tenantId, job.conversationId],
         );
@@ -453,10 +462,10 @@ export function createSalesStore(pool: Pool) {
                  proposed_action = $9,
                  summary = $10::jsonb,
                  updated_at = now()
-             WHERE tenant_id = $1 AND conversation_id = $2`,
+             WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
             [
               job.tenantId,
-              job.conversationId,
+              current.id,
               input.commercialStage,
               input.temperature,
               JSON.stringify(input.signals),
@@ -474,10 +483,24 @@ export function createSalesStore(pool: Pool) {
           `INSERT INTO opportunities (
              tenant_id, conversation_id, contact_id, commercial_stage, temperature,
              signals, signal_history, classification_reason, next_best_action,
-             proposed_action, summary
+             proposed_action, summary, started_at
            )
            SELECT $1, conversations.id, conversations.contact_id, $3, $4,
-                  $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb
+                  $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb,
+                  COALESCE(
+                    (
+                      SELECT min(messages.received_at)
+                      FROM messages
+                      JOIN messages AS target
+                        ON target.tenant_id = messages.tenant_id
+                       AND target.conversation_id = messages.conversation_id
+                       AND target.external_message_id = $11
+                      WHERE messages.tenant_id = $1
+                        AND messages.conversation_id = $2
+                        AND messages.received_at <= target.received_at
+                    ),
+                    now()
+                  )
            FROM conversations
            WHERE conversations.tenant_id = $1 AND conversations.id = $2
            RETURNING id`,
@@ -492,6 +515,7 @@ export function createSalesStore(pool: Pool) {
             input.nextBestAction,
             input.proposedAction,
             JSON.stringify(summary),
+            job.latestExternalMessageId,
           ],
         );
         const opportunityId = inserted.rows[0]?.id;
