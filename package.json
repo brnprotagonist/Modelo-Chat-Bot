@@ -18,14 +18,18 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.62.1",
     "@types/node": "24.10.1",
     "eslint": "10.9.0",
     "prettier": "3.9.6",
+    "tsx": "4.20.6",
     "typescript": "6.0.3",
     "typescript-eslint": "8.67.0",
-    "vitest": "4.1.11",
-    "@playwright/test": "1.62.1",
-    "tsx": "4.20.6"
+    "vitest": "4.1.11"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@pulso/database": "workspace:*",
+    "pg": "8.16.3"
+  }
 }
