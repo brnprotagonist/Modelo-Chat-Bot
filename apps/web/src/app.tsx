@@ -15,6 +15,22 @@ type Conversation = {
   lastMessage: { id: string; type: string; body: string | null; sentAt: string } | null;
 };
 
+type MetricPeriod = 'this-month' | 'previous-month';
+
+type PilotMetrics = {
+  period: { from: string; to: string };
+  customersServed: number;
+  wonCount: number;
+  confirmedValueCents: number;
+  quotesAwaitingApproval: number;
+  quoteToWonRate: { won: number; quotesPresented: number; rate: number | null };
+  quoteReadyCount: number;
+  medianTimeToQuoteReadySeconds: number | null;
+  pendingPayments: { count: number; amountCents: number };
+  humanHandoffs: number;
+  lostReasons: Array<{ reason: string; count: number }>;
+};
+
 type ConversationDetail = {
   id: string;
   controlState: ControlState;
@@ -44,6 +60,49 @@ async function loadConversations(): Promise<Conversation[]> {
   return response.json() as Promise<Conversation[]>;
 }
 
+function metricPeriodBounds(period: MetricPeriod) {
+  const now = new Date();
+  const offset = period === 'this-month' ? 0 : -1;
+  return {
+    from: new Date(now.getFullYear(), now.getMonth() + offset, 1),
+    to: new Date(now.getFullYear(), now.getMonth() + offset + 1, 1),
+  };
+}
+
+async function loadMetrics(period: MetricPeriod): Promise<PilotMetrics> {
+  const bounds = metricPeriodBounds(period);
+  const query = new URLSearchParams({
+    from: bounds.from.toISOString(),
+    to: bounds.to.toISOString(),
+  });
+  const response = await fetch(`${apiBase}/api/metrics?${query}`, { credentials: 'include' });
+  if (!response.ok) throw new Error('Não foi possível carregar as métricas.');
+  return response.json() as Promise<PilotMetrics>;
+}
+
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+
+function formatDuration(seconds: number | null) {
+  if (seconds === null) return '—';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours}h ${rest}min` : `${hours}h`;
+}
+
+const lostReasonLabels: Record<string, string> = {
+  PRICE: 'Preço',
+  TIMING_POSTPONED: 'Timing / adiamento',
+  COMPETITOR: 'Concorrente',
+  TRUST: 'Confiança',
+  FINANCIAL_CONSTRAINT: 'Restrição financeira',
+  NO_FIT: 'Sem fit',
+  NO_RESPONSE: 'Sem resposta',
+  OTHER: 'Outro',
+};
+
 async function loadConversation(id: string): Promise<ConversationDetail> {
   const response = await fetch(`${apiBase}/api/conversations/${id}`, { credentials: 'include' });
   if (!response.ok) throw new Error('Não foi possível abrir a conversa.');
@@ -55,11 +114,14 @@ export function App() {
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<'hoje' | 'conversas'>('hoje');
+  const [page, setPage] = useState<'hoje' | 'conversas' | 'metricas'>('hoje');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
+  const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
+  const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState('');
 
   useEffect(() => {
     loadSession()
@@ -89,6 +151,27 @@ export function App() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [session, selectedId]);
+
+  useEffect(() => {
+    if (!session || page !== 'metricas') return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      void loadMetrics(metricPeriod)
+        .then((result) => {
+          setMetrics(result);
+          setMetricsError('');
+        })
+        .catch(() => setMetricsError('Não foi possível carregar as métricas.'));
+    };
+    setMetrics(null);
+    refresh();
+    const interval = window.setInterval(refresh, 3_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [session, page, metricPeriod]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -221,13 +304,26 @@ export function App() {
           >
             Conversas
           </a>
+          <a
+            className={page === 'metricas' ? 'active' : undefined}
+            href="#metricas"
+            onClick={() => setPage('metricas')}
+          >
+            Métricas
+          </a>
         </nav>
       </aside>
       <main id={page}>
         <header>
           <div>
             <span className="eyebrow">Empresa</span>
-            <h1>{page === 'hoje' ? session.tenant.name : 'Conversas'}</h1>
+            <h1>
+              {page === 'hoje'
+                ? session.tenant.name
+                : page === 'conversas'
+                  ? 'Conversas'
+                  : 'Métricas'}
+            </h1>
           </div>
           <div className="user">
             <strong>{session.user.name ?? session.user.email}</strong>
@@ -240,7 +336,7 @@ export function App() {
             <h2>Painel conectado</h2>
             <p>Seu acesso está vinculado somente a esta empresa.</p>
           </section>
-        ) : (
+        ) : page === 'conversas' ? (
           <div className="conversation-workspace">
             <section className="conversation-list" aria-label="Conversas do WhatsApp">
               {conversations.length === 0 ? (
@@ -330,6 +426,115 @@ export function App() {
               )}
             </section>
           </div>
+        ) : (
+          <section className="metrics-page" aria-label="Métricas do piloto">
+            <div className="metrics-toolbar">
+              <div>
+                <h2>Resultado real do período</h2>
+                <p>Somente eventos registrados pelo Pulso entram nesses números.</p>
+              </div>
+              <label>
+                Período
+                <select
+                  aria-label="Período das métricas"
+                  value={metricPeriod}
+                  onChange={(event) => setMetricPeriod(event.target.value as MetricPeriod)}
+                >
+                  <option value="this-month">Este mês</option>
+                  <option value="previous-month">Mês anterior</option>
+                </select>
+              </label>
+            </div>
+
+            {metricsError ? (
+              <p className="error" role="alert">
+                {metricsError}
+              </p>
+            ) : null}
+            {!metrics ? (
+              <p className="empty-state">Carregando métricas…</p>
+            ) : (
+              <>
+                <div className="metric-main-grid">
+                  <article className="metric-card">
+                    <span>Clientes atendidos no mês</span>
+                    <strong>{metrics.customersServed}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <span>Fecharam com a gente</span>
+                    <strong>{metrics.wonCount}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <span>Valor confirmado</span>
+                    <strong>{money.format(metrics.confirmedValueCents / 100)}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <span>Orçamentos aguardando aprovação</span>
+                    <strong>{metrics.quotesAwaitingApproval}</strong>
+                  </article>
+                </div>
+
+                <p className="baseline-note">
+                  Sem comparação histórica: o primeiro período real do piloto forma o baseline.
+                </p>
+
+                <div className="metric-secondary-grid">
+                  <article className="metric-card">
+                    <span>Taxa orçamento → venda</span>
+                    <strong>
+                      {metrics.quoteToWonRate.rate === null
+                        ? '—'
+                        : percent.format(metrics.quoteToWonRate.rate)}
+                    </strong>
+                    <small>
+                      {metrics.quoteToWonRate.won} WON / {metrics.quoteToWonRate.quotesPresented}{' '}
+                      apresentados
+                    </small>
+                  </article>
+                  <article className="metric-card">
+                    <span>Quote Ready no período</span>
+                    <strong>{metrics.quoteReadyCount}</strong>
+                    <small>necessidades prontas para orçamento</small>
+                  </article>
+                  <article className="metric-card">
+                    <span>Tempo mediano até Quote Ready</span>
+                    <strong>{formatDuration(metrics.medianTimeToQuoteReadySeconds)}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <span>Pagamentos pendentes</span>
+                    <strong>{metrics.pendingPayments.count}</strong>
+                    <small>
+                      {money.format(metrics.pendingPayments.amountCents / 100)} aguardando
+                      verificação
+                    </small>
+                  </article>
+                  <article className="metric-card">
+                    <span>Handoffs humanos</span>
+                    <strong>{metrics.humanHandoffs}</strong>
+                  </article>
+                </div>
+
+                <section className="loss-card" aria-labelledby="loss-title">
+                  <div>
+                    <span className="eyebrow">Perdas reais</span>
+                    <h2 id="loss-title">Principais motivos de perda</h2>
+                  </div>
+                  {metrics.lostReasons.length === 0 ? (
+                    <p className="empty-state">Nenhuma oportunidade perdida neste período.</p>
+                  ) : (
+                    <ul>
+                      {metrics.lostReasons.map((item) => (
+                        <li key={item.reason}>
+                          <span>{lostReasonLabels[item.reason] ?? item.reason}</span>
+                          <strong>{item.count}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+          </section>
         )}
       </main>
     </div>

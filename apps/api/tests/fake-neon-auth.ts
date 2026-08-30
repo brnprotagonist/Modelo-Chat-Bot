@@ -24,6 +24,12 @@ const fakeUsers: FakeUser[] = [
   { subject: 'auth-opp-owner', email: 'opp-owner@example.test', name: 'Owner Oportunidades' },
   { subject: 'auth-opp-member', email: 'opp-member@example.test', name: 'Membro Oportunidades' },
   { subject: 'auth-opp-other', email: 'opp-other@example.test', name: 'Owner Outro Tenant' },
+  { subject: 'auth-metrics-owner', email: 'metrics-owner@example.test', name: 'Owner Métricas' },
+  {
+    subject: 'auth-metrics-other',
+    email: 'metrics-other@example.test',
+    name: 'Owner Outro Métricas',
+  },
 ];
 
 function sessionToken(subject: string) {

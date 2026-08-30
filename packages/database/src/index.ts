@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { createOpportunityStore } from './opportunities.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
+import { createMetricsStore } from './metrics.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -167,6 +168,7 @@ export function createDatabase(connectionString: string) {
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
   const opportunities = createOpportunityStore(pool);
+  const metrics = createMetricsStore(pool);
 
   async function hasTakeoverPermission(
     client: PoolClient,
@@ -1466,6 +1468,7 @@ export function createDatabase(connectionString: string) {
     ...notifications,
     ...media,
     ...opportunities,
+    ...metrics,
     async close() {
       await pool.end();
     },
@@ -1535,6 +1538,7 @@ export { publishPlaybookVersion } from './sales.js';
 export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
+export type { MetricPeriod, PilotMetrics } from './metrics.js';
 
 export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';
 

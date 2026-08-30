@@ -310,3 +310,138 @@ input {
     grid-template-columns: 1fr;
   }
 }
+
+.metrics-page {
+  display: grid;
+  gap: 20px;
+  margin-top: 32px;
+}
+
+.metrics-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.metrics-toolbar h2,
+.metrics-toolbar p {
+  margin: 0;
+}
+
+.metrics-toolbar p,
+.metric-card span,
+.metric-card small,
+.baseline-note {
+  color: #68736d;
+}
+
+.metrics-toolbar p {
+  margin-top: 6px;
+}
+
+.metrics-toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: 170px;
+  font-weight: 650;
+}
+
+.metrics-toolbar select {
+  padding: 10px 12px;
+  border: 1px solid #cfd9d3;
+  border-radius: 10px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.metric-main-grid,
+.metric-secondary-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.metric-main-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.metric-secondary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metric-card,
+.loss-card {
+  border: 1px solid #dfe7e2;
+  border-radius: 16px;
+  background: white;
+}
+
+.metric-card {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+}
+
+.metric-card strong {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.metric-card small {
+  line-height: 1.4;
+}
+
+.baseline-note {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed #cfd9d3;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.loss-card {
+  padding: 22px;
+}
+
+.loss-card h2 {
+  margin: 4px 0 0;
+}
+
+.loss-card ul {
+  display: grid;
+  gap: 0;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.loss-card li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid #edf1ef;
+}
+
+@media (max-width: 980px) {
+  .metric-main-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric-secondary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .metrics-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .metrics-toolbar label {
+    min-width: 0;
+  }
+  .metric-main-grid,
+  .metric-secondary-grid {
+    grid-template-columns: 1fr;
+  }
+}

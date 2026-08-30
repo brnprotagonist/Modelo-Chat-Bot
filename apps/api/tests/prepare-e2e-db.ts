@@ -24,3 +24,216 @@ await pool.query(`INSERT INTO tenants (id, slug, name)
 await pool.query(`INSERT INTO memberships (tenant_id, auth_subject, role)
   VALUES ('22222222-2222-4222-8222-222222222222', 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`);
 await pool.end();
+
+const previousMonthBase = new Date();
+previousMonthBase.setUTCMonth(previousMonthBase.getUTCMonth() - 1, 15);
+previousMonthBase.setUTCHours(12, 0, 0, 0);
+const at = (minutes: number) => new Date(previousMonthBase.getTime() + minutes * 60_000);
+const metricContacts = [
+  ['a1000000-0000-4000-8000-000000000001', '5513000057001', 'Métrica Cliente 1', 'CUSTOMER'],
+  ['a1000000-0000-4000-8000-000000000002', '5513000057002', 'Métrica Cliente 2', 'LEAD'],
+  ['a1000000-0000-4000-8000-000000000003', '5513000057003', 'Métrica Cliente 3', 'LEAD'],
+  ['a1000000-0000-4000-8000-000000000004', '5513000057004', 'Métrica Cliente 4', 'LEAD'],
+] as const;
+const metricConversations = [
+  'a2000000-0000-4000-8000-000000000001',
+  'a2000000-0000-4000-8000-000000000002',
+  'a2000000-0000-4000-8000-000000000003',
+  'a2000000-0000-4000-8000-000000000004',
+] as const;
+const metricOpportunities = [
+  'a3000000-0000-4000-8000-000000000001',
+  'a3000000-0000-4000-8000-000000000002',
+  'a3000000-0000-4000-8000-000000000003',
+  'a3000000-0000-4000-8000-000000000004',
+] as const;
+const metricQuotes = [
+  'a4000000-0000-4000-8000-000000000001',
+  'a4000000-0000-4000-8000-000000000002',
+  'a4000000-0000-4000-8000-000000000003',
+] as const;
+
+for (let index = 0; index < metricContacts.length; index += 1) {
+  const [id, whatsappUserId, displayName, relationship] = metricContacts[index]!;
+  await pool.query(
+    `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, relationship)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO UPDATE
+     SET whatsapp_user_id = EXCLUDED.whatsapp_user_id,
+         display_name = EXCLUDED.display_name,
+         relationship = EXCLUDED.relationship`,
+    [id, '11111111-1111-4111-8111-111111111111', whatsappUserId, displayName, relationship],
+  );
+  await pool.query(
+    `INSERT INTO conversations (id, tenant_id, contact_id, control_state)
+     VALUES ($1, $2, $3, 'AI_ACTIVE')
+     ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id`,
+    [metricConversations[index], '11111111-1111-4111-8111-111111111111', id],
+  );
+  const startedAt = at(index * 60);
+  const result = index === 0 ? 'WON' : index === 3 ? 'LOST' : null;
+  await pool.query(
+    `INSERT INTO opportunities (
+       id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+       signals, signal_history, classification_reason, next_best_action,
+       proposed_action, summary, result, won_at, won_by_auth_subject,
+       lost_reason, lost_at, lost_by_auth_subject, started_at, created_at, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, $5, 'MORNO', '[]'::jsonb, '[]'::jsonb,
+       'Fixture E2E de métricas.', 'Continuar conforme o estado real.', 'NONE',
+       '{"facts":[],"updates":[],"objection":null}'::jsonb,
+       $6, $7, $8, $9, $10, $11, $12, $12, $13
+     )
+     ON CONFLICT (id) DO UPDATE SET
+       commercial_stage = EXCLUDED.commercial_stage,
+       result = EXCLUDED.result,
+       won_at = EXCLUDED.won_at,
+       won_by_auth_subject = EXCLUDED.won_by_auth_subject,
+       lost_reason = EXCLUDED.lost_reason,
+       lost_at = EXCLUDED.lost_at,
+       lost_by_auth_subject = EXCLUDED.lost_by_auth_subject,
+       started_at = EXCLUDED.started_at,
+       created_at = EXCLUDED.created_at,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      metricOpportunities[index],
+      '11111111-1111-4111-8111-111111111111',
+      metricConversations[index],
+      id,
+      result ?? 'DISCOVERY',
+      result,
+      result === 'WON' ? at(45) : null,
+      result === 'WON' ? 'auth-daniel' : null,
+      result === 'LOST' ? 'PRICE' : null,
+      result === 'LOST' ? at(210) : null,
+      result === 'LOST' ? 'auth-daniel' : null,
+      startedAt,
+      result === 'LOST' ? at(210) : result === 'WON' ? at(45) : startedAt,
+    ],
+  );
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type,
+       text_body, sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', 'Mensagem do baseline E2E', $4, $4)
+     ON CONFLICT (tenant_id, external_message_id) DO UPDATE
+     SET sent_at = EXCLUDED.sent_at, received_at = EXCLUDED.received_at`,
+    [
+      '11111111-1111-4111-8111-111111111111',
+      metricConversations[index],
+      `wamid.e2e.metrics.in.${index + 1}`,
+      at(index * 60 + 1),
+    ],
+  );
+}
+
+for (let index = 0; index < metricQuotes.length; index += 1) {
+  const readyAt = at(index * 60 + (index + 1) * 10);
+  await pool.query(
+    `INSERT INTO quote_requests (
+       id, tenant_id, contact_id, conversation_id, opportunity_id,
+       source_external_message_id, scope_snapshot, scope_fingerprint, status,
+       created_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, $7, $8, $9, $9)
+     ON CONFLICT (id) DO UPDATE SET
+       status = EXCLUDED.status, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at`,
+    [
+      metricQuotes[index],
+      '11111111-1111-4111-8111-111111111111',
+      metricContacts[index]![0],
+      metricConversations[index],
+      metricOpportunities[index],
+      `wamid.e2e.metrics.in.${index + 1}`,
+      `e2e-metrics-scope-${index + 1}`,
+      index < 2 ? 'SENT' : 'PENDING',
+      readyAt,
+    ],
+  );
+}
+
+for (const [index, amountCents] of [120_000, 80_000].entries()) {
+  const presentedAt = at(index * 60 + (index + 1) * 10 + 5);
+  await pool.query(
+    `INSERT INTO quote_versions (
+       tenant_id, quote_request_id, version, value_type, amount_cents, conditions,
+       approved_by_auth_subject, approved_at, send_state, external_message_id,
+       presented_at, expires_at
+     ) VALUES ($1, $2, 1, 'FINAL', $3, 'Condição E2E', 'auth-daniel', $4, 'SENT', $5, $4, $4 + interval '7 days')
+     ON CONFLICT (tenant_id, quote_request_id, version) DO UPDATE SET
+       amount_cents = EXCLUDED.amount_cents,
+       send_state = EXCLUDED.send_state,
+       presented_at = EXCLUDED.presented_at,
+       expires_at = EXCLUDED.expires_at`,
+    [
+      '11111111-1111-4111-8111-111111111111',
+      metricQuotes[index],
+      amountCents,
+      presentedAt,
+      `wamid.e2e.metrics.quote.${index + 1}`,
+    ],
+  );
+  const paymentMessageId = `wamid.e2e.metrics.payment.${index + 1}`;
+  const receiptAt = at(index * 60 + 40);
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type,
+       text_body, sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', 'Comprovante baseline E2E', $4, $4)
+     ON CONFLICT (tenant_id, external_message_id) DO UPDATE
+     SET sent_at = EXCLUDED.sent_at, received_at = EXCLUDED.received_at`,
+    [
+      '11111111-1111-4111-8111-111111111111',
+      metricConversations[index],
+      paymentMessageId,
+      receiptAt,
+    ],
+  );
+  await pool.query(
+    `INSERT INTO payment_verifications (
+       id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
+       quote_version, source_external_message_id, status, confirmed_amount_cents,
+       verified_by_auth_subject, verified_at, receipt_received_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $9, $10, $11, $12, $12)
+     ON CONFLICT (id) DO UPDATE SET
+       status = EXCLUDED.status,
+       confirmed_amount_cents = EXCLUDED.confirmed_amount_cents,
+       verified_by_auth_subject = EXCLUDED.verified_by_auth_subject,
+       verified_at = EXCLUDED.verified_at,
+       receipt_received_at = EXCLUDED.receipt_received_at,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      `a5000000-0000-4000-8000-00000000000${index + 1}`,
+      '11111111-1111-4111-8111-111111111111',
+      metricContacts[index]![0],
+      metricConversations[index],
+      metricOpportunities[index],
+      metricQuotes[index],
+      paymentMessageId,
+      index === 0 ? 'CONFIRMED' : 'PENDING_VERIFICATION',
+      index === 0 ? amountCents : null,
+      index === 0 ? 'auth-daniel' : null,
+      index === 0 ? at(45) : null,
+      receiptAt,
+    ],
+  );
+}
+
+const takeover = await pool.query<{ id: string }>(
+  `SELECT id FROM audit_events
+   WHERE tenant_id = $1 AND action = 'CONVERSATION_TAKEOVER'
+     AND target_type = 'CONVERSATION' AND target_id = $2
+   ORDER BY created_at LIMIT 1`,
+  ['11111111-1111-4111-8111-111111111111', metricConversations[1]],
+);
+if (takeover.rows[0]) {
+  await pool.query(`UPDATE audit_events SET created_at = $2 WHERE id = $1`, [
+    takeover.rows[0].id,
+    at(130),
+  ]);
+} else {
+  await pool.query(
+    `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id, created_at)
+     VALUES ($1, 'auth-daniel', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2, $3)`,
+    ['11111111-1111-4111-8111-111111111111', metricConversations[1], at(130)],
+  );
+}

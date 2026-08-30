@@ -129,3 +129,34 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
   await expect(page.getByText('IA ativa')).toBeVisible();
 });
+
+test('Métricas shows only the real selected-period baseline on desktop and mobile', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Métricas' }).click();
+  await expect(page.getByRole('heading', { name: 'Métricas' })).toBeVisible();
+  await page.getByLabel('Período das métricas').selectOption('previous-month');
+
+  const metric = (label: string) => page.locator('.metric-card').filter({ hasText: label });
+  await expect(metric('Clientes atendidos no mês').getByText('4', { exact: true })).toBeVisible();
+  await expect(metric('Fecharam com a gente').getByText('1', { exact: true })).toBeVisible();
+  await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
+  await expect(metric('Taxa orçamento → venda').getByText('50%', { exact: true })).toBeVisible();
+  await expect(metric('Quote Ready no período').getByText('3', { exact: true })).toBeVisible();
+  await expect(
+    metric('Tempo mediano até Quote Ready').getByText('20 min', { exact: true }),
+  ).toBeVisible();
+  await expect(metric('Pagamentos pendentes')).toContainText(/R\$\s*800,00/);
+  await expect(metric('Handoffs humanos').getByText('1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
+  await expect(page.getByText('Preço', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Sem comparação histórica: o primeiro período real do piloto forma o baseline.'),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByLabel('Período das métricas')).toBeVisible();
+  await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
+  await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
+});

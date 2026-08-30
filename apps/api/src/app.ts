@@ -153,6 +153,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listActionCenter(user.id, tenant.id);
   });
 
+  const metricPeriodSchema = z.object({
+    from: z.string().datetime({ offset: true }),
+    to: z.string().datetime({ offset: true }),
+  });
+  app.get('/api/metrics', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const query = request.query as { from?: string; to?: string };
+    const parsed = metricPeriodSchema.safeParse({ from: query.from, to: query.to });
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_metric_period' });
+    const from = new Date(parsed.data.from);
+    const to = new Date(parsed.data.to);
+    if (from >= to) return reply.code(400).send({ error: 'invalid_metric_period' });
+    return database.getPilotMetrics(user.id, tenant.id, { from, to });
+  });
+
   const opportunityFilterSchema = z.enum(['ALL', 'OPEN', 'WON', 'LOST']);
   app.get('/api/opportunities', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
