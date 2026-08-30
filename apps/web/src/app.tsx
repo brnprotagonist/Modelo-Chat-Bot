@@ -1873,7 +1873,7 @@ export function App() {
     (actionCenter?.hotLeadsWithoutNextStep.count ?? 0);
 
   return (
-    <div className="shell">
+    <div className="shell" aria-busy={panelLoading}>
       <aside className="desktop-sidebar">
         <div className="brand-lockup">
           <div className="brand">pulso</div>

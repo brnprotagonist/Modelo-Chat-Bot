@@ -9,6 +9,7 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await expect(page.locator('.shell[aria-busy="false"]')).toBeVisible();
 }
 
 test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
