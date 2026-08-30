@@ -6,6 +6,7 @@ import {
   formatEvalReport,
   loadClientEvalSuite,
   runClientEvalSuite,
+  resolveEvalDatabaseUrl,
   runtimeEvalProbeGroups,
   sanitizeEvalReason,
   type ClientEvalProbe,
@@ -19,12 +20,14 @@ const clientEvalUrl = new URL(
   import.meta.url,
 );
 
-if (!process.env.TEST_DATABASE_URL) {
+const evalDatabaseUrl = resolveEvalDatabaseUrl(process.env);
+if (!evalDatabaseUrl) {
   console.error(
-    'Sales Dojo requires TEST_DATABASE_URL so database-backed runtime probes cannot be skipped.',
+    'Sales Dojo requires EVAL_DATABASE_URL or TEST_DATABASE_URL so database-backed runtime probes cannot be skipped.',
   );
   process.exit(2);
 }
+const evalEnvironment = { ...process.env, TEST_DATABASE_URL: evalDatabaseUrl };
 
 type ProbeResult = { passed: boolean; reason: string };
 type ProjectResults = { files: Map<string, ProbeResult>; scenarios: Map<string, ProbeResult> };
@@ -126,7 +129,7 @@ function runProject(project: RuntimeEvalProject, files: readonly string[]): Proj
     ['exec', 'vitest', 'run', '--project', project, ...files, '--reporter=json'],
     {
       cwd: root,
-      env: process.env,
+      env: evalEnvironment,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     },
