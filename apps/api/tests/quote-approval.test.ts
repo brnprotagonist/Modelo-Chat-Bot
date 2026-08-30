@@ -605,6 +605,17 @@ describeWithDatabase('quote approval tracer', () => {
       conversationId = item?.conversationId ?? '';
       return Boolean(conversationId);
     });
+    await waitFor(async () => {
+      const job = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation
+                AND processing_generation IS NULL
+                AND send_state <> 'SENDING' AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, conversationId],
+      );
+      return job.rows[0]?.settled === true;
+    });
 
     const takeover = await daniel.inject(app, {
       method: 'POST',
