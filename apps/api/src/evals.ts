@@ -246,3 +246,9 @@ export const coreEvalProbeGroups: Record<string, readonly string[]> = {
   handoff: ['handoff'],
   security: ['tenant-isolation', 'privacy'],
 };
+
+export function resolveEvalDatabaseUrl(
+  env: Partial<Pick<NodeJS.ProcessEnv, 'EVAL_DATABASE_URL' | 'TEST_DATABASE_URL'>>,
+): string | null {
+  return env.EVAL_DATABASE_URL ?? env.TEST_DATABASE_URL ?? null;
+}

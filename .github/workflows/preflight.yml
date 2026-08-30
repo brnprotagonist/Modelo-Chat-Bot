@@ -43,7 +43,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
-      - run: pnpm evals
+      - name: Create isolated eval database
+        run: >-
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:18-alpine
+          createdb --host localhost --port 5432 --username postgres pulso_evals
+      - name: Run Core and Client Evals
+        run: pnpm evals
+        env:
+          EVAL_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pulso_evals
       - run: pnpm --filter @pulso/web build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

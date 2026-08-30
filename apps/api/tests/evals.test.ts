@@ -4,6 +4,7 @@ import {
   coreEvalProbeGroups,
   formatEvalReport,
   loadClientEvalSuite,
+  resolveEvalDatabaseUrl,
   runClientEvalSuite,
   runtimeEvalProbeGroups,
 } from '../src/evals.js';
@@ -21,6 +22,18 @@ describe('Sales Dojo eval runner', () => {
     expect(suite.playbookVersion).toBe('0.4');
     expect(suite.scenarios).toHaveLength(21);
     expect(suite.scenarios.filter((scenario) => scenario.critical)).toHaveLength(17);
+  });
+
+  it('prefers a dedicated eval database over the ordinary test database', () => {
+    expect(
+      resolveEvalDatabaseUrl({
+        TEST_DATABASE_URL: 'postgresql://test-db',
+        EVAL_DATABASE_URL: 'postgresql://eval-db',
+      }),
+    ).toBe('postgresql://eval-db');
+    expect(resolveEvalDatabaseUrl({ TEST_DATABASE_URL: 'postgresql://test-db' })).toBe(
+      'postgresql://test-db',
+    );
   });
 
   it('maps every canonical Client Eval and every required Core Eval to real runtime probes', async () => {
