@@ -4,7 +4,7 @@ Status em 30/08/2026: configuração e checks versionados. Nenhum deploy, ativo 
 
 ## Configuração versionada
 
-- `railway.json` define o backend, `/health` e o `release:check` pré-deploy.
+- `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:check` antes de iniciar a aplicação.
 - `wrangler.toml` aponta o Cloudflare Pages para `apps/web/dist`.
 - `.env.example` lista nomes de variáveis sem valores reais. O painel recebe apenas `VITE_API_BASE_URL`.
 - `SALES_WORKER_ENABLED` usa `false` como padrão. Ativar o worker exige configuração explícita no ambiente.

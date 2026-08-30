@@ -3,7 +3,7 @@
   "deploy": {
     "preDeployCommand": ["pnpm release:check"],
     "startCommand": "pnpm --filter @pulso/api start",
-    "healthcheckPath": "/health",
+    "healthcheckPath": "/readiness",
     "healthcheckTimeout": 60
   }
 }

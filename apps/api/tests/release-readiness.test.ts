@@ -76,7 +76,7 @@ describe('controlled environment release contract', () => {
       expect.objectContaining({
         preDeployCommand: ['pnpm release:check'],
         startCommand: 'pnpm --filter @pulso/api start',
-        healthcheckPath: '/health',
+        healthcheckPath: '/readiness',
       }),
     );
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
