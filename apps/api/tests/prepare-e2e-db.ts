@@ -11,7 +11,7 @@ await migrate(databaseUrl);
 const pool = new Pool({ connectionString: databaseUrl });
 await pool.query(
   `INSERT INTO admin_identities (auth_subject, email, display_name)
-   VALUES ('auth-daniel', 'daniel@example.test', 'Daniel Prado')
+   VALUES ('auth-e2e-owner', 'daniel-e2e@example.test', 'Daniel Prado')
    ON CONFLICT (auth_subject) DO UPDATE
    SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
 );
@@ -23,7 +23,7 @@ await pool.query(
 );
 await pool.query(
   `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
-   VALUES ($1, 'auth-daniel', 'OWNER', true)
+   VALUES ($1, 'auth-e2e-owner', 'OWNER', true)
    ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
   [tenantId],
 );
@@ -153,10 +153,10 @@ for (let index = 0; index < metricContacts.length; index += 1) {
       result ?? 'DISCOVERY',
       result,
       result === 'WON' ? at(45) : null,
-      result === 'WON' ? 'auth-daniel' : null,
+      result === 'WON' ? 'auth-e2e-owner' : null,
       result === 'LOST' ? 'PRICE' : null,
       result === 'LOST' ? at(210) : null,
-      result === 'LOST' ? 'auth-daniel' : null,
+      result === 'LOST' ? 'auth-e2e-owner' : null,
       startedAt,
       result === 'LOST' ? at(210) : result === 'WON' ? at(45) : startedAt,
     ],
@@ -203,7 +203,7 @@ for (const [index, amountCents] of [120_000, 80_000].entries()) {
        tenant_id, quote_request_id, version, value_type, amount_cents, conditions,
        approved_by_auth_subject, approved_at, send_state, external_message_id,
        presented_at, expires_at
-     ) VALUES ($1, $2, 1, 'FINAL', $3, 'Condição E2E', 'auth-daniel', $4::timestamptz, 'SENT', $5, $4::timestamptz, $4::timestamptz + interval '7 days')
+     ) VALUES ($1, $2, 1, 'FINAL', $3, 'Condição E2E', 'auth-e2e-owner', $4::timestamptz, 'SENT', $5, $4::timestamptz, $4::timestamptz + interval '7 days')
      ON CONFLICT (tenant_id, quote_request_id, version) DO UPDATE SET
        amount_cents = EXCLUDED.amount_cents,
        send_state = EXCLUDED.send_state,
@@ -251,7 +251,7 @@ for (const [index, amountCents] of [120_000, 80_000].entries()) {
       paymentMessageId,
       index === 0 ? 'CONFIRMED' : 'PENDING_VERIFICATION',
       index === 0 ? amountCents : null,
-      index === 0 ? 'auth-daniel' : null,
+      index === 0 ? 'auth-e2e-owner' : null,
       index === 0 ? at(45) : null,
       receiptAt,
     ],
@@ -273,7 +273,7 @@ if (takeover.rows[0]) {
 } else {
   await pool.query(
     `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id, created_at)
-     VALUES ($1, 'auth-daniel', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2, $3)`,
+     VALUES ($1, 'auth-e2e-owner', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2, $3)`,
     [tenantId, metricConversations[1], at(130)],
   );
 }

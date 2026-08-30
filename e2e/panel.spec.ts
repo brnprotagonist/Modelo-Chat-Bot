@@ -4,7 +4,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 
 async function signIn(page: import('@playwright/test').Page) {
   await page.goto('/');
-  await page.getByLabel('E-mail').fill('daniel@example.test');
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
