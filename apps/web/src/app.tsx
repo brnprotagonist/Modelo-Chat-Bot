@@ -1673,28 +1673,34 @@ export function App() {
     const refresh = async (force = false) => {
       if (disposed || running || (!force && document.visibilityState !== 'visible')) return;
       running = true;
+      let failed = false;
+      const markFailed = () => {
+        failed = true;
+      };
+      const conversationsTask = loadConversations()
+        .then((conversationItems) => {
+          setConversations(conversationItems);
+          setSelectedId((current) => current ?? conversationItems[0]?.id ?? null);
+        })
+        .catch(markFailed)
+        .finally(() => setPanelLoading(false));
+      const auxiliaryTasks = [
+        loadActionCenter().then(setActionCenter).catch(markFailed),
+        loadOpportunities()
+          .then((board) => setOpportunities(board.items))
+          .catch(markFailed),
+        loadClients().then(setClients).catch(markFailed),
+        loadSettingsSummary().then(setSettingsSummary).catch(markFailed),
+      ];
       try {
-        const [conversationItems, center, board, customerItems, summary] = await Promise.all([
-          loadConversations(),
-          loadActionCenter(),
-          loadOpportunities(),
-          loadClients(),
-          loadSettingsSummary(),
-        ]);
-        setConversations(conversationItems);
-        setActionCenter(center);
-        setOpportunities(board.items);
-        setClients(customerItems);
-        setSettingsSummary(summary);
-        setSelectedId((current) => current ?? conversationItems[0]?.id ?? null);
-        setPanelError('');
-      } catch {
+        await Promise.all([conversationsTask, ...auxiliaryTasks]);
         setPanelError(
-          'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.',
+          failed
+            ? 'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.'
+            : '',
         );
       } finally {
         running = false;
-        setPanelLoading(false);
         schedule();
       }
     };
