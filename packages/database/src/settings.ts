@@ -220,28 +220,38 @@ export function createSettingsStore(pool: Pool) {
         const targetAuthSubject = identity.rows[0]?.auth_subject;
         if (!targetAuthSubject) return { status: 'identity_not_found' as const };
 
-        const existing = await readMember(client, tenantId, targetAuthSubject);
-        if (existing) return { status: 'already_member' as const };
-
-        const reactivated = await client.query(
-          `UPDATE memberships
-           SET is_active = true
-           WHERE tenant_id = $1
-             AND auth_subject = $2
-             AND role = 'MEMBER'
-             AND NOT is_active
-           RETURNING auth_subject`,
-          [tenantId, targetAuthSubject],
+        await client.query(`SELECT set_config('app.target_auth_subject', $1, true)`, [
+          targetAuthSubject,
+        ]);
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [targetAuthSubject]);
+        const memberships = await client.query<{ tenant_id: string; is_active: boolean }>(
+          `SELECT tenant_id, is_active
+           FROM memberships
+           WHERE auth_subject = $1`,
+          [targetAuthSubject],
         );
-        if (reactivated.rowCount === 0) {
-          const inserted = await client.query(
-            `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
-             VALUES ($1, $2, 'MEMBER', true)
-             ON CONFLICT (auth_subject) DO NOTHING
-             RETURNING auth_subject`,
+        const currentMembership = memberships.rows.find((row) => row.tenant_id === tenantId);
+        if (currentMembership?.is_active) return { status: 'already_member' as const };
+        if (memberships.rows.some((row) => row.tenant_id !== tenantId)) {
+          return { status: 'identity_already_member' as const };
+        }
+
+        if (currentMembership) {
+          await client.query(
+            `UPDATE memberships
+             SET is_active = true
+             WHERE tenant_id = $1
+               AND auth_subject = $2
+               AND role = 'MEMBER'
+               AND NOT is_active`,
             [tenantId, targetAuthSubject],
           );
-          if (inserted.rowCount === 0) return { status: 'identity_already_member' as const };
+        } else {
+          await client.query(
+            `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+             VALUES ($1, $2, 'MEMBER', true)`,
+            [tenantId, targetAuthSubject],
+          );
         }
         await client.query(
           `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)

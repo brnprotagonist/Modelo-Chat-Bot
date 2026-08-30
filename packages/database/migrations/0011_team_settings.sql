@@ -1,6 +1,5 @@
 ALTER TABLE memberships
-  ADD COLUMN is_active boolean NOT NULL DEFAULT true,
-  ADD CONSTRAINT memberships_single_tenant_identity UNIQUE (auth_subject);
+  ADD COLUMN is_active boolean NOT NULL DEFAULT true;
 
 ALTER TABLE membership_permissions
   ADD COLUMN is_active boolean NOT NULL DEFAULT true;
@@ -42,6 +41,11 @@ CREATE POLICY memberships_team_manager_read ON memberships
     current_setting('app.team_manager', true) = 'true'
     AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
     AND is_active
+  );
+CREATE POLICY memberships_team_manager_target_read ON memberships
+  FOR SELECT USING (
+    current_setting('app.team_manager', true) = 'true'
+    AND auth_subject = current_setting('app.target_auth_subject', true)
   );
 CREATE POLICY memberships_team_manager_insert ON memberships
   FOR INSERT WITH CHECK (
