@@ -39,7 +39,7 @@ async function signIn(app: Awaited<ReturnType<typeof buildApp>>, email: string) 
 
 describeWithDatabase('pilot metrics tracer', () => {
   let pool: Pool;
-  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>> | undefined;
   let paymentId = '';
   const current = monthBounds();
   const previous = monthBounds(-1);
@@ -163,10 +163,10 @@ describeWithDatabase('pilot metrics tracer', () => {
          approved_by_auth_subject, approved_at, send_state, external_message_id,
          presented_at, expires_at
        ) VALUES
-       ($1, $2, 1, 'FINAL', 120000, 'condição A', 'auth-metrics-owner', $4, 'SENT',
-        'wamid.ticket57.quote.1', $4, $4 + interval '7 days'),
-       ($1, $3, 1, 'FINAL', 80000, 'condição B', 'auth-metrics-owner', $5, 'SENT',
-        'wamid.ticket57.quote.2', $5, $5 + interval '7 days')`,
+       ($1, $2, 1, 'FINAL', 120000, 'condição A', 'auth-metrics-owner', $4::timestamptz, 'SENT',
+        'wamid.ticket57.quote.1', $4::timestamptz, $4::timestamptz + interval '7 days'),
+       ($1, $3, 1, 'FINAL', 80000, 'condição B', 'auth-metrics-owner', $5::timestamptz, 'SENT',
+        'wamid.ticket57.quote.2', $5::timestamptz, $5::timestamptz + interval '7 days')`,
       [tenantId, quoteRequests[0], quoteRequests[1], at(current.from, 75), at(current.from, 145)],
     );
     await pool.query(
@@ -268,14 +268,14 @@ describeWithDatabase('pilot metrics tracer', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await authServer.close();
+    if (authServer) await authServer.close();
     await pool.end();
   });
 
   it('aggregates only real period events and keeps payment retry idempotent', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
-      neonAuthBaseUrl: authServer.baseUrl,
+      neonAuthBaseUrl: authServer!.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'metrics-app-secret',
@@ -360,7 +360,7 @@ describeWithDatabase('pilot metrics tracer', () => {
   it('rejects invalid metric periods', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
-      neonAuthBaseUrl: authServer.baseUrl,
+      neonAuthBaseUrl: authServer!.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'metrics-app-secret',

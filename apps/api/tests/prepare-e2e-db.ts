@@ -158,7 +158,7 @@ for (const [index, amountCents] of [120_000, 80_000].entries()) {
        tenant_id, quote_request_id, version, value_type, amount_cents, conditions,
        approved_by_auth_subject, approved_at, send_state, external_message_id,
        presented_at, expires_at
-     ) VALUES ($1, $2, 1, 'FINAL', $3, 'Condição E2E', 'auth-daniel', $4, 'SENT', $5, $4, $4 + interval '7 days')
+     ) VALUES ($1, $2, 1, 'FINAL', $3, 'Condição E2E', 'auth-daniel', $4::timestamptz, 'SENT', $5, $4::timestamptz, $4::timestamptz + interval '7 days')
      ON CONFLICT (tenant_id, quote_request_id, version) DO UPDATE SET
        amount_cents = EXCLUDED.amount_cents,
        send_state = EXCLUDED.send_state,
