@@ -380,11 +380,21 @@ describeWithDatabase('payment verification tracer', () => {
     const baselineValue = baseline.json().confirmedValueCents as number;
 
     const payloadDecision = { result: 'CONFIRMED', amountCents: 50_000 };
-    await pool.query(
+    await waitFor(async () => {
+      const settled = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation AND processing_generation IS NULL AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, payment.conversationId],
+      );
+      return settled.rows[0]?.settled === true;
+    });
+    const forcedSending = await pool.query(
       `UPDATE conversation_jobs SET send_state = 'SENDING'
        WHERE tenant_id = $1 AND conversation_id = $2`,
       [tenantId, payment.conversationId],
     );
+    expect(forcedSending.rowCount).toBe(1);
     const busy = await daniel.inject(app, {
       method: 'POST',
       url: `/api/payment-verifications/${payment.id}/decision`,
