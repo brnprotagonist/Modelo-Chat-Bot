@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
+import type { MediaObservation } from './media.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
 const BURST_WINDOW_MS = 1_200;
@@ -38,7 +39,17 @@ export type SalesContextData = {
     sourceRefs: string[];
   };
   opportunitySummary: string | null;
-  recentMessages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null; sentAt: Date }>;
+  recentMessages: Array<{
+    direction: 'INBOUND' | 'OUTBOUND';
+    body: string | null;
+    sentAt: Date;
+    media: {
+      kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+      filename: string | null;
+      transcript: string | null;
+      observation: MediaObservation | null;
+    } | null;
+  }>;
 };
 
 type KeyValue = { key: string; value: string };
@@ -332,19 +343,31 @@ export function createSalesStore(pool: Pool) {
           direction: 'INBOUND' | 'OUTBOUND';
           text_body: string | null;
           sent_at: Date;
+          media_kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT' | null;
+          media_filename: string | null;
+          media_transcript: string | null;
+          media_observation: MediaObservation | null;
+          media_processing_status: 'PENDING' | 'PROCESSED' | null;
         }>(
-          `SELECT direction, text_body, sent_at
+          `SELECT messages.direction, messages.text_body, messages.sent_at,
+                  media.kind AS media_kind, media.filename AS media_filename,
+                  media.transcript AS media_transcript,
+                  media.observation AS media_observation,
+                  media.processing_status AS media_processing_status
            FROM messages
-           WHERE tenant_id = $1
-             AND conversation_id = $2
-             AND received_at <= (
+           LEFT JOIN message_media AS media
+             ON media.tenant_id = messages.tenant_id
+            AND media.message_id = messages.id
+           WHERE messages.tenant_id = $1
+             AND messages.conversation_id = $2
+             AND messages.received_at <= (
                SELECT target.received_at
                FROM messages AS target
                WHERE target.tenant_id = $1
                  AND target.conversation_id = $2
                  AND target.external_message_id = $3
              )
-           ORDER BY sent_at DESC, received_at DESC
+           ORDER BY messages.sent_at DESC, messages.received_at DESC
            LIMIT 12`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
@@ -378,6 +401,15 @@ export function createSalesStore(pool: Pool) {
               direction: message.direction,
               body: message.text_body,
               sentAt: message.sent_at,
+              media:
+                message.media_kind && message.media_processing_status === 'PROCESSED'
+                  ? {
+                      kind: message.media_kind,
+                      filename: message.media_filename,
+                      transcript: message.media_transcript,
+                      observation: message.media_observation,
+                    }
+                  : null,
             }))
             .reverse(),
         };
@@ -682,6 +714,7 @@ export function createSalesStore(pool: Pool) {
           status: 'RESOLVED',
           kind: 'CRITICAL_BLOCK',
           conversationId: job.conversationId,
+          reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
         });
       });
     },

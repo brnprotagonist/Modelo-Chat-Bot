@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
+import { createMediaStore, type MediaContextItem } from './media.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -25,12 +26,22 @@ export type WhatsAppIntegrationInput = {
   phoneNumberId: string;
 };
 
+export type IncomingWhatsAppMedia = {
+  externalMediaId: string;
+  kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+  mimeType: string | null;
+  filename: string | null;
+  caption: string | null;
+  sourceSha256: string | null;
+};
+
 export type IncomingWhatsAppMessage = {
   externalMessageId: string;
   from: string;
   contactName: string | null;
   messageType: string;
   textBody: string | null;
+  media: IncomingWhatsAppMedia | null;
   sentAt: Date;
 };
 
@@ -152,6 +163,7 @@ async function withPrincipal<T>(
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
   const sales = createSalesStore(pool);
+  const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
 
   async function hasTakeoverPermission(
@@ -294,12 +306,13 @@ export function createDatabase(connectionString: string) {
              RETURNING id, control_state`,
             [tenantId, contactId, phoneNumberId],
           );
-          const insertedMessage = await client.query(
+          const insertedMessage = await client.query<{ id: string }>(
             `INSERT INTO messages (
                tenant_id, conversation_id, external_message_id, message_type,
                text_body, sent_at
              ) VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+             ON CONFLICT (tenant_id, external_message_id) DO NOTHING
+             RETURNING id`,
             [
               tenantId,
               conversation.rows[0]!.id,
@@ -309,11 +322,33 @@ export function createDatabase(connectionString: string) {
               message.sentAt,
             ],
           );
+          const insertedMessageId = insertedMessage.rows[0]?.id;
+          if (insertedMessageId && message.media) {
+            const storageKey = `${tenantId}/${message.externalMessageId}/${message.media.externalMediaId}`;
+            await client.query(
+              `INSERT INTO message_media (
+                 tenant_id, message_id, external_media_id, kind, mime_type,
+                 filename, caption, source_sha256, storage_key
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+               ON CONFLICT (tenant_id, message_id) DO NOTHING`,
+              [
+                tenantId,
+                insertedMessageId,
+                message.media.externalMediaId,
+                message.media.kind,
+                message.media.mimeType,
+                message.media.filename,
+                message.media.caption,
+                message.media.sourceSha256,
+                storageKey,
+              ],
+            );
+          }
           if (
             salesReady &&
             conversation.rows[0]!.control_state === 'AI_ACTIVE' &&
             insertedMessage.rowCount === 1 &&
-            message.messageType === 'text'
+            (message.messageType === 'text' || message.media !== null)
           ) {
             await enqueueConversationJob(client, {
               tenantId,
@@ -1158,11 +1193,26 @@ export function createDatabase(connectionString: string) {
           message_type: string;
           text_body: string | null;
           sent_at: Date;
+          media_kind: MediaContextItem['kind'] | null;
+          media_mime_type: string | null;
+          media_filename: string | null;
+          media_storage_status: 'PENDING' | 'STORED' | 'DELETED' | null;
+          media_processing_status: 'PENDING' | 'PROCESSED' | null;
+          media_transcript: string | null;
+          media_observation: MediaContextItem['observation'];
         }>(
-          `SELECT id, direction, message_type, text_body, sent_at
+          `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
+                  messages.sent_at, media.kind AS media_kind, media.mime_type AS media_mime_type,
+                  media.filename AS media_filename,
+                  media.storage_status AS media_storage_status,
+                  media.processing_status AS media_processing_status,
+                  media.transcript AS media_transcript, media.observation AS media_observation
            FROM messages
-           WHERE tenant_id = $1 AND conversation_id = $2
-           ORDER BY sent_at, received_at
+           LEFT JOIN message_media AS media
+             ON media.tenant_id = messages.tenant_id
+            AND media.message_id = messages.id
+           WHERE messages.tenant_id = $1 AND messages.conversation_id = $2
+           ORDER BY messages.sent_at, messages.received_at
            LIMIT 100`,
           [tenantId, conversationId],
         );
@@ -1176,6 +1226,18 @@ export function createDatabase(connectionString: string) {
             direction: message.direction,
             type: message.message_type,
             body: message.text_body,
+            media:
+              message.media_kind && message.media_storage_status
+                ? {
+                    kind: message.media_kind,
+                    mimeType: message.media_mime_type,
+                    filename: message.media_filename,
+                    storageStatus: message.media_storage_status,
+                    status: message.media_processing_status ?? 'PENDING',
+                    transcript: message.media_transcript,
+                    observation: message.media_observation,
+                  }
+                : null,
             sentAt: message.sent_at,
           })),
         };
@@ -1375,6 +1437,7 @@ export function createDatabase(connectionString: string) {
     },
     ...sales,
     ...notifications,
+    ...media,
     async close() {
       await pool.end();
     },
@@ -1444,3 +1507,5 @@ export { publishPlaybookVersion } from './sales.js';
 export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
+
+export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';

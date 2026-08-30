@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import { parseEnv, parseSalesProviderEnv } from './config/env.js';
+import { createProductionMediaAdapters } from './media-providers.js';
 import { createMetaWhatsAppSender } from './sales/meta.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
@@ -17,6 +18,20 @@ const salesAdapters = providerEnv
       }),
     }
   : null;
+const mediaAdapters = providerEnv
+  ? createProductionMediaAdapters({
+      metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+      metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+      openAIApiKey: providerEnv.OPENAI_API_KEY,
+      openAIModel: providerEnv.OPENAI_MODEL,
+      transcriptionModel: providerEnv.OPENAI_TRANSCRIPTION_MODEL,
+      r2AccountId: providerEnv.R2_ACCOUNT_ID,
+      r2Endpoint: providerEnv.R2_ENDPOINT,
+      r2AccessKeyId: providerEnv.R2_ACCESS_KEY_ID,
+      r2SecretAccessKey: providerEnv.R2_SECRET_ACCESS_KEY,
+      r2Bucket: providerEnv.R2_BUCKET,
+    })
+  : null;
 
 const app = await buildApp({
   databaseUrl: env.DATABASE_URL,
@@ -26,6 +41,7 @@ const app = await buildApp({
   metaAppSecret: env.META_APP_SECRET,
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
   ...(salesAdapters ? { salesAdapters } : {}),
+  ...(mediaAdapters ? { mediaAdapters } : {}),
 });
 
 try {

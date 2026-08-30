@@ -1,0 +1,189 @@
+import { Pool, type PoolClient } from 'pg';
+import type { ClaimedSalesJob } from './sales.js';
+
+export type MediaObservation = {
+  visibleFacts: string[];
+  inferredFacts: string[];
+  uncertainty: string[];
+  needsMoreEvidence: boolean;
+  suggestedQuestions: string[];
+};
+
+export type MediaWorkItem = {
+  id: string;
+  tenantId: string;
+  messageId: string;
+  externalMediaId: string;
+  kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+  mimeType: string | null;
+  filename: string | null;
+  caption: string | null;
+  storageKey: string;
+};
+
+export type MediaContextItem = {
+  kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+  mimeType: string | null;
+  filename: string | null;
+  status: 'PENDING' | 'PROCESSED';
+  transcript: string | null;
+  observation: MediaObservation | null;
+};
+
+async function withWorker<T>(
+  pool: Pool,
+  worker: 'sales' | 'media',
+  tenantId: string | null,
+  fn: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.worker', $1, true)`, [worker]);
+    if (tenantId) await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export function createMediaStore(pool: Pool) {
+  return {
+    async listPendingMediaForSalesJob(job: ClaimedSalesJob): Promise<MediaWorkItem[]> {
+      return withWorker(pool, 'sales', job.tenantId, async (client) => {
+        const result = await client.query<{
+          id: string;
+          message_id: string;
+          external_media_id: string;
+          kind: MediaWorkItem['kind'];
+          mime_type: string | null;
+          filename: string | null;
+          caption: string | null;
+          storage_key: string;
+        }>(
+          `SELECT media.id, media.message_id, media.external_media_id, media.kind,
+                  media.mime_type, media.filename, media.caption, media.storage_key
+           FROM message_media AS media
+           JOIN messages
+             ON messages.tenant_id = media.tenant_id
+            AND messages.id = media.message_id
+           WHERE media.tenant_id = $1
+             AND messages.conversation_id = $2
+             AND media.processing_status = 'PENDING'
+             AND messages.received_at <= (
+               SELECT target.received_at
+               FROM messages AS target
+               WHERE target.tenant_id = $1
+                 AND target.conversation_id = $2
+                 AND target.external_message_id = $3
+             )
+           ORDER BY messages.sent_at, messages.received_at`,
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+        );
+        return result.rows.map((row) => ({
+          id: row.id,
+          tenantId: job.tenantId,
+          messageId: row.message_id,
+          externalMediaId: row.external_media_id,
+          kind: row.kind,
+          mimeType: row.mime_type,
+          filename: row.filename,
+          caption: row.caption,
+          storageKey: row.storage_key,
+        }));
+      });
+    },
+
+    async markMediaStored(input: {
+      tenantId: string;
+      mediaId: string;
+      mimeType: string;
+      sha256: string | null;
+    }): Promise<void> {
+      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+        await client.query(
+          `UPDATE message_media
+           SET mime_type = $3,
+               source_sha256 = COALESCE(source_sha256, $4),
+               storage_status = 'STORED',
+               stored_at = COALESCE(stored_at, now()),
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [input.tenantId, input.mediaId, input.mimeType, input.sha256],
+        );
+      });
+    },
+
+    async markMediaProcessed(input: {
+      tenantId: string;
+      mediaId: string;
+      transcript: string | null;
+      observation: MediaObservation | null;
+    }): Promise<void> {
+      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+        await client.query(
+          `UPDATE message_media
+           SET transcript = $3,
+               observation = $4::jsonb,
+               processing_status = 'PROCESSED',
+               processed_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND storage_status = 'STORED'`,
+          [
+            input.tenantId,
+            input.mediaId,
+            input.transcript,
+            input.observation ? JSON.stringify(input.observation) : null,
+          ],
+        );
+      });
+    },
+
+    async listExpiredRawMedia(
+      limit = 100,
+    ): Promise<Array<{ id: string; tenantId: string; key: string }>> {
+      return withWorker(pool, 'media', null, async (client) => {
+        const result = await client.query<{ id: string; tenant_id: string; storage_key: string }>(
+          `SELECT media.id, media.tenant_id, media.storage_key
+           FROM message_media AS media
+           JOIN messages
+             ON messages.tenant_id = media.tenant_id
+            AND messages.id = media.message_id
+           JOIN opportunities
+             ON opportunities.tenant_id = messages.tenant_id
+            AND opportunities.conversation_id = messages.conversation_id
+           WHERE media.storage_status = 'STORED'
+             AND opportunities.result IS NOT NULL
+             AND CASE
+               WHEN opportunities.result = 'WON' THEN opportunities.won_at
+               ELSE opportunities.updated_at
+             END <= now() - interval '30 days'
+           ORDER BY media.created_at
+           LIMIT $1`,
+          [limit],
+        );
+        return result.rows.map((row) => ({
+          id: row.id,
+          tenantId: row.tenant_id,
+          key: row.storage_key,
+        }));
+      });
+    },
+
+    async markRawMediaDeleted(tenantId: string, mediaId: string): Promise<void> {
+      await withWorker(pool, 'media', tenantId, async (client) => {
+        await client.query(
+          `UPDATE message_media
+           SET storage_status = 'DELETED', raw_deleted_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND storage_status = 'STORED'`,
+          [tenantId, mediaId],
+        );
+      });
+    },
+  };
+}

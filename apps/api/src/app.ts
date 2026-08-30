@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
+import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -40,6 +41,7 @@ export type BuildAppOptions = {
   salesAdapters?: SalesExternalAdapters;
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
+  mediaAdapters?: MediaExternalAdapters;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -47,7 +49,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const database = createDatabase(options.databaseUrl);
   const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
   const salesWorker = options.salesAdapters
-    ? startSalesWorker(database, options.salesAdapters)
+    ? startSalesWorker(database, options.salesAdapters, options.mediaAdapters)
+    : null;
+  const mediaRetentionWorker = options.mediaAdapters
+    ? startMediaRetentionWorker(database, options.mediaAdapters)
     : null;
   const notificationWorker = options.notificationAdapter
     ? startNotificationWorker(database, options.notificationAdapter)
@@ -355,6 +360,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.addHook('onClose', async () => {
     await salesWorker?.stop();
     await notificationWorker?.stop();
+    await mediaRetentionWorker?.stop();
     await database.close();
   });
   return app;

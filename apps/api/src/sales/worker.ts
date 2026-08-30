@@ -1,4 +1,5 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
@@ -40,12 +41,23 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
 async function processJob(
   database: Database,
   adapters: SalesExternalAdapters,
+  mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
 ): Promise<void> {
   if (job.sendState === 'SENDING' && job.decisionGeneration === job.generation) {
     await database.markSalesSendUncertain(
       job,
       'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    );
+    return;
+  }
+
+  try {
+    await processPendingMediaForSalesJob(database, mediaAdapters, job);
+  } catch (error) {
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Media processing failed',
     );
     return;
   }
@@ -94,7 +106,22 @@ async function processJob(
       factsLearned: decision.facts_learned,
       opportunityUpdates: decision.opportunity_updates,
     });
-    if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
+    const blockingKnowledgeIssue =
+      decision.knowledge_status !== 'SUFFICIENT' &&
+      (decision.proposed_action === 'HANDOFF' || decision.handoff.requested);
+    if (blockingKnowledgeIssue) {
+      await database.ensureActionablePendency({
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: `knowledge:${job.conversationId}`,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode:
+          decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
+      });
+    } else if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
       await database.ensureActionablePendency({
         tenantId: job.tenantId,
         kind: 'HUMAN_REQUEST',
@@ -153,7 +180,11 @@ async function processJob(
   }
 }
 
-export function startSalesWorker(database: Database, adapters: SalesExternalAdapters) {
+export function startSalesWorker(
+  database: Database,
+  adapters: SalesExternalAdapters,
+  mediaAdapters?: MediaExternalAdapters,
+) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
 
@@ -173,7 +204,7 @@ export function startSalesWorker(database: Database, adapters: SalesExternalAdap
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(database, adapters, job);
+        await processJob(database, adapters, mediaAdapters, job);
       } finally {
         clearInterval(leaseTimer);
       }

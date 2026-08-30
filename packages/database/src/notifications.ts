@@ -82,6 +82,7 @@ export async function closeActionablePendencies(
     kind?: ActionablePendencyKind;
     targetId?: string;
     conversationId?: string;
+    reasonCodes?: string[];
   },
 ): Promise<void> {
   await client.query(
@@ -90,13 +91,15 @@ export async function closeActionablePendencies(
      WHERE tenant_id = $1 AND status = 'OPEN'
        AND ($3::text IS NULL OR kind = $3)
        AND ($4::uuid IS NULL OR target_id = $4)
-       AND ($5::uuid IS NULL OR conversation_id = $5)`,
+       AND ($5::uuid IS NULL OR conversation_id = $5)
+       AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))`,
     [
       input.tenantId,
       input.status,
       input.kind ?? null,
       input.targetId ?? null,
       input.conversationId ?? null,
+      input.reasonCodes ?? null,
     ],
   );
 }
@@ -116,6 +119,7 @@ export function createNotificationStore(pool: Pool) {
       kind?: ActionablePendencyKind;
       targetId?: string;
       conversationId?: string;
+      reasonCodes?: string[];
     }): Promise<void> {
       await withNotificationWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);

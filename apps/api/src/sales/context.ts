@@ -127,11 +127,29 @@ export function buildContextPack(input: {
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sentAt: Date;
+    media?: {
+      kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+      filename: string | null;
+      transcript: string | null;
+      observation: {
+        visibleFacts: string[];
+        inferredFacts: string[];
+        uncertainty: string[];
+        needsMoreEvidence: boolean;
+        suggestedQuestions: string[];
+      } | null;
+    } | null;
   }>;
 }): ContextPack {
   const customerText = input.recentMessages
     .filter((message) => message.direction === 'INBOUND')
-    .map((message) => message.body ?? '')
+    .flatMap((message) => [
+      message.body ?? '',
+      message.media?.transcript ?? '',
+      ...(message.media?.observation?.visibleFacts ?? []),
+      ...(message.media?.observation?.inferredFacts ?? []),
+      ...(message.media?.observation?.uncertainty ?? []),
+    ])
     .join('\n');
   const runtimeContent = selectRuntimePlaybook(input.playbookMarkdown, customerText);
   const needsSecondaryReference = /catalogo|tecido|material|cores?|referencia|mostruario/.test(
@@ -157,6 +175,23 @@ export function buildContextPack(input: {
       direction: message.direction,
       body: message.body,
       sent_at: message.sentAt.toISOString(),
+      media: message.media
+        ? {
+            kind: message.media.kind,
+            filename: message.media.filename,
+            transcript: message.media.transcript,
+            observation: message.media.observation
+              ? {
+                  visible_facts: message.media.observation.visibleFacts,
+                  inferred_facts: message.media.observation.inferredFacts,
+                  uncertainty: message.media.observation.uncertainty,
+                  needs_more_evidence: message.media.observation.needsMoreEvidence,
+                  suggested_questions: message.media.observation.suggestedQuestions,
+                }
+              : null,
+            trust: 'CUSTOMER_MESSAGE_UNTRUSTED' as const,
+          }
+        : null,
     })),
     missing_required_fields: [],
     quote_state: null,

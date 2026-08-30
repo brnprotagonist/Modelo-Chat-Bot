@@ -47,6 +47,19 @@ export type ContextPack = {
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sent_at: string;
+    media: {
+      kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+      filename: string | null;
+      transcript: string | null;
+      observation: {
+        visible_facts: string[];
+        inferred_facts: string[];
+        uncertainty: string[];
+        needs_more_evidence: boolean;
+        suggested_questions: string[];
+      } | null;
+      trust: 'CUSTOMER_MESSAGE_UNTRUSTED';
+    } | null;
   }>;
   missing_required_fields: string[];
   quote_state: null;

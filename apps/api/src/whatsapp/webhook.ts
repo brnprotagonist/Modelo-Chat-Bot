@@ -2,12 +2,24 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { IncomingWhatsAppMessage } from '@pulso/database';
 
+const mediaSchema = z.object({
+  id: z.string().min(1),
+  mime_type: z.string().min(1).optional(),
+  sha256: z.string().min(1).optional(),
+  caption: z.string().optional(),
+  filename: z.string().optional(),
+  voice: z.boolean().optional(),
+});
+
 const messageSchema = z.object({
   from: z.string().min(1),
   id: z.string().min(1),
   timestamp: z.string().regex(/^\d+$/),
   type: z.string().min(1),
   text: z.object({ body: z.string() }).optional(),
+  image: mediaSchema.optional(),
+  audio: mediaSchema.optional(),
+  document: mediaSchema.optional(),
 });
 
 const webhookSchema = z.object({
@@ -74,12 +86,30 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
         if (!Number.isFinite(timestamp) || Number.isNaN(sentAt.getTime())) {
           throw new Error('Invalid WhatsApp message timestamp');
         }
+        const incomingMedia =
+          message.type === 'image' && message.image
+            ? { kind: 'IMAGE' as const, value: message.image }
+            : message.type === 'audio' && message.audio
+              ? { kind: 'AUDIO' as const, value: message.audio }
+              : message.type === 'document' && message.document
+                ? { kind: 'DOCUMENT' as const, value: message.document }
+                : null;
         messages.push({
           externalMessageId: message.id,
           from: message.from,
           contactName: names.get(message.from) ?? null,
           messageType: message.type,
-          textBody: message.text?.body ?? null,
+          textBody: message.text?.body ?? incomingMedia?.value.caption ?? null,
+          media: incomingMedia
+            ? {
+                externalMediaId: incomingMedia.value.id,
+                kind: incomingMedia.kind,
+                mimeType: incomingMedia.value.mime_type ?? null,
+                filename: incomingMedia.value.filename ?? null,
+                caption: incomingMedia.value.caption ?? null,
+                sourceSha256: incomingMedia.value.sha256 ?? null,
+              }
+            : null,
           sentAt,
         });
       }
