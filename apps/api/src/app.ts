@@ -1,4 +1,5 @@
 import cors from '@fastify/cors';
+import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
@@ -10,6 +11,7 @@ import {
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { startSalesWorker } from './sales/worker.js';
+import { startDataLifecycleWorker } from './privacy/worker.js';
 import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
 
 function renderQuoteProposal(input: {
@@ -42,10 +44,34 @@ export type BuildAppOptions = {
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
+  logger?: boolean | { write(message: string): void };
+  dataLifecycleWorker?: boolean;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: options.logger
+      ? {
+          level: 'info',
+          ...(typeof options.logger === 'boolean' ? {} : { stream: options.logger }),
+          serializers: {
+            req: (request) => ({
+              id: request.id,
+              method: request.method,
+              url: request.url.replace(/\?.*$/, ''),
+            }),
+            res: (reply) => ({ statusCode: reply.statusCode }),
+          },
+        }
+      : false,
+    requestIdHeader: 'x-correlation-id',
+    genReqId: (request) => {
+      const incoming = request.headers['x-correlation-id'];
+      return typeof incoming === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incoming)
+        ? incoming
+        : randomUUID();
+    },
+  });
   const database = createDatabase(options.databaseUrl);
   const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
   const salesWorker = options.salesAdapters
@@ -57,11 +83,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const notificationWorker = options.notificationAdapter
     ? startNotificationWorker(database, options.notificationAdapter)
     : null;
+  const dataLifecycleWorker = options.dataLifecycleWorker
+    ? startDataLifecycleWorker(database)
+    : null;
 
   await app.register(cors, {
     origin: options.webOrigin,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
+    exposedHeaders: ['x-correlation-id'],
+  });
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-correlation-id', request.id);
   });
 
   app.get('/health', async () => ({ status: 'ok' as const }));
@@ -158,6 +192,83 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listActionCenter(user.id, tenant.id);
   });
 
+  const privacyRequestSchema = z
+    .object({ contactId: z.string().uuid(), type: z.enum(['ACCESS', 'CORRECTION', 'DELETION']) })
+    .strict();
+  const privacyResolutionSchema = z
+    .object({
+      resolutionSummary: z.string().trim().min(5).max(1_000),
+      correction: z
+        .object({ displayName: z.string().trim().min(1).max(200) })
+        .strict()
+        .nullable()
+        .optional(),
+    })
+    .strict();
+
+  app.post('/api/privacy-requests', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = privacyRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_request' });
+    const result = await database.createPrivacyRequest(
+      user.id,
+      tenant.id,
+      parsed.data.contactId,
+      parsed.data.type,
+      request.id,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'contact_not_found' });
+    return reply.code(201).send(result.request);
+  });
+
+  app.get('/api/privacy-requests/:requestId', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.getPrivacyRequest(user.id, tenant.id, requestId);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'privacy_request_not_found' });
+    return result.request;
+  });
+
+  app.post('/api/privacy-requests/:requestId/resolve', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = privacyResolutionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_resolution' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.resolvePrivacyRequest(
+      user.id,
+      tenant.id,
+      requestId,
+      {
+        resolutionSummary: parsed.data.resolutionSummary,
+        correction: parsed.data.correction ?? null,
+      },
+      request.id,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'privacy_request_not_found' });
+    if (result.status === 'invalid')
+      return reply.code(400).send({ error: 'invalid_privacy_resolution' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'privacy_request_conflict' });
+    return { ...result.request, idempotent: result.idempotent };
+  });
+
   const teamPermissionSchema = z.enum([
     'ASSUMIR_CHAT',
     'APROVAR_PAGAMENTOS',
@@ -185,7 +296,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     const parsed = addTeamMemberSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_member' });
-    const result = await database.addTeamMember(user.id, tenant.id, parsed.data.email);
+    const result = await database.addTeamMember(user.id, tenant.id, parsed.data.email, request.id);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'identity_not_found') {
       return reply.code(404).send({ error: 'member_identity_not_found' });
@@ -208,6 +319,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       tenant.id,
       targetAuthSubject,
       parsed.data.permissions,
+      request.id,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'protected_owner')
@@ -226,7 +338,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const tenant = await database.resolveTenantForAuthSubject(user.id);
       if (!tenant) return reply.code(403).send({ error: 'no_membership' });
       const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
-      const result = await database.revokeTeamMember(user.id, tenant.id, targetAuthSubject);
+      const result = await database.revokeTeamMember(
+        user.id,
+        tenant.id,
+        targetAuthSubject,
+        request.id,
+      );
       if (result.status === 'forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
       if (result.status === 'protected_owner')
@@ -242,7 +359,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    const result = await database.requestPlaybookChange(user.id, tenant.id);
+    const result = await database.requestPlaybookChange(user.id, tenant.id, request.id);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     return reply.code(201).send({ status: 'REQUESTED', requestedAt: result.requestedAt });
   });
@@ -384,10 +501,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
     if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const requestId = (request.params as { requestId: string }).requestId;
-    const prepared = await database.prepareQuoteApproval(user.id, tenant.id, requestId, {
-      ...parsed.data,
-      conditions: parsed.data.conditions ?? null,
-    });
+    const prepared = await database.prepareQuoteApproval(
+      user.id,
+      tenant.id,
+      requestId,
+      {
+        ...parsed.data,
+        conditions: parsed.data.conditions ?? null,
+      },
+      request.id,
+    );
     if (prepared.status === 'forbidden') {
       return reply.code(403).send({ error: 'missing_permission' });
     }
@@ -412,6 +535,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           prepared.version,
           sent.messageId,
           body,
+          request.id,
         ))
       ) {
         await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version);
@@ -468,11 +592,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const parsed = paymentDecisionSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_payment_decision' });
     const verificationId = (request.params as { verificationId: string }).verificationId;
-    const result = await database.decidePaymentVerification(user.id, tenant.id, verificationId, {
-      result: parsed.data.result,
-      amountCents: parsed.data.amountCents ?? null,
-      note: parsed.data.note ?? null,
-    });
+    const result = await database.decidePaymentVerification(
+      user.id,
+      tenant.id,
+      verificationId,
+      {
+        result: parsed.data.result,
+        amountCents: parsed.data.amountCents ?? null,
+        note: parsed.data.note ?? null,
+      },
+      request.id,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') {
       return reply.code(404).send({ error: 'payment_verification_not_found' });
@@ -502,7 +632,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const result = await database.takeoverConversation(user.id, tenant.id, conversationId);
+    const result = await database.takeoverConversation(
+      user.id,
+      tenant.id,
+      conversationId,
+      request.id,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
@@ -516,7 +651,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const result = await database.returnConversationToAI(user.id, tenant.id, conversationId);
+    const result = await database.returnConversationToAI(
+      user.id,
+      tenant.id,
+      conversationId,
+      request.id,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
@@ -566,6 +706,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await salesWorker?.stop();
     await notificationWorker?.stop();
     await mediaRetentionWorker?.stop();
+    await dataLifecycleWorker?.stop();
     await database.close();
   });
   return app;

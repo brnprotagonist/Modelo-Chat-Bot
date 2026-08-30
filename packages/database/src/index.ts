@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { createOpportunityStore } from './opportunities.js';
+import { createPrivacyStore } from './privacy.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
@@ -169,6 +170,7 @@ export function createDatabase(connectionString: string) {
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
   const opportunities = createOpportunityStore(pool);
+  const privacy = createPrivacyStore(pool);
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
 
@@ -745,6 +747,7 @@ export function createDatabase(connectionString: string) {
       tenantId: string,
       requestId: string,
       input: QuoteApprovalInput,
+      correlationId: string | null = null,
     ) {
       return withPrincipal(pool, authSubject, async (client) => {
         if (!(await hasQuotePermission(client, authSubject, tenantId, 'approve'))) {
@@ -833,9 +836,10 @@ export function createDatabase(connectionString: string) {
           targetId: requestId,
         });
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'QUOTE_APPROVED', 'QUOTE_REQUEST', $3)`,
-          [tenantId, authSubject, requestId],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'QUOTE_APPROVED', 'QUOTE_REQUEST', $3, $4)`,
+          [tenantId, authSubject, requestId, correlationId],
         );
         return {
           status: 'ok' as const,
@@ -854,6 +858,7 @@ export function createDatabase(connectionString: string) {
       version: number,
       externalMessageId: string,
       body: string,
+      correlationId: string | null = null,
     ) {
       return withPrincipal(pool, authSubject, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
@@ -901,9 +906,10 @@ export function createDatabase(connectionString: string) {
           [tenantId, row.conversation_id],
         );
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'QUOTE_SENT', 'QUOTE_REQUEST', $3)`,
-          [tenantId, authSubject, requestId],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'QUOTE_SENT', 'QUOTE_REQUEST', $3, $4)`,
+          [tenantId, authSubject, requestId, correlationId],
         );
         return true;
       });
@@ -1029,6 +1035,7 @@ export function createDatabase(connectionString: string) {
       tenantId: string,
       verificationId: string,
       input: PaymentDecisionInput,
+      correlationId: string | null = null,
     ) {
       return withPrincipal(pool, authSubject, async (client) => {
         if (!(await hasPaymentPermission(client, authSubject, tenantId))) {
@@ -1073,13 +1080,15 @@ export function createDatabase(connectionString: string) {
             [tenantId, verificationId, input.result, authSubject, input.note],
           );
           await client.query(
-            `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-             VALUES ($1, $2, $3, 'PAYMENT_VERIFICATION', $4)`,
+            `INSERT INTO audit_events (
+               tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+             ) VALUES ($1, $2, $3, 'PAYMENT_VERIFICATION', $4, $5)`,
             [
               tenantId,
               authSubject,
               input.result === 'AMOUNT_MISMATCH' ? 'PAYMENT_AMOUNT_MISMATCH' : 'PAYMENT_NOT_FOUND',
               verificationId,
+              correlationId,
             ],
           );
           await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
@@ -1157,9 +1166,10 @@ export function createDatabase(connectionString: string) {
           [tenantId, row.opportunity_id, verificationId],
         );
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'PAYMENT_CONFIRMED', 'PAYMENT_VERIFICATION', $3)`,
-          [tenantId, authSubject, verificationId],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'PAYMENT_CONFIRMED', 'PAYMENT_VERIFICATION', $3, $4)`,
+          [tenantId, authSubject, verificationId, correlationId],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await closeActionablePendencies(client, {
@@ -1254,7 +1264,12 @@ export function createDatabase(connectionString: string) {
         };
       });
     },
-    async takeoverConversation(authSubject: string, tenantId: string, conversationId: string) {
+    async takeoverConversation(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      correlationId: string | null = null,
+    ) {
       return withPrincipal(pool, authSubject, async (client) => {
         if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
           return { status: 'forbidden' as const };
@@ -1284,9 +1299,10 @@ export function createDatabase(connectionString: string) {
               [tenantId, conversationId, authSubject],
             );
             await client.query(
-              `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-               VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
-              [tenantId, authSubject, conversationId],
+              `INSERT INTO audit_events (
+                 tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+               ) VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3, $4)`,
+              [tenantId, authSubject, conversationId, correlationId],
             );
             await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
             await closeActionablePendencies(client, {
@@ -1333,9 +1349,10 @@ export function createDatabase(connectionString: string) {
           [tenantId, conversationId],
         );
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3)`,
-          [tenantId, authSubject, conversationId],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'CONVERSATION_TAKEOVER', 'CONVERSATION', $3, $4)`,
+          [tenantId, authSubject, conversationId, correlationId],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await closeActionablePendencies(client, {
@@ -1346,7 +1363,12 @@ export function createDatabase(connectionString: string) {
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
       });
     },
-    async returnConversationToAI(authSubject: string, tenantId: string, conversationId: string) {
+    async returnConversationToAI(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      correlationId: string | null = null,
+    ) {
       return withPrincipal(pool, authSubject, async (client) => {
         if (!(await hasTakeoverPermission(client, authSubject, tenantId))) {
           return { status: 'forbidden' as const };
@@ -1395,9 +1417,10 @@ export function createDatabase(connectionString: string) {
           [tenantId, conversationId],
         );
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3)`,
-          [tenantId, authSubject, conversationId],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
+          [tenantId, authSubject, conversationId, correlationId],
         );
         return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
       });
@@ -1470,6 +1493,7 @@ export function createDatabase(connectionString: string) {
     ...notifications,
     ...media,
     ...opportunities,
+    ...privacy,
     ...metrics,
     ...settings,
     async close() {
@@ -1546,6 +1570,12 @@ export { TEAM_PERMISSIONS } from './settings.js';
 export type { TeamMemberView, TeamPermission } from './settings.js';
 
 export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';
+
+export type {
+  PrivacyRequestStatus,
+  PrivacyRequestType,
+  PrivacyResolutionInput,
+} from './privacy.js';
 
 export type {
   ClientHistoryItem,

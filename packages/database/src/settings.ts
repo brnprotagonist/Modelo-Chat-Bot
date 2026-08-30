@@ -206,7 +206,12 @@ export function createSettingsStore(pool: Pool) {
       });
     },
 
-    async addTeamMember(authSubject: string, tenantId: string, email: string) {
+    async addTeamMember(
+      authSubject: string,
+      tenantId: string,
+      email: string,
+      correlationId: string | null = null,
+    ) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
@@ -244,9 +249,10 @@ export function createSettingsStore(pool: Pool) {
           );
         }
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'TEAM_MEMBER_ADDED', 'TENANT', $1)`,
-          [tenantId, authSubject],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'TEAM_MEMBER_ADDED', 'TENANT', $1, $3)`,
+          [tenantId, authSubject, correlationId],
         );
         const member = await readMember(client, tenantId, targetAuthSubject);
         if (!member) throw new Error('Added team member could not be read');
@@ -259,6 +265,7 @@ export function createSettingsStore(pool: Pool) {
       tenantId: string,
       targetAuthSubject: string,
       permissions: TeamPermission[],
+      correlationId: string | null = null,
     ) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId);
@@ -283,9 +290,10 @@ export function createSettingsStore(pool: Pool) {
           );
         }
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'TEAM_PERMISSIONS_UPDATED', 'TENANT', $1)`,
-          [tenantId, authSubject],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'TEAM_PERMISSIONS_UPDATED', 'TENANT', $1, $3)`,
+          [tenantId, authSubject, correlationId],
         );
         const member = await readMember(client, tenantId, targetAuthSubject);
         if (!member) throw new Error('Updated team member could not be read');
@@ -293,7 +301,12 @@ export function createSettingsStore(pool: Pool) {
       });
     },
 
-    async revokeTeamMember(authSubject: string, tenantId: string, targetAuthSubject: string) {
+    async revokeTeamMember(
+      authSubject: string,
+      tenantId: string,
+      targetAuthSubject: string,
+      correlationId: string | null = null,
+    ) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
@@ -302,9 +315,10 @@ export function createSettingsStore(pool: Pool) {
         if (target.role === 'OWNER') return { status: 'protected_owner' as const };
 
         await client.query(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'TEAM_MEMBER_REVOKED', 'TENANT', $1)`,
-          [tenantId, authSubject],
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'TEAM_MEMBER_REVOKED', 'TENANT', $1, $3)`,
+          [tenantId, authSubject, correlationId],
         );
         await client.query(
           `UPDATE membership_permissions
@@ -328,15 +342,20 @@ export function createSettingsStore(pool: Pool) {
       });
     },
 
-    async requestPlaybookChange(authSubject: string, tenantId: string) {
+    async requestPlaybookChange(
+      authSubject: string,
+      tenantId: string,
+      correlationId: string | null = null,
+    ) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId);
         if (actor?.role !== 'OWNER') return { status: 'forbidden' as const };
         const inserted = await client.query<{ created_at: Date }>(
-          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
-           VALUES ($1, $2, 'PLAYBOOK_CHANGE_REQUESTED', 'TENANT', $1)
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'PLAYBOOK_CHANGE_REQUESTED', 'TENANT', $1, $3)
            RETURNING created_at`,
-          [tenantId, authSubject],
+          [tenantId, authSubject, correlationId],
         );
         return { status: 'requested' as const, requestedAt: inserted.rows[0]!.created_at };
       });

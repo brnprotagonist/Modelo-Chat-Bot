@@ -154,7 +154,7 @@ export function createMediaStore(pool: Pool) {
            JOIN messages
              ON messages.tenant_id = media.tenant_id
             AND messages.id = media.message_id
-           JOIN LATERAL (
+           LEFT JOIN LATERAL (
              SELECT candidate.result, candidate.won_at, candidate.lost_at
              FROM opportunities AS candidate
              WHERE candidate.tenant_id = messages.tenant_id
@@ -166,11 +166,16 @@ export function createMediaStore(pool: Pool) {
              LIMIT 1
            ) AS opportunity ON true
            WHERE media.storage_status = 'STORED'
-             AND opportunity.result IS NOT NULL
-             AND CASE
-               WHEN opportunity.result = 'WON' THEN opportunity.won_at
-               ELSE opportunity.lost_at
-             END <= now() - interval '30 days'
+             AND (
+               media.raw_delete_requested_at IS NOT NULL
+               OR (
+                 opportunity.result IS NOT NULL
+                 AND CASE
+                   WHEN opportunity.result = 'WON' THEN opportunity.won_at
+                   ELSE opportunity.lost_at
+                 END <= now() - interval '30 days'
+               )
+             )
            ORDER BY media.created_at
            LIMIT $1`,
           [limit],

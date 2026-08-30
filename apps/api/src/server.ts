@@ -40,6 +40,8 @@ const app = await buildApp({
   webOrigin: env.WEB_ORIGIN,
   metaAppSecret: env.META_APP_SECRET,
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
+  logger: true,
+  dataLifecycleWorker: true,
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(mediaAdapters ? { mediaAdapters } : {}),
 });
