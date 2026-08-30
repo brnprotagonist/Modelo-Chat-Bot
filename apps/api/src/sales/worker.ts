@@ -106,6 +106,13 @@ async function processJob(
       factsLearned: decision.facts_learned,
       opportunityUpdates: decision.opportunity_updates,
     });
+    if (!opportunityId) {
+      await database.finishSalesGenerationWithoutSend(
+        job,
+        'Conversation became HUMAN_ACTIVE before commercial state update',
+      );
+      return;
+    }
     const blockingKnowledgeIssue =
       decision.knowledge_status !== 'SUFFICIENT' &&
       (decision.proposed_action === 'HANDOFF' || decision.handoff.requested);

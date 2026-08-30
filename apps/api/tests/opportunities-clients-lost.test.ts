@@ -119,6 +119,8 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
   let customerContactId = '';
   let conversationId = '';
   let wonOpportunityId = '';
+  let otherContactId = '';
+  let otherOpportunityId = '';
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -144,6 +146,33 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
        ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
       [tenantId, otherTenantId],
     );
+    const otherContact = await pool.query<{ id: string }>(
+      `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name, relationship)
+       VALUES ($1, '5513995699999', 'Cliente Outro Tenant', 'CUSTOMER')
+       RETURNING id`,
+      [otherTenantId],
+    );
+    otherContactId = otherContact.rows[0]!.id;
+    const otherConversation = await pool.query<{ id: string }>(
+      `INSERT INTO conversations (tenant_id, contact_id, control_state)
+       VALUES ($1, $2, 'HUMAN_ACTIVE')
+       RETURNING id`,
+      [otherTenantId, otherContactId],
+    );
+    const otherOpportunity = await pool.query<{ id: string }>(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary
+       ) VALUES (
+         $1, $2, $3, 'DISCOVERY', 'FRIO', '[]'::jsonb, '[]'::jsonb,
+         'Oportunidade isolada em outro tenant.', 'Continuar descoberta.', 'NONE',
+         '{"facts":[],"updates":[],"objection":null}'::jsonb
+       ) RETURNING id`,
+      [otherTenantId, otherConversation.rows[0]!.id, otherContactId],
+    );
+    otherOpportunityId = otherOpportunity.rows[0]!.id;
+
     await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
     const playbookMarkdown = await readFile(
       new URL(`../../../${playbookPath}`, import.meta.url),
@@ -337,6 +366,53 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
     await app.close();
   });
 
+  it('keeps opportunity and client reads/writes isolated by tenant', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const owner = authenticatedSession('auth-opp-owner');
+    const otherOwner = authenticatedSession('auth-opp-other');
+
+    const board = await owner.inject(app, { method: 'GET', url: '/api/opportunities' });
+    expect(board.statusCode).toBe(200);
+    expect(board.json().items.some((item: { id: string }) => item.id === otherOpportunityId)).toBe(
+      false,
+    );
+
+    const otherBoard = await otherOwner.inject(app, { method: 'GET', url: '/api/opportunities' });
+    expect(otherBoard.statusCode).toBe(200);
+    expect(
+      otherBoard.json().items.some((item: { id: string }) => item.id === otherOpportunityId),
+    ).toBe(true);
+
+    const crossTenantNew = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/clients/${otherContactId}/opportunities`,
+      headers: { 'content-type': 'application/json' },
+      payload: { interest: 'não pode atravessar tenant' },
+    });
+    expect(crossTenantNew.statusCode).toBe(404);
+
+    const crossTenantLost = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/opportunities/${otherOpportunityId}/lost`,
+      headers: { 'content-type': 'application/json' },
+      payload: { reason: 'NO_FIT' },
+    });
+    expect(crossTenantLost.statusCode).toBe(404);
+
+    const otherAfter = await otherOwner.inject(app, { method: 'GET', url: '/api/opportunities' });
+    expect(
+      otherAfter.json().items.find((item: { id: string }) => item.id === otherOpportunityId),
+    ).toEqual(expect.objectContaining({ result: null }));
+    await app.close();
+  });
+
   it('lets the AI suggest LOST without closing, then enforces owner-only LOST with an approved reason and audit', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -435,5 +511,123 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       ]),
     );
     await app.close();
+  }, 15_000);
+
+  it('does not let an in-flight AI decision recreate an opportunity after human LOST', async () => {
+    const contact = await pool.query<{ id: string }>(
+      `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, '5513995600003', 'Lead Corrida LOST')
+       RETURNING id`,
+      [tenantId],
+    );
+    const conversation = await pool.query<{ id: string }>(
+      `INSERT INTO conversations (tenant_id, contact_id, control_state, phone_number_id)
+       VALUES ($1, $2, 'AI_ACTIVE', $3)
+       RETURNING id`,
+      [tenantId, contact.rows[0]!.id, phoneNumberId],
+    );
+    const opportunity = await pool.query<{ id: string }>(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary, started_at
+       ) VALUES (
+         $1, $2, $3, 'DISCOVERY', 'MORNO', '["interesse ativo"]'::jsonb,
+         '["interesse ativo"]'::jsonb, 'Lead em descoberta.', 'Continuar diagnóstico.',
+         'REPLY_ONLY', '{"facts":[],"updates":[],"objection":null}'::jsonb,
+         now() - interval '1 minute'
+       ) RETURNING id`,
+      [tenantId, conversation.rows[0]!.id, contact.rows[0]!.id],
+    );
+
+    let releaseDecision!: () => void;
+    const decisionGate = new Promise<void>((resolve) => {
+      releaseDecision = resolve;
+    });
+    let decisionStarted = false;
+    let sentCount = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decisionStarted = true;
+          await decisionGate;
+          return {
+            ...lostSuggestion,
+            reply: 'Posso continuar te ajudando com esse atendimento.',
+            intent: 'CONTINUAR_DESCOBERTA',
+            commercial_stage: 'DISCOVERY',
+            temperature: 'MORNO',
+            signals: ['cliente enviou nova mensagem'],
+            classification_reason: 'A conversa ainda estava ativa quando a decisão começou.',
+            facts_learned: [],
+            next_best_action: 'Continuar descoberta.',
+          };
+        },
+        sendWhatsAppText: async () => {
+          sentCount += 1;
+          return { messageId: 'wamid.ticket56.race.out' };
+        },
+      },
+    });
+    const owner = authenticatedSession('auth-opp-owner');
+    const incoming = signedTextPayload(
+      '5513995600003',
+      'wamid.ticket56.race.in',
+      'Tenho mais uma informação sobre o serviço.',
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/webhooks/meta/whatsapp',
+          headers: {
+            'content-type': 'application/json',
+            'x-hub-signature-256': incoming.signature,
+          },
+          payload: incoming.payload,
+        })
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => decisionStarted);
+
+    const lost = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/opportunities/${opportunity.rows[0]!.id}/lost`,
+      headers: { 'content-type': 'application/json' },
+      payload: { reason: 'COMPETITOR' },
+    });
+    expect(lost.statusCode).toBe(200);
+
+    releaseDecision();
+    await app.close();
+
+    const readApp = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const readOwner = authenticatedSession('auth-opp-owner');
+    const board = await readOwner.inject(readApp, { method: 'GET', url: '/api/opportunities' });
+    const cards = board
+      .json()
+      .items.filter(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995600003',
+      );
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toEqual(
+      expect.objectContaining({ id: opportunity.rows[0]!.id, result: 'LOST' }),
+    );
+    expect(sentCount).toBe(0);
+    await readApp.close();
   }, 15_000);
 });

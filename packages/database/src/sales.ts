@@ -428,7 +428,7 @@ export function createSalesStore(pool: Pool) {
     async upsertOpportunityQualification(
       job: ClaimedSalesJob,
       input: OpportunityQualificationInput,
-    ): Promise<string> {
+    ): Promise<string | null> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const existing = await client.query<{
@@ -443,6 +443,15 @@ export function createSalesStore(pool: Pool) {
           [job.tenantId, job.conversationId],
         );
         const current = existing.rows[0];
+        const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
+          `SELECT control_state
+           FROM conversations
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [job.tenantId, job.conversationId],
+        );
+        if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
+
         const summary: OpportunitySummary = {
           facts: mergeKeyValues(current?.summary.facts ?? [], input.factsLearned),
           updates: mergeKeyValues(current?.summary.updates ?? [], input.opportunityUpdates),
@@ -663,6 +672,23 @@ export function createSalesStore(pool: Pool) {
           [job.id, job.generation, JSON.stringify(decision), job.claimToken],
         );
         return result.rowCount === 1;
+      });
+    },
+
+    async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, $2),
+               processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = 'NONE',
+               last_error = $3,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
+        );
       });
     },
 
