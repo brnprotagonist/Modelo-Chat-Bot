@@ -20,7 +20,9 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
 test('a new WhatsApp message appears in Conversas through polling', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Conversas' }).click();
-  await expect(page.getByRole('heading', { name: 'Conversas' })).toBeVisible();
+  await expect(
+    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
+  ).toBeVisible();
 
   const body = JSON.stringify({
     object: 'whatsapp_business_account',

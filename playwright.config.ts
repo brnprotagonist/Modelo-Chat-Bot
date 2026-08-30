@@ -5,6 +5,8 @@ const enabled = Boolean(databaseUrl);
 
 export default defineConfig({
   testDir: './e2e',
+  // E2E files intentionally share one seeded tenant/database. Keep mutations deterministic.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: 'http://localhost:5173',
