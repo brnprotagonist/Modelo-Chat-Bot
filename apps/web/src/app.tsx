@@ -1670,8 +1670,8 @@ export function App() {
         void refresh();
       }, 3_000);
     };
-    const refresh = async () => {
-      if (disposed || running || document.visibilityState !== 'visible') return;
+    const refresh = async (force = false) => {
+      if (disposed || running || (!force && document.visibilityState !== 'visible')) return;
       running = true;
       try {
         const [conversationItems, center, board, customerItems, summary] = await Promise.all([
@@ -1704,7 +1704,7 @@ export function App() {
       timer = null;
       void refresh();
     };
-    void refresh();
+    void refresh(true);
     document.addEventListener('visibilitychange', wake);
     return () => {
       disposed = true;
