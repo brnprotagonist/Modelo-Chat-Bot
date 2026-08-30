@@ -8,6 +8,7 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
