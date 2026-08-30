@@ -44,6 +44,25 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test
       - run: pnpm evals
+      - name: Validate release migrations and database readiness
+        run: DATABASE_URL="$TEST_DATABASE_URL" pnpm release:check
+      - name: Create disposable restore database
+        run: >-
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:18-alpine
+          createdb --host localhost --port 5432 --username postgres pulso_restore
+      - name: Run backup and restore drill
+        run: pnpm backup:restore:drill
+        env:
+          BACKUP_RESTORE_TARGET_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pulso_restore
+          BACKUP_RESTORE_DOCKER_IMAGE: postgres:18-alpine
+          CONTROLLED_ENVIRONMENT_NAME: ci-controlled
+      - name: Upload backup restore evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-restore-drill
+          path: test-results/backup-restore-drill.json
+          if-no-files-found: warn
       - run: pnpm --filter @pulso/web build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

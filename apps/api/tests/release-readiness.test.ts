@@ -1,0 +1,88 @@
+import { readFile } from 'node:fs/promises';
+import { buildApp } from '../src/app.js';
+import { describe, expect, it } from 'vitest';
+import { parseEnv } from '../src/config/env.js';
+
+const inertEnvironment = {
+  NODE_ENV: 'production',
+  PORT: '3001',
+  DATABASE_URL: 'postgresql://localhost/pulso_controlled',
+  NEON_AUTH_BASE_URL: 'https://auth.example.test',
+  NEON_AUTH_COOKIE_SECRET: 'controlled-environment-cookie-secret-32-bytes',
+  WEB_ORIGIN: 'https://panel.example.test',
+  META_APP_SECRET: 'placeholder-not-a-real-secret',
+  META_WEBHOOK_VERIFY_TOKEN: 'placeholder-not-a-real-token',
+};
+
+describe('controlled environment release contract', () => {
+  it('keeps the sales worker paused unless an operator explicitly enables it', () => {
+    const env = parseEnv(inertEnvironment);
+    expect(env.SALES_WORKER_ENABLED).toBe(false);
+  });
+
+  it('keeps liveness independent from providers and makes readiness database-aware with correlation', async () => {
+    const app = await buildApp({
+      databaseUrl: 'postgresql://invalid:invalid@127.0.0.1:1/unavailable',
+      neonAuthBaseUrl: 'https://auth.example.test',
+      authCookieSecret: 'controlled-environment-cookie-secret-32-bytes',
+      webOrigin: 'https://panel.example.test',
+      metaAppSecret: 'placeholder-not-a-real-secret',
+      metaWebhookVerifyToken: 'placeholder-not-a-real-token',
+    });
+    const health = await app.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { 'x-correlation-id': 'controlled-health-check' },
+    });
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ status: 'ok' });
+    expect(health.headers['x-correlation-id']).toBe('controlled-health-check');
+
+    const readiness = await app.inject({
+      method: 'GET',
+      url: '/readiness',
+      headers: { 'x-correlation-id': 'controlled-readiness-check' },
+    });
+    expect(readiness.statusCode).toBe(503);
+    expect(readiness.json()).toEqual({ status: 'not-ready', database: 'error' });
+    expect(readiness.headers['x-correlation-id']).toBe('controlled-readiness-check');
+    await app.close();
+  });
+
+  it('exposes explicit start, release and backup-restore commands for controlled operations', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const rootPackage = JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    const apiPackage = JSON.parse(
+      await readFile(new URL('apps/api/package.json', root), 'utf8'),
+    ) as {
+      scripts: Record<string, string>;
+    };
+
+    expect(rootPackage.scripts['release:check']).toBe('tsx scripts/release-check.ts');
+    expect(rootPackage.scripts['backup:restore:drill']).toBe('tsx scripts/backup-restore-drill.ts');
+    expect(apiPackage.scripts.start).toBe('tsx src/server.ts');
+  });
+
+  it('versions backend and panel deployment configuration without embedding secrets', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const railway = JSON.parse(await readFile(new URL('railway.json', root), 'utf8')) as {
+      deploy?: Record<string, unknown>;
+    };
+    const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
+
+    expect(railway.deploy).toEqual(
+      expect.objectContaining({
+        preDeployCommand: ['pnpm release:check'],
+        startCommand: 'pnpm --filter @pulso/api start',
+        healthcheckPath: '/health',
+      }),
+    );
+    expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
+    expect(`${JSON.stringify(railway)}
+${wrangler}`).not.toMatch(
+      /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
+    );
+  });
+});
