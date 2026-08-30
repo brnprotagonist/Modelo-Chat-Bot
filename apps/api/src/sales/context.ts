@@ -152,7 +152,7 @@ export function buildContextPack(input: {
     ])
     .join('\n');
   const runtimeContent = selectRuntimePlaybook(input.playbookMarkdown, customerText);
-  const needsSecondaryReference = /catalogo|tecido|material|cores?|referencia|mostruario/.test(
+  const needsSecondaryReference = /catalogo|tecido|material|cor(?:es)?|referencia|mostruario/.test(
     normalize(customerText),
   );
   return {

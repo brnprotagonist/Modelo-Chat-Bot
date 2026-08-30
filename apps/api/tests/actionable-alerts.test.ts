@@ -397,6 +397,9 @@ describeWithDatabase('actionable alert tracer', () => {
         .map((item) => item.recipientAuthSubject)
         .sort(),
     ).toEqual(['auth-notify-owner', 'auth-notify-payment']);
+    await waitFor(async () =>
+      (await notificationAttemptStatuses(paymentId)).every((status) => status === 'FAILED'),
+    );
     expect(await notificationAttemptStatuses(paymentId)).toEqual(['FAILED', 'FAILED']);
 
     const stillPending = await owner.inject(app, { method: 'GET', url: '/api/action-center' });
