@@ -305,6 +305,81 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
+  it('turns a knowledge gap into one critical human pendency', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply: 'Essa informação eu preciso confirmar com o responsável antes de te orientar.',
+          knowledge_status: 'GAP',
+          next_best_action: 'Responsável humano deve confirmar a informação ausente.',
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Lacuna de conhecimento específica da empresa.' },
+        }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'wamid.outbound.ticket61.knowledge-gap' };
+        },
+      },
+    });
+    const from = '5513996161001';
+    const body = payload(from, [
+      {
+        id: 'wamid.ticket61.knowledge-gap',
+        body: 'Vocês fazem uma proteção específica que não aparece no material aprovado?',
+      },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+      const result = await client.query<{
+        kind: string;
+        reason_code: string;
+        required_permission: string;
+      }>(
+        `SELECT actionable_pendencies.kind, actionable_pendencies.reason_code,
+                actionable_pendencies.required_permission
+         FROM actionable_pendencies
+         JOIN conversations
+           ON conversations.tenant_id = actionable_pendencies.tenant_id
+          AND conversations.id = actionable_pendencies.conversation_id
+         JOIN contacts
+           ON contacts.tenant_id = conversations.tenant_id
+          AND contacts.id = conversations.contact_id
+         WHERE actionable_pendencies.tenant_id = $1
+           AND actionable_pendencies.status = 'OPEN'
+           AND contacts.whatsapp_user_id = $2
+           AND actionable_pendencies.reason_code = 'KNOWLEDGE_GAP'`,
+        [tenantId, from],
+      );
+      expect(result.rows).toEqual([
+        {
+          kind: 'CRITICAL_BLOCK',
+          reason_code: 'KNOWLEDGE_GAP',
+          required_permission: 'ASSUMIR_CHAT',
+        },
+      ]);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+      await pool.end();
+      await app.close();
+    }
+  });
+
   it('does not let the model confirm a payment', async () => {
     const sends: string[] = [];
     const app = await buildApp({
