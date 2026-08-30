@@ -23,6 +23,35 @@ await pool.query(`INSERT INTO tenants (id, slug, name)
   VALUES ('22222222-2222-4222-8222-222222222222', 'outro-tenant', 'Outro Tenant') ON CONFLICT (id) DO NOTHING`);
 await pool.query(`INSERT INTO memberships (tenant_id, auth_subject, role)
   VALUES ('22222222-2222-4222-8222-222222222222', 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`);
+await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
+  VALUES ('auth-e2e-team-member', 'e2e-team-member@example.test', 'Membro E2E')
+  ON CONFLICT (auth_subject) DO UPDATE
+  SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
+const settingsPlaybook = await pool.query<{ id: string }>(
+  `INSERT INTO playbook_versions (
+     tenant_id, version, content_markdown, content_sha256, source_refs, published_by
+   ) VALUES (
+     '11111111-1111-4111-8111-111111111111', 'v0.4-e2e-ticket58', '# Playbook E2E',
+     'e2e-ticket58-hash', '["catalogo-aprovado","validacao-proprietario"]'::jsonb, 'pulso-e2e'
+   )
+   ON CONFLICT (tenant_id, version) DO NOTHING
+   RETURNING id`,
+);
+const settingsPlaybookId =
+  settingsPlaybook.rows[0]?.id ??
+  (
+    await pool.query<{ id: string }>(
+      `SELECT id FROM playbook_versions
+       WHERE tenant_id = '11111111-1111-4111-8111-111111111111'
+         AND version = 'v0.4-e2e-ticket58'`,
+    )
+  ).rows[0]!.id;
+await pool.query(
+  `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
+   VALUES ('11111111-1111-4111-8111-111111111111', $1)
+   ON CONFLICT (tenant_id) DO UPDATE SET playbook_version_id = EXCLUDED.playbook_version_id`,
+  [settingsPlaybookId],
+);
 const previousMonthBase = new Date();
 previousMonthBase.setUTCMonth(previousMonthBase.getUTCMonth() - 1, 15);
 previousMonthBase.setUTCHours(12, 0, 0, 0);

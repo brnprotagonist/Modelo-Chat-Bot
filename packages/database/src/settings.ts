@@ -1,0 +1,345 @@
+import { Pool, type PoolClient } from 'pg';
+
+export const TEAM_PERMISSIONS = [
+  'APROVAR_PAGAMENTOS',
+  'APROVAR_REJEITAR_ORCAMENTOS',
+  'ASSUMIR_CHAT',
+  'GERENCIAR_EQUIPE',
+  'VISUALIZAR_ORCAMENTOS',
+] as const;
+export type TeamPermission = (typeof TEAM_PERMISSIONS)[number];
+
+export type TeamMemberView = {
+  authSubject: string;
+  email: string;
+  displayName: string | null;
+  role: 'OWNER' | 'MEMBER';
+  permissions: TeamPermission[];
+};
+
+type ActorContext = {
+  role: 'OWNER' | 'MEMBER';
+  permissions: TeamPermission[];
+  canManageTeam: boolean;
+};
+
+async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function getActorContext(
+  client: PoolClient,
+  authSubject: string,
+  tenantId: string,
+): Promise<ActorContext | null> {
+  await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
+  await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+  const membership = await client.query<{ role: 'OWNER' | 'MEMBER' }>(
+    `SELECT role FROM memberships
+     WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
+    [tenantId, authSubject],
+  );
+  const role = membership.rows[0]?.role;
+  if (!role) return null;
+  const permissionRows = await client.query<{ permission: TeamPermission }>(
+    `SELECT permission FROM membership_permissions
+     WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
+     ORDER BY permission`,
+    [tenantId, authSubject],
+  );
+  const permissions = permissionRows.rows.map((row) => row.permission);
+  const canManageTeam = role === 'OWNER' || permissions.includes('GERENCIAR_EQUIPE');
+  if (canManageTeam) await client.query(`SELECT set_config('app.team_manager', 'true', true)`);
+  return { role, permissions, canManageTeam };
+}
+
+async function readMember(
+  client: PoolClient,
+  tenantId: string,
+  authSubject: string,
+): Promise<TeamMemberView | null> {
+  const result = await client.query<{
+    auth_subject: string;
+    email: string;
+    display_name: string | null;
+    role: 'OWNER' | 'MEMBER';
+    permissions: TeamPermission[];
+  }>(
+    `SELECT memberships.auth_subject,
+            admin_identities.email,
+            admin_identities.display_name,
+            memberships.role,
+            COALESCE(
+              array_agg(membership_permissions.permission ORDER BY membership_permissions.permission)
+                FILTER (
+                  WHERE membership_permissions.permission IS NOT NULL
+                    AND membership_permissions.is_active
+                ),
+              ARRAY[]::text[]
+            ) AS permissions
+     FROM memberships
+     JOIN admin_identities ON admin_identities.auth_subject = memberships.auth_subject
+     LEFT JOIN membership_permissions
+       ON membership_permissions.tenant_id = memberships.tenant_id
+      AND membership_permissions.auth_subject = memberships.auth_subject
+     WHERE memberships.tenant_id = $1
+       AND memberships.auth_subject = $2
+       AND memberships.is_active
+     GROUP BY memberships.auth_subject, admin_identities.email, admin_identities.display_name, memberships.role`,
+    [tenantId, authSubject],
+  );
+  const row = result.rows[0];
+  return row
+    ? {
+        authSubject: row.auth_subject,
+        email: row.email,
+        displayName: row.display_name,
+        role: row.role,
+        permissions: row.permissions,
+      }
+    : null;
+}
+
+export function createSettingsStore(pool: Pool) {
+  return {
+    async syncAdminIdentity(authSubject: string, email: string, displayName: string | null) {
+      await transaction(pool, async (client) => {
+        await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
+        await client.query(
+          `INSERT INTO admin_identities (auth_subject, email, display_name)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (auth_subject) DO UPDATE
+           SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+          [authSubject, email.toLowerCase(), displayName],
+        );
+      });
+    },
+
+    async getTenantSettings(authSubject: string, tenantId: string) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId);
+        if (!actor) throw new Error('Settings membership was not found');
+
+        const whatsapp = await client.query<{ count: string }>(
+          `SELECT count(*)::text AS count
+           FROM whatsapp_integrations
+           WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        const playbook = await client.query<{
+          version: string;
+          published_at: Date;
+          source_refs: unknown;
+        }>(
+          `SELECT playbook_versions.version,
+                  playbook_versions.published_at,
+                  playbook_versions.source_refs
+           FROM active_playbooks
+           JOIN playbook_versions
+             ON playbook_versions.tenant_id = active_playbooks.tenant_id
+            AND playbook_versions.id = active_playbooks.playbook_version_id
+           WHERE active_playbooks.tenant_id = $1`,
+          [tenantId],
+        );
+        const lastRequest = await client.query<{ created_at: Date }>(
+          `SELECT created_at
+           FROM audit_events
+           WHERE tenant_id = $1
+             AND action = 'PLAYBOOK_CHANGE_REQUESTED'
+             AND target_type = 'TENANT'
+             AND target_id = $1
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [tenantId],
+        );
+
+        let team: TeamMemberView[] = [];
+        if (actor.canManageTeam) {
+          const teamRows = await client.query<{ auth_subject: string }>(
+            `SELECT auth_subject
+             FROM memberships
+             WHERE tenant_id = $1 AND is_active
+             ORDER BY CASE role WHEN 'OWNER' THEN 0 ELSE 1 END, created_at, auth_subject`,
+            [tenantId],
+          );
+          team = (
+            await Promise.all(
+              teamRows.rows.map((row) => readMember(client, tenantId, row.auth_subject)),
+            )
+          ).filter((member): member is TeamMemberView => member !== null);
+        }
+
+        const activePlaybook = playbook.rows[0];
+        const sources = Array.isArray(activePlaybook?.source_refs)
+          ? activePlaybook.source_refs.filter(
+              (source): source is string => typeof source === 'string',
+            )
+          : [];
+        const integrationCount = Number(whatsapp.rows[0]?.count ?? 0);
+
+        return {
+          canManageTeam: actor.canManageTeam,
+          canRequestPlaybookChange: actor.role === 'OWNER',
+          viewerPermissions: actor.permissions,
+          whatsapp: { connected: integrationCount > 0, integrationCount },
+          playbook: activePlaybook
+            ? {
+                version: activePlaybook.version,
+                publishedAt: activePlaybook.published_at,
+                sources,
+                lastChangeRequestAt: lastRequest.rows[0]?.created_at ?? null,
+              }
+            : null,
+          team,
+        };
+      });
+    },
+
+    async addTeamMember(authSubject: string, tenantId: string, email: string) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId);
+        if (!actor?.canManageTeam) return { status: 'forbidden' as const };
+
+        const normalizedEmail = email.toLowerCase();
+        await client.query(`SELECT set_config('app.target_email', $1, true)`, [normalizedEmail]);
+        const identity = await client.query<{ auth_subject: string }>(
+          `SELECT auth_subject FROM admin_identities WHERE lower(email) = $1`,
+          [normalizedEmail],
+        );
+        const targetAuthSubject = identity.rows[0]?.auth_subject;
+        if (!targetAuthSubject) return { status: 'identity_not_found' as const };
+
+        const existing = await readMember(client, tenantId, targetAuthSubject);
+        if (existing) return { status: 'already_member' as const };
+
+        const reactivated = await client.query(
+          `UPDATE memberships
+           SET is_active = true
+           WHERE tenant_id = $1
+             AND auth_subject = $2
+             AND role = 'MEMBER'
+             AND NOT is_active
+           RETURNING auth_subject`,
+          [tenantId, targetAuthSubject],
+        );
+        if (reactivated.rowCount === 0) {
+          const inserted = await client.query(
+            `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+             VALUES ($1, $2, 'MEMBER', true)
+             ON CONFLICT (auth_subject) DO NOTHING
+             RETURNING auth_subject`,
+            [tenantId, targetAuthSubject],
+          );
+          if (inserted.rowCount === 0) return { status: 'identity_already_member' as const };
+        }
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'TEAM_MEMBER_ADDED', 'TENANT', $1)`,
+          [tenantId, authSubject],
+        );
+        const member = await readMember(client, tenantId, targetAuthSubject);
+        if (!member) throw new Error('Added team member could not be read');
+        return { status: 'added' as const, member };
+      });
+    },
+
+    async setTeamMemberPermissions(
+      authSubject: string,
+      tenantId: string,
+      targetAuthSubject: string,
+      permissions: TeamPermission[],
+    ) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId);
+        if (!actor?.canManageTeam) return { status: 'forbidden' as const };
+        const target = await readMember(client, tenantId, targetAuthSubject);
+        if (!target) return { status: 'not_found' as const };
+        if (target.role === 'OWNER') return { status: 'protected_owner' as const };
+
+        await client.query(
+          `UPDATE membership_permissions
+           SET is_active = false
+           WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
+          [tenantId, targetAuthSubject],
+        );
+        for (const permission of [...new Set(permissions)].sort()) {
+          await client.query(
+            `INSERT INTO membership_permissions (tenant_id, auth_subject, permission, is_active)
+             VALUES ($1, $2, $3, true)
+             ON CONFLICT (tenant_id, auth_subject, permission) DO UPDATE
+             SET is_active = true`,
+            [tenantId, targetAuthSubject, permission],
+          );
+        }
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'TEAM_PERMISSIONS_UPDATED', 'TENANT', $1)`,
+          [tenantId, authSubject],
+        );
+        const member = await readMember(client, tenantId, targetAuthSubject);
+        if (!member) throw new Error('Updated team member could not be read');
+        return { status: 'updated' as const, member };
+      });
+    },
+
+    async revokeTeamMember(authSubject: string, tenantId: string, targetAuthSubject: string) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId);
+        if (!actor?.canManageTeam) return { status: 'forbidden' as const };
+        const target = await readMember(client, tenantId, targetAuthSubject);
+        if (!target) return { status: 'not_found' as const };
+        if (target.role === 'OWNER') return { status: 'protected_owner' as const };
+
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'TEAM_MEMBER_REVOKED', 'TENANT', $1)`,
+          [tenantId, authSubject],
+        );
+        await client.query(
+          `UPDATE membership_permissions
+           SET is_active = false
+           WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
+          [tenantId, targetAuthSubject],
+        );
+        const revoked = await client.query(
+          `UPDATE memberships
+           SET is_active = false
+           WHERE tenant_id = $1
+             AND auth_subject = $2
+             AND role = 'MEMBER'
+             AND is_active
+           RETURNING auth_subject`,
+          [tenantId, targetAuthSubject],
+        );
+        return revoked.rowCount === 1
+          ? { status: 'revoked' as const }
+          : { status: 'not_found' as const };
+      });
+    },
+
+    async requestPlaybookChange(authSubject: string, tenantId: string) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId);
+        if (actor?.role !== 'OWNER') return { status: 'forbidden' as const };
+        const inserted = await client.query<{ created_at: Date }>(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'PLAYBOOK_CHANGE_REQUESTED', 'TENANT', $1)
+           RETURNING created_at`,
+          [tenantId, authSubject],
+        );
+        return { status: 'requested' as const, requestedAt: inserted.rows[0]!.created_at };
+      });
+    },
+  };
+}

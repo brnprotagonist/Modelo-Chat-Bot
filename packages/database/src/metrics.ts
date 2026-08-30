@@ -27,7 +27,7 @@ async function withPrincipal<T>(
     await client.query('BEGIN');
     await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
     const membership = await client.query(
-      `SELECT 1 FROM memberships WHERE tenant_id = $1 AND auth_subject = $2`,
+      `SELECT 1 FROM memberships WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
       [tenantId, authSubject],
     );
     if (membership.rowCount !== 1) throw new Error('Metric tenant membership was not found');

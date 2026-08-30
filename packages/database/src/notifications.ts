@@ -171,6 +171,7 @@ export function createNotificationStore(pool: Pool) {
           `SELECT memberships.auth_subject
            FROM memberships
            WHERE memberships.tenant_id = $1
+             AND memberships.is_active
              AND (
                memberships.role = 'OWNER'
                OR EXISTS (
@@ -179,6 +180,7 @@ export function createNotificationStore(pool: Pool) {
                  WHERE membership_permissions.tenant_id = memberships.tenant_id
                    AND membership_permissions.auth_subject = memberships.auth_subject
                    AND membership_permissions.permission = $2
+                   AND membership_permissions.is_active
                )
              )
            ORDER BY memberships.auth_subject`,

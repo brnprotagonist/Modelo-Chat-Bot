@@ -445,3 +445,262 @@ input {
     grid-template-columns: 1fr;
   }
 }
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --page-bg: #f5f7f6;
+  --surface: #ffffff;
+  --surface-soft: #f8faf9;
+  --text: #17201c;
+  --muted: #68736d;
+  --border: #dfe7e2;
+  --sidebar: #17231d;
+  --sidebar-active: #26372e;
+  --input-bg: #ffffff;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page-bg: #111a17;
+  --surface: #18231f;
+  --surface-soft: #202d28;
+  --text: #edf3ef;
+  --muted: #a9b6af;
+  --border: #33433b;
+  --sidebar: #0e1714;
+  --sidebar-active: #24352e;
+  --input-bg: #202d28;
+}
+
+body,
+:root {
+  background: var(--page-bg);
+  color: var(--text);
+}
+
+.shell aside {
+  background: var(--sidebar);
+}
+
+.shell nav a.active {
+  background: var(--sidebar-active);
+}
+
+.login-card,
+.welcome-card,
+.conversation-card,
+.conversation-detail,
+.empty-state,
+.metric-card,
+.loss-card,
+.settings-card,
+.team-member {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.eyebrow,
+.user span,
+.welcome-card p,
+.conversation-card span,
+.conversation-card p,
+.empty-state,
+.metrics-toolbar p,
+.metric-card span,
+.metric-card small,
+.baseline-note,
+.settings-card p,
+.settings-card small,
+.team-member span {
+  color: var(--muted);
+}
+
+input,
+textarea,
+select,
+.metrics-toolbar select,
+.settings-card select {
+  border-color: var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.baseline-note {
+  border-color: var(--border);
+  background: var(--surface-soft);
+}
+
+.loss-card li {
+  border-color: var(--border);
+}
+
+.settings-page {
+  display: grid;
+  gap: 18px;
+  margin-top: 32px;
+}
+
+.settings-card {
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.settings-card h2,
+.settings-card p {
+  margin-top: 6px;
+}
+
+.theme-field,
+.add-member-form label {
+  display: grid;
+  gap: 7px;
+  font-weight: 650;
+}
+
+.theme-field {
+  max-width: 260px;
+  margin-top: 18px;
+}
+
+.theme-field select,
+.add-member-form input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.settings-feedback {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.settings-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.source-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-list li,
+.owner-badge {
+  width: fit-content;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  font-size: 0.82rem;
+}
+
+.settings-section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.add-member-form {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+
+.team-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.team-member {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.team-member > div:first-child,
+.team-member-identity {
+  display: grid;
+  gap: 3px;
+}
+
+.permission-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.permission-form legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.permission-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.permission-form input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+}
+
+.team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: #238b52;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.secondary {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+button.danger {
+  color: #b64242;
+}
+
+@media (max-width: 760px) {
+  .settings-status-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-section-heading,
+  .add-member-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .permission-form fieldset {
+    grid-template-columns: 1fr;
+  }
+}

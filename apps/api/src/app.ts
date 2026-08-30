@@ -130,6 +130,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.get('/api/me', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    await database.syncAdminIdentity(user.id, user.email, user.name);
 
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
@@ -151,6 +152,98 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
     return database.listActionCenter(user.id, tenant.id);
+  });
+
+  const teamPermissionSchema = z.enum([
+    'ASSUMIR_CHAT',
+    'APROVAR_PAGAMENTOS',
+    'VISUALIZAR_ORCAMENTOS',
+    'APROVAR_REJEITAR_ORCAMENTOS',
+    'GERENCIAR_EQUIPE',
+  ]);
+  const addTeamMemberSchema = z.object({ email: z.string().trim().email().max(320) }).strict();
+  const teamPermissionsSchema = z
+    .object({ permissions: z.array(teamPermissionSchema).max(5) })
+    .strict();
+
+  app.get('/api/settings', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    return database.getTenantSettings(user.id, tenant.id);
+  });
+
+  app.post('/api/settings/team', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = addTeamMemberSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_member' });
+    const result = await database.addTeamMember(user.id, tenant.id, parsed.data.email);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'identity_not_found') {
+      return reply.code(404).send({ error: 'member_identity_not_found' });
+    }
+    if (result.status === 'identity_already_member') {
+      return reply.code(409).send({ error: 'identity_already_member' });
+    }
+    if (result.status === 'already_member')
+      return reply.code(409).send({ error: 'already_member' });
+    return reply.code(201).send(result.member);
+  });
+
+  app.put('/api/settings/team/:authSubject/permissions', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const parsed = teamPermissionsSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_permissions' });
+    const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
+    const result = await database.setTeamMemberPermissions(
+      user.id,
+      tenant.id,
+      targetAuthSubject,
+      parsed.data.permissions,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'protected_owner')
+      return reply.code(403).send({ error: 'protected_owner' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'team_member_not_found' });
+    return result.member;
+  });
+
+  app.route({
+    method: 'DELETE',
+    url: '/api/settings/team/:authSubject',
+    handler: async (request, reply) => {
+      const user = await getAuthenticatedUser(request, reply, authConfig);
+      if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+      const tenant = await database.resolveTenantForAuthSubject(user.id);
+      if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+      const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
+      const result = await database.revokeTeamMember(user.id, tenant.id, targetAuthSubject);
+      if (result.status === 'forbidden')
+        return reply.code(403).send({ error: 'missing_permission' });
+      if (result.status === 'protected_owner')
+        return reply.code(403).send({ error: 'protected_owner' });
+      if (result.status === 'not_found')
+        return reply.code(404).send({ error: 'team_member_not_found' });
+      return reply.code(204).send();
+    },
+  });
+
+  app.post('/api/settings/playbook/change-request', async (request, reply) => {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const result = await database.requestPlaybookChange(user.id, tenant.id);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    return reply.code(201).send({ status: 'REQUESTED', requestedAt: result.requestedAt });
   });
 
   const metricPeriodSchema = z.object({

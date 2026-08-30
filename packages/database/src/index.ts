@@ -4,6 +4,7 @@ import { Pool, type PoolClient } from 'pg';
 import { createOpportunityStore } from './opportunities.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
+import { createSettingsStore } from './settings.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -169,6 +170,7 @@ export function createDatabase(connectionString: string) {
   const notifications = createNotificationStore(pool);
   const opportunities = createOpportunityStore(pool);
   const metrics = createMetricsStore(pool);
+  const settings = createSettingsStore(pool);
 
   async function hasTakeoverPermission(
     client: PoolClient,
@@ -178,12 +180,12 @@ export function createDatabase(connectionString: string) {
     const allowed = await client.query(
       `SELECT 1
        FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2
+       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
          AND (
            role = 'OWNER'
            OR EXISTS (
              SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'ASSUMIR_CHAT'
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'ASSUMIR_CHAT' AND is_active
            )
          )`,
       [tenantId, authSubject],
@@ -204,12 +206,12 @@ export function createDatabase(connectionString: string) {
     const allowed = await client.query(
       `SELECT 1
        FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2
+       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
          AND (
            role = 'OWNER'
            OR EXISTS (
              SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = ANY($3::text[])
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = ANY($3::text[]) AND is_active
            )
          )`,
       [tenantId, authSubject, permissions],
@@ -225,12 +227,12 @@ export function createDatabase(connectionString: string) {
     const allowed = await client.query(
       `SELECT 1
        FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2
+       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
          AND (
            role = 'OWNER'
            OR EXISTS (
              SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'APROVAR_PAGAMENTOS'
+             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'APROVAR_PAGAMENTOS' AND is_active
            )
          )`,
       [tenantId, authSubject],
@@ -244,7 +246,7 @@ export function createDatabase(connectionString: string) {
         `SELECT tenants.id, tenants.slug, tenants.name, memberships.role
          FROM memberships
          JOIN tenants ON tenants.id = memberships.tenant_id
-         WHERE memberships.auth_subject = $1
+         WHERE memberships.auth_subject = $1 AND memberships.is_active
          ORDER BY tenants.name`,
         [authSubject],
       );
@@ -1469,6 +1471,7 @@ export function createDatabase(connectionString: string) {
     ...media,
     ...opportunities,
     ...metrics,
+    ...settings,
     async close() {
       await pool.end();
     },
@@ -1539,6 +1542,8 @@ export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
+export { TEAM_PERMISSIONS } from './settings.js';
+export type { TeamMemberView, TeamPermission } from './settings.js';
 
 export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';
 

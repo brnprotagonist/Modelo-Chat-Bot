@@ -77,7 +77,7 @@ async function isOwner(
 ): Promise<boolean> {
   const result = await client.query(
     `SELECT 1 FROM memberships
-     WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER'`,
+     WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER' AND is_active`,
     [tenantId, authSubject],
   );
   return result.rowCount === 1;

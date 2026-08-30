@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { SettingsPage, type ThemePreference } from './settings.js';
 
 type SessionView = {
   user: { id: string; name: string | null; email: string };
@@ -114,7 +115,7 @@ export function App() {
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<'hoje' | 'conversas' | 'metricas'>('hoje');
+  const [page, setPage] = useState<'hoje' | 'conversas' | 'metricas' | 'configuracoes'>('hoje');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
@@ -122,6 +123,22 @@ export function App() {
   const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
   const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
   const [metricsError, setMetricsError] = useState('');
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    const saved = window.localStorage.getItem('pulso-theme');
+    return saved === 'light' || saved === 'dark' ? saved : 'system';
+  });
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+    };
+    window.localStorage.setItem('pulso-theme', theme);
+    apply();
+    if (theme === 'system') media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [theme]);
 
   useEffect(() => {
     loadSession()
@@ -311,6 +328,13 @@ export function App() {
           >
             Métricas
           </a>
+          <a
+            className={page === 'configuracoes' ? 'active' : undefined}
+            href="#configuracoes"
+            onClick={() => setPage('configuracoes')}
+          >
+            Configurações
+          </a>
         </nav>
       </aside>
       <main id={page}>
@@ -322,7 +346,9 @@ export function App() {
                 ? session.tenant.name
                 : page === 'conversas'
                   ? 'Conversas'
-                  : 'Métricas'}
+                  : page === 'metricas'
+                    ? 'Métricas'
+                    : 'Configurações'}
             </h1>
           </div>
           <div className="user">
@@ -426,7 +452,7 @@ export function App() {
               )}
             </section>
           </div>
-        ) : (
+        ) : page === 'metricas' ? (
           <section className="metrics-page" aria-label="Métricas do piloto">
             <div className="metrics-toolbar">
               <div>
@@ -535,6 +561,8 @@ export function App() {
               </>
             )}
           </section>
+        ) : (
+          <SettingsPage theme={theme} setTheme={setTheme} />
         )}
       </main>
     </div>

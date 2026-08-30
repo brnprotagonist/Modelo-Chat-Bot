@@ -160,3 +160,55 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
   await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
 });
+
+test('Configurações manages team access and keeps theme functional on desktop and mobile', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Configurações' }).click();
+  await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conectado' })).toBeVisible();
+  await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+  await expect(page.getByText('catalogo-aprovado', { exact: true })).toBeVisible();
+  await expect(page.getByText('validacao-proprietario', { exact: true })).toBeVisible();
+  await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
+
+  const theme = page.getByLabel('Tema do painel');
+  await theme.selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('button', { name: 'Adicionar integrante' })).toBeVisible();
+
+  await theme.selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await theme.selectOption('system');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await page.getByLabel('E-mail da conta administrativa').fill('e2e-team-member@example.test');
+  await page.getByRole('button', { name: 'Adicionar integrante' }).click();
+  const member = page.locator('.team-member').filter({ hasText: 'Membro E2E' });
+  await expect(member).toBeVisible();
+  await member.getByLabel('Assumir chat').check();
+  await member.getByLabel('Gerenciar equipe').check();
+  await member.getByRole('button', { name: 'Salvar permissões' }).click();
+  await expect(page.getByRole('status')).toContainText('Permissões de Membro E2E atualizadas.');
+  await expect(member.getByLabel('Assumir chat')).toBeChecked();
+  await expect(member.getByLabel('Gerenciar equipe')).toBeChecked();
+
+  await page.getByRole('button', { name: 'Solicitar alteração' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Pedido de alteração do Playbook registrado.',
+  );
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(theme).toBeVisible();
+  await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+  await expect(member.getByRole('button', { name: 'Salvar permissões' })).toBeVisible();
+
+  await member.getByRole('button', { name: 'Revogar acesso' }).click();
+  await expect(page.getByRole('status')).toContainText('Acesso de Membro E2E revogado.');
+  await expect(member).toHaveCount(0);
+});
