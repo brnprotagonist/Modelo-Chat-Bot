@@ -36,7 +36,8 @@ export default defineConfig({
           },
         },
         {
-          command: 'pnpm --filter @pulso/web run dev -- --port 5173',
+          command:
+            'pnpm --filter @pulso/web run build && pnpm --filter @pulso/web exec vite preview --host 127.0.0.1 --port 5173',
           url: 'http://localhost:5173',
           reuseExistingServer: !process.env.CI,
           env: { VITE_API_BASE_URL: 'http://localhost:3001' },
