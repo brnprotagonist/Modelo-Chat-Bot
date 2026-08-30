@@ -176,21 +176,27 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       `INSERT INTO opportunities (
          tenant_id, conversation_id, contact_id, commercial_stage, temperature,
          signals, signal_history, classification_reason, next_best_action,
-         proposed_action, summary, result, won_at, won_by_auth_subject
+         proposed_action, summary, result, won_at, won_by_auth_subject,
+         started_at, created_at, updated_at
        ) VALUES (
          $1, $2, $3, 'WON', 'QUENTE', '["pagamento confirmado"]'::jsonb,
          '["pagamento confirmado"]'::jsonb, 'Venda confirmada por pagamento autorizado.',
          'Pós-venda humano.', 'NONE',
          '{"facts":[{"key":"item","value":"sofá antigo"}],"updates":[],"objection":null}'::jsonb,
-         'WON', now() - interval '10 days', 'auth-opp-owner'
+         'WON', now() - interval '10 days', 'auth-opp-owner',
+         now() - interval '12 days', now() - interval '12 days', now() - interval '10 days'
        ) RETURNING id`,
       [tenantId, conversationId, customerContactId],
     );
     wonOpportunityId = opportunity.rows[0]!.id;
     const message = await pool.query<{ external_message_id: string }>(
       `INSERT INTO messages (
-         tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at
-       ) VALUES ($1, $2, 'wamid.ticket56.old.quote', 'OUTBOUND', 'text', 'Valor aprovado antigo', now() - interval '11 days')
+         tenant_id, conversation_id, external_message_id, direction, message_type, text_body,
+         sent_at, received_at
+       ) VALUES (
+         $1, $2, 'wamid.ticket56.old.quote', 'OUTBOUND', 'text', 'Valor aprovado antigo',
+         now() - interval '11 days', now() - interval '11 days'
+       )
        RETURNING external_message_id`,
       [tenantId, conversationId],
     );
@@ -276,19 +282,37 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
     const newOpportunityId = created.json().id as string;
     expect(newOpportunityId).not.toBe(wonOpportunityId);
 
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES (
+         $1, 'HUMAN_REQUEST', 'ticket56-current-pending', 'CONVERSATION', $2, $2,
+         'ASSUMIR_CHAT', 'NEW_OPPORTUNITY_REVIEW'
+       )`,
+      [tenantId, conversationId],
+    );
+
     const board = await owner.inject(app, { method: 'GET', url: '/api/opportunities' });
     expect(board.statusCode).toBe(200);
     const oldCard = board.json().items.find((item: { id: string }) => item.id === wonOpportunityId);
     const newCard = board.json().items.find((item: { id: string }) => item.id === newOpportunityId);
     expect(oldCard).toEqual(
-      expect.objectContaining({ result: 'WON', lastApprovedValueCents: 175_000 }),
+      expect.objectContaining({
+        result: 'WON',
+        lastApprovedValueCents: 175_000,
+        currentPending: null,
+      }),
     );
     expect(newCard).toEqual(
       expect.objectContaining({
         result: null,
         interest: 'reformar duas cadeiras',
         lastApprovedValueCents: null,
-        currentPending: null,
+        currentPending: {
+          kind: 'HUMAN_REQUEST',
+          reasonCode: 'NEW_OPPORTUNITY_REVIEW',
+        },
       }),
     );
 

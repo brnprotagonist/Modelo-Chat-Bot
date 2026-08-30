@@ -152,6 +152,7 @@ const opportunityJoins = `
     WHERE actionable_pendencies.tenant_id = opportunities.tenant_id
       AND actionable_pendencies.conversation_id = opportunities.conversation_id
       AND actionable_pendencies.status = 'OPEN'
+      AND opportunities.result IS NULL
     ORDER BY actionable_pendencies.opened_at
     LIMIT 1
   ) AS pending ON true
@@ -160,6 +161,11 @@ const opportunityJoins = `
     FROM messages
     WHERE messages.tenant_id = opportunities.tenant_id
       AND messages.conversation_id = opportunities.conversation_id
+      AND messages.received_at >= opportunities.started_at
+      AND (
+        opportunities.result IS NULL
+        OR messages.received_at <= COALESCE(opportunities.won_at, opportunities.lost_at)
+      )
     ORDER BY messages.sent_at DESC, messages.received_at DESC
     LIMIT 1
   ) AS latest_message ON true`;
