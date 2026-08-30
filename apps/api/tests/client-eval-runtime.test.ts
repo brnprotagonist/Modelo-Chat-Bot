@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { loadClientEvalSuite } from '../src/evals.js';
@@ -9,7 +9,7 @@ import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
-const tenantId = '11111111-1111-4111-8111-111111111111';
+const tenantId = '61616161-6161-4161-8161-616161616161';
 const phoneNumberId = 'phone-robinson-ticket61-evals';
 const appSecret = 'meta-app-secret-ticket-61-evals';
 const verifyToken = 'verify-token-ticket-61-evals';
@@ -92,11 +92,14 @@ describeWithDatabase('canonical Client Evals through the real Motor runtime', as
 
   beforeAll(async () => {
     await migrate(databaseUrl!);
-    await bootstrapRobinsonOwner(databaseUrl!, {
-      authSubject: 'auth-daniel',
-      email: 'daniel@example.test',
-      displayName: 'Daniel Prado',
-    });
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name)
+       VALUES ($1, 'robinson-client-evals', $2)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      [tenantId, suite.client],
+    );
+    await pool.end();
     await configureWhatsAppIntegration(databaseUrl!, { tenantId, phoneNumberId });
     await publishPlaybookVersion(databaseUrl!, {
       tenantId,
