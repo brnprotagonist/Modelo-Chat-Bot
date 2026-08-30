@@ -203,10 +203,14 @@ test('Configurações manages team access and keeps theme functional on desktop 
     'Pedido de alteração do Playbook registrado.',
   );
 
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: 320, height: 812 });
   await expect(theme).toBeVisible();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
   await expect(member.getByRole('button', { name: 'Salvar permissões' })).toBeVisible();
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
 
   await member.getByRole('button', { name: 'Revogar acesso' }).click();
   await expect(page.getByRole('status')).toContainText('Acesso de Membro E2E revogado.');

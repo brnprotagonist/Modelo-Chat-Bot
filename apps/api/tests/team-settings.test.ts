@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
@@ -100,6 +100,31 @@ describeWithDatabase('team and settings tracer', () => {
       );
     }
     authServer = await startFakeNeonAuth();
+  });
+
+  beforeEach(async () => {
+    if (!databaseUrl) return;
+    await pool.query(
+      `UPDATE membership_permissions
+       SET is_active = false
+       WHERE tenant_id = $1
+         AND auth_subject IN ('auth-team-member', 'auth-team-helper')`,
+      [tenantId],
+    );
+    await pool.query(
+      `UPDATE memberships
+       SET is_active = false
+       WHERE tenant_id = $1
+         AND auth_subject IN ('auth-team-member', 'auth-team-helper')
+         AND role = 'MEMBER'`,
+      [tenantId],
+    );
+    await pool.query(
+      `UPDATE conversations
+       SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL
+       WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+      [tenantId, [conversationOne, conversationTwo]],
+    );
   });
 
   afterAll(async () => {
@@ -215,20 +240,22 @@ describeWithDatabase('team and settings tracer', () => {
     const ownerCookie = await signIn(app, 'team-owner@example.test');
     const memberCookie = await signIn(app, 'team-member@example.test');
     const helperCookie = await signIn(app, 'team-helper@example.test');
+    const crossCookie = await signIn(app, 'team-cross@example.test');
 
     const memberSync = await app.inject({
       method: 'GET',
       url: '/api/me',
       headers: { cookie: memberCookie },
     });
-    expect([200, 403]).toContain(memberSync.statusCode);
+    expect(memberSync.statusCode).toBe(403);
+    expect(memberSync.json()).toEqual({ error: 'no_membership' });
     const ensureMember = await app.inject({
       method: 'POST',
       url: '/api/settings/team',
       headers: { cookie: ownerCookie, 'content-type': 'application/json' },
       payload: { email: 'team-member@example.test' },
     });
-    expect([201, 409]).toContain(ensureMember.statusCode);
+    expect(ensureMember.statusCode).toBe(201);
     const ensureManager = await app.inject({
       method: 'PUT',
       url: '/api/settings/team/auth-team-member/permissions',
@@ -279,13 +306,19 @@ describeWithDatabase('team and settings tracer', () => {
     expect(removeOwner.json()).toEqual({ error: 'protected_owner' });
 
     const crossTenant = await app.inject({
-      method: 'POST',
-      url: '/api/settings/team',
-      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
-      payload: { email: 'team-cross@example.test' },
+      method: 'GET',
+      url: `/api/settings?tenant_id=${tenantId}`,
+      headers: { cookie: crossCookie },
     });
-    expect(crossTenant.statusCode).toBe(409);
-    expect(crossTenant.json()).toEqual({ error: 'identity_already_member' });
+    expect(crossTenant.statusCode).toBe(200);
+    expect(crossTenant.json()).toMatchObject({
+      whatsapp: { connected: false, integrationCount: 0 },
+      playbook: null,
+      team: [{ authSubject: 'auth-team-cross', role: 'OWNER' }],
+    });
+    expect(crossTenant.json().team).not.toContainEqual(
+      expect.objectContaining({ authSubject: 'auth-team-owner' }),
+    );
 
     const removeHelper = await app.inject({
       method: 'DELETE',
@@ -315,6 +348,50 @@ describeWithDatabase('team and settings tracer', () => {
     });
     const ownerCookie = await signIn(app, 'team-owner@example.test');
     const memberCookie = await signIn(app, 'team-member@example.test');
+    const helperCookie = await signIn(app, 'team-helper@example.test');
+
+    const memberSync = await app.inject({
+      method: 'GET',
+      url: '/api/me',
+      headers: { cookie: memberCookie },
+    });
+    expect(memberSync.statusCode).toBe(403);
+    const helperSync = await app.inject({
+      method: 'GET',
+      url: '/api/me',
+      headers: { cookie: helperCookie },
+    });
+    expect(helperSync.statusCode).toBe(403);
+    const addedMember = await app.inject({
+      method: 'POST',
+      url: '/api/settings/team',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      payload: { email: 'team-member@example.test' },
+    });
+    expect(addedMember.statusCode).toBe(201);
+
+    const memberSettings = await app.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { cookie: memberCookie },
+    });
+    expect(memberSettings.statusCode).toBe(200);
+    expect(memberSettings.json()).toMatchObject({
+      canManageTeam: false,
+      canRequestPlaybookChange: false,
+      whatsapp: { connected: true, integrationCount: 1 },
+      playbook: { version: 'v0.4-test' },
+      team: [],
+    });
+
+    const unauthorizedTeamChange = await app.inject({
+      method: 'POST',
+      url: '/api/settings/team',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      payload: { email: 'team-helper@example.test' },
+    });
+    expect(unauthorizedTeamChange.statusCode).toBe(403);
+    expect(unauthorizedTeamChange.json()).toEqual({ error: 'missing_permission' });
 
     const requested = await app.inject({
       method: 'POST',

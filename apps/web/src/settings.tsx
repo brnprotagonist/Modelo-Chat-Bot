@@ -100,11 +100,9 @@ export function SettingsPage({
       setError(
         body?.error === 'member_identity_not_found'
           ? 'Esse e-mail ainda não tem uma conta administrativa cadastrada.'
-          : body?.error === 'identity_already_member'
-            ? 'Essa conta já pertence a outra empresa.'
-            : body?.error === 'already_member'
-              ? 'Esse integrante já está na equipe.'
-              : 'Não foi possível adicionar o integrante.',
+          : body?.error === 'already_member'
+            ? 'Esse integrante já está na equipe.'
+            : 'Não foi possível adicionar o integrante.',
       );
       return;
     }

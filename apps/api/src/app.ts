@@ -186,9 +186,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'identity_not_found') {
       return reply.code(404).send({ error: 'member_identity_not_found' });
     }
-    if (result.status === 'identity_already_member') {
-      return reply.code(409).send({ error: 'identity_already_member' });
-    }
     if (result.status === 'already_member')
       return reply.code(409).send({ error: 'already_member' });
     return reply.code(201).send(result.member);
