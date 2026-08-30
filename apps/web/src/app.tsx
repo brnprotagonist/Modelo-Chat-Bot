@@ -813,7 +813,7 @@ function TodayPage({
   }
 
   return (
-    <section className="today-page" aria-label="Hoje">
+    <section className="today-page" aria-label="Hoje" aria-busy={loading}>
       {error ? (
         <p className="page-feedback error" role="alert">
           {error}
@@ -1660,8 +1660,19 @@ export function App() {
 
   useEffect(() => {
     if (!session) return;
+    let timer: number | null = null;
+    let running = false;
+    let disposed = false;
+    const schedule = () => {
+      if (disposed || timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void refresh();
+      }, 3_000);
+    };
     const refresh = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (disposed || running || document.visibilityState !== 'visible') return;
+      running = true;
       try {
         const [conversationItems, center, board, customerItems, summary] = await Promise.all([
           loadConversations(),
@@ -1682,15 +1693,23 @@ export function App() {
           'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.',
         );
       } finally {
+        running = false;
         setPanelLoading(false);
+        schedule();
       }
     };
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      void refresh();
+    };
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 3_000);
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', wake);
     return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
     };
   }, [session]);
 
@@ -1873,7 +1892,7 @@ export function App() {
     (actionCenter?.hotLeadsWithoutNextStep.count ?? 0);
 
   return (
-    <div className="shell" aria-busy={panelLoading}>
+    <div className="shell">
       <aside className="desktop-sidebar">
         <div className="brand-lockup">
           <div className="brand">pulso</div>
