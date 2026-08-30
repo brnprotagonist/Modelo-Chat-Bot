@@ -193,26 +193,44 @@ test('Configurações manages team access and keeps theme functional on desktop 
   await expect(member).toBeVisible();
   await member.getByLabel('Assumir chat').check();
   await member.getByLabel('Gerenciar equipe').check();
-  await member.getByRole('button', { name: 'Salvar permissões' }).click();
-  await expect(page.getByRole('status')).toContainText('Permissões de Membro E2E atualizadas.');
-  await expect(member.getByLabel('Assumir chat')).toBeChecked();
-  await expect(member.getByLabel('Gerenciar equipe')).toBeChecked();
-
-  await page.getByRole('button', { name: 'Solicitar alteração' }).click();
-  await expect(page.getByRole('status')).toContainText(
-    'Pedido de alteração do Playbook registrado.',
+  const savedPermissions = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      response.url().includes('/api/settings/team/auth-e2e-team-member/permissions'),
   );
+  await member.getByRole('button', { name: 'Salvar permissões' }).click();
+  expect((await savedPermissions).status()).toBe(200);
+
+  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.getByRole('link', { name: 'Configurações' }).click();
+  const savedMember = page.locator('.team-member').filter({ hasText: 'Membro E2E' });
+  await expect(savedMember.getByLabel('Assumir chat')).toBeChecked();
+  await expect(savedMember.getByLabel('Gerenciar equipe')).toBeChecked();
+
+  const playbookRequest = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/api/settings/playbook/change-request'),
+  );
+  await page.getByRole('button', { name: 'Solicitar alteração' }).click();
+  expect((await playbookRequest).status()).toBe(201);
+  await expect(page.getByText(/Último pedido em/)).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 812 });
-  await expect(theme).toBeVisible();
+  await expect(page.getByLabel('Tema do painel')).toBeVisible();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
-  await expect(member.getByRole('button', { name: 'Salvar permissões' })).toBeVisible();
+  await expect(savedMember.getByRole('button', { name: 'Salvar permissões' })).toBeVisible();
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
 
-  await member.getByRole('button', { name: 'Revogar acesso' }).click();
-  await expect(page.getByRole('status')).toContainText('Acesso de Membro E2E revogado.');
-  await expect(member).toHaveCount(0);
+  const revoked = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'DELETE' &&
+      response.url().includes('/api/settings/team/auth-e2e-team-member'),
+  );
+  await savedMember.getByRole('button', { name: 'Revogar acesso' }).click();
+  expect((await revoked).status()).toBe(204);
+  await expect(savedMember).toHaveCount(0);
 });
