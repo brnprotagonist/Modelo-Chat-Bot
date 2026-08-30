@@ -23,8 +23,6 @@ await pool.query(`INSERT INTO tenants (id, slug, name)
   VALUES ('22222222-2222-4222-8222-222222222222', 'outro-tenant', 'Outro Tenant') ON CONFLICT (id) DO NOTHING`);
 await pool.query(`INSERT INTO memberships (tenant_id, auth_subject, role)
   VALUES ('22222222-2222-4222-8222-222222222222', 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`);
-await pool.end();
-
 const previousMonthBase = new Date();
 previousMonthBase.setUTCMonth(previousMonthBase.getUTCMonth() - 1, 15);
 previousMonthBase.setUTCHours(12, 0, 0, 0);
@@ -237,3 +235,5 @@ if (takeover.rows[0]) {
     ['11111111-1111-4111-8111-111111111111', metricConversations[1], at(130)],
   );
 }
+
+await pool.end();
