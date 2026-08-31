@@ -207,7 +207,6 @@ describeWithDatabase('quote approval tracer', () => {
   it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
     const salesSends: Array<{ to: string; body: string }> = [];
     const quoteSends: Array<{ to: string; body: string }> = [];
-    let turn = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -216,9 +215,9 @@ describeWithDatabase('quote approval tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => {
-          turn += 1;
-          return turn === 1 ? collectingDecision : quoteReadyDecision;
+        decide: async (context) => {
+          const latest = context.recent_messages.at(-1)?.body ?? '';
+          return latest.startsWith('Quanto fica') ? collectingDecision : quoteReadyDecision;
         },
         sendWhatsAppText: async ({ to, body }) => {
           salesSends.push({ to, body });
@@ -405,7 +404,7 @@ describeWithDatabase('quote approval tracer', () => {
       facts_learned: [{ key: 'medidas', value: '2,30 m' }],
       classification_reason: 'A medida mudou e o preço precisa ser revalidado.',
     };
-    let turn = 0;
+    let sendSequence = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -414,11 +413,14 @@ describeWithDatabase('quote approval tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => {
-          turn += 1;
-          return turn === 1 ? firstScope : changedScope;
+        decide: async (context) => {
+          const latest = context.recent_messages.at(-1)?.body ?? '';
+          return latest.startsWith('Corrigindo:') ? changedScope : firstScope;
         },
-        sendWhatsAppText: async () => ({ messageId: `wamid.ai.ticket52.scope.${turn}` }),
+        sendWhatsAppText: async () => {
+          sendSequence += 1;
+          return { messageId: `wamid.ai.ticket52.scope.${sendSequence}` };
+        },
       },
     });
     const daniel = authenticatedSession('auth-quote-owner');
