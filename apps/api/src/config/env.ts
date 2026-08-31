@@ -15,14 +15,41 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
 });
 
+const notificationPhoneSchema = z
+  .string()
+  .trim()
+  .regex(/^\+?[1-9]\d{7,14}$/)
+  .transform((value) => value.replace(/^\+/, ''));
+
+const notificationRecipientsSchema = z
+  .string()
+  .min(1)
+  .transform((value, context) => {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: 'custom', message: 'invalid notification recipients JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.record(z.string().min(1), notificationPhoneSchema))
+  .refine(
+    (recipients) => Object.keys(recipients).length > 0,
+    'at least one notification recipient is required',
+  );
+
 const salesProviderEnvSchema = z.object({
   OPENAI_API_KEY: z.string().min(1),
-  OPENAI_MODEL: z.string().min(1),
+  OPENAI_MODEL: z.string().min(1).default('gpt-5.6-luna'),
   META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
   META_GRAPH_API_VERSION: z
     .string()
     .regex(/^v\d+\.\d+$/)
     .default('v26.0'),
+  META_WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
+  META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
+  META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
+  META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
   OPENAI_TRANSCRIPTION_MODEL: z.string().min(1).default('gpt-4o-mini-transcribe'),
   R2_ACCOUNT_ID: z.string().min(1),
   R2_ACCESS_KEY_ID: z.string().min(1),

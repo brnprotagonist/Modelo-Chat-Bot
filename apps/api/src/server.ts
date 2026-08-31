@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { parseEnv, parseSalesProviderEnv } from './config/env.js';
 import { createProductionMediaAdapters } from './media-providers.js';
+import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppSender } from './sales/meta.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
@@ -17,6 +18,16 @@ const salesAdapters = providerEnv
         graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
       }),
     }
+  : null;
+const notificationAdapter = providerEnv
+  ? createMetaNotificationAdapter({
+      accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+      graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+      phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
+      templateName: providerEnv.META_NOTIFICATION_TEMPLATE_NAME,
+      templateLanguage: providerEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
+      recipients: providerEnv.META_NOTIFICATION_RECIPIENTS_JSON,
+    })
   : null;
 const mediaAdapters = providerEnv
   ? createProductionMediaAdapters({
@@ -44,6 +55,7 @@ const app = await buildApp({
   dataLifecycleWorker: true,
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(mediaAdapters ? { mediaAdapters } : {}),
+  ...(notificationAdapter ? { notificationAdapter } : {}),
 });
 
 try {

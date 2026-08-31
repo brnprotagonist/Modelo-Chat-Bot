@@ -1,3 +1,5 @@
+import { parseSalesProviderEnv } from '../apps/api/src/config/env.js';
+
 const baseRequired = [
   'DATABASE_URL',
   'NEON_AUTH_BASE_URL',
@@ -17,6 +19,8 @@ const smokeRequired = [
   'META_GRAPH_API_VERSION',
   'META_WHATSAPP_PHONE_NUMBER_ID',
   'META_WHATSAPP_BUSINESS_ACCOUNT_ID',
+  'META_NOTIFICATION_TEMPLATE_NAME',
+  'META_NOTIFICATION_RECIPIENTS_JSON',
   'R2_ACCOUNT_ID',
   'R2_ACCESS_KEY_ID',
   'R2_SECRET_ACCESS_KEY',
@@ -44,6 +48,27 @@ if (process.env.SALES_WORKER_ENABLED === 'true') {
     'onboarding-check: SALES_WORKER_ENABLED must stay false while providers are linked',
   );
   process.exit(1);
+}
+
+if (phase === 'smoke') {
+  try {
+    parseSalesProviderEnv(process.env);
+  } catch (error) {
+    const issues =
+      error && typeof error === 'object' && 'issues' in error && Array.isArray(error.issues)
+        ? error.issues
+        : [];
+    const fields = new Set(
+      issues.map((issue) =>
+        issue && typeof issue === 'object' && 'path' in issue && Array.isArray(issue.path)
+          ? String(issue.path[0] ?? 'provider_config')
+          : 'provider_config',
+      ),
+    );
+    console.error('onboarding-check: smoke has invalid provider configuration');
+    for (const field of fields) console.error(`- ${field}`);
+    process.exit(1);
+  }
 }
 
 console.log(
