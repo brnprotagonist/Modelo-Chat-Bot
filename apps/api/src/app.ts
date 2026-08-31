@@ -41,6 +41,7 @@ export type BuildAppOptions = {
   databaseUrl: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
+  authCookieSameSite?: 'strict' | 'lax' | 'none';
   webOrigin: string;
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
@@ -77,7 +78,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl);
-  const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
+  const authCookieSameSite = options.authCookieSameSite ?? 'strict';
+  const webOrigin = new URL(options.webOrigin).origin;
+  const authConfig = {
+    baseUrl: options.neonAuthBaseUrl,
+    cookieSecret: options.authCookieSecret,
+    sameSite: authCookieSameSite,
+  };
   const salesWorker = options.salesAdapters
     ? startSalesWorker(database, options.salesAdapters, options.mediaAdapters)
     : null;
@@ -92,7 +99,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     : null;
 
   await app.register(cors, {
-    origin: options.webOrigin,
+    origin: webOrigin,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
     exposedHeaders: ['x-correlation-id'],
@@ -100,6 +107,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-correlation-id', request.id);
+    if (
+      authCookieSameSite === 'none' &&
+      request.url.startsWith('/api/') &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
+      request.headers.origin !== webOrigin
+    ) {
+      return reply.code(403).send({ error: 'invalid_origin' });
+    }
   });
 
   app.get('/health', async () => ({ status: 'ok' as const }));

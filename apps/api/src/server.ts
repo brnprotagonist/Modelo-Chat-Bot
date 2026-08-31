@@ -48,6 +48,7 @@ const app = await buildApp({
   databaseUrl: env.DATABASE_URL,
   neonAuthBaseUrl: env.NEON_AUTH_BASE_URL,
   authCookieSecret: env.NEON_AUTH_COOKIE_SECRET,
+  authCookieSameSite: env.AUTH_COOKIE_SAME_SITE,
   webOrigin: env.WEB_ORIGIN,
   metaAppSecret: env.META_APP_SECRET,
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,

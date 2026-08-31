@@ -18,6 +18,7 @@ describe('controlled environment release contract', () => {
   it('keeps the sales worker paused unless an operator explicitly enables it', () => {
     const env = parseEnv(inertEnvironment);
     expect(env.SALES_WORKER_ENABLED).toBe(false);
+    expect(env.AUTH_COOKIE_SAME_SITE).toBe('strict');
   });
 
   it('keeps liveness independent from providers and makes readiness database-aware with correlation', async () => {
