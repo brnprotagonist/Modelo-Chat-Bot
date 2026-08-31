@@ -548,6 +548,7 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       [tenantId, conversation.rows[0]!.id, contact.rows[0]!.id],
     );
 
+    const targetFrom = '5513995600003';
     let releaseDecision!: () => void;
     const decisionGate = new Promise<void>((resolve) => {
       releaseDecision = resolve;
@@ -562,9 +563,11 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => {
-          decisionStarted = true;
-          await decisionGate;
+        decide: async (context) => {
+          if (context.contact.whatsapp_user_id === targetFrom) {
+            decisionStarted = true;
+            await decisionGate;
+          }
           return {
             ...lostSuggestion,
             reply: 'Posso continuar te ajudando com esse atendimento.',
@@ -577,15 +580,15 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
             next_best_action: 'Continuar descoberta.',
           };
         },
-        sendWhatsAppText: async () => {
-          sentCount += 1;
-          return { messageId: 'wamid.ticket56.race.out' };
+        sendWhatsAppText: async ({ to }) => {
+          if (to === targetFrom) sentCount += 1;
+          return { messageId: `wamid.ticket56.race.out.${to}` };
         },
       },
     });
     const owner = authenticatedSession('auth-opp-owner');
     const incoming = signedTextPayload(
-      '5513995600003',
+      targetFrom,
       'wamid.ticket56.race.in',
       'Tenho mais uma informação sobre o serviço.',
     );
@@ -629,7 +632,7 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       .json()
       .items.filter(
         (item: { contact: { whatsappUserId: string } }) =>
-          item.contact.whatsappUserId === '5513995600003',
+          item.contact.whatsappUserId === targetFrom,
       );
     expect(cards).toHaveLength(1);
     expect(cards[0]).toEqual(
