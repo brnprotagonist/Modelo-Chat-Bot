@@ -149,8 +149,8 @@ describeWithDatabase('quote approval tracer', () => {
     await migrate(databaseUrl);
     pool = new Pool({ connectionString: databaseUrl });
     await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
-      ('auth-daniel', 'daniel@example.test', 'Daniel Prado'),
-      ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
+      ('auth-quote-owner', 'quote-owner@example.test', 'Owner Orçamentos'),
+      ('auth-quote-member', 'quote-member@example.test', 'Membro Orçamentos')
       ON CONFLICT (auth_subject) DO UPDATE
       SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
     await pool.query(
@@ -161,8 +161,8 @@ describeWithDatabase('quote approval tracer', () => {
     );
     await pool.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role) VALUES
-       ($1, 'auth-daniel', 'OWNER'),
-       ($1, 'auth-member-ticket50', 'MEMBER')
+       ($1, 'auth-quote-owner', 'OWNER'),
+       ($1, 'auth-quote-member', 'MEMBER')
        ON CONFLICT (tenant_id, auth_subject) DO UPDATE
        SET role = EXCLUDED.role, is_active = true`,
       [tenantId],
@@ -230,8 +230,8 @@ describeWithDatabase('quote approval tracer', () => {
         return { messageId: `wamid.quote.ticket52.${quoteSends.length}` };
       },
     });
-    const daniel = authenticatedSession('auth-daniel');
-    const member = authenticatedSession('auth-member-ticket50');
+    const daniel = authenticatedSession('auth-quote-owner');
+    const member = authenticatedSession('auth-quote-member');
     const from = '5513995200001';
 
     const early = payload(
@@ -344,7 +344,7 @@ describeWithDatabase('quote approval tracer', () => {
             valueType: 'ESTIMATE',
             amountCents: 200_000,
             conditions: '50% de entrada e 50% na entrega.',
-            approvedByAuthSubject: 'auth-daniel',
+            approvedByAuthSubject: 'auth-quote-owner',
             approvedAt: expect.any(String),
             sendState: 'SENT',
           }),
@@ -409,7 +409,7 @@ describeWithDatabase('quote approval tracer', () => {
         sendWhatsAppText: async () => ({ messageId: `wamid.ai.ticket52.scope.${turn}` }),
       },
     });
-    const daniel = authenticatedSession('auth-daniel');
+    const daniel = authenticatedSession('auth-quote-owner');
     const from = '5513995200002';
 
     expect(
@@ -501,7 +501,7 @@ describeWithDatabase('quote approval tracer', () => {
       },
       whatsappSender: async () => ({ messageId: 'wamid.quote.ticket52.expiry' }),
     });
-    const daniel = authenticatedSession('auth-daniel');
+    const daniel = authenticatedSession('auth-quote-owner');
     const from = '5513995200003';
 
     expect(
@@ -597,7 +597,7 @@ describeWithDatabase('quote approval tracer', () => {
         sendWhatsAppText: async () => ({ messageId: 'wamid.ai.ticket52.takeover' }),
       },
     });
-    const daniel = authenticatedSession('auth-daniel');
+    const daniel = authenticatedSession('auth-quote-owner');
     const from = '5513995200004';
     expect(
       (
