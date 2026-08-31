@@ -47,7 +47,7 @@ export function startNotificationWorker(database: Database, adapter: Notificatio
     await activeTick;
   }
 
-  const timer = setInterval(() => void tick(), 1_000);
+  const timer = setInterval(() => void tick(), 250);
   timer.unref();
   void tick();
 
