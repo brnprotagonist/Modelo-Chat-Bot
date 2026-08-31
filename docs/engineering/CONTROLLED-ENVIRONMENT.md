@@ -1,6 +1,6 @@
 # Ambiente controlado
 
-Status em 31/08/2026: configuração e checks versionados, com Neon controlado provisionado e validado. Nenhum ativo Meta real ou go-live foi executado por este ticket.
+Status em 31/08/2026: configuração e checks versionados, Neon controlado provisionado e validado, e projeto Cloudflare Pages controlado criado sem deploy. O R2 ainda depende da ativação inicial da conta Cloudflare. Nenhum ativo Meta real ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
@@ -51,6 +51,12 @@ A validação operacional executada em 31/08/2026 registrou:
 - 21 tabelas verificadas e 12 migrations conferidas após a restauração.
 
 O banco de drill foi mantido como artefato descartável do ambiente controlado. Nenhuma connection string, senha ou API key é registrada neste documento. Antes do piloto, também confirmar o recurso nativo de backup do plano Neon usado pelo ambiente.
+
+## Validação Cloudflare de 31/08/2026
+
+O projeto Pages `pulso-panel-controlled` foi criado sem primeiro deploy e sem integração Git. A URL `pages.dev` só ficará ativa depois de um deploy técnico autorizado.
+
+A criação do bucket `pulso-controlled-media` ainda não foi executada porque a conta Cloudflare retornou a exigência de ativar R2 uma vez pelo Dashboard. Nenhuma credencial R2 foi criada ou armazenada.
 
 ## Checklist para número de teste Meta
 

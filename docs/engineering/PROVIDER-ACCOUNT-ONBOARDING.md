@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway controlado vinculado e Neon controlado provisionado. Cloudflare, OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 aguarda a ativação inicial da conta Cloudflare. OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -174,8 +174,8 @@ Todos os itens abaixo precisam estar concluídos:
 - [ ] `/health` e `/readiness` verdes;
 - [x] migrations e `release:check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
-- [ ] painel Cloudflare aponta apenas para o backend controlado;
-- [ ] R2 controlado configurado e não público;
+- [ ] painel Cloudflare aponta apenas para o backend controlado; projeto `pulso-panel-controlled` já criado sem deploy;
+- [ ] R2 controlado configurado e não público; a conta Cloudflare ainda exige ativação inicial do R2 no Dashboard;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [ ] Meta webhook validado com worker pausado;
 - [ ] número Meta de teste associado ao tenant controlado;
