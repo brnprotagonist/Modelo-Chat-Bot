@@ -216,7 +216,9 @@ describeWithDatabase('quote approval tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          const latest = context.recent_messages.at(-1)?.body ?? '';
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
           return latest.startsWith('Quanto fica') ? collectingDecision : quoteReadyDecision;
         },
         sendWhatsAppText: async ({ to, body }) => {
@@ -414,7 +416,9 @@ describeWithDatabase('quote approval tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          const latest = context.recent_messages.at(-1)?.body ?? '';
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
           return latest.startsWith('Corrigindo:') ? changedScope : firstScope;
         },
         sendWhatsAppText: async () => {
