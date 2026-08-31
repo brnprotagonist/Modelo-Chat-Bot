@@ -63,6 +63,8 @@ Sem R2, texto continua testável. Imagem, áudio e documento não podem ser cons
 - [ ] usar uma entidade comercial legítima para a WABA real; não inventar dados empresariais;
 - [ ] resolver verificação, método de pagamento e saúde da conta quando a ativação real começar;
 - [ ] gerar token válido e associar número/Phone Number ID controlados;
+- [ ] criar e aprovar um template de utilidade para alertas internos, sem dados do cliente;
+- [ ] cadastrar `META_NOTIFICATION_RECIPIENTS_JSON` no ambiente seguro para os usuários que devem receber alerta externo;
 - [ ] provar entrega real para um número brasileiro antes do piloto;
 - [ ] somente depois preparar a conexão da Robinson & Robinson.
 
@@ -72,7 +74,7 @@ A WABA de teste antiga está bloqueada pela própria Meta por perfil empresarial
 
 - [ ] publicar a versão final do painel no Cloudflare Pages com autorização explícita de deploy;
 - [ ] registrar `VITE_API_BASE_URL` no ambiente correto do frontend;
-- [ ] executar `pnpm onboarding:check smoke` com todos os provedores reais presentes e worker ainda pausado.
+- [ ] executar `pnpm onboarding:check smoke` com todos os provedores reais presentes e worker ainda pausado; o check valida também os formatos da configuração sem imprimir secrets.
 
 ## Sequência do smoke real
 

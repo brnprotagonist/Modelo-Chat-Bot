@@ -88,7 +88,7 @@ Criar um projeto/chave exclusivos do ambiente controlado. Não reutilizar chave 
 Salvar no Railway:
 
 - `OPENAI_API_KEY`;
-- `OPENAI_MODEL`;
+- `OPENAI_MODEL`, com `gpt-5.6-luna` como default aprovado do MVP;
 - `OPENAI_TRANSCRIPTION_MODEL`.
 
 ### 5. Meta
@@ -102,7 +102,12 @@ Guardar no Railway:
 - `META_WHATSAPP_ACCESS_TOKEN`;
 - `META_GRAPH_API_VERSION`;
 - `META_WHATSAPP_PHONE_NUMBER_ID`;
-- `META_WHATSAPP_BUSINESS_ACCOUNT_ID`.
+- `META_WHATSAPP_BUSINESS_ACCOUNT_ID`;
+- `META_NOTIFICATION_TEMPLATE_NAME`;
+- `META_NOTIFICATION_TEMPLATE_LANGUAGE`, default `pt_BR`;
+- `META_NOTIFICATION_RECIPIENTS_JSON`, mapa secreto de `auth_subject` para número E.164 de notificação interna.
+
+O template interno é de utilidade e só avisa que existe uma pendência no painel. Não colocar nome do cliente, valor, comprovante ou outro dado comercial no template. O mapa de destinatários nunca entra no Git; usuários autorizados sem destino externo configurado continuam vendo a pendência no painel e a tentativa externa falha de forma observável.
 
 O primeiro Phone Number ID associado ao tenant controlado precisa ser o número de teste. Não preencher `PILOT_META_PHONE_NUMBER_ID` com o número da Robinson nesta etapa.
 
@@ -130,6 +135,9 @@ A conta administrativa usada neste ambiente não representa hoje uma pessoa jur�
 | `META_GRAPH_API_VERSION` | Pulso | Railway | não |
 | `META_WHATSAPP_PHONE_NUMBER_ID` | Meta | Railway + tenant controlado | não |
 | `META_WHATSAPP_BUSINESS_ACCOUNT_ID` | Meta | Railway | não |
+| `META_NOTIFICATION_TEMPLATE_NAME` | Meta/Pulso | Railway | não |
+| `META_NOTIFICATION_TEMPLATE_LANGUAGE` | Pulso | Railway | não |
+| `META_NOTIFICATION_RECIPIENTS_JSON` | Pulso | Railway | sim |
 | `R2_ACCOUNT_ID` | Cloudflare | Railway | não |
 | `R2_ACCESS_KEY_ID` | Cloudflare | Railway | sim |
 | `R2_SECRET_ACCESS_KEY` | Cloudflare | Railway | sim |
@@ -153,6 +161,8 @@ Quando OpenAI, número Meta de teste e R2 estiverem preparados:
 ```bash
 pnpm onboarding:check smoke
 ```
+
+Além de verificar presença, o check de smoke usa o mesmo schema do runtime para validar versão da Graph API, URL do R2, JSON e formato dos destinatários internos. Em erro, imprime apenas o nome do campo inválido.
 
 Os dois comandos recusam `SALES_WORKER_ENABLED=true` durante a preparação.
 
