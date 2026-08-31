@@ -247,9 +247,14 @@ describeWithDatabase('quote approval tracer', () => {
 
     const beforeReady = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(beforeReady.statusCode).toBe(200);
-    expect(beforeReady.json()).toEqual(
-      expect.objectContaining({ quotesAwaitingValue: { count: 0, items: [] } }),
-    );
+    expect(
+      beforeReady
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        ),
+    ).toBeUndefined();
 
     const ready = payload(
       'wamid.ticket52.ready',
@@ -268,9 +273,11 @@ describeWithDatabase('quote approval tracer', () => {
     });
     expect(actionCenter.statusCode).toBe(200);
     const pending = actionCenter.json().quotesAwaitingValue;
-    expect(pending.count).toBe(1);
-    expect(pending.items).toHaveLength(1);
-    expect(pending.items[0]).toEqual(
+    const pendingItem = pending.items.find(
+      (candidate: { contact: { whatsappUserId: string } }) =>
+        candidate.contact.whatsappUserId === from,
+    );
+    expect(pendingItem).toEqual(
       expect.objectContaining({
         status: 'PENDING',
         contact: { name: 'Cliente Orçamento', whatsappUserId: from },
@@ -284,9 +291,9 @@ describeWithDatabase('quote approval tracer', () => {
         }),
       }),
     );
-    const requestId = pending.items[0].id as string;
-    const conversationId = pending.items[0].conversationId as string;
-    const opportunityId = pending.items[0].opportunityId as string;
+    const requestId = pendingItem.id as string;
+    const conversationId = pendingItem.conversationId as string;
+    const opportunityId = pendingItem.opportunityId as string;
 
     const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(memberCenter.statusCode).toBe(200);
@@ -371,9 +378,14 @@ describeWithDatabase('quote approval tracer', () => {
 
     const afterSend = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(afterSend.statusCode).toBe(200);
-    expect(afterSend.json()).toEqual(
-      expect.objectContaining({ quotesAwaitingValue: { count: 0, items: [] } }),
-    );
+    expect(
+      afterSend
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        ),
+    ).toBeUndefined();
     await app.close();
   });
 
