@@ -126,7 +126,16 @@ function runProject(project: RuntimeEvalProject, files: readonly string[]): Proj
   if (files.length === 0) return { files: new Map(), scenarios: new Map() };
   const child = spawnSync(
     'pnpm',
-    ['exec', 'vitest', 'run', '--project', project, ...files, '--reporter=json'],
+    [
+      'exec',
+      'vitest',
+      'run',
+      '--project',
+      project,
+      '--no-file-parallelism',
+      ...files,
+      '--reporter=json',
+    ],
     {
       cwd: root,
       env: evalEnvironment,
