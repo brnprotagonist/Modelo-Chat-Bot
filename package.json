@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "evals": "tsx scripts/run-evals.ts",
     "release:check": "tsx scripts/release-check.ts",
-    "backup:restore:drill": "tsx scripts/backup-restore-drill.ts"
+    "backup:restore:drill": "tsx scripts/backup-restore-drill.ts",
+    "onboarding:check": "tsx scripts/provider-onboarding-check.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

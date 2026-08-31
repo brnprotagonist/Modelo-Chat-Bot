@@ -1,0 +1,189 @@
+# Criação e vinculação das contas do ambiente controlado
+
+Status em 31/08/2026: preparação concluída no repositório. Este documento não autoriza deploy, criação de ativos compartilhados, gravação de secrets nem conexão do número real da Robinson & Robinson.
+
+## Objetivo
+
+Criar as contas e projetos dos provedores sem misturar o ambiente de teste com o piloto da Robinson & Robinson. O primeiro WhatsApp conectado deve ser um número de teste separado. Daniel entra apenas depois do smoke test controlado.
+
+## Regra de propriedade
+
+Use uma conta administrativa da Pulso para Railway, Neon, Cloudflare, OpenAI e a aplicação Meta de teste. Não crie esses ativos na conta pessoal de Daniel.
+
+Registre fora do GitHub, em um cofre de senhas ou inventário operacional protegido:
+
+- e-mail proprietário da conta;
+- administradores de recuperação;
+- nome do workspace/projeto;
+- identificadores públicos do projeto;
+- onde cada secret foi salvo;
+- responsável pela renovação ou revogação de acesso.
+
+Nunca salve token, API key, connection string, App Secret, cookie secret ou credencial R2 neste repositório.
+
+## Nomes recomendados
+
+Use nomes simples e diferentes do piloto real:
+
+| Provedor | Ambiente controlado |
+| --- | --- |
+| Railway | `pulso-controlled` |
+| Neon | `pulso-controlled` |
+| Banco Neon | `pulso_controlled` |
+| Cloudflare Pages | `pulso-panel-controlled` |
+| Cloudflare R2 | `pulso-controlled-media` |
+| OpenAI project | `pulso-controlled` |
+| Meta app | `Pulso Controlled Test` |
+| WhatsApp | número de teste separado da Robinson |
+
+Os nomes podem variar se o provedor exigir unicidade. O importante é manter `controlled` explícito e não reutilizar ativos do piloto.
+
+## Ordem de criação
+
+### 1. Railway
+
+Criar a conta/workspace e um projeto vazio para o backend. Ainda não publicar.
+
+Depois do Neon existir, Railway receberá as variáveis de backend e usará `railway.json` do repositório. O health gate é `/readiness`.
+
+### 2. Neon
+
+Criar o projeto PostgreSQL controlado e habilitar a autenticação administrativa usada pelo painel.
+
+Guardar fora do GitHub:
+
+- `DATABASE_URL`;
+- `NEON_AUTH_BASE_URL`.
+
+Gerar `NEON_AUTH_COOKIE_SECRET` com pelo menos 32 caracteres. Esse valor é um segredo da aplicação, não deve ser copiado para Cloudflare ou GitHub.
+
+Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de backup/restore em destino descartável.
+
+### 3. Cloudflare
+
+Criar o projeto Pages para o painel e o bucket R2 separado do piloto.
+
+O Pages recebe somente a configuração pública necessária ao frontend:
+
+- `VITE_API_BASE_URL`, apontando para o backend Railway controlado.
+
+O R2 entrega ao backend:
+
+- `R2_ACCOUNT_ID`;
+- `R2_ACCESS_KEY_ID`;
+- `R2_SECRET_ACCESS_KEY`;
+- `R2_BUCKET`;
+- `R2_ENDPOINT`.
+
+As credenciais R2 ficam no Railway, nunca no bundle do painel.
+
+### 4. OpenAI
+
+Criar um projeto/chave exclusivos do ambiente controlado. Não reutilizar chave pessoal nem chave de outro produto.
+
+Salvar no Railway:
+
+- `OPENAI_API_KEY`;
+- `OPENAI_MODEL`;
+- `OPENAI_TRANSCRIPTION_MODEL`.
+
+### 5. Meta
+
+Criar a aplicação de teste e preparar o WhatsApp Cloud API com um número diferente do número real da Robinson.
+
+Guardar no Railway:
+
+- `META_APP_SECRET`;
+- `META_WEBHOOK_VERIFY_TOKEN`, gerado pela Pulso;
+- `META_WHATSAPP_ACCESS_TOKEN`;
+- `META_GRAPH_API_VERSION`;
+- `META_WHATSAPP_PHONE_NUMBER_ID`;
+- `META_WHATSAPP_BUSINESS_ACCOUNT_ID`.
+
+O primeiro Phone Number ID associado ao tenant controlado precisa ser o número de teste. Não preencher `PILOT_META_PHONE_NUMBER_ID` com o número da Robinson nesta etapa.
+
+## Matriz de configuração
+
+| Variável | Origem | Destino | Secret |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Neon | Railway | sim |
+| `NEON_AUTH_BASE_URL` | Neon | Railway | não |
+| `NEON_AUTH_COOKIE_SECRET` | Pulso | Railway | sim |
+| `WEB_ORIGIN` | Cloudflare Pages | Railway | não |
+| `VITE_API_BASE_URL` | Railway | Cloudflare Pages | não |
+| `OPENAI_API_KEY` | OpenAI | Railway | sim |
+| `OPENAI_MODEL` | Pulso | Railway | não |
+| `OPENAI_TRANSCRIPTION_MODEL` | Pulso | Railway | não |
+| `META_APP_SECRET` | Meta | Railway | sim |
+| `META_WEBHOOK_VERIFY_TOKEN` | Pulso | Railway + configuração Meta | sim |
+| `META_WHATSAPP_ACCESS_TOKEN` | Meta | Railway | sim |
+| `META_GRAPH_API_VERSION` | Pulso | Railway | não |
+| `META_WHATSAPP_PHONE_NUMBER_ID` | Meta | Railway + tenant controlado | não |
+| `META_WHATSAPP_BUSINESS_ACCOUNT_ID` | Meta | Railway | não |
+| `R2_ACCOUNT_ID` | Cloudflare | Railway | não |
+| `R2_ACCESS_KEY_ID` | Cloudflare | Railway | sim |
+| `R2_SECRET_ACCESS_KEY` | Cloudflare | Railway | sim |
+| `R2_BUCKET` | Cloudflare | Railway | não |
+| `R2_ENDPOINT` | Cloudflare | Railway | não |
+
+`SALES_WORKER_ENABLED=false` durante toda a criação e vinculação. Só mudar para `true` no smoke controlado, depois de webhook, banco, painel, OpenAI, Meta e R2 estarem validados.
+
+## Check antes de vincular
+
+Com as variáveis carregadas apenas na sessão/local seguro, sem criar arquivo `.env` versionado:
+
+```bash
+pnpm onboarding:check base
+```
+
+Esse check valida a configuração mínima para backend, painel, banco e handshake Meta. Ele só imprime nomes de variáveis ausentes, nunca seus valores.
+
+Quando OpenAI, número Meta de teste e R2 estiverem preparados:
+
+```bash
+pnpm onboarding:check smoke
+```
+
+Os dois comandos recusam `SALES_WORKER_ENABLED=true` durante a preparação.
+
+## Ordem de vinculação
+
+Depois das contas criadas:
+
+```text
+Neon -> Railway
+Railway URL -> Cloudflare Pages
+Cloudflare R2 -> Railway
+OpenAI -> Railway
+Meta app -> Railway
+Railway webhook HTTPS -> Meta
+Phone Number ID de teste -> tenant controlado
+smoke test completo
+Daniel/Robinson -> somente depois
+```
+
+Não vincular o número real da Robinson para "adiantar" o processo. O número de teste precisa provar o caminho completo primeiro.
+
+## Gate para começar o smoke
+
+Todos os itens abaixo precisam estar concluídos:
+
+- [ ] CI dos PRs de painel, evals e ambiente controlado verde;
+- [ ] Railway, Neon, Cloudflare, OpenAI e Meta com proprietário e recuperação registrados fora do GitHub;
+- [ ] backend Railway publicado no ambiente controlado;
+- [ ] `/health` e `/readiness` verdes;
+- [ ] migrations e `release:check` verdes;
+- [ ] backup/restore em banco Neon descartável registrado;
+- [ ] painel Cloudflare aponta apenas para o backend controlado;
+- [ ] R2 controlado configurado e não público;
+- [ ] OpenAI key exclusiva do ambiente controlado;
+- [ ] Meta webhook validado com worker pausado;
+- [ ] número Meta de teste associado ao tenant controlado;
+- [ ] `pnpm onboarding:check smoke` verde;
+- [ ] `SALES_WORKER_ENABLED=false` até o momento de executar o smoke.
+
+## Depois do smoke
+
+Se texto, mídia, orçamento, pagamento e handoff passarem sem falha crítica, preparar o onboarding da Robinson conforme `META-WHATSAPP-ONBOARDING.md`.
+
+Nessa segunda etapa, confirmar com Daniel os ativos empresariais e o número real. Vincular esses ativos continua separado do deploy técnico e exige autorização explícita antes da ação compartilhada.

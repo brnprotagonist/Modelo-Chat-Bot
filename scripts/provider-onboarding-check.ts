@@ -1,0 +1,51 @@
+const baseRequired = [
+  'DATABASE_URL',
+  'NEON_AUTH_BASE_URL',
+  'NEON_AUTH_COOKIE_SECRET',
+  'WEB_ORIGIN',
+  'META_APP_SECRET',
+  'META_WEBHOOK_VERIFY_TOKEN',
+  'VITE_API_BASE_URL',
+] as const;
+
+const smokeRequired = [
+  ...baseRequired,
+  'OPENAI_API_KEY',
+  'OPENAI_MODEL',
+  'OPENAI_TRANSCRIPTION_MODEL',
+  'META_WHATSAPP_ACCESS_TOKEN',
+  'META_GRAPH_API_VERSION',
+  'META_WHATSAPP_PHONE_NUMBER_ID',
+  'META_WHATSAPP_BUSINESS_ACCOUNT_ID',
+  'R2_ACCOUNT_ID',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET',
+  'R2_ENDPOINT',
+] as const;
+
+const phase = process.argv[2] ?? 'base';
+if (phase !== 'base' && phase !== 'smoke') {
+  console.error('usage: pnpm onboarding:check [base|smoke]');
+  process.exit(2);
+}
+
+const required = phase === 'smoke' ? smokeRequired : baseRequired;
+const missing = required.filter((name) => !process.env[name]?.trim());
+
+if (missing.length) {
+  console.error(`onboarding-check: ${phase} is missing ${missing.length} variable(s)`);
+  for (const name of missing) console.error(`- ${name}`);
+  process.exit(1);
+}
+
+if (process.env.SALES_WORKER_ENABLED === 'true') {
+  console.error(
+    'onboarding-check: SALES_WORKER_ENABLED must stay false while providers are linked',
+  );
+  process.exit(1);
+}
+
+console.log(
+  `onboarding-check: ${phase} ready; required variable names are present and worker is paused`,
+);

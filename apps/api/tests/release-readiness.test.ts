@@ -62,6 +62,9 @@ describe('controlled environment release contract', () => {
 
     expect(rootPackage.scripts['release:check']).toBe('tsx scripts/release-check.ts');
     expect(rootPackage.scripts['backup:restore:drill']).toBe('tsx scripts/backup-restore-drill.ts');
+    expect(rootPackage.scripts['onboarding:check']).toBe(
+      'tsx scripts/provider-onboarding-check.ts',
+    );
     expect(apiPackage.scripts.start).toBe('tsx src/server.ts');
   });
 

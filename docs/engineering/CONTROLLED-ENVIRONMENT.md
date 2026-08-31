@@ -2,6 +2,8 @@
 
 Status em 30/08/2026: configuração e checks versionados. Nenhum deploy, ativo Meta real ou go-live foi executado por este ticket.
 
+Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
+
 ## Configuração versionada
 
 - `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:check` antes de iniciar a aplicação.
