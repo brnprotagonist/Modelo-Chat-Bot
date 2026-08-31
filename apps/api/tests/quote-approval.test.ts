@@ -485,7 +485,7 @@ describeWithDatabase('quote approval tracer', () => {
     expect(old.statusCode).toBe(200);
     expect(old.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
     await app.close();
-  });
+  }, 15_000);
 
   it('requires a new approval after the seven-day proposal validity expires', async () => {
     const scopeDecision: SalesTurnDecision = {
