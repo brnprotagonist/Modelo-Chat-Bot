@@ -186,6 +186,20 @@ describeWithDatabase('quote approval tracer', () => {
     await pool.end();
   });
 
+  async function waitForSalesJobToSettle(externalMessageId: string) {
+    await waitFor(async () => {
+      const job = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation
+                AND processing_generation IS NULL
+                AND send_state <> 'SENDING' AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = $2`,
+        [tenantId, externalMessageId],
+      );
+      return job.rows[0]?.settled === true;
+    });
+  }
+
   it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
     const salesSends: Array<{ to: string; body: string }> = [];
     const quoteSends: Array<{ to: string; body: string }> = [];
@@ -224,6 +238,7 @@ describeWithDatabase('quote approval tracer', () => {
     );
     expect((await postWebhook(app, early)).statusCode).toBe(200);
     await waitFor(() => salesSends.length === 1);
+    await waitForSalesJobToSettle('wamid.ticket52.early');
     expect(salesSends[0]?.body).not.toMatch(/R\$\s*\d/);
 
     const beforeReady = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
@@ -240,6 +255,7 @@ describeWithDatabase('quote approval tracer', () => {
     );
     expect((await postWebhook(app, ready)).statusCode).toBe(200);
     await waitFor(() => salesSends.length === 2);
+    await waitForSalesJobToSettle('wamid.ticket52.ready');
     expect(salesSends[1]?.body).not.toMatch(/R\$\s*\d/);
 
     const actionCenter = await daniel.inject(app, {
