@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 foi adiado porque a ativação da conta exige método de pagamento. OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 foi adiado porque a ativação da conta exige método de pagamento. O app Meta de teste e o número de teste já foram criados e validados pela Graph API; entrega por webhook ainda está pendente. OpenAI continua pendente. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -105,6 +105,8 @@ Guardar no Railway:
 - `META_WHATSAPP_BUSINESS_ACCOUNT_ID`.
 
 O primeiro Phone Number ID associado ao tenant controlado precisa ser o número de teste. Não preencher `PILOT_META_PHONE_NUMBER_ID` com o número da Robinson nesta etapa.
+
+Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. Isso ainda não comprova entrega ao aparelho; o callback de status `sent`/`delivered`/`failed` permanece pendente até o webhook controlado estar publicado e assinado.
 
 ## Matriz de configuração
 
