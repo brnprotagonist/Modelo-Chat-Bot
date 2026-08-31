@@ -29,6 +29,15 @@ describe('paid-provider readiness', () => {
     expect(parsed.META_NOTIFICATION_RECIPIENTS_JSON).toEqual({ 'auth-owner': '5511999999999' });
   });
 
+  it('rejects an R2 endpoint from a different Cloudflare account before smoke', () => {
+    expect(() =>
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        R2_ENDPOINT: 'https://different-account.r2.cloudflarestorage.com',
+      }),
+    ).toThrow();
+  });
+
   it('rejects an empty external notification recipient map before smoke', () => {
     expect(() =>
       parseSalesProviderEnv({

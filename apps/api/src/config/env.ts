@@ -38,25 +38,39 @@ const notificationRecipientsSchema = z
     'at least one notification recipient is required',
   );
 
-const salesProviderEnvSchema = z.object({
-  OPENAI_API_KEY: z.string().min(1),
-  OPENAI_MODEL: z.string().min(1).default('gpt-5.6-luna'),
-  META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
-  META_GRAPH_API_VERSION: z
-    .string()
-    .regex(/^v\d+\.\d+$/)
-    .default('v26.0'),
-  META_WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
-  META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
-  META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
-  META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
-  OPENAI_TRANSCRIPTION_MODEL: z.string().min(1).default('gpt-4o-mini-transcribe'),
-  R2_ACCOUNT_ID: z.string().min(1),
-  R2_ACCESS_KEY_ID: z.string().min(1),
-  R2_SECRET_ACCESS_KEY: z.string().min(1),
-  R2_BUCKET: z.string().min(1),
-  R2_ENDPOINT: z.string().url(),
-});
+const salesProviderEnvSchema = z
+  .object({
+    OPENAI_API_KEY: z.string().min(1),
+    OPENAI_MODEL: z.string().min(1).default('gpt-5.6-luna'),
+    META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
+    META_GRAPH_API_VERSION: z
+      .string()
+      .regex(/^v\d+\.\d+$/)
+      .default('v26.0'),
+    META_WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
+    META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
+    META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
+    META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
+    OPENAI_TRANSCRIPTION_MODEL: z.string().min(1).default('gpt-4o-mini-transcribe'),
+    R2_ACCOUNT_ID: z.string().min(1),
+    R2_ACCESS_KEY_ID: z.string().min(1),
+    R2_SECRET_ACCESS_KEY: z.string().min(1),
+    R2_BUCKET: z.string().min(1),
+    R2_ENDPOINT: z.string().url(),
+  })
+  .superRefine((value, context) => {
+    const endpoint = new URL(value.R2_ENDPOINT);
+    if (
+      endpoint.protocol !== 'https:' ||
+      endpoint.hostname !== `${value.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['R2_ENDPOINT'],
+        message: 'R2 endpoint does not match the configured Cloudflare account',
+      });
+    }
+  });
 
 export type AppEnv = z.infer<typeof envSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
