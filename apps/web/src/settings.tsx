@@ -84,7 +84,8 @@ export function SettingsPage({
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const email = String(form.get('email') ?? '').trim();
     if (!email) return;
     setError('');
@@ -106,7 +107,7 @@ export function SettingsPage({
       );
       return;
     }
-    event.currentTarget.reset();
+    formElement.reset();
     setNotice('Integrante adicionado.');
     await refresh();
   }
