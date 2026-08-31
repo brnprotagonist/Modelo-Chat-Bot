@@ -106,7 +106,7 @@ Guardar no Railway:
 
 O primeiro Phone Number ID associado ao tenant controlado precisa ser o número de teste. Não preencher `PILOT_META_PHONE_NUMBER_ID` com o número da Robinson nesta etapa.
 
-Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. Isso ainda não comprova entrega ao aparelho; o callback de status `sent`/`delivered`/`failed` permanece pendente até o webhook controlado estar publicado e assinado.
+Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API v26. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. O tenant separado `pulso-controlled-test` foi criado no Neon, recebeu apenas o Phone Number ID de teste e persistiu com sucesso um webhook assinado no tenant correto. O `onboarding:check base` passou com o worker pausado. Isso ainda não comprova entrega ao aparelho; o callback de status `sent`/`delivered`/`failed` permanece pendente até o webhook controlado estar publicado.
 
 ## Matriz de configuração
 

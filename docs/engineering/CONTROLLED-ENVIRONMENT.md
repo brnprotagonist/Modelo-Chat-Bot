@@ -58,6 +58,12 @@ O projeto Pages `pulso-panel-controlled` foi criado sem primeiro deploy e sem in
 
 A criação do bucket `pulso-controlled-media` foi adiada porque a ativação do R2 exige método de pagamento nessa conta. Nenhuma credencial R2 foi criada ou armazenada. Isso não bloqueia a configuração de OpenAI, Meta, backend/painel nem um smoke controlado de texto. Imagem, áudio e documento continuam bloqueados até existir object storage privado.
 
+## Validação Meta controlada de 31/08/2026
+
+O ambiente usa o tenant `pulso-controlled-test`, separado do tenant real da Robinson & Robinson. O Phone Number ID de teste da Meta está associado somente a esse tenant. A Graph API v26 respondeu com qualidade `GREEN`, e um webhook de entrada assinado com o App Secret foi aceito com `200 EVENT_RECEIVED` e persistido no tenant correto. O `SALES_WORKER_ENABLED` permaneceu `false`.
+
+O callback público de status ainda não foi ligado à Meta. Portanto, `sent`, `delivered` e `failed` continuam pendentes de validação após o deploy técnico do backend controlado.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:
