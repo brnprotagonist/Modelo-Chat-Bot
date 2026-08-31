@@ -114,17 +114,18 @@ Defaults aprovados do primeiro MVP:
 - auditoria comercial crítica: 12 meses;
 - registro de incidente: prazo regulatório aplicável.
 
-## 7. Critério de saída da fase de definição
+## 7. Critério de entrada no piloto real
 
-O caminho aprovado continua:
+A fase de definição já terminou. O caminho atual é:
 
 ```text
-consolidar e validar Playbook da Robinson & Robinson
-→ criar/ajustar Client Evals
-→ concluir Product Definition Gate
-→ gerar spec oficial do MVP
-→ transformar spec em tickets verticais
-→ retomar implementação ticket por ticket
+implementação e Evals verdes
+→ ambiente controlado pronto
+→ ativar provedores no último gate
+→ smoke real ponta a ponta
+→ nenhuma falha crítica conhecida
+→ autorização explícita do piloto
+→ conectar o número real da Robinson & Robinson
 → piloto real
 → aprendizado do piloto
 → expansão
