@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
@@ -11,7 +10,7 @@ import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
-const tenantId = '11111111-1111-4111-8111-111111111111';
+const tenantId = '52525252-5252-4252-8252-525252525252';
 const phoneNumberId = 'phone-robinson-ticket52';
 const appSecret = 'meta-app-secret-ticket-52';
 const verifyToken = 'verify-token-ticket-52';
@@ -148,11 +147,26 @@ describeWithDatabase('quote approval tracer', () => {
   beforeAll(async () => {
     if (!databaseUrl) return;
     await migrate(databaseUrl);
-    await bootstrapRobinsonOwner(databaseUrl, {
-      authSubject: 'auth-daniel',
-      email: 'daniel@example.test',
-      displayName: 'Daniel Prado',
-    });
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
+      ('auth-daniel', 'daniel@example.test', 'Daniel Prado'),
+      ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
+      ON CONFLICT (auth_subject) DO UPDATE
+      SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name)
+       VALUES ($1, 'ticket-52-quotes', 'Tenant Ticket 52 Orçamentos')
+       ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+      [tenantId],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role) VALUES
+       ($1, 'auth-daniel', 'OWNER'),
+       ($1, 'auth-member-ticket50', 'MEMBER')
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE
+       SET role = EXCLUDED.role, is_active = true`,
+      [tenantId],
+    );
     await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
     await publishPlaybookVersion(databaseUrl, {
       tenantId,
@@ -167,16 +181,6 @@ describeWithDatabase('quote approval tracer', () => {
       ],
       publishedBy: 'test-operator',
     });
-    pool = new Pool({ connectionString: databaseUrl });
-    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
-      VALUES ('auth-member-ticket50', 'member@example.test', 'Integrante Teste')
-      ON CONFLICT (auth_subject) DO NOTHING`);
-    await pool.query(
-      `INSERT INTO memberships (tenant_id, auth_subject, role)
-       VALUES ($1, 'auth-member-ticket50', 'MEMBER')
-       ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
-      [tenantId],
-    );
     authServer = await startFakeNeonAuth();
   });
 
