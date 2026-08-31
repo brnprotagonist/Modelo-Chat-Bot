@@ -36,6 +36,10 @@ export const salesTurnDecisionSchema = z
 
 export type SalesTurnDecision = z.infer<typeof salesTurnDecisionSchema>;
 
+export type QuoteContextState = {
+  status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
+};
+
 export type ContextPack = {
   tenant: { id: string; name: string };
   contact: { name: string | null; whatsapp_user_id: string };
@@ -62,7 +66,7 @@ export type ContextPack = {
     } | null;
   }>;
   missing_required_fields: string[];
-  quote_state: null;
+  quote_state: QuoteContextState | null;
   handoff_state: 'AI_ACTIVE';
 };
 

@@ -90,6 +90,7 @@ async function processJob(
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
         opportunitySummary: data.opportunitySummary,
+        quoteState: data.quoteState,
         recentMessages: data.recentMessages,
       });
       decision = validateDecision(await adapters.decide(context), context);

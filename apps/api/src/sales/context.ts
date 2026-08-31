@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import type { ContextPack } from './contracts.js';
+import type { ContextPack, QuoteContextState } from './contracts.js';
 
 const motorRules = [
   'Atue como vendedor consultivo especialista próximo, sem menu rígido.',
@@ -123,6 +123,7 @@ export function buildContextPack(input: {
   playbookMarkdown: string;
   approvedSources: string[];
   opportunitySummary: string | null;
+  quoteState?: QuoteContextState | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
@@ -194,7 +195,7 @@ export function buildContextPack(input: {
         : null,
     })),
     missing_required_fields: [],
-    quote_state: null,
+    quote_state: input.quoteState ?? null,
     handoff_state: 'AI_ACTIVE',
   };
 }

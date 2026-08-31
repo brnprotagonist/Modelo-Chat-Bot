@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -207,6 +207,7 @@ describeWithDatabase('quote approval tracer', () => {
   it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
     const salesSends: Array<{ to: string; body: string }> = [];
     const quoteSends: Array<{ to: string; body: string }> = [];
+    const contexts: ContextPack[] = [];
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -216,6 +217,7 @@ describeWithDatabase('quote approval tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
+          contexts.push(context);
           const latest =
             context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
               ?.body ?? '';
@@ -295,6 +297,17 @@ describeWithDatabase('quote approval tracer', () => {
     const requestId = pendingItem.id as string;
     const conversationId = pendingItem.conversationId as string;
     const opportunityId = pendingItem.opportunityId as string;
+
+    const waiting = payload(
+      'wamid.ticket52.waiting',
+      from,
+      'Ainda estou aguardando o orçamento.',
+      '1725005203',
+    );
+    expect((await postWebhook(app, waiting)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 3);
+    await waitForSalesJobToSettle('wamid.ticket52.waiting');
+    expect(contexts.at(-1)?.quote_state).toEqual({ status: 'PENDING' });
 
     const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(memberCenter.statusCode).toBe(200);

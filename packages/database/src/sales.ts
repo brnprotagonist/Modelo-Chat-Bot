@@ -39,6 +39,9 @@ export type SalesContextData = {
     sourceRefs: string[];
   };
   opportunitySummary: string | null;
+  quoteState: {
+    status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
+  } | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
@@ -305,6 +308,8 @@ export function createSalesStore(pool: Pool) {
           classification_reason: string | null;
           next_best_action: string | null;
           opportunity_started_at: Date | null;
+          quote_status:
+            'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED' | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   contacts.display_name,
@@ -318,7 +323,15 @@ export function createSalesStore(pool: Pool) {
                   opportunities.signals,
                   opportunities.classification_reason,
                   opportunities.next_best_action,
-                  opportunities.started_at AS opportunity_started_at
+                  opportunities.started_at AS opportunity_started_at,
+                  (
+                    SELECT quote_requests.status
+                    FROM quote_requests
+                    WHERE quote_requests.tenant_id = conversations.tenant_id
+                      AND quote_requests.opportunity_id = opportunities.id
+                    ORDER BY quote_requests.created_at DESC
+                    LIMIT 1
+                  ) AS quote_status
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -389,6 +402,7 @@ export function createSalesStore(pool: Pool) {
             contentMarkdown: row.content_markdown,
             sourceRefs: row.source_refs,
           },
+          quoteState: row.quote_status ? { status: row.quote_status } : null,
           opportunitySummary:
             row.opportunity_summary &&
             row.commercial_stage &&
