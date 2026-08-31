@@ -197,7 +197,9 @@ describeWithDatabase('payment verification tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          const latest = context.recent_messages.at(-1)?.body ?? '';
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
           return /paguei|comprovante/i.test(latest) ? paymentDecision : quoteReadyDecision;
         },
         sendWhatsAppText: async () => {
