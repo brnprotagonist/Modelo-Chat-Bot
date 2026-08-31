@@ -54,7 +54,7 @@ O banco de drill foi mantido como artefato descartável do ambiente controlado. 
 
 ## Validação Cloudflare de 31/08/2026
 
-O projeto Pages `pulso-panel-controlled` foi criado sem primeiro deploy e sem integração Git. A URL `pages.dev` só ficará ativa depois de um deploy técnico autorizado.
+O projeto Pages `pulso-panel-controlled` foi criado sem primeiro deploy e sem integração Git. A URL `pages.dev` só ficará ativa depois de um deploy técnico autorizado. O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth, e a API key temporária usada no onboarding foi revogada.
 
 A criação do bucket `pulso-controlled-media` ainda não foi executada porque a conta Cloudflare retornou a exigência de ativar R2 uma vez pelo Dashboard. Nenhuma credencial R2 foi criada ou armazenada.
 

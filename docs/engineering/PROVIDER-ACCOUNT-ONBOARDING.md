@@ -63,6 +63,8 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 Criar o projeto Pages para o painel e o bucket R2 separado do piloto.
 
+O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth. A API key temporária usada para o onboarding do Neon foi revogada depois dessa configuração.
+
 O Pages recebe somente a configuração pública necessária ao frontend:
 
 - `VITE_API_BASE_URL`, apontando para o backend Railway controlado.
