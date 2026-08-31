@@ -179,7 +179,7 @@ for (let index = 0; index < metricQuotes.length; index += 1) {
        id, tenant_id, contact_id, conversation_id, opportunity_id,
        source_external_message_id, scope_snapshot, scope_fingerprint, status,
        created_at, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, $7, $8, $9, $9)
+     ) VALUES ($1, $2, $3, $4, $5, $6, '{"facts":[],"updates":[]}'::jsonb, $7, $8, $9, $9)
      ON CONFLICT (id) DO UPDATE SET
        status = EXCLUDED.status, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at`,
     [
