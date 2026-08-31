@@ -191,17 +191,17 @@ Não vincular o número real da Robinson para "adiantar" o processo. O número d
 
 Todos os itens abaixo precisam estar concluídos:
 
-- [ ] CI dos PRs de painel, evals e ambiente controlado verde;
+- [x] CI dos PRs de painel, evals e ambiente controlado verde;
 - [ ] Railway, Neon, Cloudflare, OpenAI e Meta com proprietário e recuperação registrados fora do GitHub;
-- [ ] backend Railway publicado no ambiente controlado;
-- [ ] `/health` e `/readiness` verdes;
+- [x] backend Railway publicado no ambiente controlado;
+- [x] `/health` e `/readiness` verdes;
 - [x] migrations e `release:check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
-- [ ] painel Cloudflare aponta apenas para o backend controlado; projeto `pulso-panel-controlled` já criado sem deploy;
+- [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
 - [ ] R2 controlado configurado e não público antes do smoke de mídia; a ativação está adiada porque a conta Cloudflare exige método de pagamento;
 - [ ] OpenAI key exclusiva do ambiente controlado;
-- [ ] Meta webhook validado com worker pausado;
-- [ ] número Meta de teste associado ao tenant controlado;
+- [x] Meta webhook validado com worker pausado;
+- [x] número Meta de teste associado ao tenant controlado;
 - [ ] `pnpm onboarding:check smoke` verde;
 - [x] `SALES_WORKER_ENABLED=false` durante a preparação atual;
 

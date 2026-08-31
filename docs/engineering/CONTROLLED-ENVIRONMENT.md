@@ -77,17 +77,17 @@ O primeiro smoke de status recebeu callback `failed` com o código Meta `130497`
 
 Antes de conectar qualquer ativo controlado:
 
-- [ ] backend publicado e `/health` e `/readiness` verdes;
-- [ ] `SALES_WORKER_ENABLED=false` durante a configuração inicial;
-- [ ] URL HTTPS do webhook definida;
-- [ ] verify token e App Secret configurados somente no ambiente;
-- [ ] Phone Number ID de teste associado ao tenant de teste;
-- [ ] verificação GET do webhook concluída;
-- [ ] assinatura e idempotência do POST validadas;
-- [ ] mensagem de teste persiste no tenant correto;
+- [x] backend publicado e `/health` e `/readiness` verdes;
+- [x] `SALES_WORKER_ENABLED=false` durante a configuração inicial;
+- [x] URL HTTPS do webhook definida;
+- [x] verify token e App Secret configurados somente no ambiente;
+- [x] Phone Number ID de teste associado ao tenant de teste;
+- [x] verificação GET do webhook concluída;
+- [x] assinatura e idempotência do POST validadas;
+- [x] mensagem de teste persiste no tenant correto;
 - [ ] texto, imagem, áudio e documento passam pelo fluxo controlado;
-- [ ] takeover humano silencia a IA;
-- [ ] Core Evals e Client Evals continuam verdes depois da configuração.
+- [x] takeover humano silencia a IA;
+- [x] Core Evals e Client Evals continuam verdes depois da configuração.
 
 ## Ações que continuam bloqueadas
 
