@@ -4,6 +4,19 @@ import { expect, test } from '@playwright/test';
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
 async function signIn(page: import('@playwright/test').Page) {
+  page.on('pageerror', (error) =>
+    console.error(`[browser:pageerror] ${error.stack ?? error.message}`),
+  );
+  page.on('requestfailed', (request) =>
+    console.error(
+      `[browser:requestfailed] ${request.method()} ${request.url()} ${request.failure()?.errorText ?? ''}`,
+    ),
+  );
+  page.on('response', (response) => {
+    if (response.url().includes('/api/') && response.status() >= 400) {
+      console.error(`[browser:response] ${response.status()} ${response.url()}`);
+    }
+  });
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');

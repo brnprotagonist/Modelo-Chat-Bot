@@ -13,6 +13,7 @@ const app = await buildApp({
   metaAppSecret: process.env.META_APP_SECRET ?? 'e2e-meta-app-secret',
   metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? 'e2e-meta-verify-token',
   whatsappSender: async () => ({ messageId: `wamid.e2e.human.${++messageSequence}` }),
+  logger: true,
 });
 
 await app.listen({ host: '127.0.0.1', port: Number(process.env.PORT ?? 3001) });
