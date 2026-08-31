@@ -71,6 +71,8 @@ jobs:
           path: test-results/backup-restore-drill.json
           if-no-files-found: warn
       - run: pnpm --filter @pulso/web build
+        env:
+          VITE_API_BASE_URL: https://api.example.test
       - run: pnpm exec playwright install --with-deps chromium
       - name: Create isolated E2E database
         run: >-
