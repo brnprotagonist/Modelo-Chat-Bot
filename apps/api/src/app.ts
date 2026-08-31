@@ -12,7 +12,11 @@ import {
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { startSalesWorker } from './sales/worker.js';
 import { startDataLifecycleWorker } from './privacy/worker.js';
-import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
+import {
+  parseWhatsAppStatuses,
+  parseWhatsAppWebhook,
+  validMetaSignature,
+} from './whatsapp/webhook.js';
 
 function renderQuoteProposal(input: {
   valueType: 'ESTIMATE' | 'FINAL';
@@ -139,10 +143,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
 
       let batches: ReturnType<typeof parseWhatsAppWebhook>;
+      let statuses: ReturnType<typeof parseWhatsAppStatuses>;
       try {
         batches = parseWhatsAppWebhook(rawBody);
+        statuses = parseWhatsAppStatuses(rawBody);
       } catch {
         return reply.code(400).send('Invalid payload');
+      }
+
+      for (const status of statuses) {
+        request.log.info(
+          {
+            whatsappMessageId: status.externalMessageId,
+            whatsappStatus: status.status,
+            errorCodes: status.errorCodes,
+          },
+          'whatsapp delivery status',
+        );
       }
 
       for (const [phoneNumberId, messages] of batches) {

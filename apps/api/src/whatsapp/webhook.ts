@@ -22,6 +22,23 @@ const messageSchema = z.object({
   document: mediaSchema.optional(),
 });
 
+const statusSchema = z
+  .object({
+    id: z.string().min(1),
+    status: z.string().min(1),
+    timestamp: z.string().regex(/^\d+$/),
+    errors: z
+      .array(
+        z
+          .object({
+            code: z.number().int(),
+          })
+          .passthrough(),
+      )
+      .optional(),
+  })
+  .passthrough();
+
 const webhookSchema = z.object({
   object: z.literal('whatsapp_business_account'),
   entry: z.array(
@@ -45,6 +62,7 @@ const webhookSchema = z.object({
                 )
                 .optional(),
               messages: z.array(messageSchema).optional(),
+              statuses: z.array(statusSchema).optional(),
             })
             .passthrough(),
         }),
@@ -118,4 +136,36 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
   }
 
   return batches;
+}
+
+export function parseWhatsAppStatuses(rawBody: Buffer) {
+  const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
+  const payload = webhookSchema.parse(parsedJson);
+  const statuses: Array<{
+    externalMessageId: string;
+    status: string;
+    occurredAt: Date;
+    errorCodes: number[];
+  }> = [];
+
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
+      if (change.field !== 'messages' || !change.value.statuses) continue;
+      for (const item of change.value.statuses) {
+        const timestamp = Number(item.timestamp) * 1000;
+        const occurredAt = new Date(timestamp);
+        if (!Number.isFinite(timestamp) || Number.isNaN(occurredAt.getTime())) {
+          throw new Error('Invalid WhatsApp status timestamp');
+        }
+        statuses.push({
+          externalMessageId: item.id,
+          status: item.status,
+          occurredAt,
+          errorCodes: (item.errors ?? []).map((error) => error.code),
+        });
+      }
+    }
+  }
+
+  return statuses;
 }

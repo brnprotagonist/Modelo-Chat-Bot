@@ -72,6 +72,58 @@ describe('Meta webhook verification', () => {
     await app.close();
   });
 
+  it('logs delivery status and Meta error codes without requiring message persistence', async () => {
+    const logs: string[] = [];
+    const app = await buildApp({
+      databaseUrl: 'postgresql://[REDACTED]127.0.0.1:1/unused',
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      logger: { write: (message) => logs.push(message) },
+    });
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: { phone_number_id: 'phone-controlled' },
+                statuses: [
+                  {
+                    id: 'wamid.controlled.outbound',
+                    status: 'failed',
+                    timestamp: '1725005101',
+                    errors: [{ code: 131026, title: 'Message undeliverable' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/meta/whatsapp',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+      payload: body,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const output = logs.join('');
+    expect(output).toContain('whatsapp delivery status');
+    expect(output).toContain('wamid.controlled.outbound');
+    expect(output).toContain('failed');
+    expect(output).toContain('131026');
+    expect(output).not.toContain('Message undeliverable');
+    await app.close();
+  });
+
   it('rejects a POST with an invalid signature before touching persistence', async () => {
     const app = await buildApp({
       databaseUrl: 'postgresql://invalid:invalid@127.0.0.1:1/unused',
