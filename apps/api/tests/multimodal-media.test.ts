@@ -314,11 +314,23 @@ describeWithDatabase('multimodal media tracer', () => {
         caption: 'Recebi esse orçamento e queria comparar.',
       }),
     ];
-    for (const body of inputs) {
-      const expected = contexts.length + 1;
+    const expectedStorageKeys = [
+      `${tenantId}/wamid.ticket55.image/media-image-55`,
+      `${tenantId}/wamid.ticket55.audio/media-audio-55`,
+      `${tenantId}/wamid.ticket55.document/media-document-55`,
+    ];
+    for (const [index, body] of inputs.entries()) {
       expect((await postWebhook(app, body)).statusCode).toBe(200);
-      await waitFor(() => contexts.length >= expected);
+      await waitFor(() => stored.some((item) => item.key === expectedStorageKeys[index]));
     }
+    await waitFor(
+      () =>
+        contexts.some((context) => JSON.stringify(context).includes('rasgo visível no assento')) &&
+        contexts.some((context) => JSON.stringify(context).includes('Meu sofá tem dois metros')) &&
+        contexts.some((context) =>
+          JSON.stringify(context).includes('condição comercial de outro fornecedor'),
+        ),
+    );
 
     expect(stored).toHaveLength(3);
     expect(stored.map((item) => item.tenantId)).toEqual([tenantId, tenantId, tenantId]);
