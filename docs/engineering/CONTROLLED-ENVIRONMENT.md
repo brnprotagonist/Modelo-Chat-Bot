@@ -1,6 +1,6 @@
 # Ambiente controlado
 
-Status em 30/08/2026: configuração e checks versionados. Nenhum deploy, ativo Meta real ou go-live foi executado por este ticket.
+Status em 31/08/2026: configuração e checks versionados, com Neon controlado provisionado e validado. Nenhum ativo Meta real ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
@@ -37,9 +37,20 @@ O drill:
 3. compara a contagem de todas as tabelas públicas entre fonte e restauração;
 4. grava `test-results/backup-restore-drill.json` sem URLs ou credenciais.
 
-No GitHub Actions, o banco restaurado existe apenas no serviço PostgreSQL efêmero do job. O relatório é salvo como artifact `backup-restore-drill`. O script não apaga bancos e recusa um destino que já contenha tabelas.
+No GitHub Actions, o banco restaurado existe apenas no serviço PostgreSQL efêmero do job. O relatório é salvo como artifact `backup-restore-drill`. O script não apaga bancos e recusa um destino que já contenha tabelas. Para URLs com `sslmode=verify-full` ou `verify-ca`, os utilitários PostgreSQL usam o trust store do sistema por padrão; `PGSSLROOTCERT` continua podendo sobrescrever essa escolha.
 
-Antes do piloto, repetir o mesmo drill contra um banco ou branch Neon descartável e registrar o resultado. Também confirmar o recurso nativo de backup do plano Neon usado pelo ambiente.
+### Validação Neon de 31/08/2026
+
+O ambiente controlado usa um projeto Neon separado do projeto histórico, PostgreSQL 18 e banco `pulso_controlled`. Neon Auth está habilitado na branch principal.
+
+A validação operacional executada em 31/08/2026 registrou:
+
+- `pnpm release:check` verde com 12 migrations aplicadas;
+- conexão TLS com `sslmode=verify-full`;
+- `pnpm backup:restore:drill` verde contra o banco descartável `pulso_restore_drill`;
+- 21 tabelas verificadas e 12 migrations conferidas após a restauração.
+
+O banco de drill foi mantido como artefato descartável do ambiente controlado. Nenhuma connection string, senha ou API key é registrada neste documento. Antes do piloto, também confirmar o recurso nativo de backup do plano Neon usado pelo ambiente.
 
 ## Checklist para número de teste Meta
 

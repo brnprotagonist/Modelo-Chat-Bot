@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: preparação concluída no repositório. Este documento não autoriza deploy, criação de ativos compartilhados, gravação de secrets nem conexão do número real da Robinson & Robinson.
+Status em 31/08/2026: Railway controlado vinculado e Neon controlado provisionado. Cloudflare, OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -172,15 +172,15 @@ Todos os itens abaixo precisam estar concluídos:
 - [ ] Railway, Neon, Cloudflare, OpenAI e Meta com proprietário e recuperação registrados fora do GitHub;
 - [ ] backend Railway publicado no ambiente controlado;
 - [ ] `/health` e `/readiness` verdes;
-- [ ] migrations e `release:check` verdes;
-- [ ] backup/restore em banco Neon descartável registrado;
+- [x] migrations e `release:check` verdes no Neon controlado;
+- [x] backup/restore em banco Neon descartável registrado;
 - [ ] painel Cloudflare aponta apenas para o backend controlado;
 - [ ] R2 controlado configurado e não público;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [ ] Meta webhook validado com worker pausado;
 - [ ] número Meta de teste associado ao tenant controlado;
 - [ ] `pnpm onboarding:check smoke` verde;
-- [ ] `SALES_WORKER_ENABLED=false` até o momento de executar o smoke.
+- [x] `SALES_WORKER_ENABLED=false` durante a preparação atual;
 
 ## Depois do smoke
 
