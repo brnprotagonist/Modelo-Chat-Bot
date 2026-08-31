@@ -451,8 +451,16 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
             item.contact.whatsappUserId === '5513995600002',
         );
       suggestedId = card?.id ?? '';
+      const sent = await pool.query(
+        `SELECT 1 FROM messages
+         WHERE tenant_id = $1 AND external_message_id = 'wamid.ticket56.suggest.out'`,
+        [tenantId],
+      );
       return (
-        Boolean(suggestedId) && card.result === null && card.commercialStage === 'LOST_SUGGESTED'
+        Boolean(suggestedId) &&
+        card.result === null &&
+        card.commercialStage === 'LOST_SUGGESTED' &&
+        sent.rowCount === 1
       );
     });
 
