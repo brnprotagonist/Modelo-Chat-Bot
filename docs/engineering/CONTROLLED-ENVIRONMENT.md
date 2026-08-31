@@ -9,6 +9,7 @@ Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER
 - `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:check` antes de iniciar a aplicação.
 - `wrangler.toml` aponta o Cloudflare Pages para `apps/web/dist`.
 - `.env.example` lista nomes de variáveis sem valores reais. O painel recebe apenas `VITE_API_BASE_URL`.
+- O login cross-site do ambiente temporário está preparado com `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável ainda precisa ser aplicada no Railway quando o painel for publicado; isso causa redeploy e não foi executado nesta etapa.
 - `SALES_WORKER_ENABLED` usa `false` como padrão. Ativar o worker exige configuração explícita no ambiente.
 
 Segredos ficam nos gerenciadores dos provedores. Não colocar connection strings, tokens Meta, chaves OpenAI, credenciais R2 ou segredo de autenticação no GitHub.

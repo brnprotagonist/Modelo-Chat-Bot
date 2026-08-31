@@ -46,6 +46,8 @@ Criar a conta/workspace e um projeto vazio para o backend. Ainda não publicar.
 
 Depois do Neon existir, Railway receberá as variáveis de backend e usará `railway.json` do repositório. O health gate é `/readiness`.
 
+Definir `AUTH_COOKIE_SAME_SITE` explicitamente no Railway. Enquanto o painel usar `pages.dev` e a API usar `up.railway.app`, usar `none`. O proxy do Neon Auth força `Secure` nesse modo e o backend rejeita mutações `/api/*` sem o `Origin` exato de `WEB_ORIGIN`. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
+
 ### 2. Neon
 
 Criar o projeto PostgreSQL controlado e habilitar a autenticação administrativa usada pelo painel.
@@ -124,6 +126,7 @@ A conta administrativa usada neste ambiente não representa hoje uma pessoa jur�
 | `DATABASE_URL` | Neon | Railway | sim |
 | `NEON_AUTH_BASE_URL` | Neon | Railway | não |
 | `NEON_AUTH_COOKIE_SECRET` | Pulso | Railway | sim |
+| `AUTH_COOKIE_SAME_SITE` | Pulso | Railway | não |
 | `WEB_ORIGIN` | Cloudflare Pages | Railway | não |
 | `VITE_API_BASE_URL` | Railway | Cloudflare Pages | não |
 | `OPENAI_API_KEY` | OpenAI | Railway | sim |
