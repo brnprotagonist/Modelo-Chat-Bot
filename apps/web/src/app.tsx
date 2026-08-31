@@ -896,8 +896,8 @@ function TodayPage({
             <>
               <strong>{contactLabel(quote.contact)}</strong>
               <dl className="compact-data">
-                {quote.scope.facts.length ? (
-                  quote.scope.facts.slice(0, 4).map((fact) => (
+                {(quote.scope.facts ?? []).length ? (
+                  (quote.scope.facts ?? []).slice(0, 4).map((fact) => (
                     <div key={`${fact.key}-${fact.value}`}>
                       <dt>{fact.key}</dt>
                       <dd>{fact.value}</dd>
