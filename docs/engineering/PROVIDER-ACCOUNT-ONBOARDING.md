@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 aguarda a ativação inicial da conta Cloudflare. OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 foi adiado porque a ativação da conta exige método de pagamento. OpenAI e Meta continuam pendentes. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -61,7 +61,7 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 ### 3. Cloudflare
 
-Criar o projeto Pages para o painel e o bucket R2 separado do piloto.
+Criar o projeto Pages para o painel. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
 
 O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth. A API key temporária usada para o onboarding do Neon foi revogada depois dessa configuração.
 
@@ -78,6 +78,8 @@ O R2 entrega ao backend:
 - `R2_ENDPOINT`.
 
 As credenciais R2 ficam no Railway, nunca no bundle do painel.
+
+Sem R2, o ambiente pode avançar com configuração de OpenAI, Meta, backend/painel e smoke controlado de texto. O smoke completo de imagem, áudio e documento continua bloqueado até existir object storage privado.
 
 ### 4. OpenAI
 
@@ -177,7 +179,7 @@ Todos os itens abaixo precisam estar concluídos:
 - [x] migrations e `release:check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
 - [ ] painel Cloudflare aponta apenas para o backend controlado; projeto `pulso-panel-controlled` já criado sem deploy;
-- [ ] R2 controlado configurado e não público; a conta Cloudflare ainda exige ativação inicial do R2 no Dashboard;
+- [ ] R2 controlado configurado e não público antes do smoke de mídia; a ativação está adiada porque a conta Cloudflare exige método de pagamento;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [ ] Meta webhook validado com worker pausado;
 - [ ] número Meta de teste associado ao tenant controlado;
