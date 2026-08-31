@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. A decisão operacional atual é adiar qualquer ativação que exija pagamento até todo o trabalho sem custo estar esgotado. OpenAI, R2 e a regularização de uma WABA Meta apta ao Brasil ficam no último gate de smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 31/08/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. A decisão operacional atual é adiar qualquer ativação que exija pagamento até o último gate. OpenAI, R2 e a regularização de uma WABA Meta apta ao Brasil ficam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -63,7 +63,7 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 ### 3. Cloudflare
 
-Criar o projeto Pages para o painel. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
+O projeto Pages `pulso-panel-controlled` está publicado por deploy direto. O candidato atual aponta para a API Railway controlada e o login real foi validado em Chromium. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
 
 O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth. A API key temporária usada para o onboarding do Neon foi revogada depois dessa configuração.
 

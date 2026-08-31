@@ -1,6 +1,6 @@
 # Ambiente controlado
 
-Status em 31/08/2026: configuração e checks versionados, Neon controlado provisionado e validado, e projeto Cloudflare Pages controlado criado sem deploy. O R2 foi adiado porque a ativação da conta exige método de pagamento. Nenhum ativo Meta real ou go-live foi executado por este ticket.
+Status em 31/08/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O R2 continua adiado porque a ativação da conta exige método de pagamento. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
@@ -9,7 +9,7 @@ Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER
 - `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:check` antes de iniciar a aplicação.
 - `wrangler.toml` aponta o Cloudflare Pages para `apps/web/dist`.
 - `.env.example` lista nomes de variáveis sem valores reais. O painel recebe apenas `VITE_API_BASE_URL`.
-- O login cross-site do ambiente temporário está preparado com `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável ainda precisa ser aplicada no Railway quando o painel for publicado; isso causa redeploy e não foi executado nesta etapa.
+- O login cross-site do ambiente temporário usa `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável está aplicada no Railway controlado. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
 - `SALES_WORKER_ENABLED` usa `false` como padrão. Ativar o worker exige configuração explícita no ambiente.
 
 Segredos ficam nos gerenciadores dos provedores. Não colocar connection strings, tokens Meta, chaves OpenAI, credenciais R2 ou segredo de autenticação no GitHub.
@@ -53,11 +53,17 @@ A validação operacional executada em 31/08/2026 registrou:
 
 O banco de drill foi mantido como artefato descartável do ambiente controlado. Nenhuma connection string, senha ou API key é registrada neste documento. Antes do piloto, também confirmar o recurso nativo de backup do plano Neon usado pelo ambiente.
 
-## Validação Cloudflare de 31/08/2026
+## Validação Cloudflare e painel de 31/08/2026
 
-O projeto Pages `pulso-panel-controlled` foi criado sem primeiro deploy e sem integração Git. A URL `pages.dev` só ficará ativa depois de um deploy técnico autorizado. O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth, e a API key temporária usada no onboarding foi revogada.
+O projeto Pages `pulso-panel-controlled` foi publicado por deploy direto, sem integração Git. O candidato usa `https://pulso-panel-controlled.pages.dev` e o bundle foi compilado com `VITE_API_BASE_URL=https://pulsoapi-production-846f.up.railway.app`. O domínio já estava cadastrado como domínio confiável no Neon Auth. A API key temporária usada no onboarding do Neon continua revogada.
 
-A criação do bucket `pulso-controlled-media` foi adiada porque a ativação do R2 exige método de pagamento nessa conta. Nenhuma credencial R2 foi criada ou armazenada. Isso não bloqueia a configuração de OpenAI, Meta, backend/painel nem um smoke controlado de texto. Imagem, áudio e documento continuam bloqueados até existir object storage privado.
+O deploy do backend usado por esse candidato é `a55a58b8-0b1c-4c83-bcbb-ede4be3fd329`. Depois do deploy, `/health` respondeu `200 {"status":"ok"}` e `/readiness` respondeu `200 {"status":"ready","database":"ok"}`. `SALES_WORKER_ENABLED=false` permaneceu aplicado.
+
+A fronteira real Pages -> Railway foi validada antes do smoke do painel: CORS aceita somente `https://pulso-panel-controlled.pages.dev` com credenciais, uma origem falsa recebe `403 invalid_origin`, e o Neon Auth emite `SameSite=None; Secure` no ambiente cross-site.
+
+Um smoke em Chromium criou um owner temporário somente no tenant `pulso-controlled-test`, confirmou o login real e carregou as seis seções do painel: `Hoje`, `Conversas`, `Oportunidades`, `Clientes`, `Métricas` e `Configurações`. Sete chamadas administrativas únicas responderam sem erro e o navegador não registrou erro depois da autenticação. A membership temporária foi desativada ao fim do teste; o tenant ficou sem membership ativa de smoke.
+
+A criação do bucket `pulso-controlled-media` foi adiada porque a ativação do R2 exige método de pagamento nessa conta. Nenhuma credencial R2 foi criada ou armazenada. Isso não bloqueia o smoke controlado de texto. Imagem, áudio e documento continuam bloqueados até existir object storage privado.
 
 ## Validação Meta controlada de 31/08/2026
 
