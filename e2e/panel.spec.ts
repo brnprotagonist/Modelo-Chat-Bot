@@ -143,7 +143,9 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('button', { name: 'Conversas' }).click();
-  await expect(page.getByRole('heading', { name: 'Conversas' })).toBeVisible();
+  await expect(
+    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
+  ).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toBeVisible();
   await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
