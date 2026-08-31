@@ -25,10 +25,14 @@ let tempDir = '';
 
 function pgEnv(url: URL) {
   const sslmode = url.searchParams.get('sslmode');
+  const sslRootCert =
+    process.env.PGSSLROOTCERT ??
+    (sslmode === 'verify-full' || sslmode === 'verify-ca' ? 'system' : undefined);
   return {
     ...process.env,
     PGPASSWORD: decodeURIComponent(url.password),
     ...(sslmode ? { PGSSLMODE: sslmode } : {}),
+    ...(sslRootCert ? { PGSSLROOTCERT: sslRootCert } : {}),
   };
 }
 
@@ -58,6 +62,7 @@ function runPg(tool: 'pg_dump' | 'pg_restore', url: URL, extra: string[]) {
           '--env',
           'PGPASSWORD',
           ...(url.searchParams.get('sslmode') ? ['--env', 'PGSSLMODE'] : []),
+          ...(env.PGSSLROOTCERT ? ['--env', 'PGSSLROOTCERT'] : []),
           '-v',
           `${tempDir}:/backup`,
           dockerImage,
