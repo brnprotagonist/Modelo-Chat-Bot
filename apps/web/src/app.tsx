@@ -1299,7 +1299,8 @@ function ClientsPage({
   async function createOpportunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const interest = String(form.get('interest') ?? '').trim();
     if (!interest) return;
     setFeedback('');
@@ -1317,7 +1318,7 @@ function ClientsPage({
       );
       return;
     }
-    event.currentTarget.reset();
+    formElement.reset();
     setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
     await onRefresh();
   }
@@ -1833,7 +1834,8 @@ export function App() {
   async function sendHumanMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!detail) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const body = String(form.get('body') ?? '').trim();
     if (!body) return;
     setConversationError('');
@@ -1849,7 +1851,7 @@ export function App() {
       );
       return;
     }
-    event.currentTarget.reset();
+    formElement.reset();
     setDetail(await loadConversation(detail.id));
     await refreshCollections();
   }
