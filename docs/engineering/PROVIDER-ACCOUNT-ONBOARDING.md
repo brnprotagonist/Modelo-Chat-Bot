@@ -108,7 +108,9 @@ O primeiro Phone Number ID associado ao tenant controlado precisa ser o número 
 
 Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API v26. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. O tenant separado `pulso-controlled-test` foi criado no Neon, recebeu apenas o Phone Number ID de teste e persistiu com sucesso um webhook assinado no tenant correto. O `onboarding:check base` passou com o worker pausado.
 
-O backend controlado foi publicado e o webhook Meta foi verificado publicamente. O callback real de entrega retornou `failed` com código `130497`, que a Meta documenta como restrição da WABA para envio a usuários em determinados países. A WABA de teste atual pertence a um Business Portfolio preexistente. Antes de continuar o smoke no Brasil, criar ou selecionar um Business Portfolio dedicado à Pulso e refazer os ativos Meta de teste nesse escopo. Não reutilizar o portfólio atual apenas para contornar a restrição.
+O backend controlado foi publicado e o webhook Meta foi verificado publicamente. O callback real de entrega retornou `failed` com código `130497`. A inspeção posterior de `health_status` mostrou a WABA `BLOCKED` por perfil empresarial incompleto (nome legal, país e website), verificação empresarial pendente e erro no método de pagamento. O número em si está `GREEN`, `CONNECTED` e com vertical `OTHER`.
+
+A conta administrativa usada neste ambiente não representa hoje uma pessoa jurídica verificável da Pulso. Não preencher dados empresariais fictícios nem tentar contornar a verificação. Até existir uma entidade legítima para o ambiente controlado, manter o worker pausado e continuar somente validações que não dependam de entrega externa real. O desenho de produção deve preservar a propriedade da WABA e do número pela empresa cliente, com acesso da Pulso concedido de forma autorizada. A definição final do gate que substitui o smoke externo do número de teste permanece pendente de decisão explícita antes de conectar a Robinson.
 
 ## Matriz de configuração
 
