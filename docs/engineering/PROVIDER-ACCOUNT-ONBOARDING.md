@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. R2 foi adiado porque a ativação da conta exige método de pagamento. O app Meta de teste e o número de teste já foram criados e validados pela Graph API; entrega por webhook ainda está pendente. OpenAI continua pendente. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 31/08/2026: Railway e Neon controlados vinculados; projeto Cloudflare Pages controlado criado sem deploy. A decisão operacional atual é adiar qualquer ativação que exija pagamento até todo o trabalho sem custo estar esgotado. OpenAI, R2 e a regularização de uma WABA Meta apta ao Brasil ficam no último gate de smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
