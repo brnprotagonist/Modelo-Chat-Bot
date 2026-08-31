@@ -106,7 +106,9 @@ Guardar no Railway:
 
 O primeiro Phone Number ID associado ao tenant controlado precisa ser o número de teste. Não preencher `PILOT_META_PHONE_NUMBER_ID` com o número da Robinson nesta etapa.
 
-Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API v26. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. O tenant separado `pulso-controlled-test` foi criado no Neon, recebeu apenas o Phone Number ID de teste e persistiu com sucesso um webhook assinado no tenant correto. O `onboarding:check base` passou com o worker pausado. Isso ainda não comprova entrega ao aparelho; o callback de status `sent`/`delivered`/`failed` permanece pendente até o webhook controlado estar publicado.
+Em 31/08/2026, o app `Pulso Controlled Test` e o número de teste da Meta foram validados pela Graph API v26. O número respondeu com qualidade `GREEN`, o template `hello_world` estava `APPROVED`, e envios de template e texto foram aceitos pela API. O tenant separado `pulso-controlled-test` foi criado no Neon, recebeu apenas o Phone Number ID de teste e persistiu com sucesso um webhook assinado no tenant correto. O `onboarding:check base` passou com o worker pausado.
+
+O backend controlado foi publicado e o webhook Meta foi verificado publicamente. O callback real de entrega retornou `failed` com código `130497`, que a Meta documenta como restrição da WABA para envio a usuários em determinados países. A WABA de teste atual pertence a um Business Portfolio preexistente. Antes de continuar o smoke no Brasil, criar ou selecionar um Business Portfolio dedicado à Pulso e refazer os ativos Meta de teste nesse escopo. Não reutilizar o portfólio atual apenas para contornar a restrição.
 
 ## Matriz de configuração
 

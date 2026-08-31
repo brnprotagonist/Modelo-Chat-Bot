@@ -62,7 +62,9 @@ A criação do bucket `pulso-controlled-media` foi adiada porque a ativação do
 
 O ambiente usa o tenant `pulso-controlled-test`, separado do tenant real da Robinson & Robinson. O Phone Number ID de teste da Meta está associado somente a esse tenant. A Graph API v26 respondeu com qualidade `GREEN`, e um webhook de entrada assinado com o App Secret foi aceito com `200 EVENT_RECEIVED` e persistido no tenant correto. O `SALES_WORKER_ENABLED` permaneceu `false`.
 
-O callback público de status ainda não foi ligado à Meta. Portanto, `sent`, `delivered` e `failed` continuam pendentes de validação após o deploy técnico do backend controlado.
+O backend controlado foi publicado em `https://pulsoapi-production-846f.up.railway.app`, com `/health` e `/readiness` respondendo `200`, e `SALES_WORKER_ENABLED=false`. O callback `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp` foi verificado e inscrito no campo `messages` do app `Pulso Controlled Test`.
+
+O primeiro smoke de status recebeu callback `failed` com o código Meta `130497`. A documentação oficial da Meta define esse código como restrição da WABA para enviar mensagens a usuários em determinados países. A WABA de teste pertence atualmente a um Business Portfolio preexistente, não a um portfólio dedicado da Pulso. O token atual não possui `business_management`, então a categoria desse portfólio não foi inferida nem alterada. Antes de continuar o smoke brasileiro, criar ou selecionar um Business Portfolio dedicado à Pulso e gerar os ativos de teste dentro dele.
 
 ## Checklist para número de teste Meta
 
