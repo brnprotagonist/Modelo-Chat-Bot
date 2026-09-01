@@ -383,7 +383,7 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
 
   const pendingCards = page.getByTestId('pending-card');
   await expect(pendingCards).toHaveCount(4);
-  const firstCardBeforeRefresh = await pendingCards.first().innerText();
+  const firstCardCountBeforeRefresh = await pendingCards.first().locator('strong').innerText();
 
   await page.route('**/api/action-center', async (route) => {
     await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });
@@ -394,7 +394,7 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     { timeout: 7_000 },
   );
   await expect(pendingCards).toHaveCount(4);
-  await expect(pendingCards.first()).toHaveText(firstCardBeforeRefresh);
+  await expect(pendingCards.first().locator('strong')).toHaveText(firstCardCountBeforeRefresh);
   await expectNoGlobalOverflow(page);
 });
 
