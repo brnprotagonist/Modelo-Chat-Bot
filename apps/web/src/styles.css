@@ -1446,6 +1446,13 @@ select {
     min-width: 0;
   }
 
+  .theme-field select,
+  .add-member-form button,
+  .team-actions button,
+  .permission-form label {
+    min-height: 44px;
+  }
+
   .permission-form fieldset {
     grid-template-columns: 1fr;
   }
