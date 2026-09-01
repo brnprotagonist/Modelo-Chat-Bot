@@ -8,6 +8,41 @@ Status: **APROVADO PARA O PRIMEIRO PILOTO EM 26/08/2026**
 
 O sistema deve usar permissões granulares por tenant. Nenhum integrante da equipe ganha automaticamente poder para assumir conversa, ver orçamento, aprovar preço ou confirmar pagamento apenas por estar cadastrado.
 
+
+## Administração da plataforma Pulso
+
+O primeiro MVP possui um único `PLATFORM_ADMIN`, separado das memberships dos clientes.
+
+- `PLATFORM_ADMIN` não vira `OWNER` de nenhum tenant;
+- a autoridade global é validada no backend pela tabela `platform_admins`;
+- existe no máximo um `PLATFORM_ADMIN` ativo no MVP;
+- a criação desse acesso é operacional, por bootstrap, e não existe endpoint público para promover usuários;
+- o administrador pode listar empresas, criar empresa, suspender ou reativar empresa e iniciar suporte;
+- suporte a um cliente exige seleção explícita do tenant e usa `PLATFORM_SUPPORT`;
+- `PLATFORM_SUPPORT` reutiliza o painel do cliente com acesso completo, mas preserva a identidade do administrador Pulso;
+- ações de suporte ficam auditadas como ação de plataforma;
+- não existe impersonação silenciosa do proprietário.
+
+Uma empresa suspensa mantém seus dados. OWNER e MEMBER continuam autenticáveis, mas as operações comerciais ficam bloqueadas até a reativação. O suporte Pulso pode abrir o tenant suspenso para diagnóstico e administrar equipe/convites, sem liberar envio comercial.
+
+## Convites de acesso
+
+OWNER e MEMBER entram por convite de e-mail. O fluxo não cria nem transmite senha pelo backend da Pulso.
+
+```text
+convite criado
+→ token aleatório de uso único
+→ somente SHA-256 do token fica no PostgreSQL
+→ Resend entrega o link
+→ usuário cria ou acessa sua conta no Neon Auth
+→ backend confere e-mail autenticado + convite vigente
+→ membership é criada/reativada uma única vez
+```
+
+O primeiro OWNER recebe o convite quando o `PLATFORM_ADMIN` cria a empresa. OWNER ou MEMBER com `GERENCIAR_EQUIPE` pode convidar somente MEMBER e define as permissões antes do envio. Reenvio invalida o token anterior. Convites podem expirar ou ser revogados.
+
+Resend é apenas o transporte do e-mail. Neon Managed Better Auth continua responsável por identidade e senha, e o banco da Pulso continua responsável por tenant, papel e permissões.
+
 ## Proprietário
 
 O proprietário é o usuário administrativo inicial da empresa.
@@ -16,7 +51,7 @@ Para o primeiro piloto:
 
 - somente o proprietário começa com acesso;
 - somente ele recebe e decide solicitações de orçamento enquanto nenhum outro integrante estiver autorizado;
-- ele pode adicionar membros à equipe;
+- ele pode convidar membros por e-mail e definir as permissões antes da ativação;
 - ele pode conceder ou retirar permissões dos membros;
 - ele pode delegar a outro integrante a permissão de gerenciar a equipe.
 
@@ -106,7 +141,6 @@ Essa separação evita que uma permissão operacional do cliente altere conhecim
 
 Ainda não foram definidos neste documento:
 
-- mecanismo exato de convite/onboarding de integrante;
 - nomenclatura visual final das permissões no painel;
 - agrupamentos de permissões em perfis prontos;
 - regras adicionais de aprovação em duas etapas, se algum dia forem necessárias.

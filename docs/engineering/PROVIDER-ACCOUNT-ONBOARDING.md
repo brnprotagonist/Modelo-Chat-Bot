@@ -8,7 +8,7 @@ Criar as contas e projetos dos provedores sem misturar o ambiente de teste com o
 
 ## Regra de propriedade
 
-Use uma conta administrativa da Pulso para Railway, Neon, Cloudflare, OpenAI e a aplicação Meta de teste. Não crie esses ativos na conta pessoal de Daniel.
+Use uma conta administrativa da Pulso para Railway, Neon, Cloudflare, Resend, OpenAI e a aplicação Meta de teste. Não crie esses ativos na conta pessoal de Daniel.
 
 Registre fora do GitHub, em um cofre de senhas ou inventário operacional protegido:
 
@@ -32,6 +32,7 @@ Use nomes simples e diferentes do piloto real:
 | Banco Neon | `pulso_controlled` |
 | Cloudflare Pages | `pulso-panel-controlled` |
 | Cloudflare R2 | `pulso-controlled-media` |
+| Resend | domínio/remetente controlado pela Pulso |
 | OpenAI project | `pulso-controlled` |
 | Meta app | `Pulso Controlled Test` |
 | WhatsApp | número de teste separado da Robinson |
@@ -83,7 +84,21 @@ As credenciais R2 ficam no Railway, nunca no bundle do painel.
 
 Sem R2, o ambiente pode avançar com configuração de OpenAI, Meta, backend/painel e smoke controlado de texto. O smoke completo de imagem, áudio e documento continua bloqueado até existir object storage privado.
 
-### 4. OpenAI
+
+### 4. Resend
+
+Resend envia somente convites administrativos de OWNER e MEMBER. Ele não armazena senha e não decide autorização.
+
+Configurar uma conta/domínio ou remetente verificado da Pulso e salvar somente no Railway:
+
+- `RESEND_API_KEY`;
+- `RESEND_FROM`.
+
+O link do convite leva o token no fragmento `#invite=...`. O token bruto não entra no banco nem em logs. O PostgreSQL guarda apenas o SHA-256. O aceite exige uma sessão Neon Auth com o mesmo e-mail do convite.
+
+A suíte automatizada usa um adapter determinístico e não prova entrega real. Manter o smoke Resend como pendência até existir conta/domínio real configurado.
+
+### 5. OpenAI
 
 Criar um projeto/chave exclusivos do ambiente controlado. Não reutilizar chave pessoal nem chave de outro produto.
 
@@ -93,7 +108,7 @@ Salvar no Railway:
 - `OPENAI_MODEL`, com `gpt-5.6-luna` como default aprovado do MVP;
 - `OPENAI_TRANSCRIPTION_MODEL`.
 
-### 5. Meta
+### 6. Meta
 
 Criar a aplicação de teste e preparar o WhatsApp Cloud API com um número diferente do número real da Robinson.
 
@@ -129,6 +144,8 @@ A conta administrativa usada neste ambiente não representa hoje uma pessoa jur�
 | `AUTH_COOKIE_SAME_SITE` | Pulso | Railway | não |
 | `WEB_ORIGIN` | Cloudflare Pages | Railway | não |
 | `VITE_API_BASE_URL` | Railway | Cloudflare Pages | não |
+| `RESEND_API_KEY` | Resend | Railway | sim |
+| `RESEND_FROM` | Resend/Pulso | Railway | não |
 | `OPENAI_API_KEY` | OpenAI | Railway | sim |
 | `OPENAI_MODEL` | Pulso | Railway | não |
 | `OPENAI_TRANSCRIPTION_MODEL` | Pulso | Railway | não |
@@ -177,6 +194,7 @@ Depois das contas criadas:
 Neon -> Railway
 Railway URL -> Cloudflare Pages
 Cloudflare R2 -> Railway
+Resend -> Railway
 OpenAI -> Railway
 Meta app -> Railway
 Railway webhook HTTPS -> Meta
@@ -199,6 +217,8 @@ Todos os itens abaixo precisam estar concluídos:
 - [x] backup/restore em banco Neon descartável registrado;
 - [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
 - [ ] R2 controlado configurado e não público antes do smoke de mídia; a ativação está adiada porque a conta Cloudflare exige método de pagamento;
+- [ ] Resend com domínio/remetente verificado e credencial exclusiva do ambiente controlado;
+- [ ] smoke real de entrega de convite OWNER/MEMBER pelo Resend;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [x] Meta webhook validado com worker pausado;
 - [x] número Meta de teste associado ao tenant controlado;

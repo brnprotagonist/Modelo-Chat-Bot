@@ -114,7 +114,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [x] seção Geral;
 - [x] preferência de tema;
 - [x] integração WhatsApp;
-- [x] equipe e permissões;
+- [x] equipe, convites por e-mail e permissões;
 - [x] Playbook publicado e versão;
 - [x] fontes de conhecimento aprovadas;
 - [ ] templates de WhatsApp;
@@ -159,7 +159,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [ ] confirmar pagamento;
 - [ ] marcar valor divergente;
 - [ ] marcar pagamento não localizado;
-- [ ] adicionar/revogar integrante conforme decisão final de onboarding;
+- [x] convidar/revogar integrante por e-mail conforme onboarding aprovado;
 - [ ] conceder/revogar permissões;
 - [ ] iniciar nova oportunidade para cliente existente;
 - [ ] demais ações somente quando estiverem explicitamente aprovadas na spec.
@@ -213,12 +213,12 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 ## 4. Autenticação e sessão
 
-- [ ] Neon Managed Better Auth;
-- [ ] login por e-mail + senha;
+- [x] Neon Managed Better Auth;
+- [x] login por e-mail + senha;
 - [ ] recuperação de senha;
 - [ ] verificação/fluxo mínimo exigido pelo provedor na spec;
-- [ ] mapear identidade autenticada para membership do Modelo Chat Bot;
-- [ ] proprietário Daniel Prado como único usuário inicial da Robinson & Robinson;
+- [x] mapear identidade autenticada para membership do Pulso;
+- [x] OWNER inicial por convite; Robinson permanece sem criação pública de conta;
 - [ ] logout;
 - [ ] sessão expirada deve voltar ao login sem expor dados antigos;
 - [ ] não versionar segredo, token ou connection string.
@@ -227,22 +227,22 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 ### 5.1 Permissões obrigatórias
 
-- [ ] `ASSUMIR_CHAT`;
-- [ ] `APROVAR_PAGAMENTOS`;
-- [ ] `VISUALIZAR_ORCAMENTOS`;
-- [ ] `APROVAR_REJEITAR_ORCAMENTOS`;
-- [ ] `GERENCIAR_EQUIPE`.
+- [x] `ASSUMIR_CHAT`;
+- [x] `APROVAR_PAGAMENTOS`;
+- [x] `VISUALIZAR_ORCAMENTOS`;
+- [x] `APROVAR_REJEITAR_ORCAMENTOS`;
+- [x] `GERENCIAR_EQUIPE`.
 
 ### 5.2 Regras
 
-- [ ] usuário sem permissão não executa ação mesmo manipulando requisição manualmente;
-- [ ] esconder/desabilitar botão é UX, não segurança;
-- [ ] revogação tem efeito imediato no backend;
-- [ ] `GERENCIAR_EQUIPE` não permite substituir/remover o proprietário;
-- [ ] orçamento e pagamento usam permissões separadas;
-- [ ] tenant isolation testado em toda leitura e escrita;
-- [ ] auditar tenant, usuário, ação e horário em ação crítica;
-- [ ] validar inputs na fronteira da API.
+- [x] usuário sem permissão não executa ação mesmo manipulando requisição manualmente;
+- [x] esconder/desabilitar botão é UX, não segurança;
+- [x] revogação tem efeito imediato no backend;
+- [x] `GERENCIAR_EQUIPE` não permite substituir/remover o proprietário;
+- [x] orçamento e pagamento usam permissões separadas;
+- [x] tenant isolation testado nas rotas e policies do painel, incluindo `PLATFORM_SUPPORT`;
+- [x] auditar tenant, usuário, ação e horário em ação crítica e suporte de plataforma;
+- [x] validar inputs na fronteira da API.
 
 ## 6. Integração WhatsApp no painel
 
@@ -583,3 +583,22 @@ O painel só está pronto para o piloto quando:
 - [ ] nenhuma falha crítica conhecida permanece;
 - [ ] capturas visualmente comparadas aos mockups aprovados;
 - [ ] smoke test com WhatsApp real passa.
+
+
+## 11. Administração da Pulso e onboarding
+
+- [x] `PLATFORM_ADMIN` separado de membership de tenant;
+- [x] índice impede mais de um super-admin ativo no primeiro MVP;
+- [x] painel global lista empresas e status operacional;
+- [x] criação de empresa gera convite do primeiro OWNER sem criar membership antecipada;
+- [x] modo suporte explícito e auditado, sem impersonar OWNER;
+- [x] suporte limitado ao tenant selecionado por RLS;
+- [x] OWNER/MEMBER entram por convite de e-mail e definem a própria senha no Neon Auth;
+- [x] token bruto não é persistido, apenas SHA-256;
+- [x] reenvio invalida token anterior e revogação/expiração bloqueiam aceite;
+- [x] equipe escolhe permissões antes de enviar convite;
+- [x] suspensão preserva dados e bloqueia operação comercial;
+- [x] worker comercial não processa jobs de tenant suspenso;
+- [x] bootstrap operacional cria/reativa somente o único `PLATFORM_ADMIN` permitido;
+- [ ] conta/domínio Resend real configurados e smoke de entrega de convite executado;
+- [ ] bootstrap do `PLATFORM_ADMIN` executado no ambiente controlado após o deploy autorizado do candidato.

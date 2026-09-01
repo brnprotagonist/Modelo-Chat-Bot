@@ -73,6 +73,17 @@ O backend controlado foi publicado em `https://pulsoapi-production-846f.up.railw
 
 O primeiro smoke de status recebeu callback `failed` com o código Meta `130497`. A documentação oficial da Meta define esse código como restrição da WABA para enviar mensagens a usuários em determinados países. A WABA de teste pertence atualmente a um Business Portfolio preexistente, não a um portfólio dedicado da Pulso. O token atual não possui `business_management`, então a categoria desse portfólio não foi inferida nem alterada. Antes de continuar o smoke brasileiro, criar ou selecionar um Business Portfolio dedicado à Pulso e gerar os ativos de teste dentro dele.
 
+
+## Administração da plataforma e convites
+
+O candidato implementa um único `PLATFORM_ADMIN` global, fora das memberships de clientes. O acesso é criado por `pnpm --filter @pulso/api bootstrap:platform-admin`, usando uma identidade Neon Auth já existente. Não existe endpoint web para promover super-admin.
+
+O modo suporte exige seleção explícita da empresa, mantém a identidade Pulso e registra entrada/saída e ações auditáveis. Não há impersonação do proprietário. Suspender uma empresa preserva seus dados, bloqueia operação comercial e mantém o suporte disponível para diagnóstico e administração de acesso.
+
+OWNER e MEMBER usam convite por e-mail. Resend é apenas transporte. `RESEND_API_KEY` e `RESEND_FROM` ainda não foram configurados nem validados em smoke real neste ambiente. Os testes E2E capturam convites somente dentro do servidor de teste e não expõem endpoint equivalente em produção.
+
+Antes de liberar esse candidato no ambiente controlado, ainda é necessário autorização de deploy, configurar Resend e executar o bootstrap do único `PLATFORM_ADMIN` com a identidade administrativa correta.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:

@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '../src/bootstrap-pilot.js';
+import { bootstrapPlatformAdmin } from '../src/bootstrap-platform-admin.js';
 import { createDatabase, migrate } from '../src/index.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -211,6 +212,21 @@ describeWithDatabase('tenant membership resolution', () => {
         platformSupport: true,
       }),
     ).resolves.toEqual([]);
+  });
+
+  it('bootstraps the same platform admin idempotently', async () => {
+    await bootstrapPlatformAdmin(databaseUrl!, {
+      authSubject: 'auth-platform-admin',
+      email: 'platform@example.test',
+      displayName: 'Admin Pulso Atualizado',
+    });
+    const result = await admin.query<{ is_active: boolean; display_name: string | null }>(
+      `SELECT platform_admins.is_active, admin_identities.display_name
+       FROM platform_admins
+       JOIN admin_identities USING (auth_subject)
+       WHERE platform_admins.auth_subject = 'auth-platform-admin'`,
+    );
+    expect(result.rows).toEqual([{ is_active: true, display_name: 'Admin Pulso Atualizado' }]);
   });
 
   it('enforces one active platform admin', async () => {

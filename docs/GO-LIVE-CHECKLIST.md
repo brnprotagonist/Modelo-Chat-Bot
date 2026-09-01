@@ -27,6 +27,8 @@ O último gate deve reunir somente o que exige conta faturada, credencial real o
 - [x] Oportunidades, Clientes e `LOST` seguem estado comercial real.
 - [x] Métricas usam somente eventos e valores confirmados.
 - [x] Equipe e permissões granulares validadas no backend.
+- [x] Painel global do único `PLATFORM_ADMIN`, suporte auditado e suspensão/reativação implementados.
+- [x] Onboarding OWNER/MEMBER por convite de e-mail implementado com token de uso único e senha fora da Pulso.
 - [x] Retenção, privacidade e auditoria executáveis.
 - [x] Painel aprovado implementado em mobile e desktop.
 - [x] Core Evals e Client Evals conectados ao runtime.
@@ -40,6 +42,15 @@ O último gate deve reunir somente o que exige conta faturada, credencial real o
 ## Último gate: provedores e smoke real
 
 Não executar estes itens enquanto a decisão atual de adiar custos estiver vigente.
+
+### Resend
+
+- [ ] configurar conta e domínio/remetente verificado da Pulso;
+- [ ] salvar `RESEND_API_KEY` e `RESEND_FROM` somente no ambiente controlado;
+- [ ] executar smoke real de convite e aceite para OWNER e MEMBER;
+- [ ] executar o bootstrap do único `PLATFORM_ADMIN` depois do deploy autorizado do candidato.
+
+Os testes automatizados validam criação, reenvio, revogação, expiração e aceite sem enviar e-mail real. Isso não substitui o smoke do Resend.
 
 ### OpenAI
 
