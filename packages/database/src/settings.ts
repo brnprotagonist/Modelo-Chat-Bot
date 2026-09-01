@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export const TEAM_PERMISSIONS = [
   'APROVAR_PAGAMENTOS',
@@ -26,7 +27,7 @@ const DEFAULT_RETENTION_POLICY = {
 } as const;
 
 type ActorContext = {
-  role: 'OWNER' | 'MEMBER';
+  role: 'OWNER' | 'MEMBER' | 'PLATFORM_ADMIN';
   permissions: TeamPermission[];
   canManageTeam: boolean;
 };
@@ -50,9 +51,17 @@ async function getActorContext(
   client: PoolClient,
   authSubject: string,
   tenantId: string,
+  scope: ActorScope = 'TENANT',
 ): Promise<ActorContext | null> {
-  await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-  await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+  await setTenantPrincipal(client, authSubject, tenantId, scope);
+  if (scope === 'PLATFORM_SUPPORT') {
+    const platform = await client.query<{ allowed: boolean }>(
+      `SELECT app_is_platform_admin() AS allowed`,
+    );
+    if (platform.rows[0]?.allowed !== true) return null;
+    await client.query(`SELECT set_config('app.team_manager', 'true', true)`);
+    return { role: 'PLATFORM_ADMIN', permissions: [...TEAM_PERMISSIONS], canManageTeam: true };
+  }
   const membership = await client.query<{ role: 'OWNER' | 'MEMBER' }>(
     `SELECT role FROM memberships
      WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
@@ -134,9 +143,9 @@ export function createSettingsStore(pool: Pool) {
       });
     },
 
-    async getTenantSettings(authSubject: string, tenantId: string) {
+    async getTenantSettings(authSubject: string, tenantId: string, scope: ActorScope = 'TENANT') {
       return transaction(pool, async (client) => {
-        const actor = await getActorContext(client, authSubject, tenantId);
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor) throw new Error('Settings membership was not found');
 
         const whatsapp = await client.query<{ count: string }>(
@@ -198,7 +207,7 @@ export function createSettingsStore(pool: Pool) {
 
         return {
           canManageTeam: actor.canManageTeam,
-          canRequestPlaybookChange: actor.role === 'OWNER',
+          canRequestPlaybookChange: actor.role !== 'MEMBER',
           viewerPermissions: actor.permissions,
           whatsapp: { connected: integrationCount > 0, integrationCount },
           retention: DEFAULT_RETENTION_POLICY,
@@ -220,9 +229,10 @@ export function createSettingsStore(pool: Pool) {
       tenantId: string,
       email: string,
       correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        const actor = await getActorContext(client, authSubject, tenantId);
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
 
         const normalizedEmail = email.toLowerCase();
@@ -275,9 +285,10 @@ export function createSettingsStore(pool: Pool) {
       targetAuthSubject: string,
       permissions: TeamPermission[],
       correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        const actor = await getActorContext(client, authSubject, tenantId);
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
         const target = await readMember(client, tenantId, targetAuthSubject);
         if (!target) return { status: 'not_found' as const };
@@ -315,9 +326,10 @@ export function createSettingsStore(pool: Pool) {
       tenantId: string,
       targetAuthSubject: string,
       correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        const actor = await getActorContext(client, authSubject, tenantId);
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
         const target = await readMember(client, tenantId, targetAuthSubject);
         if (!target) return { status: 'not_found' as const };
@@ -355,10 +367,11 @@ export function createSettingsStore(pool: Pool) {
       authSubject: string,
       tenantId: string,
       correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        const actor = await getActorContext(client, authSubject, tenantId);
-        if (actor?.role !== 'OWNER') return { status: 'forbidden' as const };
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
+        if (!actor || actor.role === 'MEMBER') return { status: 'forbidden' as const };
         const inserted = await client.query<{ created_at: Date }>(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id

@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from 'pg';
 import { closeActionablePendencies } from './notifications.js';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export type OpportunityResultFilter = 'ALL' | 'OPEN' | 'WON' | 'LOST';
 export type LostReason =
@@ -50,15 +51,17 @@ export type ClientHistoryItem = {
   }>;
 };
 
-async function withPrincipal<T>(
+async function withTenantPrincipal<T>(
   pool: Pool,
   authSubject: string,
+  tenantId: string,
+  scope: ActorScope,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
+    await setTenantPrincipal(client, authSubject, tenantId, scope);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -74,7 +77,14 @@ async function isOwner(
   client: PoolClient,
   authSubject: string,
   tenantId: string,
+  scope: ActorScope,
 ): Promise<boolean> {
+  if (scope === 'PLATFORM_SUPPORT') {
+    const platform = await client.query<{ allowed: boolean }>(
+      `SELECT app_is_platform_admin() AS allowed`,
+    );
+    return platform.rows[0]?.allowed === true;
+  }
   const result = await client.query(
     `SELECT 1 FROM memberships
      WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER' AND is_active`,
@@ -202,8 +212,9 @@ export function createOpportunityStore(pool: Pool) {
       authSubject: string,
       tenantId: string,
       filter: OpportunityResultFilter,
+      scope: ActorScope = 'TENANT',
     ): Promise<{ items: OpportunityBoardItem[] }> {
-      return withPrincipal(pool, authSubject, async (client) => {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         const result = await client.query<OpportunityRow>(
           `SELECT ${opportunityProjection}
            FROM opportunities
@@ -222,8 +233,12 @@ export function createOpportunityStore(pool: Pool) {
       });
     },
 
-    async listClients(authSubject: string, tenantId: string): Promise<ClientHistoryItem[]> {
-      return withPrincipal(pool, authSubject, async (client) => {
+    async listClients(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<ClientHistoryItem[]> {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         const contacts = await client.query<{
           id: string;
           display_name: string | null;
@@ -276,11 +291,11 @@ export function createOpportunityStore(pool: Pool) {
       tenantId: string,
       contactId: string,
       interest: string,
+      scope: ActorScope = 'TENANT',
     ) {
-      return withPrincipal(pool, authSubject, async (client) => {
-        if (!(await isOwner(client, authSubject, tenantId)))
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         const target = await client.query<{ conversation_id: string }>(
           `SELECT conversations.id AS conversation_id
            FROM contacts
@@ -356,11 +371,11 @@ export function createOpportunityStore(pool: Pool) {
       tenantId: string,
       opportunityId: string,
       input: { reason: LostReason; note: string | null },
+      scope: ActorScope = 'TENANT',
     ) {
-      return withPrincipal(pool, authSubject, async (client) => {
-        if (!(await isOwner(client, authSubject, tenantId)))
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         const opportunity = await client.query<{
           result: 'WON' | 'LOST' | null;
           conversation_id: string;

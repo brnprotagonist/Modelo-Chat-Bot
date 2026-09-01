@@ -141,6 +141,37 @@ describeWithDatabase('tenant membership resolution', () => {
     expect(result.rows[0]?.relation).toBe('platform_admins');
   });
 
+  it('recognizes the platform admin without creating a tenant membership', async () => {
+    const db = createDatabase(databaseUrl!);
+    await expect(db.isPlatformAdmin('auth-platform-admin')).resolves.toBe(true);
+    await expect(db.isPlatformAdmin('auth-platform-inactive')).resolves.toBe(false);
+    await expect(db.listVisibleTenants('auth-platform-admin')).resolves.toEqual([]);
+    await db.close();
+  });
+
+  it('limits platform support to the explicitly selected tenant', async () => {
+    const db = createDatabase(databaseUrl!);
+    const tenant = await db.getPlatformTenant('auth-platform-admin', robinsonTenantId);
+    expect(tenant).toEqual({
+      id: robinsonTenantId,
+      slug: 'robinson-robinson',
+      name: 'Robinson & Robinson Tapeçaria',
+      operationalStatus: 'ACTIVE',
+    });
+    const conversations = await db.listConversations(
+      'auth-platform-admin',
+      robinsonTenantId,
+      'PLATFORM_SUPPORT',
+    );
+    expect(conversations.some((item) => item.id === '33333333-3333-4333-8333-333333333331')).toBe(
+      true,
+    );
+    expect(conversations.some((item) => item.id === '33333333-3333-4333-8333-333333333332')).toBe(
+      false,
+    );
+    await db.close();
+  });
+
   it('does not treat app.tenant_id alone as tenant authorization', async () => {
     await expect(countVisibleConversations({ tenantId: robinsonTenantId })).resolves.toBe(0);
   });

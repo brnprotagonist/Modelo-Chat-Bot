@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from 'pg';
 import { closeActionablePendencies } from './notifications.js';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export type PrivacyRequestType = 'ACCESS' | 'CORRECTION' | 'DELETION';
 export type PrivacyRequestStatus = 'PENDING' | 'RESOLVED';
@@ -35,12 +36,27 @@ async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>
   }
 }
 
-async function setPrincipal(client: PoolClient, authSubject: string, tenantId: string) {
-  await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-  await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+async function setPrincipal(
+  client: PoolClient,
+  authSubject: string,
+  tenantId: string,
+  scope: ActorScope,
+) {
+  await setTenantPrincipal(client, authSubject, tenantId, scope);
 }
 
-async function isOwner(client: PoolClient, authSubject: string, tenantId: string) {
+async function isOwner(
+  client: PoolClient,
+  authSubject: string,
+  tenantId: string,
+  scope: ActorScope,
+) {
+  if (scope === 'PLATFORM_SUPPORT') {
+    const platform = await client.query<{ allowed: boolean }>(
+      `SELECT app_is_platform_admin() AS allowed`,
+    );
+    return platform.rows[0]?.allowed === true;
+  }
   const result = await client.query(
     `SELECT 1 FROM memberships
      WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER' AND is_active`,
@@ -560,10 +576,11 @@ export function createPrivacyStore(pool: Pool) {
       contactId: string,
       type: PrivacyRequestType,
       correlationId: string,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId);
-        if (!(await isOwner(client, authSubject, tenantId)))
+        await setPrincipal(client, authSubject, tenantId, scope);
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
         const contact = await client.query(
           `SELECT 1 FROM contacts WHERE tenant_id = $1 AND id = $2`,
@@ -588,10 +605,15 @@ export function createPrivacyStore(pool: Pool) {
       });
     },
 
-    async getPrivacyRequest(authSubject: string, tenantId: string, requestId: string) {
+    async getPrivacyRequest(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      scope: ActorScope = 'TENANT',
+    ) {
       return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId);
-        if (!(await isOwner(client, authSubject, tenantId)))
+        await setPrincipal(client, authSubject, tenantId, scope);
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId);
         if (!request) return { status: 'not_found' as const };
@@ -607,10 +629,11 @@ export function createPrivacyStore(pool: Pool) {
       requestId: string,
       input: PrivacyResolutionInput,
       correlationId: string,
+      scope: ActorScope = 'TENANT',
     ) {
       return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId);
-        if (!(await isOwner(client, authSubject, tenantId)))
+        await setPrincipal(client, authSubject, tenantId, scope);
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId, true);
         if (!request) return { status: 'not_found' as const };

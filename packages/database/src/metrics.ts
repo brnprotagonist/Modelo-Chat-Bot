@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export type MetricPeriod = { from: Date; to: Date };
 
@@ -21,18 +22,26 @@ async function withPrincipal<T>(
   pool: Pool,
   authSubject: string,
   tenantId: string,
+  scope: ActorScope,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-    const membership = await client.query(
-      `SELECT 1 FROM memberships WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
-      [tenantId, authSubject],
-    );
-    if (membership.rowCount !== 1) throw new Error('Metric tenant membership was not found');
-    await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+    await setTenantPrincipal(client, authSubject, tenantId, scope);
+    if (scope === 'PLATFORM_SUPPORT') {
+      const platform = await client.query<{ allowed: boolean }>(
+        `SELECT app_is_platform_admin() AS allowed`,
+      );
+      if (platform.rows[0]?.allowed !== true)
+        throw new Error('Metric platform support was not authorized');
+    } else {
+      const membership = await client.query(
+        `SELECT 1 FROM memberships WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
+        [tenantId, authSubject],
+      );
+      if (membership.rowCount !== 1) throw new Error('Metric tenant membership was not found');
+    }
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -54,8 +63,9 @@ export function createMetricsStore(pool: Pool) {
       authSubject: string,
       tenantId: string,
       period: MetricPeriod,
+      scope: ActorScope = 'TENANT',
     ): Promise<PilotMetrics> {
-      return withPrincipal(pool, authSubject, tenantId, async (client) => {
+      return withPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         const summary = await client.query<{
           customers_served: string;
           won_count: string;
