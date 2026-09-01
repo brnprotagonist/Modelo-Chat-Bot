@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { createOpportunityStore } from './opportunities.js';
 import { createPrivacyStore } from './privacy.js';
-import { setPlatformPrincipal, setTenantPrincipal, type ActorScope } from './principal.js';
+import { createPlatformStore } from './platform.js';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
@@ -24,6 +25,7 @@ export type TenantMembership = {
   slug: string;
   name: string;
   role: 'OWNER' | 'MEMBER';
+  operationalStatus: 'ACTIVE' | 'SUSPENDED';
 };
 
 export type WhatsAppIntegrationInput = {
@@ -194,6 +196,7 @@ export function createDatabase(connectionString: string) {
   const notifications = createNotificationStore(pool);
   const opportunities = createOpportunityStore(pool);
   const privacy = createPrivacyStore(pool);
+  const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
 
@@ -285,7 +288,8 @@ export function createDatabase(connectionString: string) {
   async function listVisibleTenants(authSubject: string): Promise<TenantMembership[]> {
     return withPrincipal(pool, authSubject, async (client) => {
       const result = await client.query<TenantMembership>(
-        `SELECT tenants.id, tenants.slug, tenants.name, memberships.role
+        `SELECT tenants.id, tenants.slug, tenants.name, memberships.role,
+                tenants.operational_status AS "operationalStatus"
          FROM memberships
          JOIN tenants ON tenants.id = memberships.tenant_id
          WHERE memberships.auth_subject = $1 AND memberships.is_active
@@ -300,47 +304,6 @@ export function createDatabase(connectionString: string) {
     async ready() {
       const result = await pool.query('SELECT 1 AS ok');
       return result.rows[0]?.ok === 1;
-    },
-    async isPlatformAdmin(authSubject: string) {
-      return withPrincipal(pool, authSubject, async (client) => {
-        const result = await client.query<{ allowed: boolean }>(
-          `SELECT app_is_platform_admin() AS allowed`,
-        );
-        return result.rows[0]?.allowed === true;
-      });
-    },
-    async getPlatformTenant(authSubject: string, tenantId: string) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await setPlatformPrincipal(client, authSubject);
-        const result = await client.query<{
-          id: string;
-          slug: string;
-          name: string;
-          operational_status: 'ACTIVE' | 'SUSPENDED';
-        }>(
-          `SELECT id, slug, name, operational_status
-           FROM tenants
-           WHERE id = $1`,
-          [tenantId],
-        );
-        await client.query('COMMIT');
-        const row = result.rows[0];
-        return row
-          ? {
-              id: row.id,
-              slug: row.slug,
-              name: row.name,
-              operationalStatus: row.operational_status,
-            }
-          : null;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
     },
     listVisibleTenants,
     async resolveTenantForAuthSubject(authSubject: string) {
@@ -1603,6 +1566,7 @@ export function createDatabase(connectionString: string) {
         }
       });
     },
+    ...platform,
     ...sales,
     ...notifications,
     ...media,
@@ -1679,6 +1643,7 @@ export { publishPlaybookVersion } from './sales.js';
 export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
+export type { PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
 export { TEAM_PERMISSIONS } from './settings.js';
 export type { TeamMemberView, TeamPermission } from './settings.js';

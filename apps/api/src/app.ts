@@ -1,6 +1,6 @@
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
@@ -51,6 +51,19 @@ export type BuildAppOptions = {
   mediaAdapters?: MediaExternalAdapters;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
+};
+
+type TenantRequestActor = {
+  user: { id: string; name: string | null; email: string };
+  authSubject: string;
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    role: 'OWNER' | 'MEMBER' | 'PLATFORM_ADMIN';
+    operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  };
+  scope: 'TENANT' | 'PLATFORM_SUPPORT';
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -197,31 +210,134 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   });
 
+  async function resolveTenantRequestActor(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<TenantRequestActor | null> {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) {
+      reply.code(401).send({ error: 'unauthenticated' });
+      return null;
+    }
+
+    const supportTenant = request.headers['x-pulso-support-tenant'];
+    if (supportTenant !== undefined) {
+      if (Array.isArray(supportTenant) || !(await database.isPlatformAdmin(user.id))) {
+        reply.code(403).send({ error: 'platform_support_forbidden' });
+        return null;
+      }
+      const tenant = await database.getPlatformTenant(user.id, supportTenant);
+      if (!tenant) {
+        reply.code(404).send({ error: 'tenant_not_found' });
+        return null;
+      }
+      return {
+        user,
+        authSubject: user.id,
+        tenant: {
+          id: tenant.id,
+          slug: tenant.slug,
+          name: tenant.name,
+          role: 'PLATFORM_ADMIN',
+          operationalStatus: tenant.operationalStatus,
+        },
+        scope: 'PLATFORM_SUPPORT',
+      };
+    }
+
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) {
+      reply.code(403).send({ error: 'no_membership' });
+      return null;
+    }
+    return { user, authSubject: user.id, tenant, scope: 'TENANT' };
+  }
+
+  async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply) {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) {
+      reply.code(401).send({ error: 'unauthenticated' });
+      return null;
+    }
+    if (!(await database.isPlatformAdmin(user.id))) {
+      reply.code(403).send({ error: 'platform_admin_required' });
+      return null;
+    }
+    return user;
+  }
+
   app.get('/api/me', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
     await database.syncAdminIdentity(user.id, user.email, user.name);
 
+    const supportTenant = request.headers['x-pulso-support-tenant'];
+    if (supportTenant !== undefined) {
+      if (Array.isArray(supportTenant) || !(await database.isPlatformAdmin(user.id))) {
+        return reply.code(403).send({ error: 'platform_support_forbidden' });
+      }
+      const tenant = await database.getPlatformTenant(user.id, supportTenant);
+      if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+      return {
+        user,
+        scope: 'PLATFORM_SUPPORT' as const,
+        tenant: {
+          id: tenant.id,
+          slug: tenant.slug,
+          name: tenant.name,
+          role: 'PLATFORM_ADMIN' as const,
+          operationalStatus: tenant.operationalStatus,
+        },
+      };
+    }
+
+    if (await database.isPlatformAdmin(user.id)) {
+      return { user, scope: 'PLATFORM' as const, tenant: null };
+    }
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-
-    return { user, tenant };
+    return { user, scope: 'TENANT' as const, tenant };
   });
 
+  app.get('/api/platform/tenants', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    return database.listPlatformTenants(user.id);
+  });
+
+  async function recordPlatformSupportRoute(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    action: 'PLATFORM_SUPPORT_ENTERED' | 'PLATFORM_SUPPORT_EXITED',
+  ) {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    await database.recordSupportEvent(user.id, tenantId, action);
+    return reply.code(204).send();
+  }
+
+  app.post('/api/platform/support/:tenantId/enter', async (request, reply) =>
+    recordPlatformSupportRoute(request, reply, 'PLATFORM_SUPPORT_ENTERED'),
+  );
+  app.post('/api/platform/support/:tenantId/exit', async (request, reply) =>
+    recordPlatformSupportRoute(request, reply, 'PLATFORM_SUPPORT_EXITED'),
+  );
+
   app.get('/api/conversations', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return database.listConversations(user.id, tenant.id);
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listConversations(user.id, tenant.id, scope);
   });
 
   app.get('/api/action-center', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return database.listActionCenter(user.id, tenant.id);
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listActionCenter(user.id, tenant.id, scope);
   });
 
   const privacyRequestSchema = z
@@ -239,11 +355,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     .strict();
 
   app.post('/api/privacy-requests', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
     const parsed = privacyRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_request' });
     const result = await database.createPrivacyRequest(
@@ -252,6 +367,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       parsed.data.contactId,
       parsed.data.type,
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') return reply.code(404).send({ error: 'contact_not_found' });
@@ -259,13 +375,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.get('/api/privacy-requests/:requestId', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
     const requestId = (request.params as { requestId: string }).requestId;
-    const result = await database.getPrivacyRequest(user.id, tenant.id, requestId);
+    const result = await database.getPrivacyRequest(user.id, tenant.id, requestId, scope);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'privacy_request_not_found' });
@@ -273,11 +388,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.post('/api/privacy-requests/:requestId/resolve', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
     const parsed = privacyResolutionSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_resolution' });
     const requestId = (request.params as { requestId: string }).requestId;
@@ -290,6 +404,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         correction: parsed.data.correction ?? null,
       },
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
@@ -314,21 +429,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     .strict();
 
   app.get('/api/settings', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return database.getTenantSettings(user.id, tenant.id);
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.getTenantSettings(user.id, tenant.id, scope);
   });
 
   app.post('/api/settings/team', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = addTeamMemberSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_member' });
-    const result = await database.addTeamMember(user.id, tenant.id, parsed.data.email, request.id);
+    const result = await database.addTeamMember(
+      user.id,
+      tenant.id,
+      parsed.data.email,
+      request.id,
+      scope,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'identity_not_found') {
       return reply.code(404).send({ error: 'member_identity_not_found' });
@@ -339,10 +458,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.put('/api/settings/team/:authSubject/permissions', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = teamPermissionsSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_permissions' });
     const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
@@ -352,6 +470,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       targetAuthSubject,
       parsed.data.permissions,
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'protected_owner')
@@ -365,16 +484,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     method: 'DELETE',
     url: '/api/settings/team/:authSubject',
     handler: async (request, reply) => {
-      const user = await getAuthenticatedUser(request, reply, authConfig);
-      if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-      const tenant = await database.resolveTenantForAuthSubject(user.id);
-      if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+      const actor = await resolveTenantRequestActor(request, reply);
+      if (!actor) return;
+      const { user, tenant, scope } = actor;
       const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
       const result = await database.revokeTeamMember(
         user.id,
         tenant.id,
         targetAuthSubject,
         request.id,
+        scope,
       );
       if (result.status === 'forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
@@ -387,11 +506,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.post('/api/settings/playbook/change-request', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    const result = await database.requestPlaybookChange(user.id, tenant.id, request.id);
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const result = await database.requestPlaybookChange(user.id, tenant.id, request.id, scope);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     return reply.code(201).send({ status: 'REQUESTED', requestedAt: result.requestedAt });
   });
@@ -401,46 +519,42 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     to: z.string().datetime({ offset: true }),
   });
   app.get('/api/metrics', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    if (tenant.role !== 'OWNER') return reply.code(403).send({ error: 'missing_permission' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
     const query = request.query as { from?: string; to?: string };
     const parsed = metricPeriodSchema.safeParse({ from: query.from, to: query.to });
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_metric_period' });
     const from = new Date(parsed.data.from);
     const to = new Date(parsed.data.to);
     if (from >= to) return reply.code(400).send({ error: 'invalid_metric_period' });
-    return database.getPilotMetrics(user.id, tenant.id, { from, to });
+    return database.getPilotMetrics(user.id, tenant.id, { from, to }, scope);
   });
 
   const opportunityFilterSchema = z.enum(['ALL', 'OPEN', 'WON', 'LOST']);
   app.get('/api/opportunities', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const query = request.query as { result?: string };
     const parsed = opportunityFilterSchema.safeParse(query.result ?? 'ALL');
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_opportunity_filter' });
-    return database.listOpportunities(user.id, tenant.id, parsed.data);
+    return database.listOpportunities(user.id, tenant.id, parsed.data, scope);
   });
 
   app.get('/api/clients', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return database.listClients(user.id, tenant.id);
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listClients(user.id, tenant.id, scope);
   });
 
   const newOpportunitySchema = z.object({ interest: z.string().trim().min(1).max(500) }).strict();
   app.post('/api/clients/:contactId/opportunities', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = newOpportunitySchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_new_opportunity' });
     const contactId = (request.params as { contactId: string }).contactId;
@@ -449,6 +563,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       tenant.id,
       contactId,
       parsed.data.interest,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') return reply.code(404).send({ error: 'client_not_found' });
@@ -484,17 +599,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
     });
   app.post('/api/opportunities/:opportunityId/lost', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = lostOpportunitySchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_lost_decision' });
     const opportunityId = (request.params as { opportunityId: string }).opportunityId;
-    const result = await database.markOpportunityLost(user.id, tenant.id, opportunityId, {
-      reason: parsed.data.reason,
-      note: parsed.data.note ?? null,
-    });
+    const result = await database.markOpportunityLost(
+      user.id,
+      tenant.id,
+      opportunityId,
+      {
+        reason: parsed.data.reason,
+        note: parsed.data.note ?? null,
+      },
+      scope,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'opportunity_not_found' });
@@ -505,12 +625,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.get('/api/quote-requests/:requestId', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const requestId = (request.params as { requestId: string }).requestId;
-    const result = await database.getQuoteRequest(user.id, tenant.id, requestId);
+    const result = await database.getQuoteRequest(user.id, tenant.id, requestId, scope);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
     return result.quote;
@@ -524,10 +643,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     })
     .strict();
   app.post('/api/quote-requests/:requestId/approve', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = quoteApprovalSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_quote_approval' });
     const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
@@ -542,6 +660,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         conditions: parsed.data.conditions ?? null,
       },
       request.id,
+      scope,
     );
     if (prepared.status === 'forbidden') {
       return reply.code(403).send({ error: 'missing_permission' });
@@ -568,9 +687,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           sent.messageId,
           body,
           request.id,
+          scope,
         ))
       ) {
-        await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version);
+        await database.markQuoteSendUncertain(
+          user.id,
+          tenant.id,
+          requestId,
+          prepared.version,
+          scope,
+        );
         return reply.code(502).send({ error: 'quote_send_uncertain' });
       }
       return reply.code(201).send({
@@ -580,18 +706,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         messageId: sent.messageId,
       });
     } catch {
-      await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version);
+      await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version, scope);
       return reply.code(502).send({ error: 'quote_send_uncertain' });
     }
   });
 
   app.get('/api/payment-verifications/:verificationId', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const verificationId = (request.params as { verificationId: string }).verificationId;
-    const result = await database.getPaymentVerification(user.id, tenant.id, verificationId);
+    const result = await database.getPaymentVerification(user.id, tenant.id, verificationId, scope);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') {
       return reply.code(404).send({ error: 'payment_verification_not_found' });
@@ -617,10 +742,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
 
   app.post('/api/payment-verifications/:verificationId/decision', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = paymentDecisionSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_payment_decision' });
     const verificationId = (request.params as { verificationId: string }).verificationId;
@@ -634,6 +758,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         note: parsed.data.note ?? null,
       },
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found') {
@@ -648,27 +773,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.get('/api/conversations/:conversationId', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const conversation = await database.getConversation(user.id, tenant.id, conversationId);
+    const conversation = await database.getConversation(user.id, tenant.id, conversationId, scope);
     if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
     return conversation;
   });
 
   app.post('/api/conversations/:conversationId/takeover', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
     const result = await database.takeoverConversation(
       user.id,
       tenant.id,
       conversationId,
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
@@ -678,16 +802,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.post('/api/conversations/:conversationId/return-to-ai', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
     const result = await database.returnConversationToAI(
       user.id,
       tenant.id,
       conversationId,
       request.id,
+      scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
@@ -703,14 +827,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   const humanMessageSchema = z.object({ body: z.string().trim().min(1).max(4096) });
   app.post('/api/conversations/:conversationId/messages', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = humanMessageSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_message' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId);
+    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId, scope);
     if (prepared.status === 'forbidden')
       return reply.code(403).send({ error: 'missing_permission' });
     if (prepared.status === 'not_found')
@@ -730,6 +853,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       conversationId,
       sent.messageId,
       parsed.data.body,
+      scope,
     );
     return reply.code(201).send({ messageId: sent.messageId });
   });
