@@ -147,7 +147,7 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
 
   await page.getByRole('button', { name: 'Voltar para conversa' }).click();
-  const composer = page.getByRole('form').filter({ has: page.getByLabel('Responder como humano') });
+  const composer = page.locator('form.message-composer');
   const textarea = page.getByLabel('Responder como humano');
   const attach = page.getByRole('button', { name: 'Anexar arquivo' });
   const send = page.getByRole('button', { name: 'Enviar mensagem' });

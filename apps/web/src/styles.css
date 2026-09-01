@@ -1951,6 +1951,14 @@ select {
     min-height: 44px;
   }
 
+  .compact-search input,
+  .conversation-filters button,
+  .context-actions button,
+  .message-composer textarea,
+  .message-composer button {
+    min-height: 44px;
+  }
+
   .mobile-navigation {
     position: fixed;
     z-index: 40;
