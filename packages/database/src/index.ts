@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { createOpportunityStore } from './opportunities.js';
+import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
 import { setTenantPrincipal, type ActorScope } from './principal.js';
@@ -195,6 +196,7 @@ export function createDatabase(connectionString: string) {
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
   const opportunities = createOpportunityStore(pool);
+  const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(pool);
@@ -1567,6 +1569,7 @@ export function createDatabase(connectionString: string) {
       });
     },
     ...platform,
+    ...invitations,
     ...sales,
     ...notifications,
     ...media,
@@ -1643,6 +1646,14 @@ export { publishPlaybookVersion } from './sales.js';
 export type { ClaimedSalesJob, SalesContextData } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
+export type {
+  InvitationDeliveryStatus,
+  InvitationManager,
+  InspectedInvitation,
+  InvitationRole,
+  InvitationStatus,
+  ManagedInvitation,
+} from './invitations.js';
 export type { PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
 export { TEAM_PERMISSIONS } from './settings.js';

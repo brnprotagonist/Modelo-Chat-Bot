@@ -16,6 +16,11 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
 });
 
+const inviteEmailEnvSchema = z.object({
+  RESEND_API_KEY: z.string().min(1),
+  RESEND_FROM: z.string().min(1),
+});
+
 const notificationPhoneSchema = z
   .string()
   .trim()
@@ -74,6 +79,7 @@ const salesProviderEnvSchema = z
   });
 
 export type AppEnv = z.infer<typeof envSchema>;
+export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 
 export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -82,4 +88,11 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
+}
+
+export function parseInviteEmailEnv(input: NodeJS.ProcessEnv = process.env): InviteEmailEnv | null {
+  const apiKey = input.RESEND_API_KEY?.trim();
+  const from = input.RESEND_FROM?.trim();
+  if (!apiKey && !from) return null;
+  return inviteEmailEnvSchema.parse({ RESEND_API_KEY: apiKey, RESEND_FROM: from });
 }

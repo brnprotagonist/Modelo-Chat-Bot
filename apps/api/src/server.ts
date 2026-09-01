@@ -1,12 +1,20 @@
 import { buildApp } from './app.js';
-import { parseEnv, parseSalesProviderEnv } from './config/env.js';
+import { parseEnv, parseInviteEmailEnv, parseSalesProviderEnv } from './config/env.js';
 import { createProductionMediaAdapters } from './media-providers.js';
+import { createResendInvitationEmailAdapter } from './invitations/resend.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppSender } from './sales/meta.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
 const env = parseEnv();
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
+const inviteEmailEnv = parseInviteEmailEnv();
+const invitationEmailAdapter = inviteEmailEnv
+  ? createResendInvitationEmailAdapter({
+      apiKey: inviteEmailEnv.RESEND_API_KEY,
+      from: inviteEmailEnv.RESEND_FROM,
+    })
+  : null;
 const salesAdapters = providerEnv
   ? {
       decide: createOpenAISalesDecider({
@@ -57,6 +65,7 @@ const app = await buildApp({
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(mediaAdapters ? { mediaAdapters } : {}),
   ...(notificationAdapter ? { notificationAdapter } : {}),
+  ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
 });
 
 try {

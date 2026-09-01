@@ -5,6 +5,7 @@ import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
+import type { InvitationEmailAdapter } from './invitations.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -49,6 +50,7 @@ export type BuildAppOptions = {
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
+  invitationEmailAdapter?: InvitationEmailAdapter;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
 };

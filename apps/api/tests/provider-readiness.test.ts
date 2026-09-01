@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseSalesProviderEnv } from '../src/config/env.js';
+import { parseInviteEmailEnv, parseSalesProviderEnv } from '../src/config/env.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
+import { createResendInvitationEmailAdapter } from '../src/invitations/resend.js';
 
 const baseProviderEnv = {
   OPENAI_API_KEY: 'test-openai-key',
@@ -19,6 +20,48 @@ const baseProviderEnv = {
 describe('paid-provider readiness', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('keeps Resend optional but rejects a half-configured invitation email provider', () => {
+    expect(parseInviteEmailEnv({})).toBeNull();
+    expect(() => parseInviteEmailEnv({ RESEND_API_KEY: 'test-key' })).toThrow();
+    expect(
+      parseInviteEmailEnv({
+        RESEND_API_KEY: 'test-key',
+        RESEND_FROM: 'Pulso <convites@example.test>',
+      }),
+    ).toEqual({
+      RESEND_API_KEY: 'test-key',
+      RESEND_FROM: 'Pulso <convites@example.test>',
+    });
+  });
+
+  it('sends invitation email through Resend with native fetch only', async () => {
+    let body: Record<string, unknown> | null = null;
+    const fetchMock = vi.fn(async (_url: string | URL | Request, request?: RequestInit) => {
+      body = JSON.parse(String(request?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 'email-1' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createResendInvitationEmailAdapter({
+      apiKey: 'secret-resend-key',
+      from: 'Pulso <convites@example.test>',
+    });
+    await adapter.sendInvitation({
+      to: 'owner@example.test',
+      url: 'https://panel.example.test/#invite=opaque-token',
+      tenantName: 'Cliente Novo',
+      role: 'OWNER',
+      expiresAt: new Date('2026-09-08T12:00:00Z'),
+      text: 'Convite seguro',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(body).toEqual({
+      from: 'Pulso <convites@example.test>',
+      to: ['owner@example.test'],
+      subject: 'Convite para acessar Cliente Novo na Pulso',
+      text: 'Convite seguro',
+    });
   });
 
   it('uses the approved Luna default and normalizes internal notification recipients', () => {

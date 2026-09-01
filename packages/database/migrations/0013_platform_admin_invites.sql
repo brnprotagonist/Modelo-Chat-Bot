@@ -298,6 +298,14 @@ CREATE POLICY tenants_platform_catalog_update ON tenants FOR UPDATE
   USING (app_platform_catalog()) WITH CHECK (app_platform_catalog());
 CREATE POLICY tenants_platform_support_read ON tenants FOR SELECT
   USING (app_platform_supports_tenant(id));
+CREATE POLICY tenants_invitation_read ON tenants FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM tenant_invitations
+      WHERE tenant_invitations.tenant_id = tenants.id
+        AND tenant_invitations.token_sha256 = current_setting('app.invite_token_sha256', true)
+    )
+  );
 
 CREATE POLICY admin_identities_platform_catalog_read ON admin_identities FOR SELECT
   USING (app_platform_catalog());
