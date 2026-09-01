@@ -1,7 +1,7 @@
 # Checklist de implementação do Painel ADM
 
 Data: 26/08/2026
-Status: **SPEC OFICIAL GERADA; aguardando publicação dos tickets verticais**
+Status: **HARDENING CONTROLADO CONCLUÍDO; comparação visual e smoke real ainda pendentes**
 Referência funcional/visual: `docs/product/ADMIN-PANEL.md`
 Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
@@ -13,7 +13,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [x] regra de publicação do Playbook fechada; `LOST` e a cadência de notificações também estão decididos;
 - [x] Product Definition Gate de `docs/WORKFLOW.md` aprovado em 28/08/2026;
 - [x] spec oficial gerada em `docs/specs/2026-08-28-pulso-mvp-pilot.md` usando Railway + Neon + Cloudflare;
-- [ ] gerar tickets verticais/tracer bullets a partir da spec;
+- [x] gerar tickets verticais/tracer bullets a partir da spec;
 - [x] seams de teste definidos na spec: HTTP Fastify + adapters externos + Playwright + smoke real;
 - [x] plano antigo substituído pela spec oficial pós-gate;
 - [x] plano histórico `2026-08-22-foundation-multitenancy.md` permanece somente como referência; não será retomado literalmente.
@@ -22,105 +22,105 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 ### 1.1 Base do painel
 
-- [ ] escolher na spec o runtime/framework web mínimo compatível com Cloudflare Pages e o monorepo TypeScript;
-- [ ] criar uma única aplicação web para todos os tenants;
-- [ ] implementar shell responsivo compartilhado entre todas as telas;
-- [ ] implementar sidebar desktop exatamente na ordem aprovada:
-  - [ ] Hoje;
-  - [ ] Conversas;
-  - [ ] Oportunidades;
-  - [ ] Clientes;
-  - [ ] Métricas;
-  - [ ] Configurações;
-- [ ] implementar navegação mobile equivalente, sem remover funções;
-- [ ] implementar cabeçalho com busca, notificações, avatar, nome, papel e menu da conta;
-- [ ] implementar card de status do WhatsApp no rodapé/menu;
-- [ ] garantir que nenhum componente dependa de tenant escolhido livremente pelo navegador.
+- [x] escolher na spec o runtime/framework web mínimo compatível com Cloudflare Pages e o monorepo TypeScript;
+- [x] criar uma única aplicação web para todos os tenants;
+- [x] implementar shell responsivo compartilhado entre todas as telas;
+- [x] implementar sidebar desktop exatamente na ordem aprovada:
+  - [x] Hoje;
+  - [x] Conversas;
+  - [x] Oportunidades;
+  - [x] Clientes;
+  - [x] Métricas;
+  - [x] Configurações;
+- [x] implementar navegação mobile equivalente, sem remover funções;
+- [x] implementar cabeçalho com busca, notificações, avatar, nome, papel e menu da conta;
+- [x] implementar card de status do WhatsApp no rodapé/menu;
+- [x] garantir que nenhum componente dependa de tenant escolhido livremente pelo navegador.
 
 ### 1.2 Tela `Hoje`
 
-- [ ] quatro cards superiores, na ordem e posição aprovadas:
-  - [ ] Orçamentos aguardando valor;
-  - [ ] Pagamentos para confirmar;
-  - [ ] Atendimento humano;
-  - [ ] Leads quentes sem próximo passo;
-- [ ] linha de números rápidos:
-  - [ ] Conversas;
-  - [ ] Oportunidades;
-  - [ ] Orçamentos;
-  - [ ] Vendas;
-- [ ] lista de conversas com filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano`, `IA`;
-- [ ] busca de conversas;
+- [x] quatro cards superiores, na ordem e posição aprovadas:
+  - [x] Orçamentos aguardando valor;
+  - [x] Pagamentos para confirmar;
+  - [x] Atendimento humano;
+  - [x] Leads quentes sem próximo passo;
+- [x] linha de números rápidos:
+  - [x] Conversas;
+  - [x] Oportunidades;
+  - [x] Orçamentos;
+  - [x] Vendas;
+- [x] lista de conversas com filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano`, `IA`;
+- [x] busca de conversas;
 - [ ] chat central com mensagens, mídia, campo de resposta e ações contextuais;
-- [ ] painel lateral do contato com interesse, resumo da IA, motivo, próxima ação, oportunidade e estado;
-- [ ] ações `Assumir conversa` e `Devolver para IA`, sempre condicionadas ao backend;
-- [ ] card de orçamento com as ações aprovadas;
-- [ ] card de verificação de pagamento com as ações aprovadas;
-- [ ] resumo do funil com `Em conversa`, `Orçamento`, `Aguardando decisão`, `WON`;
-- [ ] cada card de pendência deve abrir o contexto já filtrado, sem dashboard decorativo separado.
+- [x] painel lateral do contato com interesse, resumo da IA, motivo, próxima ação, oportunidade e estado;
+- [x] ações `Assumir conversa` e `Devolver para IA`, sempre condicionadas ao backend;
+- [x] card de orçamento com as ações aprovadas;
+- [x] card de verificação de pagamento com as ações aprovadas;
+- [x] resumo do funil com `Em conversa`, `Orçamento`, `Aguardando decisão`, `WON`;
+- [x] cada card de pendência deve abrir o contexto já filtrado, sem dashboard decorativo separado.
 
 ### 1.3 Tela `Conversas`
 
-- [ ] reutilizar os mesmos componentes da tela `Hoje`;
-- [ ] lista e filtros em área ampliada;
-- [ ] histórico completo suportado pelo MVP;
+- [x] reutilizar os mesmos componentes da tela `Hoje`;
+- [x] lista e filtros em área ampliada;
+- [x] histórico completo suportado pelo MVP;
 - [ ] preview de imagens, áudio/documento conforme capacidades do Multimodal Sales Core;
-- [ ] resumo comercial vivo;
-- [ ] temperatura + motivo;
-- [ ] Next Best Action;
-- [ ] estado `AI_ACTIVE` / `HUMAN_ACTIVE`;
-- [ ] resposta humana somente quando a ação for autorizada;
+- [x] resumo comercial vivo;
+- [x] temperatura + motivo;
+- [x] Next Best Action;
+- [x] estado `AI_ACTIVE` / `HUMAN_ACTIVE`;
+- [x] resposta humana somente quando a ação for autorizada;
 - [ ] auditoria relevante visível sem criar um painel de logs genérico.
 
 ### 1.4 Tela `Oportunidades`
 
-- [ ] board visual coerente com o funil aprovado;
-- [ ] cards mostram contato, interesse, temperatura, valor quando houver, última atividade e pendência;
-- [ ] abrir conversa/contato a partir do card;
-- [ ] suportar estados necessários ao domínio sem transformar a tela em CRM genérico;
+- [x] board visual coerente com o funil aprovado;
+- [x] cards mostram contato, interesse, temperatura, valor quando houver, última atividade e pendência;
+- [x] abrir conversa/contato a partir do card;
+- [x] suportar estados necessários ao domínio sem transformar a tela em CRM genérico;
 - [x] não incluir reativação/campanhas no MVP;
-- [ ] incluir ação `LOST` apenas depois da decisão específica registrada no item 10.2.
+- [x] incluir ação `LOST` apenas depois da decisão específica registrada no item 10.2.
 
 ### 1.5 Tela `Clientes`
 
-- [ ] listar contatos cuja relação com o tenant é `CUSTOMER`/Cliente;
-- [ ] busca e filtro simples;
-- [ ] abrir histórico comercial;
-- [ ] permitir iniciar/abrir nova oportunidade sem reutilizar automaticamente preço ou escopo antigo;
-- [ ] não criar cadastro CRM com campos arbitrários no MVP.
+- [x] listar contatos cuja relação com o tenant é `CUSTOMER`/Cliente;
+- [x] busca e filtro simples;
+- [x] abrir histórico comercial;
+- [x] permitir iniciar/abrir nova oportunidade sem reutilizar automaticamente preço ou escopo antigo;
+- [x] não criar cadastro CRM com campos arbitrários no MVP.
 
 ### 1.6 Tela `Métricas`
 
-- [ ] seletor de período, padrão `Este mês`;
-- [ ] mesmos indicadores no desktop e mobile;
-- [ ] quatro cards principais:
-  - [ ] Clientes atendidos no mês;
-  - [ ] Fecharam com a gente;
-  - [ ] Valor confirmado;
-  - [ ] Orçamentos aguardando aprovação;
+- [x] seletor de período, padrão `Este mês`;
+- [x] mesmos indicadores no desktop e mobile;
+- [x] quatro cards principais:
+  - [x] Clientes atendidos no mês;
+  - [x] Fecharam com a gente;
+  - [x] Valor confirmado;
+  - [x] Orçamentos aguardando aprovação;
 - [ ] métricas secundárias:
-  - [ ] taxa orçamento → venda;
-  - [ ] tempo até Quote Ready;
-  - [ ] pagamentos pendentes;
-  - [ ] handoffs humanos;
-  - [ ] principais motivos de perda;
+  - [x] taxa orçamento → venda;
+  - [x] tempo até Quote Ready;
+  - [x] pagamentos pendentes;
+  - [x] handoffs humanos;
+  - [x] principais motivos de perda;
   - [ ] leads quentes sem próximo passo quando houver dados;
-- [ ] não exibir tendência falsa enquanto não existir histórico suficiente;
-- [ ] desktop usa grade larga;
-- [ ] mobile reorganiza os mesmos dados, sem esconder métricas.
+- [x] não exibir tendência falsa enquanto não existir histórico suficiente;
+- [x] desktop usa grade larga;
+- [x] mobile reorganiza os mesmos dados, sem esconder métricas.
 
 ### 1.7 Tela `Configurações`
 
-- [ ] seção Geral;
-- [ ] preferência de tema;
-- [ ] integração WhatsApp;
-- [ ] equipe e permissões;
-- [ ] Playbook publicado e versão;
-- [ ] fontes de conhecimento aprovadas;
+- [x] seção Geral;
+- [x] preferência de tema;
+- [x] integração WhatsApp;
+- [x] equipe e permissões;
+- [x] Playbook publicado e versão;
+- [x] fontes de conhecimento aprovadas;
 - [ ] templates de WhatsApp;
 - [ ] política de retenção;
 - [ ] integrações ativas quando existirem;
-- [ ] não expor editor de prompt ou workflow builder no MVP.
+- [x] não expor editor de prompt ou workflow builder no MVP.
 
 ## 2. Backend/API do painel
 
@@ -312,36 +312,36 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 ### 9.1 Tema
 
-- [ ] `Claro`;
-- [ ] `Escuro`;
-- [ ] `Automático do sistema` usando preferência nativa do dispositivo;
-- [ ] mesma estrutura e funções em todos os temas;
+- [x] `Claro`;
+- [x] `Escuro`;
+- [x] `Automático do sistema` usando preferência nativa do dispositivo;
+- [x] mesma estrutura e funções em todos os temas;
 - [ ] contraste acessível;
 - [ ] verde permanece ação principal/sucesso;
 - [ ] azul informativo;
 - [ ] amarelo/laranja atenção;
 - [ ] vermelho urgência/erro;
 - [ ] tema escuro usa grafite/azul-marinho, não preto puro como superfície predominante;
-- [ ] preferência de tema pode começar local ao dispositivo no MVP; persistência entre dispositivos só entra se a spec exigir.
+- [x] preferência de tema pode começar local ao dispositivo no MVP; persistência entre dispositivos só entra se a spec exigir.
 
 ### 9.2 Desktop
 
 - [ ] comparar visualmente a tela `Hoje` com o mockup aprovado;
-- [ ] sidebar fixa;
-- [ ] três colunas do workspace preservadas;
-- [ ] linha inferior preservada;
-- [ ] Métricas usa grade ampla equivalente ao mobile;
+- [x] sidebar fixa;
+- [x] três colunas do workspace preservadas;
+- [x] linha inferior preservada;
+- [x] Métricas usa grade ampla equivalente ao mobile;
 - [ ] tema escuro mantém exatamente a composição.
 
 ### 9.3 Mobile
 
-- [ ] touch targets adequados;
-- [ ] navegação inferior + `Mais`/menu conforme referência aprovada;
-- [ ] conversa em tela própria;
-- [ ] contexto comercial em tela própria;
-- [ ] orçamento/pagamento em cards verticais;
-- [ ] funil compacto;
-- [ ] métricas com o mesmo conteúdo do desktop;
+- [x] touch targets adequados;
+- [x] navegação inferior + `Mais`/menu conforme referência aprovada;
+- [x] conversa em tela própria;
+- [x] contexto comercial em tela própria;
+- [x] orçamento/pagamento em cards verticais;
+- [x] funil compacto;
+- [x] métricas com o mesmo conteúdo do desktop;
 - [ ] nenhuma ação aprovada desaparece no mobile.
 
 ## 10. Decisões pendentes do painel
@@ -414,31 +414,31 @@ A ação visível para o proprietário pode ser `Solicitar alteração`. Ela cri
 
 ### 11.1 Segurança e domínio
 
-- [ ] isolamento entre tenants;
-- [ ] usuário sem permissão não aprova orçamento;
-- [ ] usuário sem permissão não confirma pagamento;
-- [ ] usuário sem permissão não assume conversa;
-- [ ] revogação de permissão entra em vigor imediatamente;
-- [ ] proprietário não pode ser removido por `GERENCIAR_EQUIPE`;
-- [ ] retry de webhook não duplica mensagem/orçamento/pagamento;
-- [ ] `HUMAN_ACTIVE` realmente silencia IA.
+- [x] isolamento entre tenants;
+- [x] usuário sem permissão não aprova orçamento;
+- [x] usuário sem permissão não confirma pagamento;
+- [x] usuário sem permissão não assume conversa;
+- [x] revogação de permissão entra em vigor imediatamente;
+- [x] proprietário não pode ser removido por `GERENCIAR_EQUIPE`;
+- [x] retry de webhook não duplica mensagem/orçamento/pagamento;
+- [x] `HUMAN_ACTIVE` realmente silencia IA.
 
 ### 11.2 Fluxo vertical principal
 
-- [ ] cliente envia WhatsApp;
-- [ ] painel mostra conversa;
-- [ ] IA coleta contexto;
-- [ ] orçamento aparece como pendência;
-- [ ] ADM aprova;
-- [ ] IA apresenta orçamento;
-- [ ] cliente envia comprovante;
-- [ ] painel mostra verificação pendente;
-- [ ] ADM confirma;
-- [ ] valor entra em Métricas;
-- [ ] oportunidade vira `WON`;
-- [ ] contato vira Cliente;
-- [ ] conversa vira `HUMAN_ACTIVE`;
-- [ ] IA permanece silenciosa.
+- [x] cliente envia WhatsApp;
+- [x] painel mostra conversa;
+- [x] IA coleta contexto;
+- [x] orçamento aparece como pendência;
+- [x] ADM aprova;
+- [x] IA apresenta orçamento;
+- [x] cliente envia comprovante;
+- [x] painel mostra verificação pendente;
+- [x] ADM confirma;
+- [x] valor entra em Métricas;
+- [x] oportunidade vira `WON`;
+- [x] contato vira Cliente;
+- [x] conversa vira `HUMAN_ACTIVE`;
+- [x] IA permanece silenciosa.
 
 ### 11.3 Visual e responsivo
 
@@ -446,19 +446,19 @@ A ação visível para o proprietário pode ser `Solicitar alteração`. Ela cri
 - [ ] captura desktop escuro comparada ao mockup aprovado;
 - [ ] captura mobile claro comparada ao mockup;
 - [ ] captura mobile escuro comparada ao mockup;
-- [ ] 320px sem scroll horizontal global;
-- [ ] estados vazio/loading/erro não quebram composição;
-- [ ] teclado e foco básicos funcionam;
+- [x] 320px sem scroll horizontal global;
+- [x] estados vazio/loading/erro não quebram composição;
+- [x] teclado e foco básicos funcionam;
 - [ ] contraste e labels dos controles verificáveis.
 
 ### 11.4 Métricas
 
-- [ ] pagamento pendente não aumenta Valor confirmado;
-- [ ] pagamento confirmado aumenta Valor confirmado exatamente uma vez;
-- [ ] retry não duplica receita;
-- [ ] `WON` contado uma vez;
-- [ ] filtros de período retornam dados do intervalo correto;
-- [ ] sem histórico, não mostrar porcentagem/tendência inventada.
+- [x] pagamento pendente não aumenta Valor confirmado;
+- [x] pagamento confirmado aumenta Valor confirmado exatamente uma vez;
+- [x] retry não duplica receita;
+- [x] `WON` contado uma vez;
+- [x] filtros de período retornam dados do intervalo correto;
+- [x] sem histórico, não mostrar porcentagem/tendência inventada.
 
 ## 12. Deploy e operação
 
@@ -533,36 +533,36 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 
 ### Fase 5 — Oportunidades + Clientes
 
-- [ ] board de oportunidades;
-- [ ] cliente após WON;
-- [ ] histórico comercial;
+- [x] board de oportunidades;
+- [x] cliente após WON;
+- [x] histórico comercial;
 - [x] ação `LOST` segue a decisão 10.2;
 - [x] reativação não entra nesta fase.
 
 ### Fase 6 — Métricas
 
-- [ ] consultas agregadas usando eventos/estados já implementados;
-- [ ] tela desktop;
-- [ ] tela mobile;
-- [ ] validar números contra dados de teste conhecidos.
+- [x] consultas agregadas usando eventos/estados já implementados;
+- [x] tela desktop;
+- [x] tela mobile;
+- [x] validar números contra dados de teste conhecidos.
 
 ### Fase 7 — Configurações + equipe
 
-- [ ] equipe;
-- [ ] permissões;
-- [ ] integração/status;
-- [ ] tema;
-- [ ] versão do Playbook/fontes;
-- [ ] mostrar versão/fontes e ação `Solicitar alteração`; publicação/rollback permanecem exclusivos da operação Pulso conforme decisão 10.4.
+- [x] equipe;
+- [x] permissões;
+- [x] integração/status;
+- [x] tema;
+- [x] versão do Playbook/fontes;
+- [x] mostrar versão/fontes e ação `Solicitar alteração`; publicação/rollback permanecem exclusivos da operação Pulso conforme decisão 10.4.
 
 ### Fase 8 — fidelidade visual e hardening
 
-- [ ] ajustar claro/escuro;
-- [ ] ajustar mobile/desktop;
+- [x] ajustar claro/escuro;
+- [x] ajustar mobile/desktop;
 - [ ] comparação visual com mockups;
-- [ ] acessibilidade básica;
+- [x] acessibilidade básica;
 - [ ] erros/loading/vazio;
-- [ ] Core + Client Evals;
+- [x] Core + Client Evals;
 - [ ] smoke test real;
 - [ ] revisão de segurança;
 - [ ] preparar piloto controlado.
@@ -572,14 +572,14 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 O painel só está pronto para o piloto quando:
 
 - [ ] o visual aprovado está reproduzido em desktop e mobile;
-- [ ] claro/escuro/automático funcionam sem diferença funcional;
-- [ ] Daniel autentica e fica isolado no tenant correto;
+- [x] claro/escuro/automático funcionam sem diferença funcional;
+- [x] Daniel autentica e fica isolado no tenant correto;
 - [ ] mensagens reais do WhatsApp aparecem e podem ser assumidas;
-- [ ] orçamento funciona de ponta a ponta;
-- [ ] pagamento funciona de ponta a ponta;
-- [ ] `PAYMENT_CONFIRMED → WON → CLIENTE → HUMAN_ACTIVE` funciona;
-- [ ] as métricas mostram somente dados reais do piloto;
-- [ ] permissões são validadas no backend;
+- [x] orçamento funciona de ponta a ponta;
+- [x] pagamento funciona de ponta a ponta;
+- [x] `PAYMENT_CONFIRMED → WON → CLIENTE → HUMAN_ACTIVE` funciona;
+- [x] as métricas mostram somente dados reais do piloto;
+- [x] permissões são validadas no backend;
 - [ ] nenhuma falha crítica conhecida permanece;
 - [ ] capturas visualmente comparadas aos mockups aprovados;
 - [ ] smoke test com WhatsApp real passa.
