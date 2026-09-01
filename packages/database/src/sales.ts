@@ -160,13 +160,15 @@ export function createSalesStore(pool: Pool) {
           send_state: ClaimedSalesJob['sendState'];
         }>(
           `WITH candidate AS (
-             SELECT id
-             FROM conversation_jobs
-             WHERE processed_generation < generation
-               AND available_at <= now()
-               AND (processing_generation IS NULL OR lease_until < now())
-             ORDER BY updated_at
-             FOR UPDATE SKIP LOCKED
+             SELECT jobs.id
+             FROM conversation_jobs AS jobs
+             JOIN tenants ON tenants.id = jobs.tenant_id
+             WHERE tenants.operational_status = 'ACTIVE'
+               AND jobs.processed_generation < jobs.generation
+               AND jobs.available_at <= now()
+               AND (jobs.processing_generation IS NULL OR jobs.lease_until < now())
+             ORDER BY jobs.updated_at
+             FOR UPDATE OF jobs SKIP LOCKED
              LIMIT 1
            )
            UPDATE conversation_jobs AS jobs
@@ -709,6 +711,20 @@ export function createSalesStore(pool: Pool) {
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+          `SELECT operational_status FROM tenants WHERE id = $1`,
+          [job.tenantId],
+        );
+        if (tenant.rows[0]?.operational_status !== 'ACTIVE') {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 send_state = 'NONE', last_error = 'Tenant is SUSPENDED', updated_at = now()
+             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+            [job.id, job.generation, job.claimToken],
+          );
+          return false;
+        }
         const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
           `SELECT control_state FROM conversations
            WHERE tenant_id = $1 AND id = $2

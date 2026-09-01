@@ -1691,7 +1691,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!session || session.scope === 'PLATFORM') return;
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED')
+    )
+      return;
     let timer: number | null = null;
     let running = false;
     let disposed = false;
@@ -1752,7 +1757,12 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || session.scope === 'PLATFORM' || !selectedId) {
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
+      !selectedId
+    ) {
       setDetail(null);
       return;
     }
@@ -1781,7 +1791,13 @@ export function App() {
   }, [page, conversationEntryView]);
 
   useEffect(() => {
-    if (!session || session.scope === 'PLATFORM' || page !== 'metricas') return;
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
+      page !== 'metricas'
+    )
+      return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       void loadMetrics(metricPeriod)
@@ -1989,6 +2005,22 @@ export function App() {
 
   if (session.scope === 'PLATFORM') {
     return <PlatformPage user={session.user} onEnterSupport={enterSupport} />;
+  }
+
+  if (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') {
+    return (
+      <main className="suspended-page">
+        <section className="suspended-card" aria-labelledby="suspended-title">
+          <div className="brand">pulso</div>
+          <span className="status-chip danger">Empresa suspensa</span>
+          <h1 id="suspended-title">Acesso operacional temporariamente suspenso</h1>
+          <p>
+            O painel de {session.tenant.name} está em modo suspenso. Mensagens recebidas continuam
+            registradas, mas o bot e as ações comerciais ficam parados até a reativação pela Pulso.
+          </p>
+        </section>
+      </main>
+    );
   }
 
   const pendingTotal =

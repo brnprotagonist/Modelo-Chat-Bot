@@ -221,6 +221,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<TenantRequestActor | null> {
+    const enforceOperationalStatus = (actor: TenantRequestActor): TenantRequestActor | null => {
+      if (actor.tenant.operationalStatus === 'ACTIVE') return actor;
+      if (actor.scope === 'TENANT') {
+        reply.code(423).send({ error: 'tenant_suspended' });
+        return null;
+      }
+      const supportRead = request.method === 'GET' || request.method === 'HEAD';
+      const supportAdministration =
+        request.url.startsWith('/api/settings/invitations') ||
+        request.url.startsWith('/api/settings/team');
+      if (!supportRead && !supportAdministration) {
+        reply.code(423).send({ error: 'tenant_suspended' });
+        return null;
+      }
+      return actor;
+    };
+
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) {
       reply.code(401).send({ error: 'unauthenticated' });
@@ -238,7 +255,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         reply.code(404).send({ error: 'tenant_not_found' });
         return null;
       }
-      return {
+      return enforceOperationalStatus({
         user,
         authSubject: user.id,
         tenant: {
@@ -249,7 +266,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           operationalStatus: tenant.operationalStatus,
         },
         scope: 'PLATFORM_SUPPORT',
-      };
+      });
     }
 
     const tenant = await database.resolveTenantForAuthSubject(user.id);
@@ -257,7 +274,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       reply.code(403).send({ error: 'no_membership' });
       return null;
     }
-    return { user, authSubject: user.id, tenant, scope: 'TENANT' };
+    return enforceOperationalStatus({ user, authSubject: user.id, tenant, scope: 'TENANT' });
   }
 
   async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply) {
@@ -382,6 +399,30 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) return;
     return database.listPlatformTenants(user.id);
   });
+
+  async function setPlatformTenantStatus(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    status: 'ACTIVE' | 'SUSPENDED',
+  ) {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantOperationalStatus(user.id, tenantId, status))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  }
+
+  app.post('/api/platform/tenants/:tenantId/suspend', async (request, reply) =>
+    setPlatformTenantStatus(request, reply, 'SUSPENDED'),
+  );
+
+  app.post('/api/platform/tenants/:tenantId/reactivate', async (request, reply) =>
+    setPlatformTenantStatus(request, reply, 'ACTIVE'),
+  );
 
   async function platformInvitationManager(authSubject: string, invitationId: string) {
     const tenants = await database.listPlatformTenants(authSubject);

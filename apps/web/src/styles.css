@@ -2778,3 +2778,46 @@ select {
     flex-direction: column;
   }
 }
+
+.suspended-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--app-bg);
+}
+
+.suspended-card {
+  width: min(560px, 100%);
+  display: grid;
+  gap: 14px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.suspended-card .status-chip {
+  width: fit-content;
+}
+
+.suspended-card h1,
+.suspended-card p {
+  margin: 0;
+}
+
+.suspended-card p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+@media (max-width: 430px) {
+  .suspended-page {
+    padding: 12px;
+  }
+
+  .suspended-card {
+    padding: 20px;
+  }
+}

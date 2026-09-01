@@ -27,6 +27,7 @@ export function PlatformPage({
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [statusBusyTenantId, setStatusBusyTenantId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -107,6 +108,32 @@ export function PlatformPage({
     }
     setNotice('Convite revogado.');
     await refresh();
+  }
+
+  async function setOperationalStatus(tenant: PlatformTenant) {
+    const nextStatus = tenant.operationalStatus === 'ACTIVE' ? 'suspend' : 'reactivate';
+    setStatusBusyTenantId(tenant.id);
+    setError('');
+    setNotice('');
+    const response = await apiFetch(`/api/platform/tenants/${tenant.id}/${nextStatus}`, {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      setError(
+        tenant.operationalStatus === 'ACTIVE'
+          ? 'Não foi possível suspender a empresa.'
+          : 'Não foi possível reativar a empresa.',
+      );
+      setStatusBusyTenantId(null);
+      return;
+    }
+    setNotice(
+      tenant.operationalStatus === 'ACTIVE'
+        ? `${tenant.name} foi suspensa.`
+        : `${tenant.name} foi reativada.`,
+    );
+    await refresh();
+    setStatusBusyTenantId(null);
   }
 
   return (
@@ -225,6 +252,21 @@ export function PlatformPage({
                       </button>
                     </>
                   ) : null}
+                  <button
+                    className={
+                      tenant.operationalStatus === 'ACTIVE' ? 'secondary danger' : 'secondary'
+                    }
+                    type="button"
+                    disabled={statusBusyTenantId === tenant.id}
+                    aria-label={`${tenant.operationalStatus === 'ACTIVE' ? 'Suspender' : 'Reativar'} empresa ${tenant.name}`}
+                    onClick={() => void setOperationalStatus(tenant)}
+                  >
+                    {statusBusyTenantId === tenant.id
+                      ? 'Salvando…'
+                      : tenant.operationalStatus === 'ACTIVE'
+                        ? 'Suspender empresa'
+                        : 'Reativar empresa'}
+                  </button>
                   <button
                     type="button"
                     aria-label={`Acessar painel ${tenant.name}`}

@@ -244,11 +244,28 @@ export function createPlatformStore(pool: Pool) {
     ): Promise<boolean> {
       return transaction(pool, async (client) => {
         await setPlatformPrincipal(client, authSubject);
-        const updated = await client.query(
-          `UPDATE tenants SET operational_status = $2 WHERE id = $1`,
+        const updated = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+          `UPDATE tenants
+           SET operational_status = $2
+           WHERE id = $1 AND operational_status <> $2
+           RETURNING operational_status`,
           [tenantId, status],
         );
-        return updated.rowCount === 1;
+        if (updated.rowCount === 0) {
+          const existing = await client.query(`SELECT 1 FROM tenants WHERE id = $1`, [tenantId]);
+          return existing.rowCount === 1;
+        }
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id
+           ) VALUES ($1, $2, $3, 'TENANT', $1)`,
+          [
+            tenantId,
+            authSubject,
+            status === 'SUSPENDED' ? 'TENANT_SUSPENDED' : 'TENANT_REACTIVATED',
+          ],
+        );
+        return true;
       });
     },
 

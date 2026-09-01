@@ -38,6 +38,33 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
 });
 
+test('platform admin suspends a tenant and the owner sees the suspended state until reactivation', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+  await page
+    .getByRole('button', { name: 'Suspender empresa Robinson & Robinson Tapeçaria' })
+    .click();
+  await expect(page.getByText('Robinson & Robinson Tapeçaria foi suspensa.')).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Acesso operacional temporariamente suspenso' }),
+  ).toBeVisible();
+  await expect(page.getByText('Robinson & Robinson Tapeçaria')).toBeVisible();
+
+  await page.context().clearCookies();
+  await signInPlatform(page);
+  await page
+    .getByRole('button', { name: 'Reativar empresa Robinson & Robinson Tapeçaria' })
+    .click();
+  await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
+});
+
 test('platform admin creates a tenant and the invited owner activates access', async ({
   page,
   request,

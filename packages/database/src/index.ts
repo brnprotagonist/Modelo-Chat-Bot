@@ -323,8 +323,14 @@ export function createDatabase(connectionString: string) {
       try {
         await client.query('BEGIN');
         await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-        const integration = await client.query<{ tenant_id: string }>(
-          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
+        const integration = await client.query<{
+          tenant_id: string;
+          operational_status: 'ACTIVE' | 'SUSPENDED';
+        }>(
+          `SELECT whatsapp_integrations.tenant_id, tenants.operational_status
+           FROM whatsapp_integrations
+           JOIN tenants ON tenants.id = whatsapp_integrations.tenant_id
+           WHERE whatsapp_integrations.phone_number_id = $1`,
           [phoneNumberId],
         );
         const tenantId = integration.rows[0]?.tenant_id;
@@ -338,7 +344,8 @@ export function createDatabase(connectionString: string) {
           'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
           [tenantId],
         );
-        const salesReady = activePlaybook.rowCount === 1;
+        const salesReady =
+          integration.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
