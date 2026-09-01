@@ -40,7 +40,7 @@ Ver `docs/research/2026-08-22-ai-provider-and-infrastructure.md`.
 
 ## 6. Cloudflare — DECIDIDA VIA PR #40
 
-Cloudflare será usado para **Pages** no frontend do painel, DNS/TLS e, quando necessário, **R2** para mídia/backups. R2 permanece sem ativação paga até existir necessidade real.
+Cloudflare continua responsável por **Pages** no frontend do painel e DNS/TLS. Mídia/backups usam object storage privado compatível com S3; Backblaze B2 é o padrão do ambiente controlado desde 01/09/2026.
 
 Fonte operacional: `docs/SAAS-BOOTSTRAP.md`.
 
@@ -241,7 +241,7 @@ As decisões de produto, o Playbook v0.4, o Product Definition Gate, a spec e os
 Os bloqueios restantes são operacionais, não novas decisões de produto:
 
 1. **OpenAI real** — saldo e credencial do projeto `pulso-controlled`, adiados até o gate final de provedores.
-2. **R2 real** — ativação da cobrança, bucket privado e lifecycle de mídia, adiados até o smoke multimodal.
+2. **Object storage real** — criar o bucket privado S3 compatível e validar upload/delete/lifecycle no smoke multimodal. Backblaze B2 é o padrão controlado; não exige cartão no cadastro atual.
 3. **Meta real apta ao Brasil** — usar entidade comercial legítima, sem inventar dados para passar verificação.
 4. **Smoke real** — validar OpenAI, WhatsApp e mídia com providers reais, sem fakes.
 5. **Piloto Robinson & Robinson** — conexão do número real e go-live exigem autorização explícita separada.

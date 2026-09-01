@@ -1,6 +1,6 @@
 # Ambiente controlado
 
-Status em 31/08/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O R2 continua adiado porque a ativação da conta exige método de pagamento. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
+Status em 01/09/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O bloqueio do R2 foi removido do código: mídia agora usa object storage privado compatível com S3, com Backblaze B2 como padrão controlado. O bucket/credenciais B2 ainda precisam ser criados antes do smoke real de mídia. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
@@ -12,7 +12,7 @@ Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER
 - O login cross-site do ambiente temporário usa `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável está aplicada no Railway controlado. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
 - `SALES_WORKER_ENABLED` usa `false` como padrão. Ativar o worker exige configuração explícita no ambiente.
 
-Segredos ficam nos gerenciadores dos provedores. Não colocar connection strings, tokens Meta, chaves OpenAI, credenciais R2 ou segredo de autenticação no GitHub.
+Segredos ficam nos gerenciadores dos provedores. Não colocar connection strings, tokens Meta, chaves OpenAI, credenciais do object storage ou segredo de autenticação no GitHub.
 
 ## Checks antes de publicar
 
@@ -63,7 +63,7 @@ A fronteira real Pages -> Railway foi validada antes do smoke do painel: CORS ac
 
 Um smoke em Chromium criou um owner temporário somente no tenant `pulso-controlled-test`, confirmou o login real e carregou as seis seções do painel: `Hoje`, `Conversas`, `Oportunidades`, `Clientes`, `Métricas` e `Configurações`. Sete chamadas administrativas únicas responderam sem erro e o navegador não registrou erro depois da autenticação. A membership temporária foi desativada ao fim do teste; o tenant ficou sem membership ativa de smoke.
 
-A criação do bucket `pulso-controlled-media` foi adiada porque a ativação do R2 exige método de pagamento nessa conta. Nenhuma credencial R2 foi criada ou armazenada. Isso não bloqueia o smoke controlado de texto. Imagem, áudio e documento continuam bloqueados até existir object storage privado.
+O bucket `pulso-controlled-media` deve ser criado no Backblaze B2 como privado. O cadastro oficial do B2 informa que não exige cartão e a tabela oficial de preços informa que os primeiros 10 GB de storage são gratuitos. Nenhuma credencial real foi criada ou armazenada no repositório. Imagem, áudio e documento continuam bloqueados para smoke real até o bucket e uma application key restrita estarem configurados no Railway.
 
 ## Validação Meta controlada de 31/08/2026
 

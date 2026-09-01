@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 31/08/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. A decisão operacional atual é adiar qualquer ativação que exija pagamento até o último gate. OpenAI, R2 e a regularização de uma WABA Meta apta ao Brasil ficam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O storage de mídia foi desacoplado do Cloudflare R2 e agora usa S3 compatível, com Backblaze B2 como padrão controlado. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -19,7 +19,7 @@ Registre fora do GitHub, em um cofre de senhas ou inventário operacional proteg
 - onde cada secret foi salvo;
 - responsável pela renovação ou revogação de acesso.
 
-Nunca salve token, API key, connection string, App Secret, cookie secret ou credencial R2 neste repositório.
+Nunca salve token, API key, connection string, App Secret, cookie secret ou credencial do object storage neste repositório.
 
 ## Nomes recomendados
 
@@ -31,7 +31,7 @@ Use nomes simples e diferentes do piloto real:
 | Neon | `pulso-controlled` |
 | Banco Neon | `pulso_controlled` |
 | Cloudflare Pages | `pulso-panel-controlled` |
-| Cloudflare R2 | `pulso-controlled-media` |
+| Backblaze B2 | `pulso-controlled-media` |
 | OpenAI project | `pulso-controlled` |
 | Meta app | `Pulso Controlled Test` |
 | WhatsApp | número de teste separado da Robinson |
@@ -63,7 +63,7 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 ### 3. Cloudflare
 
-O projeto Pages `pulso-panel-controlled` está publicado por deploy direto. O candidato atual aponta para a API Railway controlada e o login real foi validado em Chromium. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
+O projeto Pages `pulso-panel-controlled` está publicado por deploy direto. O candidato atual aponta para a API Railway controlada e o login real foi validado em Chromium.
 
 O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth. A API key temporária usada para o onboarding do Neon foi revogada depois dessa configuração.
 
@@ -71,17 +71,21 @@ O Pages recebe somente a configuração pública necessária ao frontend:
 
 - `VITE_API_BASE_URL`, apontando para o backend Railway controlado.
 
-O R2 entrega ao backend:
+### 3.1 Backblaze B2 / object storage
 
-- `R2_ACCOUNT_ID`;
-- `R2_ACCESS_KEY_ID`;
-- `R2_SECRET_ACCESS_KEY`;
-- `R2_BUCKET`;
-- `R2_ENDPOINT`.
+Criar um bucket privado `pulso-controlled-media` no B2. O backend continua usando `@aws-sdk/client-s3`; o B2 expõe API S3 compatível e a documentação oficial do SDK JavaScript v3 orienta copiar o endpoint dos detalhes do bucket e usar a região correspondente.
 
-As credenciais R2 ficam no Railway, nunca no bundle do painel.
+O object storage entrega ao backend:
 
-Sem R2, o ambiente pode avançar com configuração de OpenAI, Meta, backend/painel e smoke controlado de texto. O smoke completo de imagem, áudio e documento continua bloqueado até existir object storage privado.
+- `OBJECT_STORAGE_ACCESS_KEY_ID`;
+- `OBJECT_STORAGE_SECRET_ACCESS_KEY`;
+- `OBJECT_STORAGE_BUCKET`;
+- `OBJECT_STORAGE_REGION`;
+- `OBJECT_STORAGE_ENDPOINT`.
+
+As credenciais ficam no Railway, nunca no bundle do painel. A application key deve ser limitada ao bucket e às operações necessárias para gravar e remover mídia bruta. O bucket não deve ser público.
+
+O cadastro oficial do Backblaze B2 informa que não exige cartão. A página oficial de preços informa que os primeiros 10 GB de storage são gratuitos. O smoke completo de imagem, áudio e documento continua bloqueado até bucket e credenciais reais existirem no ambiente controlado.
 
 ### 4. OpenAI
 
@@ -141,13 +145,13 @@ A conta administrativa usada neste ambiente não representa hoje uma pessoa jur�
 | `META_NOTIFICATION_TEMPLATE_NAME` | Meta/Pulso | Railway | não |
 | `META_NOTIFICATION_TEMPLATE_LANGUAGE` | Pulso | Railway | não |
 | `META_NOTIFICATION_RECIPIENTS_JSON` | Pulso | Railway | sim |
-| `R2_ACCOUNT_ID` | Cloudflare | Railway | não |
-| `R2_ACCESS_KEY_ID` | Cloudflare | Railway | sim |
-| `R2_SECRET_ACCESS_KEY` | Cloudflare | Railway | sim |
-| `R2_BUCKET` | Cloudflare | Railway | não |
-| `R2_ENDPOINT` | Cloudflare | Railway | não |
+| `OBJECT_STORAGE_ACCESS_KEY_ID` | Backblaze B2 | Railway | sim |
+| `OBJECT_STORAGE_SECRET_ACCESS_KEY` | Backblaze B2 | Railway | sim |
+| `OBJECT_STORAGE_BUCKET` | Backblaze B2 | Railway | não |
+| `OBJECT_STORAGE_REGION` | Backblaze B2 | Railway | não |
+| `OBJECT_STORAGE_ENDPOINT` | Backblaze B2 | Railway | não |
 
-`SALES_WORKER_ENABLED=false` durante toda a criação e vinculação. Só mudar para `true` no smoke controlado, depois de webhook, banco, painel, OpenAI, Meta e R2 estarem validados.
+`SALES_WORKER_ENABLED=false` durante toda a criação e vinculação. Só mudar para `true` no smoke controlado, depois de webhook, banco, painel, OpenAI, Meta e object storage estarem validados.
 
 ## Check antes de vincular
 
@@ -159,13 +163,13 @@ pnpm onboarding:check base
 
 Esse check valida a configuração mínima para backend, painel, banco e handshake Meta. Ele só imprime nomes de variáveis ausentes, nunca seus valores.
 
-Quando OpenAI, número Meta de teste e R2 estiverem preparados:
+Quando OpenAI, número Meta de teste e o object storage estiverem preparados:
 
 ```bash
 pnpm onboarding:check smoke
 ```
 
-Além de verificar presença, o check de smoke usa o mesmo schema do runtime para validar versão da Graph API, URL do R2, JSON e formato dos destinatários internos. Em erro, imprime apenas o nome do campo inválido.
+Além de verificar presença, o check de smoke usa o mesmo schema do runtime para validar versão da Graph API, endpoint HTTPS do object storage, JSON e formato dos destinatários internos. Em erro, imprime apenas o nome do campo inválido.
 
 Os dois comandos recusam `SALES_WORKER_ENABLED=true` durante a preparação.
 
@@ -176,7 +180,7 @@ Depois das contas criadas:
 ```text
 Neon -> Railway
 Railway URL -> Cloudflare Pages
-Cloudflare R2 -> Railway
+Backblaze B2 -> Railway
 OpenAI -> Railway
 Meta app -> Railway
 Railway webhook HTTPS -> Meta
@@ -198,7 +202,7 @@ Todos os itens abaixo precisam estar concluídos:
 - [x] migrations e `release:check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
 - [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
-- [ ] R2 controlado configurado e não público antes do smoke de mídia; a ativação está adiada porque a conta Cloudflare exige método de pagamento;
+- [ ] bucket B2 controlado configurado e privado antes do smoke de mídia;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [x] Meta webhook validado com worker pausado;
 - [x] número Meta de teste associado ao tenant controlado;

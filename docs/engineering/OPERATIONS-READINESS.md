@@ -43,7 +43,7 @@ Regras:
 | `META_WEBHOOK_VERIFY_TOKEN` | handshake do webhook | backend Railway + configuração Meta |
 | `META_WHATSAPP_ACCESS_TOKEN` | envio pela Cloud API | backend Railway |
 | IDs Meta de conta/número | roteamento da integração | backend/configuração protegida |
-| credenciais R2 | retenção server-side de mídia bruta do MVP multimodal | backend/rotina operacional |
+| credenciais do object storage | retenção server-side de mídia bruta do MVP multimodal | backend/rotina operacional |
 
 Nenhum segredo é documentado com valor real no GitHub.
 
@@ -110,7 +110,7 @@ Antes do piloto:
 
 - confirmar capacidade de backup do Neon no plano ativo;
 - definir export/backup adicional somente se o requisito real ultrapassar o recurso nativo;
-- o ticket multimodal ativa R2 para retenção server-side de foto/áudio/documento; backup adicional continua separado e só entra se houver requisito real;
+- o ticket multimodal usa object storage privado S3 compatível para retenção server-side de foto/áudio/documento; Backblaze B2 é o padrão controlado e backup adicional continua separado até existir requisito real;
 - executar **ao menos um teste de restauração** antes do go-live;
 - registrar data, ambiente, responsável e resultado do teste.
 
