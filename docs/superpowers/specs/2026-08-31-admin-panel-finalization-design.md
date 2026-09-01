@@ -1,7 +1,7 @@
 # Finalização do Painel ADM antes do smoke real
 
 Data: 31/08/2026
-Status: aguardando revisão do responsável do projeto
+Status: aprovado pelo responsável do projeto em 31/08/2026
 
 ## 1. Contexto
 
@@ -55,6 +55,8 @@ Nenhuma melhoria visual pode deslocar autorização para o frontend. O backend c
 
 ## 6. Shell compartilhado
 
+O mobile é um dos principais meios de acesso dos contratantes e, por isso, é critério de aceitação de cada fatia. Nenhuma tela é considerada concluída se estiver boa apenas no desktop.
+
 ### Desktop
 
 Preservar a composição aprovada:
@@ -70,9 +72,21 @@ O tema claro continua a referência visual canônica. Tema escuro e automático 
 
 ### Mobile
 
-O mobile não é um aplicativo separado. Ele reorganiza as mesmas funções em uma largura menor.
+O mobile não é um aplicativo separado. Ele reorganiza as mesmas funções em uma largura menor e é tratado como canal principal de operação do proprietário e da equipe.
 
 A navegação inferior atual pode continuar. A conversa usa o fluxo já existente de lista, chat e contexto em painéis alternados, evitando três colunas comprimidas. Nenhuma ação sensível some no mobile.
+
+Critérios específicos do mobile:
+
+- validar 320 px, 360 px, 390 px e 430 px;
+- nenhuma tela pode criar scroll horizontal global;
+- alvos de toque de ações principais devem ter área confortável para uso com o polegar;
+- botões críticos não podem depender de hover;
+- formulários de orçamento e pagamento devem continuar utilizáveis com o teclado virtual aberto;
+- cabeçalhos, filtros e ações não podem empurrar o conteúdo principal para fora da viewport;
+- ações frequentes devem ficar alcançáveis sem exigir zoom;
+- textos longos, nomes de clientes e valores devem quebrar ou truncar sem deformar o layout;
+- a navegação entre lista, chat e contexto deve preservar a seleção atual e oferecer retorno explícito.
 
 ## 7. Tela `Hoje`
 
@@ -203,11 +217,11 @@ Mensagens de erro devem dizer o que o usuário pode fazer agora, sem expor stack
 
 ## 14. Responsividade e acessibilidade
 
-A finalização precisa provar:
+O mobile é um canal primário do produto. A finalização precisa provar:
 
 - desktop amplo sem sobreposição de cards;
 - 980 px e 760 px com reorganização consistente;
-- 430 px e 360 px legíveis;
+- 430 px, 390 px e 360 px legíveis e operáveis por toque;
 - 320 px sem scroll horizontal global;
 - foco visível por teclado;
 - labels em inputs e ações críticas;
@@ -238,7 +252,7 @@ Cenários mínimos:
 7. conferir a atualização de oportunidade/Cliente depois de `WON`;
 8. marcar `LOST` com motivo válido;
 9. alterar permissões de um integrante e provar efeito da autorização;
-10. navegar pelas seis áreas em desktop e mobile;
+10. navegar pelas seis áreas em desktop e nas larguras mobile 320 px, 360 px, 390 px e 430 px;
 11. alternar Claro, Escuro e Automático;
 12. validar 320 px sem overflow horizontal global.
 
@@ -252,7 +266,7 @@ A implementação será entregue em fatias observáveis:
 2. `Conversas`;
 3. `Oportunidades` + `Clientes`;
 4. `Métricas` + `Configurações`;
-5. mobile, acessibilidade, estados de erro e fluxo E2E completo.
+5. hardening mobile, acessibilidade, estados de erro e fluxo E2E completo.
 
 Cada fatia deve manter os checks existentes verdes. Se um problema de backend aparecer, corrigir a causa mínima antes de continuar o visual.
 
