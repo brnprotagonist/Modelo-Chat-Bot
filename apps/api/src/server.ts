@@ -36,11 +36,11 @@ const mediaAdapters = providerEnv
       openAIApiKey: providerEnv.OPENAI_API_KEY,
       openAIModel: providerEnv.OPENAI_MODEL,
       transcriptionModel: providerEnv.OPENAI_TRANSCRIPTION_MODEL,
-      r2AccountId: providerEnv.R2_ACCOUNT_ID,
-      r2Endpoint: providerEnv.R2_ENDPOINT,
-      r2AccessKeyId: providerEnv.R2_ACCESS_KEY_ID,
-      r2SecretAccessKey: providerEnv.R2_SECRET_ACCESS_KEY,
-      r2Bucket: providerEnv.R2_BUCKET,
+      objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
+      objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
+      objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
+      objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
+      objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
     })
   : null;
 

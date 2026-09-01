@@ -69,6 +69,27 @@ describe('controlled environment release contract', () => {
     expect(apiPackage.scripts.start).toBe('tsx src/server.ts');
   });
 
+  it('uses generic object storage variables in onboarding and sample configuration', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const onboarding = await readFile(
+      new URL('scripts/provider-onboarding-check.ts', root),
+      'utf8',
+    );
+    const envExample = await readFile(new URL('.env.example', root), 'utf8');
+
+    for (const name of [
+      'OBJECT_STORAGE_ACCESS_KEY_ID',
+      'OBJECT_STORAGE_SECRET_ACCESS_KEY',
+      'OBJECT_STORAGE_BUCKET',
+      'OBJECT_STORAGE_REGION',
+      'OBJECT_STORAGE_ENDPOINT',
+    ]) {
+      expect(onboarding).toContain(`'${name}'`);
+      expect(envExample).toContain(`${name}=`);
+    }
+    expect(`${onboarding}\n${envExample}`).not.toContain('R2_');
+  });
+
   it('versions backend and panel deployment configuration without embedding secrets', async () => {
     const root = new URL('../../../', import.meta.url);
     const railway = JSON.parse(await readFile(new URL('railway.json', root), 'utf8')) as {
