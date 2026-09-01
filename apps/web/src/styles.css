@@ -1959,6 +1959,18 @@ select {
     min-height: 44px;
   }
 
+  .result-filters button,
+  .opportunity-actions button,
+  .lost-form select,
+  .lost-form textarea,
+  .lost-form button,
+  .client-search input,
+  .history-item button,
+  .new-opportunity-form textarea,
+  .new-opportunity-form button {
+    min-height: 44px;
+  }
+
   .mobile-navigation {
     position: fixed;
     z-index: 40;
