@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseInviteEmailEnv, parseSalesProviderEnv } from '../src/config/env.js';
+import { createProductionMediaAdapters } from '../src/media-providers.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
 import { createResendInvitationEmailAdapter } from '../src/invitations/resend.js';
 
@@ -10,11 +11,11 @@ const baseProviderEnv = {
   META_WHATSAPP_PHONE_NUMBER_ID: '1234567890',
   META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
   META_NOTIFICATION_RECIPIENTS_JSON: JSON.stringify({ 'auth-owner': '+5511999999999' }),
-  R2_ACCOUNT_ID: 'abc123',
-  R2_ACCESS_KEY_ID: 'r2-access',
-  R2_SECRET_ACCESS_KEY: 'r2-secret',
-  R2_BUCKET: 'pulso-controlled-media',
-  R2_ENDPOINT: 'https://abc123.r2.cloudflarestorage.com',
+  OBJECT_STORAGE_ACCESS_KEY_ID: 'b2-access',
+  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'b2-secret',
+  OBJECT_STORAGE_BUCKET: 'pulso-controlled-media',
+  OBJECT_STORAGE_REGION: 'us-west-004',
+  OBJECT_STORAGE_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com',
 };
 
 describe('paid-provider readiness', () => {
@@ -72,13 +73,39 @@ describe('paid-provider readiness', () => {
     expect(parsed.META_NOTIFICATION_RECIPIENTS_JSON).toEqual({ 'auth-owner': '5511999999999' });
   });
 
-  it('rejects an R2 endpoint from a different Cloudflare account before smoke', () => {
+  it('accepts private S3-compatible object storage configuration before smoke', () => {
+    const parsed = parseSalesProviderEnv(baseProviderEnv);
+
+    expect(parsed.OBJECT_STORAGE_ENDPOINT).toBe('https://s3.us-west-004.backblazeb2.com');
+    expect(parsed.OBJECT_STORAGE_REGION).toBe('us-west-004');
+    expect(parsed.OBJECT_STORAGE_BUCKET).toBe('pulso-controlled-media');
+  });
+
+  it('rejects object storage endpoints without HTTPS before smoke', () => {
     expect(() =>
       parseSalesProviderEnv({
         ...baseProviderEnv,
-        R2_ENDPOINT: 'https://different-account.r2.cloudflarestorage.com',
+        OBJECT_STORAGE_ENDPOINT: 'http://s3.us-west-004.backblazeb2.com',
       }),
     ).toThrow();
+  });
+
+  it('initializes the production media adapter with S3-compatible object storage', () => {
+    const adapters = createProductionMediaAdapters({
+      metaAccessToken: 'test-meta-token',
+      metaGraphApiVersion: 'v26.0',
+      openAIApiKey: 'test-openai-key',
+      openAIModel: 'gpt-5.6-luna',
+      transcriptionModel: 'gpt-4o-mini-transcribe',
+      objectStorageAccessKeyId: 'b2-access',
+      objectStorageSecretAccessKey: 'b2-secret',
+      objectStorageBucket: 'pulso-controlled-media',
+      objectStorageRegion: 'us-west-004',
+      objectStorageEndpoint: 'https://s3.us-west-004.backblazeb2.com',
+    });
+
+    expect(adapters.storeRawMedia).toBeTypeOf('function');
+    expect(adapters.deleteRawMedia).toBeTypeOf('function');
   });
 
   it('rejects an empty external notification recipient map before smoke', () => {

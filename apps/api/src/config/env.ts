@@ -58,22 +58,18 @@ const salesProviderEnvSchema = z
     META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
     META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
     OPENAI_TRANSCRIPTION_MODEL: z.string().min(1).default('gpt-4o-mini-transcribe'),
-    R2_ACCOUNT_ID: z.string().min(1),
-    R2_ACCESS_KEY_ID: z.string().min(1),
-    R2_SECRET_ACCESS_KEY: z.string().min(1),
-    R2_BUCKET: z.string().min(1),
-    R2_ENDPOINT: z.string().url(),
+    OBJECT_STORAGE_ACCESS_KEY_ID: z.string().min(1),
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
+    OBJECT_STORAGE_BUCKET: z.string().min(1),
+    OBJECT_STORAGE_REGION: z.string().min(1),
+    OBJECT_STORAGE_ENDPOINT: z.string().url(),
   })
   .superRefine((value, context) => {
-    const endpoint = new URL(value.R2_ENDPOINT);
-    if (
-      endpoint.protocol !== 'https:' ||
-      endpoint.hostname !== `${value.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
-    ) {
+    if (new URL(value.OBJECT_STORAGE_ENDPOINT).protocol !== 'https:') {
       context.addIssue({
         code: 'custom',
-        path: ['R2_ENDPOINT'],
-        message: 'R2 endpoint does not match the configured Cloudflare account',
+        path: ['OBJECT_STORAGE_ENDPOINT'],
+        message: 'object storage endpoint must use HTTPS',
       });
     }
   });

@@ -52,26 +52,19 @@ export function createProductionMediaAdapters(input: {
   openAIApiKey: string;
   openAIModel: string;
   transcriptionModel: string;
-  r2AccountId: string;
-  r2Endpoint: string;
-  r2AccessKeyId: string;
-  r2SecretAccessKey: string;
-  r2Bucket: string;
+  objectStorageEndpoint: string;
+  objectStorageRegion: string;
+  objectStorageAccessKeyId: string;
+  objectStorageSecretAccessKey: string;
+  objectStorageBucket: string;
 }): MediaExternalAdapters {
   const openai = new OpenAI({ apiKey: input.openAIApiKey });
-  const r2Endpoint = new URL(input.r2Endpoint);
-  if (
-    r2Endpoint.protocol !== 'https:' ||
-    r2Endpoint.hostname !== `${input.r2AccountId}.r2.cloudflarestorage.com`
-  ) {
-    throw new Error('R2 endpoint does not match the configured Cloudflare account');
-  }
-  const r2 = new S3Client({
-    region: 'auto',
-    endpoint: r2Endpoint.toString(),
+  const objectStorage = new S3Client({
+    region: input.objectStorageRegion,
+    endpoint: input.objectStorageEndpoint,
     credentials: {
-      accessKeyId: input.r2AccessKeyId,
-      secretAccessKey: input.r2SecretAccessKey,
+      accessKeyId: input.objectStorageAccessKeyId,
+      secretAccessKey: input.objectStorageSecretAccessKey,
     },
   });
 
@@ -100,10 +93,10 @@ export function createProductionMediaAdapters(input: {
 
     async storeRawMedia({ tenantId, key, bytes, mimeType }) {
       if (!key.startsWith(`${tenantId}/`))
-        throw new Error('R2 key does not belong to the media tenant');
-      await r2.send(
+        throw new Error('Object storage key does not belong to the media tenant');
+      await objectStorage.send(
         new PutObjectCommand({
-          Bucket: input.r2Bucket,
+          Bucket: input.objectStorageBucket,
           Key: key,
           Body: bytes,
           ContentType: mimeType,
@@ -113,8 +106,10 @@ export function createProductionMediaAdapters(input: {
 
     async deleteRawMedia({ tenantId, key }) {
       if (!key.startsWith(`${tenantId}/`))
-        throw new Error('R2 key does not belong to the media tenant');
-      await r2.send(new DeleteObjectCommand({ Bucket: input.r2Bucket, Key: key }));
+        throw new Error('Object storage key does not belong to the media tenant');
+      await objectStorage.send(
+        new DeleteObjectCommand({ Bucket: input.objectStorageBucket, Key: key }),
+      );
     },
 
     async transcribeAudio({ bytes, mimeType, filename }) {

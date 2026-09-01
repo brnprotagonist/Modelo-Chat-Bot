@@ -501,7 +501,7 @@ describeWithDatabase('multimodal media tracer', () => {
     await app.close();
   }, 15_000);
 
-  it('deletes raw R2 media after 30 days from opportunity closure while retaining database metadata', async () => {
+  it('deletes raw object storage media after 30 days from opportunity closure while retaining database metadata', async () => {
     const stored: StoredMedia[] = [];
     const deleted: string[] = [];
     const interpreted: Array<{ kind: MediaKind; filename: string | null }> = [];
