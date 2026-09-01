@@ -130,20 +130,48 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   });
   expect(webhook.ok()).toBeTruthy();
 
-  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Conversas' })
+    .click();
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
-  await expect(page.getByText('IA ativa')).toBeVisible();
-  await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByText('Atendimento humano')).toBeVisible();
+  await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
+  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
 
-  await page.getByLabel('Responder como humano').fill('Oi, aqui é o Daniel. Como posso te ajudar?');
-  await page.getByRole('button', { name: 'Enviar mensagem' }).click();
+  const takeover = page.getByRole('button', { name: 'Assumir conversa' });
+  const takeoverBox = await takeover.boundingBox();
+  expect(takeoverBox).not.toBeNull();
+  expect(takeoverBox!.height).toBeGreaterThanOrEqual(44);
+  await takeover.click();
+  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+
+  await page.getByRole('button', { name: 'Voltar para conversa' }).click();
+  const composer = page.getByRole('form').filter({ has: page.getByLabel('Responder como humano') });
+  const textarea = page.getByLabel('Responder como humano');
+  const attach = page.getByRole('button', { name: 'Anexar arquivo' });
+  const send = page.getByRole('button', { name: 'Enviar mensagem' });
+  for (const control of [textarea, attach, send]) {
+    const box = await control.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(composer).toBeVisible();
+
+  await textarea.fill('Oi, aqui é o Daniel. Como posso te ajudar?');
+  await send.click();
   await expect(
     page.getByLabel('Conversa aberta').getByText('Oi, aqui é o Daniel. Como posso te ajudar?'),
   ).toBeVisible();
 
+  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
-  await expect(page.getByText('IA ativa')).toBeVisible();
+  await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
+
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
 });
 
 test('Métricas shows only the real selected-period baseline on desktop and mobile', async ({

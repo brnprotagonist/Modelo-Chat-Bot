@@ -132,6 +132,42 @@ test('mobile pending card opens the target conversation directly', async ({ page
   expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
+test('mobile conversation list uses touch-sized controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Conversas' })
+    .click();
+
+  const search = page.getByLabel('Buscar conversas');
+  const searchBox = await search.boundingBox();
+  expect(searchBox).not.toBeNull();
+  expect(searchBox!.height).toBeGreaterThanOrEqual(44);
+
+  const filters = page.getByLabel('Filtros de conversas').getByRole('button');
+  for (const filter of await filters.all()) {
+    const box = await filter.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  const first = page.getByLabel('Lista de conversas').locator('.conversation-card').first();
+  const contactName = (await first.locator('strong').innerText()).trim();
+  await first.click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
+  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await expect(page.getByLabel('Contexto comercial')).toContainText(contactName);
+  await page.getByRole('button', { name: 'Voltar para conversa' }).click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
+
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
+});
+
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
   page,
 }) => {
