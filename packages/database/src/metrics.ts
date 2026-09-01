@@ -13,6 +13,7 @@ export type PilotMetrics = {
   medianTimeToQuoteReadySeconds: number | null;
   pendingPayments: { count: number; amountCents: number };
   humanHandoffs: number;
+  hotLeadsWithoutNextStep: number;
   lostReasons: Array<{ reason: string; count: number }>;
 };
 
@@ -66,6 +67,7 @@ export function createMetricsStore(pool: Pool) {
           pending_payments_count: string;
           pending_payments_amount_cents: string | null;
           human_handoffs: string;
+          hot_leads_without_next_step: string;
         }>(
           `WITH first_quote_ready AS (
              SELECT opportunity_id, min(created_at) AS ready_at
@@ -140,7 +142,14 @@ export function createMetricsStore(pool: Pool) {
                SELECT count(*)::text FROM audit_events
                WHERE tenant_id = $1 AND action = 'CONVERSATION_TAKEOVER'
                  AND created_at >= $2 AND created_at < $3
-             ) AS human_handoffs`,
+             ) AS human_handoffs,
+             (
+               SELECT count(*)::text FROM opportunities
+               WHERE tenant_id = $1
+                 AND temperature = 'QUENTE'
+                 AND proposed_action = 'NONE'
+                 AND result IS NULL
+             ) AS hot_leads_without_next_step`,
           [tenantId, period.from, period.to],
         );
         const row = summary.rows[0]!;
@@ -177,6 +186,7 @@ export function createMetricsStore(pool: Pool) {
             amountCents: number(row.pending_payments_amount_cents),
           },
           humanHandoffs: number(row.human_handoffs),
+          hotLeadsWithoutNextStep: number(row.hot_leads_without_next_step),
           lostReasons: lost.rows.map((item) => ({
             reason: item.reason,
             count: Number(item.count),

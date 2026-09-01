@@ -360,7 +360,7 @@ describeWithDatabase('pilot metrics tracer', () => {
       medianTimeToQuoteReadySeconds: null,
       pendingPayments: { count: 0, amountCents: 0 },
       humanHandoffs: 0,
-      hotLeadsWithoutNextStep: 0,
+      hotLeadsWithoutNextStep: 1,
       lostReasons: [],
     });
     await app.close();

@@ -182,6 +182,7 @@ type PilotMetrics = {
   medianTimeToQuoteReadySeconds: number | null;
   pendingPayments: { count: number; amountCents: number };
   humanHandoffs: number;
+  hotLeadsWithoutNextStep: number;
   lostReasons: Array<{ reason: string; count: number }>;
 };
 
@@ -1561,6 +1562,12 @@ function MetricsPage({
               <span>Handoffs humanos</span>
               <strong>{metrics.humanHandoffs}</strong>
             </article>
+            {metrics.hotLeadsWithoutNextStep > 0 ? (
+              <article className="metric-card">
+                <span>Leads quentes sem próximo passo</span>
+                <strong>{metrics.hotLeadsWithoutNextStep}</strong>
+              </article>
+            ) : null}
           </div>
           <section className="loss-card" aria-labelledby="loss-title">
             <div>
