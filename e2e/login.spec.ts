@@ -199,10 +199,21 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
     page.getByText('Sem comparação histórica: o primeiro período real do piloto forma o baseline.'),
   ).toBeVisible();
 
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expect(page.getByLabel('Período das métricas')).toBeVisible();
-  await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
-  await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const period = page.getByLabel('Período das métricas');
+    await expect(period).toBeVisible();
+    const periodBox = await period.boundingBox();
+    expect(periodBox).not.toBeNull();
+    expect(periodBox!.height).toBeGreaterThanOrEqual(44);
+    await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
+    await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+  }
 });
 
 test('Configurações manages team access and keeps theme functional on desktop and mobile', async ({
@@ -260,14 +271,34 @@ test('Configurações manages team access and keeps theme functional on desktop 
   expect((await playbookRequest).status()).toBe(201);
   await expect(page.getByText(/Último pedido em/)).toBeVisible();
 
-  await page.setViewportSize({ width: 320, height: 812 });
-  await expect(page.getByLabel('Tema do painel')).toBeVisible();
-  await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
-  await expect(savedMember.getByRole('button', { name: 'Salvar permissões' })).toBeVisible();
-  const hasHorizontalOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-  expect(hasHorizontalOverflow).toBe(false);
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const themeMobile = page.getByLabel('Tema do painel');
+    await expect(themeMobile).toBeVisible();
+    await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+
+    const addMember = page.getByRole('button', { name: 'Adicionar integrante' });
+    const save = savedMember.getByRole('button', { name: 'Salvar permissões' });
+    const revoke = savedMember.getByRole('button', { name: 'Revogar acesso' });
+    for (const control of [themeMobile, addMember, save, revoke]) {
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    for (const label of ['Assumir chat', 'Aprovar pagamentos', 'Visualizar orçamentos']) {
+      const permission = savedMember.getByLabel(label).locator('..');
+      const box = await permission.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+  }
 
   const revoked = page.waitForResponse(
     (response) =>
