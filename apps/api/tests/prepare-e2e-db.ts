@@ -16,6 +16,17 @@ await pool.query(
    SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
 );
 await pool.query(
+  `INSERT INTO admin_identities (auth_subject, email, display_name)
+   VALUES ('auth-platform-e2e', 'platform-e2e@example.test', 'Admin Pulso')
+   ON CONFLICT (auth_subject) DO UPDATE
+   SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+);
+await pool.query(
+  `INSERT INTO platform_admins (auth_subject, is_active)
+   VALUES ('auth-platform-e2e', true)
+   ON CONFLICT (auth_subject) DO UPDATE SET is_active = true`,
+);
+await pool.query(
   `INSERT INTO tenants (id, slug, name)
    VALUES ($1, 'e2e-robinson', 'Robinson & Robinson Tapeçaria')
    ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
@@ -42,6 +53,27 @@ await pool.query(
 await pool.query(
   `INSERT INTO memberships (tenant_id, auth_subject, role)
    VALUES ($1, 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+  [otherTenantId],
+);
+await pool.query(
+  `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+   VALUES ('60606060-6060-4060-8060-606060606071', $1, '5513999999001', 'Contato Outro Tenant')
+   ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+  [otherTenantId],
+);
+await pool.query(
+  `INSERT INTO conversations (id, tenant_id, contact_id, control_state)
+   VALUES ('60606060-6060-4060-8060-606060606081', $1, '60606060-6060-4060-8060-606060606071', 'AI_ACTIVE')
+   ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id`,
+  [otherTenantId],
+);
+await pool.query(
+  `INSERT INTO messages (
+     tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at, received_at
+   ) VALUES (
+     $1, '60606060-6060-4060-8060-606060606081', 'wamid.e2e.other.tenant',
+     'INBOUND', 'text', 'Mensagem exclusiva do outro tenant', now(), now()
+   ) ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
   [otherTenantId],
 );
 await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
