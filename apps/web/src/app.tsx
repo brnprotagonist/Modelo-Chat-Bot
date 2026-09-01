@@ -610,6 +610,7 @@ function ConversationWorkspace({
   onOpen,
   onControl,
   onSend,
+  initialMobileView = 'list',
 }: {
   conversations: Conversation[];
   selectedId: string | null;
@@ -620,8 +621,9 @@ function ConversationWorkspace({
   onOpen: (id: string) => void;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
+  initialMobileView?: 'list' | 'chat';
 }) {
-  const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>('list');
+  const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
   const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
   return (
     <div className="conversation-workspace">
@@ -687,6 +689,7 @@ function TodayPage({
   error,
   conversationError,
   onOpen,
+  onOpenPendingConversation,
   onControl,
   onSend,
   setPage,
@@ -703,6 +706,7 @@ function TodayPage({
   error: string;
   conversationError: string;
   onOpen: (id: string) => void;
+  onOpenPendingConversation: (id: string) => void;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   setPage: (page: Page) => void;
@@ -729,8 +733,7 @@ function TodayPage({
   };
   const openFirst = (conversationId: string | null | undefined) => {
     if (!conversationId) return;
-    onOpen(conversationId);
-    setPage('conversas');
+    onOpenPendingConversation(conversationId);
   };
   const [operationFeedback, setOperationFeedback] = useState('');
 
@@ -1614,6 +1617,7 @@ export function App() {
   const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
   const [metricsError, setMetricsError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
   const [theme, setTheme] = useState<ThemePreference>(() => {
     const saved = window.localStorage.getItem('pulso-theme');
     return saved === 'light' || saved === 'dark' ? saved : 'system';
@@ -1744,6 +1748,12 @@ export function App() {
   }, [session, selectedId]);
 
   useEffect(() => {
+    if (page === 'conversas' && conversationEntryView === 'chat') {
+      setConversationEntryView('list');
+    }
+  }, [page, conversationEntryView]);
+
+  useEffect(() => {
     if (!session || page !== 'metricas') return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
@@ -1797,6 +1807,12 @@ export function App() {
     } catch {
       setConversationError('Não foi possível abrir a conversa.');
     }
+  }
+
+  function openPendingConversation(id: string) {
+    setConversationEntryView('chat');
+    void openConversation(id);
+    setPage('conversas');
   }
 
   async function refreshCollections() {
@@ -1986,6 +2002,7 @@ export function App() {
             error={panelError}
             conversationError={conversationError}
             onOpen={openConversation}
+            onOpenPendingConversation={openPendingConversation}
             onControl={controlConversation}
             onSend={sendHumanMessage}
             setPage={setPage}
@@ -2005,6 +2022,7 @@ export function App() {
               selectedId={selectedId}
               detail={detail}
               session={session}
+              initialMobileView={conversationEntryView}
               pendingConversationIds={pendingConversationIds}
               error={conversationError}
               onOpen={openConversation}

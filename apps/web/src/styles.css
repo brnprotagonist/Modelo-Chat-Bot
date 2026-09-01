@@ -1905,7 +1905,7 @@ select {
   }
 
   .mobile-workspace-toolbar button {
-    min-height: 36px;
+    min-height: 44px;
     padding: 7px 10px;
     font-size: 0.7rem;
   }
@@ -1928,6 +1928,27 @@ select {
   .commercial-context {
     width: 100%;
     min-width: 0;
+  }
+
+  .today-page,
+  .today-bottom-grid,
+  .operation-card,
+  .conversation-workspace {
+    min-width: 0;
+  }
+
+  .operation-form input,
+  .operation-form select,
+  .operation-form textarea,
+  .operation-form button,
+  .operation-actions button {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .operation-form button,
+  .operation-actions button {
+    min-height: 44px;
   }
 
   .mobile-navigation {
@@ -1989,7 +2010,7 @@ select {
 
   .mobile-more button {
     width: 100%;
-    min-height: 42px;
+    min-height: 44px;
     background: var(--surface-soft);
     color: var(--text);
     text-align: left;
