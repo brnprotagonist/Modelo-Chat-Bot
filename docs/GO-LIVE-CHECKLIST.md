@@ -34,6 +34,7 @@ O último gate deve reunir somente o que exige conta faturada, credencial real o
 - [x] Core Evals e Client Evals conectados ao runtime.
 - [x] Deploy config, migrations, health/readiness, correlation IDs e restore drill preparados.
 - [x] Backend controlado publicado com `SALES_WORKER_ENABLED=false`.
+- [x] Candidato do painel global `PLATFORM_ADMIN` publicado no ambiente controlado em `4301f75`, com migration 13 aplicada e worker pausado.
 - [x] Neon controlado e tenant `pulso-controlled-test` separados do piloto real.
 - [x] Webhook Meta validado tecnicamente sem usar o número real da Robinson & Robinson.
 - [x] `pnpm onboarding:check base` passa no ambiente controlado quando a URL do painel/API é fornecida, sem habilitar o worker.

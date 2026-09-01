@@ -74,6 +74,25 @@ O backend controlado foi publicado em `https://pulsoapi-production-846f.up.railw
 O primeiro smoke de status recebeu callback `failed` com o código Meta `130497`. A documentação oficial da Meta define esse código como restrição da WABA para enviar mensagens a usuários em determinados países. A WABA de teste pertence atualmente a um Business Portfolio preexistente, não a um portfólio dedicado da Pulso. O token atual não possui `business_management`, então a categoria desse portfólio não foi inferida nem alterada. Antes de continuar o smoke brasileiro, criar ou selecionar um Business Portfolio dedicado à Pulso e gerar os ativos de teste dentro dele.
 
 
+
+## Publicação do painel de plataforma em 01/09/2026
+
+O commit candidato `4301f75` foi publicado no ambiente controlado com autorização explícita para revisão visual.
+
+- backend Railway: deployment `36541a2a-b1ac-4c7b-82cc-dbc5e09f4884`;
+- painel Cloudflare Pages: `https://pulso-panel-controlled.pages.dev`;
+- deployment Pages gerado: `https://44997db7.pulso-panel-controlled.pages.dev`;
+- `/health`: `200 {"status":"ok"}`;
+- `/readiness`: `200 {"status":"ready","database":"ok"}`;
+- `SALES_WORKER_ENABLED=false` permaneceu aplicado;
+- rota `/api/platform/tenants` sem sessão retorna `401`, como esperado;
+- migration `0013_platform_admin_invites.sql` aplicada no Neon controlado, elevando o ledger para 13 migrations;
+- tabela `platform_admins` existe e havia zero administradores ativos após a publicação.
+
+O serviço Railway ainda usa configurações antigas salvas no próprio serviço. O deployment manifest mostrou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`, mesmo com `railway.json` versionado. Por isso, nesta publicação o `pnpm release:check` precisou ser executado manualmente depois do deploy. Não assumir que o `railway.json` será aplicado nesse serviço até alinhar a configuração do Railway.
+
+O frontend já pode ser aberto para conferir a tela de login. O painel global só fica acessível depois do bootstrap do único `PLATFORM_ADMIN`. Esse bootstrap continua pendente porque precisa de uma identidade Neon Auth real escolhida pelo administrador da Pulso. Resend também continua sem credencial/domínio real e não foi usado nesta publicação.
+
 ## Administração da plataforma e convites
 
 O candidato implementa um único `PLATFORM_ADMIN` global, fora das memberships de clientes. O acesso é criado por `pnpm --filter @pulso/api bootstrap:platform-admin`, usando uma identidade Neon Auth já existente. Não existe endpoint web para promover super-admin.
