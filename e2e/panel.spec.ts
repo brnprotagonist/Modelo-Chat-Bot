@@ -2,6 +2,20 @@ import { expect, test } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+async function expectNoGlobalOverflow(page: import('@playwright/test').Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+}
+
+async function expectTouchTarget(locator: import('@playwright/test').Locator) {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+}
+
 async function signIn(page: import('@playwright/test').Page) {
   page.on('pageerror', (error) =>
     console.error(`[browser:pageerror] ${error.stack ?? error.message}`),
@@ -321,6 +335,67 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
+});
+
+for (const width of [320, 360, 390, 430]) {
+  test(`all six panel areas avoid global overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+
+    const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
+    for (const button of await mobileNavigation.getByRole('button').all()) {
+      await expectTouchTarget(button);
+    }
+
+    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+    await expectNoGlobalOverflow(page);
+
+    await mobileNavigation.getByRole('button', { name: 'Conversas' }).click();
+    await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+    await expectNoGlobalOverflow(page);
+
+    await mobileNavigation.getByRole('button', { name: 'Oportunidades' }).click();
+    await expect(page.getByRole('region', { name: 'Board de oportunidades' })).toBeVisible();
+    await expectNoGlobalOverflow(page);
+
+    for (const destination of ['Clientes', 'Métricas', 'Configurações'] as const) {
+      await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
+      await page
+        .getByRole('dialog', { name: 'Mais opções' })
+        .getByRole('button', { name: destination })
+        .click();
+
+      if (destination === 'Clientes') {
+        await expect(page.getByLabel('Buscar clientes')).toBeVisible();
+      } else if (destination === 'Métricas') {
+        await expect(page.getByLabel('Período das métricas')).toBeVisible();
+      } else {
+        await expect(page.getByLabel('Tema do painel')).toBeVisible();
+      }
+      await expectNoGlobalOverflow(page);
+    }
+  });
+}
+
+test('a failed refresh keeps already loaded Today data visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  const pendingCards = page.getByTestId('pending-card');
+  await expect(pendingCards).toHaveCount(4);
+  const firstCardBeforeRefresh = await pendingCards.first().innerText();
+
+  await page.route('**/api/action-center', async (route) => {
+    await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });
+  });
+
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.',
+    { timeout: 7_000 },
+  );
+  await expect(pendingCards).toHaveCount(4);
+  await expect(pendingCards.first()).toHaveText(firstCardBeforeRefresh);
+  await expectNoGlobalOverflow(page);
 });
 
 test('an API error keeps the Today composition stable', async ({ page }) => {
