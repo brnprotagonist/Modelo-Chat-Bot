@@ -61,14 +61,14 @@ Os testes automatizados validam criação, reenvio, revogação, expiração e a
 - [ ] executar smoke real do `SalesTurnDecision` com o modelo escolhido;
 - [ ] medir custo e qualidade antes de qualquer decisão de modelo mais caro.
 
-### Cloudflare R2
+### Object storage privado S3 compatível
 
-- [ ] ativar cobrança da conta somente quando o smoke multimodal for começar;
+- [ ] criar a conta/bucket controlados sem adicionar cartão enquanto a franquia gratuita for suficiente;
 - [ ] criar bucket privado e credenciais server-side;
-- [ ] salvar variáveis R2 fora do repositório;
+- [ ] salvar credenciais/variáveis do object storage fora do repositório;
 - [ ] provar upload, leitura autorizada e lifecycle de mídia bruta.
 
-Sem R2, texto continua testável. Imagem, áudio e documento não podem ser considerados prontos para produção porque a retenção aprovada exige armazenamento privado dos bytes brutos.
+Sem object storage privado, texto continua testável. Imagem, áudio e documento não podem ser considerados prontos para produção porque a retenção aprovada exige armazenamento privado dos bytes brutos.
 
 ### Meta WhatsApp
 
@@ -101,7 +101,7 @@ Quando o último gate for autorizado:
 5. executar onboarding:check smoke
 6. validar OpenAI real
 7. validar texto real no WhatsApp
-8. validar mídia real com R2
+8. validar mídia real com o object storage privado
 9. habilitar o worker apenas para o smoke controlado
 10. executar o fluxo comercial completo
 11. revisar logs, Evals e falhas críticas

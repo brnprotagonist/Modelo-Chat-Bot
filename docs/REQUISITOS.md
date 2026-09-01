@@ -339,7 +339,7 @@ A implementação nova deve usar a arquitetura escolhida da PR #40:
 - Neon Managed Better Auth para e-mail, senha, recuperação e sessão administrativa;
 - Cloudflare Pages para frontend do painel;
 - Cloudflare DNS/TLS;
-- Cloudflare R2 somente quando mídia/backups justificarem ativação.
+- object storage privado compatível com S3 para mídia bruta; Backblaze B2 é o padrão do ambiente controlado.
 
 Não iniciar novos componentes baseados em Supabase/VPS. Documentos antigos que citam essa arquitetura são históricos quando conflitarem com `docs/SAAS-BOOTSTRAP.md`.
 

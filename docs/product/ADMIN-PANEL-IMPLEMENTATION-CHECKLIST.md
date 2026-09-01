@@ -181,7 +181,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [ ] relação do contato com o tenant;
 - [ ] conversas;
 - [ ] mensagens;
-- [ ] referências de mídia, sem armazenar bruto no PostgreSQL quando R2 for ativado;
+- [ ] referências de mídia, sem armazenar bruto no PostgreSQL quando o object storage privado estiver configurado;
 - [ ] oportunidades;
 - [ ] temperatura/motivo/Next Best Action atual;
 - [ ] memória comercial estruturada;
@@ -465,7 +465,7 @@ A ação visível para o proprietário pode ser `Solicitar alteração`. Ela cri
 - [ ] backend Railway configurado apenas depois do gate/tickets;
 - [ ] Neon conectado via secrets do ambiente;
 - [ ] Cloudflare Pages configurado para frontend;
-- [ ] R2 ativado somente quando mídia/backups exigirem;
+- [ ] object storage privado configurado somente quando mídia/backups exigirem;
 - [ ] Meta Cloud API configurada com número oficial;
 - [ ] OpenAI configurada por secret;
 - [ ] domínio/subdomínio e TLS;

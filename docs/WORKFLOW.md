@@ -673,7 +673,7 @@ Usar nas fronteiras de fase ou ao mover trabalho para outro ambiente/diretório/
 
 O Product Definition Gate foi aprovado em 28/08/2026. A spec oficial e os tickets verticais foram criados. Os tickets #51 a #61 estão implementados em PRs empilhadas com CI verde. O ticket #62 prepara o ambiente controlado e não autoriza piloto nem conexão do número real da Robinson & Robinson.
 
-A decisão operacional de 31/08/2026 é adiar qualquer ativação que exija pagamento. OpenAI, R2 e uma WABA Meta legítima apta ao Brasil ficam no último gate de smoke real.
+A decisão operacional de 01/09/2026 mantém adiadas as ativações que exigem pagamento. O storage de mídia deixa de depender do R2 e passa a usar object storage privado compatível com S3, com Backblaze B2 como padrão do ambiente controlado. OpenAI e uma WABA Meta legítima apta ao Brasil continuam no último gate de smoke real.
 
 ## Ordem atual
 

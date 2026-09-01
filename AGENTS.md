@@ -34,7 +34,7 @@ Para novas implementações:
 - Neon Managed Better Auth para identidade administrativa;
 - painel no Cloudflare Pages;
 - Cloudflare DNS/TLS;
-- R2 somente quando mídia/backups justificarem ativação;
+- object storage privado compatível com S3 para mídia bruta; Backblaze B2 é o padrão do ambiente controlado;
 - OpenAI como provedor inicial de IA.
 
 Supabase/VPS e planos antigos que pressupõem essa arquitetura são históricos e não devem ser retomados literalmente.
