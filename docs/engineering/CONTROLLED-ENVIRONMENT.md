@@ -1,6 +1,6 @@
 # Ambiente controlado
 
-Status em 01/09/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O bloqueio do R2 foi removido do código: mídia agora usa object storage privado compatível com S3, com Backblaze B2 como padrão controlado. O bucket/credenciais B2 ainda precisam ser criados antes do smoke real de mídia. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
+Status em 01/09/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O object storage privado compatível com S3 usa Backblaze B2 no ambiente controlado; o bucket `pulso-controlled-media` e as credenciais restritas já estão configurados no Railway e passaram por smoke real de autenticação, upload, HEAD e exclusão. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
@@ -63,7 +63,20 @@ A fronteira real Pages -> Railway foi validada antes do smoke do painel: CORS ac
 
 Um smoke em Chromium criou um owner temporário somente no tenant `pulso-controlled-test`, confirmou o login real e carregou as seis seções do painel: `Hoje`, `Conversas`, `Oportunidades`, `Clientes`, `Métricas` e `Configurações`. Sete chamadas administrativas únicas responderam sem erro e o navegador não registrou erro depois da autenticação. A membership temporária foi desativada ao fim do teste; o tenant ficou sem membership ativa de smoke.
 
-O bucket `pulso-controlled-media` deve ser criado no Backblaze B2 como privado. O cadastro oficial do B2 informa que não exige cartão e a tabela oficial de preços informa que os primeiros 10 GB de storage são gratuitos. Nenhuma credencial real foi criada ou armazenada no repositório. Imagem, áudio e documento continuam bloqueados para smoke real até o bucket e uma application key restrita estarem configurados no Railway.
+### Validação Backblaze B2 de 01/09/2026
+
+O bucket `pulso-controlled-media` foi criado como privado, com criptografia padrão ativa, e uma application key separada foi limitada a esse bucket com acesso de leitura e escrita. As cinco variáveis `OBJECT_STORAGE_*` estão no serviço `@pulso/api` do Railway; nenhuma credencial foi gravada no repositório.
+
+A validação operacional confirmou:
+
+- autenticação nativa B2 com resposta HTTP `200`;
+- `PutObject` de um objeto temporário via `@aws-sdk/client-s3`;
+- `HeadObject` com tamanho esperado;
+- `DeleteObject` seguido de `HeadObject` retornando `404`;
+- `/health` e `/readiness` do backend continuando em HTTP `200`;
+- `SALES_WORKER_ENABLED=false` durante todo o teste.
+
+Isso remove o bloqueio de object storage. O smoke completo de imagem, áudio e documento no fluxo comercial continua pendente de OpenAI e dos gates Meta; o teste de B2 não envia mensagens nem ativa o worker.
 
 ## Validação Meta controlada de 31/08/2026
 

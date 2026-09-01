@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O storage de mídia foi desacoplado do Cloudflare R2 e agora usa S3 compatível, com Backblaze B2 como padrão controlado. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
+Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O bucket privado Backblaze B2 `pulso-controlled-media` está configurado no Railway e passou por autenticação real e smoke S3 de upload, HEAD e exclusão. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 ## Objetivo
 
@@ -86,7 +86,7 @@ O object storage entrega ao backend:
 
 As credenciais ficam no Railway, nunca no bundle do painel. A application key deve ser limitada ao bucket e às operações necessárias para gravar e remover mídia bruta. O bucket não deve ser público.
 
-O cadastro oficial do Backblaze B2 informa que não exige cartão. A página oficial de preços informa que os primeiros 10 GB de storage são gratuitos. O smoke completo de imagem, áudio e documento continua bloqueado até bucket e credenciais reais existirem no ambiente controlado.
+O cadastro oficial do Backblaze B2 informa que não exige cartão. A página oficial de preços informa que os primeiros 10 GB de storage são gratuitos. Em 01/09/2026, o bucket privado e a application key restrita foram configurados no Railway. A autenticação nativa B2 respondeu `200` e o mesmo par de credenciais passou por `PutObject`, `HeadObject` e `DeleteObject` via `@aws-sdk/client-s3`, com confirmação de `404` após a exclusão do objeto temporário. O smoke completo de imagem, áudio e documento continua separado e ainda depende dos demais provedores do fluxo.
 
 
 ### 4. Resend
@@ -220,7 +220,7 @@ Todos os itens abaixo precisam estar concluídos:
 - [x] migrations e `release:check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
 - [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
-- [ ] bucket B2 controlado configurado e privado antes do smoke de mídia;
+- [x] bucket B2 controlado configurado, privado e validado com smoke S3 real;
 - [ ] Resend com domínio/remetente verificado e credencial exclusiva do ambiente controlado;
 - [ ] smoke real de entrega de convite OWNER/MEMBER pelo Resend;
 - [ ] OpenAI key exclusiva do ambiente controlado;
