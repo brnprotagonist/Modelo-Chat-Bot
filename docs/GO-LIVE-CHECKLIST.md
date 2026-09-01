@@ -51,12 +51,12 @@ Não executar estes itens enquanto a decisão atual de adiar custos estiver vige
 
 ### Object storage privado S3 compatível
 
-- [ ] criar a conta/bucket controlados sem adicionar cartão enquanto a franquia gratuita for suficiente;
-- [ ] criar bucket privado e credenciais server-side;
-- [ ] salvar credenciais/variáveis do object storage fora do repositório;
-- [ ] provar upload, leitura autorizada e lifecycle de mídia bruta.
+- [x] criar a conta/bucket controlados sem adicionar cartão enquanto a franquia gratuita for suficiente;
+- [x] criar bucket privado e credenciais server-side;
+- [x] salvar credenciais/variáveis do object storage fora do repositório;
+- [ ] provar o lifecycle completo da mídia bruta no fluxo multimodal.
 
-Sem object storage privado, texto continua testável. Imagem, áudio e documento não podem ser considerados prontos para produção porque a retenção aprovada exige armazenamento privado dos bytes brutos.
+Em 01/09/2026, o ambiente controlado passou por autenticação B2 e smoke S3 real com upload, `HeadObject` e exclusão confirmada. O lifecycle fim a fim ainda precisa ser provado pelo fluxo multimodal antes de produção.
 
 ### Meta WhatsApp
 
