@@ -98,13 +98,13 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
   - [x] Fecharam com a gente;
   - [x] Valor confirmado;
   - [x] Orçamentos aguardando aprovação;
-- [ ] métricas secundárias:
+- [x] métricas secundárias:
   - [x] taxa orçamento → venda;
   - [x] tempo até Quote Ready;
   - [x] pagamentos pendentes;
   - [x] handoffs humanos;
   - [x] principais motivos de perda;
-  - [ ] leads quentes sem próximo passo quando houver dados;
+  - [x] leads quentes sem próximo passo quando houver dados;
 - [x] não exibir tendência falsa enquanto não existir histórico suficiente;
 - [x] desktop usa grade larga;
 - [x] mobile reorganiza os mesmos dados, sem esconder métricas.
@@ -561,7 +561,7 @@ Critério: pagamento nunca é confirmado só por comprovante e a venda fecha cor
 - [x] ajustar mobile/desktop;
 - [ ] comparação visual com mockups;
 - [x] acessibilidade básica;
-- [ ] erros/loading/vazio;
+- [x] erros/loading/vazio;
 - [x] Core + Client Evals;
 - [ ] smoke test real;
 - [ ] revisão de segurança;
