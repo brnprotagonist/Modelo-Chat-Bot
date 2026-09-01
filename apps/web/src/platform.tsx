@@ -1,0 +1,243 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { apiFetch } from './api.js';
+
+type PlatformTenant = {
+  id: string;
+  slug: string;
+  name: string;
+  operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  whatsappConnected: boolean;
+  owner: { email: string; displayName: string | null } | null;
+  pendingOwnerInvite: {
+    id: string;
+    email: string;
+    expiresAt: string;
+    deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  } | null;
+  activePlaybookVersion: string | null;
+};
+
+export function PlatformPage({
+  user,
+  onEnterSupport,
+}: {
+  user: { name: string | null; email: string };
+  onEnterSupport: (tenantId: string) => Promise<void>;
+}) {
+  const [tenants, setTenants] = useState<PlatformTenant[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+
+  async function refresh() {
+    try {
+      const response = await apiFetch('/api/platform/tenants');
+      if (!response.ok) throw new Error('platform_tenants_failed');
+      setTenants((await response.json()) as PlatformTenant[]);
+      setError('');
+    } catch {
+      setError('Não foi possível carregar as empresas.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  async function createTenant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    const response = await apiFetch('/api/platform/tenants', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: String(form.get('name') ?? '').trim(),
+        ownerName: String(form.get('ownerName') ?? '').trim(),
+        ownerEmail: String(form.get('ownerEmail') ?? '').trim(),
+      }),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      setError(
+        body?.error === 'invitation_email_unavailable'
+          ? 'O envio de convites ainda não está configurado neste ambiente.'
+          : 'Não foi possível criar a empresa.',
+      );
+      setSubmitting(false);
+      return;
+    }
+    formElement.reset();
+    setShowCreate(false);
+    setNotice('Empresa criada e convite do proprietário enviado.');
+    setSubmitting(false);
+    await refresh();
+  }
+
+  async function resend(invitationId: string) {
+    setError('');
+    setNotice('');
+    const response = await apiFetch(`/api/platform/invitations/${invitationId}/resend`, {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      setError('Não foi possível reenviar o convite.');
+      return;
+    }
+    setNotice('Convite reenviado.');
+    await refresh();
+  }
+
+  async function revoke(invitationId: string) {
+    setError('');
+    setNotice('');
+    const response = await apiFetch(`/api/platform/invitations/${invitationId}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) {
+      setError('Não foi possível revogar o convite.');
+      return;
+    }
+    setNotice('Convite revogado.');
+    await refresh();
+  }
+
+  return (
+    <main className="platform-page">
+      <header className="platform-header">
+        <div>
+          <div className="brand">pulso</div>
+          <span>Administração</span>
+        </div>
+        <div className="platform-user">
+          <span className="avatar">{(user.name ?? user.email).slice(0, 1).toUpperCase()}</span>
+          <div>
+            <strong>{user.name ?? user.email}</strong>
+            <span>Administrador da Pulso</span>
+          </div>
+        </div>
+      </header>
+
+      <section className="platform-content">
+        <div className="platform-title-row">
+          <div>
+            <span className="eyebrow">Pulso</span>
+            <h1>Empresas</h1>
+            <p>Contas de clientes, proprietários e acesso de suporte.</p>
+          </div>
+          <button type="button" onClick={() => setShowCreate((current) => !current)}>
+            {showCreate ? 'Cancelar' : 'Criar empresa'}
+          </button>
+        </div>
+
+        {showCreate ? (
+          <form className="platform-create-form" onSubmit={createTenant}>
+            <label>
+              Nome da empresa
+              <input name="name" required maxLength={160} />
+            </label>
+            <label>
+              Nome do proprietário
+              <input name="ownerName" required maxLength={160} />
+            </label>
+            <label>
+              E-mail do proprietário
+              <input name="ownerEmail" type="email" required maxLength={320} />
+            </label>
+            <button type="submit" disabled={submitting}>
+              {submitting ? 'Criando…' : 'Criar e enviar convite'}
+            </button>
+          </form>
+        ) : null}
+
+        {error ? (
+          <p className="error platform-feedback" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p className="platform-feedback" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        {loading ? (
+          <p className="empty-state">Carregando empresas…</p>
+        ) : tenants.length === 0 ? (
+          <p className="empty-state">Nenhuma empresa cadastrada.</p>
+        ) : (
+          <div className="platform-tenant-list">
+            {tenants.map((tenant) => (
+              <article className="platform-tenant-card" key={tenant.id}>
+                <div className="platform-tenant-main">
+                  <div>
+                    <h2>{tenant.name}</h2>
+                    <span
+                      className={`status-chip ${tenant.operationalStatus === 'ACTIVE' ? 'success' : 'danger'}`}
+                    >
+                      {tenant.operationalStatus === 'ACTIVE' ? 'Ativa' : 'Suspensa'}
+                    </span>
+                  </div>
+                  <dl className="platform-tenant-data">
+                    <div>
+                      <dt>Proprietário</dt>
+                      <dd>
+                        {tenant.owner
+                          ? (tenant.owner.displayName ?? tenant.owner.email)
+                          : tenant.pendingOwnerInvite
+                            ? `Convite pendente · ${tenant.pendingOwnerInvite.email}`
+                            : 'Sem proprietário ativo'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>WhatsApp</dt>
+                      <dd>{tenant.whatsappConnected ? 'Conectado' : 'Não conectado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Playbook</dt>
+                      <dd>{tenant.activePlaybookVersion ?? 'Não publicado'}</dd>
+                    </div>
+                  </dl>
+                </div>
+                <div className="platform-tenant-actions">
+                  {tenant.pendingOwnerInvite ? (
+                    <>
+                      <button
+                        className="secondary"
+                        type="button"
+                        onClick={() => void resend(tenant.pendingOwnerInvite!.id)}
+                      >
+                        Reenviar convite
+                      </button>
+                      <button
+                        className="secondary danger"
+                        type="button"
+                        onClick={() => void revoke(tenant.pendingOwnerInvite!.id)}
+                      >
+                        Revogar convite
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    aria-label={`Acessar painel ${tenant.name}`}
+                    onClick={() => void onEnterSupport(tenant.id)}
+                  >
+                    Acessar painel
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}

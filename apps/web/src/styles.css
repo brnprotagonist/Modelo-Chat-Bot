@@ -2156,3 +2156,281 @@ select {
     grid-column: auto;
   }
 }
+
+.support-banner {
+  position: sticky;
+  z-index: 35;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -20px -24px 16px;
+  padding: 10px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--blue) 32%, var(--border));
+  background: color-mix(in srgb, var(--blue-soft) 92%, var(--surface));
+  box-shadow: 0 8px 22px rgba(15, 39, 60, 0.08);
+}
+
+.support-banner > div {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.support-banner strong {
+  color: var(--blue);
+}
+
+.support-banner span {
+  color: var(--muted-strong);
+}
+
+.platform-page {
+  min-height: 100vh;
+  background: var(--page-bg);
+}
+
+.platform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px clamp(18px, 4vw, 42px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.platform-header > div:first-child,
+.platform-user,
+.platform-user > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.platform-header > div:first-child > span,
+.platform-user span,
+.platform-title-row p,
+.platform-tenant-data dt {
+  color: var(--muted);
+}
+
+.platform-user > div {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.platform-user span {
+  font-size: 0.75rem;
+}
+
+.platform-content {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 54px) clamp(16px, 4vw, 36px) 56px;
+}
+
+.platform-title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.platform-title-row h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  letter-spacing: -0.045em;
+}
+
+.platform-title-row p {
+  margin: 0;
+}
+
+.platform-create-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.platform-create-form label {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  font-weight: 700;
+}
+
+.platform-create-form input {
+  min-height: 42px;
+  padding: 10px 12px;
+}
+
+.platform-create-form button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+
+.platform-feedback {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.platform-tenant-list {
+  display: grid;
+  gap: 12px;
+}
+
+.platform-tenant-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.platform-tenant-main {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.platform-tenant-main > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.platform-tenant-main h2 {
+  margin: 0;
+  font-size: 1.06rem;
+}
+
+.platform-tenant-data {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.3fr) repeat(2, minmax(130px, 0.7fr));
+  gap: 12px 22px;
+  margin: 0;
+}
+
+.platform-tenant-data div {
+  min-width: 0;
+}
+
+.platform-tenant-data dt {
+  margin-bottom: 4px;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.platform-tenant-data dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.platform-tenant-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 390px;
+}
+
+.status-chip.success {
+  border-color: color-mix(in srgb, var(--green) 28%, var(--border));
+  background: var(--green-soft);
+  color: var(--green-strong);
+}
+
+.status-chip.danger {
+  border-color: color-mix(in srgb, var(--red) 28%, var(--border));
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+@media (max-width: 900px) {
+  .platform-create-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .platform-tenant-card {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-tenant-actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .support-banner {
+    margin: -13px -12px 12px;
+    padding: 9px 12px;
+  }
+
+  .support-banner > div {
+    display: grid;
+    gap: 2px;
+  }
+
+  .support-banner button,
+  .platform-title-row button,
+  .platform-tenant-actions button,
+  .platform-create-form button {
+    min-height: 44px;
+  }
+
+  .platform-header {
+    align-items: flex-start;
+    padding: 14px 16px;
+  }
+
+  .platform-user > div {
+    display: none;
+  }
+
+  .platform-content {
+    padding: 24px 12px 36px;
+  }
+
+  .platform-title-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .platform-create-form,
+  .platform-tenant-data {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-tenant-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .platform-tenant-actions button {
+    width: 100%;
+  }
+}

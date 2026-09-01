@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-
-const apiBase = import.meta.env.VITE_API_BASE_URL ?? '';
+import { apiFetch } from './api.js';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -51,7 +50,7 @@ const permissionLabels: Record<TeamPermission, string> = {
 const permissions = Object.keys(permissionLabels) as TeamPermission[];
 
 async function loadSettings(): Promise<SettingsView> {
-  const response = await fetch(`${apiBase}/api/settings`, { credentials: 'include' });
+  const response = await apiFetch('/api/settings');
   if (!response.ok) throw new Error('settings_failed');
   return response.json() as Promise<SettingsView>;
 }
@@ -97,7 +96,7 @@ export function SettingsPage({
     if (!email) return;
     setError('');
     setNotice('');
-    const response = await fetch(`${apiBase}/api/settings/team`, {
+    const response = await apiFetch('/api/settings/team', {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -124,8 +123,8 @@ export function SettingsPage({
     const selected = permissions.filter((permission) => data.get(permission) === 'on');
     setError('');
     setNotice('');
-    const response = await fetch(
-      `${apiBase}/api/settings/team/${encodeURIComponent(member.authSubject)}/permissions`,
+    const response = await apiFetch(
+      `/api/settings/team/${encodeURIComponent(member.authSubject)}/permissions`,
       {
         method: 'PUT',
         credentials: 'include',
@@ -144,8 +143,8 @@ export function SettingsPage({
   async function revokeMember(member: TeamMember) {
     setError('');
     setNotice('');
-    const response = await fetch(
-      `${apiBase}/api/settings/team/${encodeURIComponent(member.authSubject)}`,
+    const response = await apiFetch(
+      `/api/settings/team/${encodeURIComponent(member.authSubject)}`,
       { method: 'DELETE', credentials: 'include' },
     );
     if (!response.ok) {
@@ -159,7 +158,7 @@ export function SettingsPage({
   async function requestPlaybookChange() {
     setError('');
     setNotice('');
-    const response = await fetch(`${apiBase}/api/settings/playbook/change-request`, {
+    const response = await apiFetch('/api/settings/playbook/change-request', {
       method: 'POST',
       credentials: 'include',
     });

@@ -1,10 +1,22 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { apiFetch, setSupportTenantId } from './api.js';
+import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
 
-type SessionView = {
-  user: { id: string; name: string | null; email: string };
-  tenant: { id: string; slug: string; name: string; role: 'OWNER' | 'MEMBER' };
+type UserView = { id: string; name: string | null; email: string };
+type TenantSessionView = {
+  user: UserView;
+  scope: 'TENANT' | 'PLATFORM_SUPPORT';
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    role: 'OWNER' | 'MEMBER' | 'PLATFORM_ADMIN';
+    operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  };
 };
+type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
+type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 type Page = 'hoje' | 'conversas' | 'oportunidades' | 'clientes' | 'metricas' | 'configuracoes';
@@ -186,7 +198,6 @@ type PilotMetrics = {
   lostReasons: Array<{ reason: string; count: number }>;
 };
 
-const apiBase = import.meta.env.VITE_API_BASE_URL ?? '';
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const shortTime = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
@@ -203,13 +214,13 @@ const lostReasonLabels: Record<string, string> = {
 };
 
 async function getJson<T>(path: string, message: string): Promise<T> {
-  const response = await fetch(`${apiBase}${path}`, { credentials: 'include' });
+  const response = await apiFetch(path);
   if (!response.ok) throw new Error(message);
   return response.json() as Promise<T>;
 }
 
 async function loadSession(): Promise<SessionView | null> {
-  const response = await fetch(`${apiBase}/api/me`, { credentials: 'include' });
+  const response = await apiFetch('/api/me');
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error('Não foi possível carregar sua conta.');
   return response.json() as Promise<SessionView>;
@@ -426,7 +437,7 @@ function ConversationChat({
   onSend,
 }: {
   detail: ConversationDetail | null;
-  session: SessionView;
+  session: TenantSessionView;
   error: string;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -526,7 +537,7 @@ function CommercialContext({
 }: {
   conversation: Conversation | null;
   detail: ConversationDetail | null;
-  session: SessionView;
+  session: TenantSessionView;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
 }) {
   const opportunity = conversation?.opportunity ?? null;
@@ -616,7 +627,7 @@ function ConversationWorkspace({
   conversations: Conversation[];
   selectedId: string | null;
   detail: ConversationDetail | null;
-  session: SessionView;
+  session: TenantSessionView;
   pendingConversationIds: Set<string>;
   error: string;
   onOpen: (id: string) => void;
@@ -696,7 +707,7 @@ function TodayPage({
   setPage,
   onRefresh,
 }: {
-  session: SessionView;
+  session: TenantSessionView;
   conversations: Conversation[];
   actionCenter: ActionCenter | null;
   opportunities: OpportunityBoardItem[];
@@ -749,7 +760,7 @@ function TodayPage({
     }
     setOperationFeedback('');
     const conditions = String(form.get('conditions') ?? '').trim();
-    const response = await fetch(`${apiBase}/api/quote-requests/${quote.id}/approve`, {
+    const response = await apiFetch(`/api/quote-requests/${quote.id}/approve`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -785,7 +796,7 @@ function TodayPage({
     }
     const note = String(form.get('note') ?? '').trim();
     setOperationFeedback('');
-    const response = await fetch(`${apiBase}/api/payment-verifications/${payment.id}/decision`, {
+    const response = await apiFetch(`/api/payment-verifications/${payment.id}/decision`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -1105,7 +1116,7 @@ function OpportunitiesPage({
     const reason = String(form.get('reason') ?? 'OTHER');
     const note = String(form.get('note') ?? '').trim();
     setFeedback('');
-    const response = await fetch(`${apiBase}/api/opportunities/${opportunityId}/lost`, {
+    const response = await apiFetch(`/api/opportunities/${opportunityId}/lost`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -1308,7 +1319,7 @@ function ClientsPage({
     const interest = String(form.get('interest') ?? '').trim();
     if (!interest) return;
     setFeedback('');
-    const response = await fetch(`${apiBase}/api/clients/${selected.id}/opportunities`, {
+    const response = await apiFetch(`/api/clients/${selected.id}/opportunities`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -1671,7 +1682,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || session.scope === 'PLATFORM') return;
     let timer: number | null = null;
     let running = false;
     let disposed = false;
@@ -1732,7 +1743,7 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || !selectedId) {
+    if (!session || session.scope === 'PLATFORM' || !selectedId) {
       setDetail(null);
       return;
     }
@@ -1761,7 +1772,7 @@ export function App() {
   }, [page, conversationEntryView]);
 
   useEffect(() => {
-    if (!session || page !== 'metricas') return;
+    if (!session || session.scope === 'PLATFORM' || page !== 'metricas') return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       void loadMetrics(metricPeriod)
@@ -1786,7 +1797,7 @@ export function App() {
     setSubmitting(true);
     setError('');
     const form = new FormData(event.currentTarget);
-    const response = await fetch(`${apiBase}/api/auth/sign-in/email`, {
+    const response = await apiFetch('/api/auth/sign-in/email', {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -1804,6 +1815,41 @@ export function App() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function enterSupport(tenantId: string) {
+    const response = await apiFetch(`/api/platform/support/${tenantId}/enter`, { method: 'POST' });
+    if (!response.ok) throw new Error('support_enter_failed');
+    setSupportTenantId(tenantId);
+    const nextSession = await loadSession();
+    if (!nextSession || nextSession.scope !== 'PLATFORM_SUPPORT') {
+      setSupportTenantId(null);
+      throw new Error('support_session_failed');
+    }
+    setPage('hoje');
+    setSelectedId(null);
+    setDetail(null);
+    setPanelLoading(true);
+    setSession(nextSession);
+  }
+
+  async function exitSupport() {
+    if (!session || session.scope !== 'PLATFORM_SUPPORT') return;
+    const tenantId = session.tenant.id;
+    const response = await apiFetch(`/api/platform/support/${tenantId}/exit`, { method: 'POST' });
+    if (!response.ok) throw new Error('support_exit_failed');
+    setSupportTenantId(null);
+    setConversations([]);
+    setActionCenter(null);
+    setOpportunities([]);
+    setClients([]);
+    setSettingsSummary(null);
+    setSelectedId(null);
+    setDetail(null);
+    const nextSession = await loadSession();
+    if (!nextSession || nextSession.scope !== 'PLATFORM')
+      throw new Error('platform_session_failed');
+    setSession(nextSession);
   }
 
   async function openConversation(id: string) {
@@ -1838,7 +1884,7 @@ export function App() {
   async function controlConversation(action: 'takeover' | 'return-to-ai') {
     if (!detail) return;
     setConversationError('');
-    const response = await fetch(`${apiBase}/api/conversations/${detail.id}/${action}`, {
+    const response = await apiFetch(`/api/conversations/${detail.id}/${action}`, {
       method: 'POST',
       credentials: 'include',
     });
@@ -1862,7 +1908,7 @@ export function App() {
     const body = String(form.get('body') ?? '').trim();
     if (!body) return;
     setConversationError('');
-    const response = await fetch(`${apiBase}/api/conversations/${detail.id}/messages`, {
+    const response = await apiFetch(`/api/conversations/${detail.id}/messages`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -1916,6 +1962,10 @@ export function App() {
     );
   }
 
+  if (session.scope === 'PLATFORM') {
+    return <PlatformPage user={session.user} onEnterSupport={enterSupport} />;
+  }
+
   const pendingTotal =
     (actionCenter?.quotesAwaitingValue.count ?? 0) +
     (actionCenter?.paymentsAwaitingVerification.count ?? 0) +
@@ -1957,6 +2007,17 @@ export function App() {
       </aside>
 
       <main className="app-main" id={page}>
+        {session.scope === 'PLATFORM_SUPPORT' ? (
+          <div className="support-banner" role="status">
+            <div>
+              <strong>Modo suporte Pulso</strong>
+              <span>{session.tenant.name}</span>
+            </div>
+            <button className="secondary" type="button" onClick={() => void exitSupport()}>
+              Sair do modo suporte
+            </button>
+          </div>
+        ) : null}
         <header className="app-header">
           <div className="title-stack">
             <h1>Painel ADM</h1>
@@ -1984,7 +2045,13 @@ export function App() {
             </span>
             <div>
               <strong>{session.user.name ?? session.user.email}</strong>
-              <span>{session.tenant.role === 'OWNER' ? 'Proprietário' : 'Integrante'}</span>
+              <span>
+                {session.tenant.role === 'PLATFORM_ADMIN'
+                  ? 'Suporte Pulso'
+                  : session.tenant.role === 'OWNER'
+                    ? 'Proprietário'
+                    : 'Integrante'}
+              </span>
             </div>
             <button
               className="icon-button secondary"
@@ -2040,7 +2107,7 @@ export function App() {
         ) : page === 'oportunidades' ? (
           <OpportunitiesPage
             opportunities={opportunities}
-            isOwner={session.tenant.role === 'OWNER'}
+            isOwner={session.tenant.role !== 'MEMBER'}
             onOpenConversation={(conversationId) => {
               void openConversation(conversationId);
               setPage('conversas');
@@ -2050,7 +2117,7 @@ export function App() {
         ) : page === 'clientes' ? (
           <ClientsPage
             clients={clients}
-            isOwner={session.tenant.role === 'OWNER'}
+            isOwner={session.tenant.role !== 'MEMBER'}
             onOpenConversation={(conversationId) => {
               void openConversation(conversationId);
               setPage('conversas');
