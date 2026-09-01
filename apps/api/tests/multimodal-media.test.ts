@@ -559,7 +559,20 @@ describeWithDatabase('multimodal media tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       mediaAdapters: adapters,
     });
-    await waitFor(() => deleted.some((key) => key.includes('media-image-retention-55')));
+    await waitFor(async () => {
+      if (!deleted.some((key) => key.includes('media-image-retention-55'))) return false;
+      const status = await pool.query<{ storage_status: string }>(
+        `SELECT media.storage_status
+         FROM message_media AS media
+         JOIN messages
+           ON messages.tenant_id = media.tenant_id
+          AND messages.id = media.message_id
+         WHERE media.tenant_id = $1
+           AND messages.external_message_id = 'wamid.ticket55.retention'`,
+        [tenantId],
+      );
+      return status.rows[0]?.storage_status === 'DELETED';
+    });
 
     const conversations = await owner.inject(cleanupApp, {
       method: 'GET',
