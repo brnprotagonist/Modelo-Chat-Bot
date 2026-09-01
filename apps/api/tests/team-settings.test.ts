@@ -160,6 +160,56 @@ describeWithDatabase('team and settings tracer', () => {
     await pool.end();
   });
 
+  it('lets the owner invite a member by email with permissions before account creation', async () => {
+    const deliveries: Array<{ to: string; url: string }> = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'team-app-secret',
+      metaWebhookVerifyToken: 'team-verify-token',
+      invitationEmailAdapter: {
+        async sendInvitation(input) {
+          deliveries.push({ to: input.to, url: input.url });
+        },
+      },
+    });
+    const ownerCookie = await signIn(app, 'team-owner@example.test');
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/api/settings/invitations',
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      payload: {
+        email: 'new-team-member@example.test',
+        permissions: ['VISUALIZAR_ORCAMENTOS', 'ASSUMIR_CHAT'],
+      },
+    });
+    expect(invited.statusCode).toBe(201);
+    expect(invited.json()).toMatchObject({
+      email: 'new-team-member@example.test',
+      role: 'MEMBER',
+      status: 'PENDING',
+      permissions: ['ASSUMIR_CHAT', 'VISUALIZAR_ORCAMENTOS'],
+    });
+    expect(deliveries[0]?.url).toContain('#invite=');
+    const settings = await app.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { cookie: ownerCookie },
+    });
+    expect(settings.statusCode).toBe(200);
+    expect(settings.json().pendingInvites).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: 'new-team-member@example.test',
+          permissions: ['ASSUMIR_CHAT', 'VISUALIZAR_ORCAMENTOS'],
+        }),
+      ]),
+    );
+    await app.close();
+  });
+
   it('lets the owner add members, delegate all five permissions, and revokes immediately', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,

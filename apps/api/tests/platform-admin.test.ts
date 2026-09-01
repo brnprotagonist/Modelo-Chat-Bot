@@ -16,6 +16,7 @@ describeWithDatabase('platform admin support', () => {
   let pool: Pool;
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
+  const inviteDeliveries: Array<{ to: string; url: string }> = [];
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -90,6 +91,11 @@ describeWithDatabase('platform admin support', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
+      invitationEmailAdapter: {
+        async sendInvitation(input) {
+          inviteDeliveries.push({ to: input.to, url: input.url });
+        },
+      },
     });
   });
 
@@ -98,6 +104,33 @@ describeWithDatabase('platform admin support', () => {
     await app.close();
     await authServer.close();
     await pool.end();
+  });
+
+  it('creates a tenant with a pending owner invitation but no owner membership', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/platform/tenants',
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: {
+        name: 'Cliente Novo Platform',
+        ownerName: 'Maria Silva',
+        ownerEmail: 'maria-platform@example.test',
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      tenant: { name: 'Cliente Novo Platform', operationalStatus: 'ACTIVE' },
+      ownerInvite: { email: 'maria-platform@example.test', status: 'PENDING' },
+    });
+    expect(inviteDeliveries.at(-1)?.to).toBe('maria-platform@example.test');
+    expect(inviteDeliveries.at(-1)?.url).toContain('#invite=');
+    const membership = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+       FROM memberships
+       JOIN admin_identities USING (auth_subject)
+       WHERE lower(admin_identities.email) = 'maria-platform@example.test' AND memberships.is_active`,
+    );
+    expect(Number(membership.rows[0]!.count)).toBe(0);
   });
 
   it('lists platform tenants and blocks a normal owner from the catalog', async () => {
