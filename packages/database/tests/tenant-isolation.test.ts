@@ -93,7 +93,7 @@ describeWithDatabase('tenant membership resolution', () => {
     if (admin) await admin.end();
   });
 
-  async function countVisibleConversations(input: {
+  async function visibleSeedConversationIds(input: {
     authSubject?: string;
     tenantId: string;
     worker?: string;
@@ -110,11 +110,14 @@ describeWithDatabase('tenant membership resolution', () => {
         await client.query(`SELECT set_config('app.worker', $1, true)`, [input.worker]);
       if (input.platformSupport)
         await client.query(`SELECT set_config('app.platform_support', 'true', true)`);
-      const result = await client.query<{ count: string }>(
-        `SELECT count(*)::text AS count FROM conversations WHERE tenant_id = $1`,
-        [input.tenantId],
+      const result = await client.query<{ id: string }>(
+        `SELECT id
+         FROM conversations
+         WHERE id = ANY($1::uuid[])
+         ORDER BY id`,
+        [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
       );
-      return Number(result.rows[0]?.count ?? 0);
+      return result.rows.map((row) => row.id);
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -173,40 +176,40 @@ describeWithDatabase('tenant membership resolution', () => {
   });
 
   it('does not treat app.tenant_id alone as tenant authorization', async () => {
-    await expect(countVisibleConversations({ tenantId: robinsonTenantId })).resolves.toBe(0);
+    await expect(visibleSeedConversationIds({ tenantId: robinsonTenantId })).resolves.toEqual([]);
   });
 
   it('keeps explicit internal workers tenant-scoped', async () => {
     await expect(
-      countVisibleConversations({ tenantId: robinsonTenantId, worker: 'sales' }),
-    ).resolves.toBe(1);
+      visibleSeedConversationIds({ tenantId: robinsonTenantId, worker: 'sales' }),
+    ).resolves.toEqual(['33333333-3333-4333-8333-333333333331']);
   });
 
   it('does not let a tenant owner forge platform support into another tenant', async () => {
     await expect(
-      countVisibleConversations({
+      visibleSeedConversationIds({
         authSubject: 'auth-daniel',
         tenantId: otherTenantId,
         platformSupport: true,
       }),
-    ).resolves.toBe(0);
+    ).resolves.not.toContain('33333333-3333-4333-8333-333333333332');
   });
 
   it('requires an active platform admin for support RLS', async () => {
     await expect(
-      countVisibleConversations({
+      visibleSeedConversationIds({
         authSubject: 'auth-platform-admin',
         tenantId: robinsonTenantId,
         platformSupport: true,
       }),
-    ).resolves.toBe(1);
+    ).resolves.toEqual(['33333333-3333-4333-8333-333333333331']);
     await expect(
-      countVisibleConversations({
+      visibleSeedConversationIds({
         authSubject: 'auth-platform-inactive',
         tenantId: robinsonTenantId,
         platformSupport: true,
       }),
-    ).resolves.toBe(0);
+    ).resolves.toEqual([]);
   });
 
   it('enforces one active platform admin', async () => {
