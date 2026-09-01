@@ -1616,16 +1616,18 @@ const navigation: Array<{ page: Page; label: string }> = [
   { page: 'configuracoes', label: 'Configurações' },
 ];
 
+function consumeInviteTokenFromLocation() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const token = params.get('invite');
+  if (token) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }
+  return token;
+}
+
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
-  const [inviteToken, setInviteToken] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    const token = params.get('invite');
-    if (token) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
-    return token;
-  });
+  const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -1649,6 +1651,15 @@ export function App() {
     const saved = window.localStorage.getItem('pulso-theme');
     return saved === 'light' || saved === 'dark' ? saved : 'system';
   });
+
+  useEffect(() => {
+    const consumeInvite = () => {
+      const token = consumeInviteTokenFromLocation();
+      if (token) setInviteToken(token);
+    };
+    window.addEventListener('hashchange', consumeInvite);
+    return () => window.removeEventListener('hashchange', consumeInvite);
+  }, []);
 
   const pendingConversationIds = useMemo(() => {
     const ids = new Set<string>();
