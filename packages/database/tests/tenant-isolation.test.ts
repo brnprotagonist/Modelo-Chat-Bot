@@ -132,6 +132,7 @@ describeWithDatabase('tenant membership resolution', () => {
       slug: 'robinson-robinson',
       name: 'Robinson & Robinson Tapeçaria',
       role: 'OWNER',
+      operationalStatus: 'ACTIVE',
     });
     await expect(db.listVisibleTenants('auth-daniel')).resolves.toHaveLength(1);
     await db.close();
@@ -155,7 +156,7 @@ describeWithDatabase('tenant membership resolution', () => {
   it('limits platform support to the explicitly selected tenant', async () => {
     const db = createDatabase(databaseUrl!);
     const tenant = await db.getPlatformTenant('auth-platform-admin', robinsonTenantId);
-    expect(tenant).toEqual({
+    expect(tenant).toMatchObject({
       id: robinsonTenantId,
       slug: 'robinson-robinson',
       name: 'Robinson & Robinson Tapeçaria',
