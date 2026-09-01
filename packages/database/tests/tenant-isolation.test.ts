@@ -41,4 +41,11 @@ describeWithDatabase('tenant membership resolution', () => {
     await expect(db.listVisibleTenants('auth-daniel')).resolves.toHaveLength(1);
     await db.close();
   });
+
+  it('migrates global platform admin authority outside tenant memberships', async () => {
+    const result = await admin.query<{ relation: string | null }>(
+      `SELECT to_regclass('public.platform_admins')::text AS relation`,
+    );
+    expect(result.rows[0]?.relation).toBe('platform_admins');
+  });
 });
