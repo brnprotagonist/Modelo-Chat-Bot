@@ -24,6 +24,13 @@ type SettingsView = {
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
   whatsapp: { connected: boolean; integrationCount: number };
+  retention: {
+    rawMediaDaysAfterOpportunityClose: number;
+    messagesDaysAfterOpportunityClose: number;
+    commercialMemoryMonthsAfterLastActivity: number;
+    technicalLogsDays: number;
+    criticalAuditMonths: number;
+  };
   playbook: {
     version: string;
     publishedAt: string;
@@ -240,6 +247,45 @@ export function SettingsPage({
                 <p>Nenhum Playbook ativo.</p>
               )}
             </div>
+          </section>
+
+          <section className="settings-card retention-settings" aria-labelledby="retention-title">
+            <div>
+              <span className="eyebrow">Privacidade</span>
+              <h2 id="retention-title">Política de retenção</h2>
+              <p>Prazos padrão aprovados para o MVP.</p>
+            </div>
+            <dl className="retention-grid">
+              <div>
+                <dt>Mídia bruta</dt>
+                <dd>
+                  {settings.retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da
+                  oportunidade
+                </dd>
+              </div>
+              <div>
+                <dt>Mensagens e transcrições</dt>
+                <dd>
+                  {settings.retention.messagesDaysAfterOpportunityClose} dias após o encerramento da
+                  oportunidade
+                </dd>
+              </div>
+              <div>
+                <dt>Memória comercial estruturada</dt>
+                <dd>
+                  {settings.retention.commercialMemoryMonthsAfterLastActivity} meses desde a última
+                  atividade
+                </dd>
+              </div>
+              <div>
+                <dt>Logs técnicos comuns</dt>
+                <dd>{settings.retention.technicalLogsDays} dias</dd>
+              </div>
+              <div>
+                <dt>Auditoria comercial crítica</dt>
+                <dd>{settings.retention.criticalAuditMonths} meses, salvo obrigação superior</dd>
+              </div>
+            </dl>
           </section>
 
           <section className="settings-card team-settings" aria-labelledby="team-title">

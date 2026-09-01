@@ -17,6 +17,14 @@ export type TeamMemberView = {
   permissions: TeamPermission[];
 };
 
+const DEFAULT_RETENTION_POLICY = {
+  rawMediaDaysAfterOpportunityClose: 30,
+  messagesDaysAfterOpportunityClose: 90,
+  commercialMemoryMonthsAfterLastActivity: 12,
+  technicalLogsDays: 30,
+  criticalAuditMonths: 12,
+} as const;
+
 type ActorContext = {
   role: 'OWNER' | 'MEMBER';
   permissions: TeamPermission[];
@@ -193,6 +201,7 @@ export function createSettingsStore(pool: Pool) {
           canRequestPlaybookChange: actor.role === 'OWNER',
           viewerPermissions: actor.permissions,
           whatsapp: { connected: integrationCount > 0, integrationCount },
+          retention: DEFAULT_RETENTION_POLICY,
           playbook: activePlaybook
             ? {
                 version: activePlaybook.version,
