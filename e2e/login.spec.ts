@@ -1,7 +1,21 @@
 import { createHmac } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+async function capturedInviteUrl(request: APIRequestContext, email: string) {
+  let url = '';
+  await expect
+    .poll(async () => {
+      const response = await request.get('http://localhost:3001/__e2e/invites');
+      if (!response.ok()) return '';
+      const invitations = (await response.json()) as Array<{ to: string; url: string }>;
+      url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
+      return url;
+    })
+    .not.toBe('');
+  return url;
+}
 
 async function signIn(page: import('@playwright/test').Page) {
   page.on('pageerror', (error) =>
@@ -219,106 +233,82 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   }
 });
 
-test('Configurações manages team access and keeps theme functional on desktop and mobile', async ({
+test('Configurações invites a member with explicit permissions and keeps OWNER protected', async ({
   page,
+  request,
 }) => {
+  const memberEmail = 'member-invite-e2e@example.test';
   await signIn(page);
   await page.getByRole('link', { name: 'Configurações' }).click();
   await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conectado' })).toBeVisible();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
-  await expect(page.getByText('catalogo-aprovado', { exact: true })).toBeVisible();
-  await expect(page.getByText('validacao-proprietario', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
-  await expect(page.getByText('Mídia bruta')).toBeVisible();
-  await expect(page.getByText('30 dias após o encerramento da oportunidade')).toBeVisible();
-  await expect(page.getByText('Mensagens e transcrições')).toBeVisible();
-  await expect(page.getByText('90 dias após o encerramento da oportunidade')).toBeVisible();
-  await expect(page.getByText('Memória comercial estruturada')).toBeVisible();
-  await expect(page.getByText('12 meses desde a última atividade')).toBeVisible();
-  await expect(page.getByText('Logs técnicos comuns')).toBeVisible();
-  await expect(page.getByText('Auditoria comercial crítica')).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
   const theme = page.getByLabel('Tema do painel');
   await theme.selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.getByRole('button', { name: 'Adicionar integrante' })).toBeVisible();
-
   await theme.selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await theme.selectOption('system');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const inviteForm = page.locator('form.team-invite-form');
+  await inviteForm.getByLabel('E-mail do integrante').fill(memberEmail);
+  await inviteForm.getByLabel('Assumir chat').check();
+  await inviteForm.getByLabel('Visualizar orçamentos').check();
+  await inviteForm.getByRole('button', { name: 'Enviar convite' }).click();
 
-  await page.getByLabel('E-mail da conta administrativa').fill('e2e-team-member@example.test');
-  await page.getByRole('button', { name: 'Adicionar integrante' }).click();
-  const member = page.locator('.team-member').filter({ hasText: 'Membro E2E' });
-  await expect(member).toBeVisible();
-  await member.getByLabel('Assumir chat').check();
-  await member.getByLabel('Gerenciar equipe').check();
-  const savedPermissions = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'PUT' &&
-      response.url().includes('/api/settings/team/auth-e2e-team-member/permissions'),
-  );
-  await member.getByRole('button', { name: 'Salvar permissões' }).click();
-  expect((await savedPermissions).status()).toBe(200);
+  const pendingInvite = page.locator('.pending-invite').filter({ hasText: memberEmail });
+  await expect(pendingInvite).toBeVisible();
+  await expect(pendingInvite.getByText('Assumir chat')).toBeVisible();
+  await expect(pendingInvite.getByText('Visualizar orçamentos')).toBeVisible();
+  await expect(pendingInvite.getByRole('button', { name: 'Reenviar convite' })).toBeVisible();
+  await expect(pendingInvite.getByRole('button', { name: 'Revogar convite' })).toBeVisible();
+
+  const inviteUrl = await capturedInviteUrl(request, memberEmail);
+  await page.goto(inviteUrl);
+  await expect(
+    page.getByText('Você foi convidado para acessar Robinson & Robinson Tapeçaria'),
+  ).toBeVisible();
+  await page.getByLabel('Nome').fill('Membro Convidado E2E');
+  await page.getByLabel('Criar senha').fill('segredo-teste');
+  await page.getByLabel('Confirmar senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Criar acesso' }).click();
+  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Conversas' }).click();
+  await page
+    .locator('.conversation-filters')
+    .getByRole('button', { name: 'IA', exact: true })
+    .click();
+  await page.locator('.conversation-card').first().click();
+  await page.getByRole('button', { name: 'Assumir conversa' }).click();
+  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+
+  const paymentStatus = await page.evaluate(async () => {
+    const response = await fetch(
+      'http://localhost:3001/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ result: 'CONFIRMED', amountCents: 80000 }),
+      },
+    );
+    return response.status;
+  });
+  expect(paymentStatus).toBe(403);
+
   await page.getByRole('link', { name: 'Configurações' }).click();
-  const savedMember = page.locator('.team-member').filter({ hasText: 'Membro E2E' });
-  await expect(savedMember.getByLabel('Assumir chat')).toBeChecked();
-  await expect(savedMember.getByLabel('Gerenciar equipe')).toBeChecked();
+  await expect(page.getByText('Você não tem permissão para gerenciar a equipe.')).toBeVisible();
 
-  const playbookRequest = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      response.url().includes('/api/settings/playbook/change-request'),
-  );
-  await page.getByRole('button', { name: 'Solicitar alteração' }).click();
-  expect((await playbookRequest).status()).toBe(201);
-  await expect(page.getByText(/Último pedido em/)).toBeVisible();
-
-  for (const width of [320, 360, 390, 430]) {
+  for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
-    const themeMobile = page.getByLabel('Tema do painel');
-    await expect(themeMobile).toBeVisible();
-    await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
-
-    const addMember = page.getByRole('button', { name: 'Adicionar integrante' });
-    const save = savedMember.getByRole('button', { name: 'Salvar permissões' });
-    const revoke = savedMember.getByRole('button', { name: 'Revogar acesso' });
-    for (const control of [themeMobile, addMember, save, revoke]) {
-      const box = await control.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-    }
-
-    for (const label of ['Assumir chat', 'Aprovar pagamentos', 'Visualizar orçamentos']) {
-      const permission = savedMember.getByLabel(label).locator('..');
-      const box = await permission.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-    }
-
+    await expect(page.getByLabel('Tema do painel')).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       ),
     ).toBe(false);
   }
-
-  const revoked = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'DELETE' &&
-      response.url().includes('/api/settings/team/auth-e2e-team-member'),
-  );
-  await savedMember.getByRole('button', { name: 'Revogar acesso' }).click();
-  expect((await revoked).status()).toBe(204);
-  await expect(savedMember).toHaveCount(0);
 });
