@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  createDatabase,
+  configureWhatsAppIntegration,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
@@ -251,6 +256,69 @@ describeWithDatabase('sales worker tracer', () => {
     await waitFor(() => recoveredSends.length === 1);
     expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
     await recovered.close();
+  });
+
+  it('persists inbound messages but does not enqueue or claim sales work while suspended', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(`UPDATE tenants SET operational_status = 'SUSPENDED' WHERE id = $1`, [
+      tenantId,
+    ]);
+
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const suspendedBody = payload('5513997777777', [
+      { id: 'wamid.ticket49.suspended', body: 'Oi, queria um orçamento.' },
+    ]);
+    expect((await postWebhook(app, suspendedBody)).statusCode).toBe(200);
+
+    const persisted = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM messages
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.ticket49.suspended'`,
+      [tenantId],
+    );
+    expect(Number(persisted.rows[0]!.count)).toBe(1);
+    const suspendedJob = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.suspended'`,
+      [tenantId],
+    );
+    expect(Number(suspendedJob.rows[0]!.count)).toBe(0);
+    await app.close();
+
+    await pool.query(`UPDATE tenants SET operational_status = 'ACTIVE' WHERE id = $1`, [tenantId]);
+    const activeBody = payload('5513998888888', [
+      { id: 'wamid.ticket49.suspend-before-claim', body: 'Quero reformar uma cadeira.' },
+    ]);
+    const activeIngest = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    expect((await postWebhook(activeIngest, activeBody)).statusCode).toBe(200);
+    await activeIngest.close();
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.suspend-before-claim'`,
+      [tenantId],
+    );
+    await pool.query(`UPDATE tenants SET operational_status = 'SUSPENDED' WHERE id = $1`, [
+      tenantId,
+    ]);
+
+    const database = createDatabase(databaseUrl!);
+    expect(await database.claimSalesJob()).toBeNull();
+    await database.close();
+    await pool.query(`UPDATE tenants SET operational_status = 'ACTIVE' WHERE id = $1`, [tenantId]);
+    await pool.end();
   });
 
   it('does not send when the model provider errors', async () => {

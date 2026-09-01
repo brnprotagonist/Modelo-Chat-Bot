@@ -224,6 +224,80 @@ describeWithDatabase('platform admin support', () => {
     expect(metricsB.json().customersServed).toBe(2);
   });
 
+  it('suspends tenant operations while keeping support read access and allows reactivation', async () => {
+    const suspend = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/suspend`,
+      headers: { cookie: supportCookie },
+    });
+    expect(suspend.statusCode).toBe(200);
+    expect(suspend.json()).toMatchObject({ id: tenantA, operationalStatus: 'SUSPENDED' });
+
+    const ownerSession = await app.inject({
+      method: 'GET',
+      url: '/api/me',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerSession.statusCode).toBe(200);
+    expect(ownerSession.json()).toMatchObject({
+      scope: 'TENANT',
+      tenant: { id: tenantA, operationalStatus: 'SUSPENDED' },
+    });
+
+    const ownerConversations = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerConversations.statusCode).toBe(423);
+    expect(ownerConversations.json()).toEqual({ error: 'tenant_suspended' });
+
+    const supportRead = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: supportCookie, 'x-pulso-support-tenant': tenantA },
+    });
+    expect(supportRead.statusCode).toBe(200);
+
+    const supportCommercialWrite = await app.inject({
+      method: 'POST',
+      url: '/api/conversations/c4000000-0000-4000-8000-000000000001/messages',
+      headers: {
+        cookie: supportCookie,
+        'x-pulso-support-tenant': tenantA,
+        'content-type': 'application/json',
+      },
+      payload: { body: 'Mensagem que não pode sair com tenant suspenso.' },
+    });
+    expect(supportCommercialWrite.statusCode).toBe(423);
+    expect(supportCommercialWrite.json()).toEqual({ error: 'tenant_suspended' });
+
+    const reactivate = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/reactivate`,
+      headers: { cookie: supportCookie },
+    });
+    expect(reactivate.statusCode).toBe(200);
+    expect(reactivate.json()).toMatchObject({ id: tenantA, operationalStatus: 'ACTIVE' });
+
+    const ownerAfter = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerAfter.statusCode).toBe(200);
+
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1
+         AND actor_auth_subject = 'auth-platform-admin'
+         AND action IN ('TENANT_SUSPENDED', 'TENANT_REACTIVATED')
+       ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(audit.rows).toEqual([{ action: 'TENANT_SUSPENDED' }, { action: 'TENANT_REACTIVATED' }]);
+  });
+
   it('audits entering and exiting support with the real platform identity', async () => {
     const enter = await app.inject({
       method: 'POST',
