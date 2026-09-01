@@ -216,6 +216,12 @@ describeWithDatabase('pilot metrics tracer', () => {
       [tenantId, opportunities[3], at(current.from, 260)],
     );
     await pool.query(
+      `UPDATE opportunities
+       SET temperature = 'QUENTE', proposed_action = 'NONE', updated_at = $3
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, opportunities[2], at(current.from, 190)],
+    );
+    await pool.query(
       `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id, created_at)
        VALUES
        ($1, 'auth-metrics-owner', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2, $4),
@@ -301,6 +307,7 @@ describeWithDatabase('pilot metrics tracer', () => {
       medianTimeToQuoteReadySeconds: 1_200,
       pendingPayments: { count: 2, amountCents: 200_000 },
       humanHandoffs: 2,
+      hotLeadsWithoutNextStep: 1,
       lostReasons: [{ reason: 'PRICE', count: 1 }],
     });
 
@@ -332,6 +339,7 @@ describeWithDatabase('pilot metrics tracer', () => {
       medianTimeToQuoteReadySeconds: 1_200,
       pendingPayments: { count: 1, amountCents: 80_000 },
       humanHandoffs: 2,
+      hotLeadsWithoutNextStep: 1,
       lostReasons: [{ reason: 'PRICE', count: 1 }],
     });
 
@@ -352,6 +360,7 @@ describeWithDatabase('pilot metrics tracer', () => {
       medianTimeToQuoteReadySeconds: null,
       pendingPayments: { count: 0, amountCents: 0 },
       humanHandoffs: 0,
+      hotLeadsWithoutNextStep: 0,
       lostReasons: [],
     });
     await app.close();

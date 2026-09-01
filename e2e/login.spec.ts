@@ -193,6 +193,9 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   ).toBeVisible();
   await expect(metric('Pagamentos pendentes')).toContainText(/R\$\s*800,00/);
   await expect(metric('Handoffs humanos').getByText('1', { exact: true })).toBeVisible();
+  await expect(
+    metric('Leads quentes sem próximo passo').getByText('1', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
   await expect(page.getByText('Preço', { exact: true })).toBeVisible();
   await expect(

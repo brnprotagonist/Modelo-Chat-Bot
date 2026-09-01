@@ -129,13 +129,14 @@ for (let index = 0; index < metricContacts.length; index += 1) {
        proposed_action, summary, result, won_at, won_by_auth_subject,
        lost_reason, lost_at, lost_by_auth_subject, started_at, created_at, updated_at
      ) VALUES (
-       $1, $2, $3, $4, $5, 'MORNO', '[]'::jsonb, '[]'::jsonb,
+       $1, $2, $3, $4, $5, $14, '[]'::jsonb, '[]'::jsonb,
        'Fixture E2E de métricas.', 'Continuar conforme o estado real.', 'NONE',
        '{"facts":[],"updates":[],"objection":null}'::jsonb,
        $6, $7, $8, $9, $10, $11, $12, $12, $13
      )
      ON CONFLICT (id) DO UPDATE SET
        commercial_stage = EXCLUDED.commercial_stage,
+       temperature = EXCLUDED.temperature,
        result = EXCLUDED.result,
        won_at = EXCLUDED.won_at,
        won_by_auth_subject = EXCLUDED.won_by_auth_subject,
@@ -159,6 +160,7 @@ for (let index = 0; index < metricContacts.length; index += 1) {
       result === 'LOST' ? 'auth-e2e-owner' : null,
       startedAt,
       result === 'LOST' ? at(210) : result === 'WON' ? at(45) : startedAt,
+      index === 2 ? 'QUENTE' : 'MORNO',
     ],
   );
   await pool.query(
