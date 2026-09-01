@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { apiFetch, setSupportTenantId } from './api.js';
+import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
 
@@ -1617,6 +1618,14 @@ const navigation: Array<{ page: Page; label: string }> = [
 
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
+  const [inviteToken, setInviteToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const token = params.get('invite');
+    if (token) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+    return token;
+  });
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -1923,6 +1932,22 @@ export function App() {
     formElement.reset();
     setDetail(await loadConversation(detail.id));
     await refreshCollections();
+  }
+
+  if (inviteToken) {
+    return (
+      <InvitePage
+        token={inviteToken}
+        onAccepted={async () => {
+          setSupportTenantId(null);
+          const nextSession = await loadSession();
+          if (!nextSession) throw new Error('accepted_session_missing');
+          setSession(nextSession);
+          setInviteToken(null);
+          setChecking(false);
+        }}
+      />
+    );
   }
 
   if (checking)

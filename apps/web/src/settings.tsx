@@ -18,6 +18,17 @@ type TeamMember = {
   permissions: TeamPermission[];
 };
 
+type PendingInvitation = {
+  id: string;
+  email: string;
+  inviteeName: string | null;
+  role: 'MEMBER';
+  permissions: TeamPermission[];
+  status: 'PENDING';
+  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  expiresAt: string;
+};
+
 type SettingsView = {
   canManageTeam: boolean;
   canRequestPlaybookChange: boolean;
@@ -37,6 +48,7 @@ type SettingsView = {
     lastChangeRequestAt: string | null;
   } | null;
   team: TeamMember[];
+  pendingInvites: PendingInvitation[];
 };
 
 const permissionLabels: Record<TeamPermission, string> = {
@@ -88,33 +100,61 @@ export function SettingsPage({
     };
   }, []);
 
-  async function addMember(event: FormEvent<HTMLFormElement>) {
+  async function inviteMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const email = String(form.get('email') ?? '').trim();
+    const selected = permissions.filter((permission) => form.get(permission) === 'on');
     if (!email) return;
     setError('');
     setNotice('');
-    const response = await apiFetch('/api/settings/team', {
+    const response = await apiFetch('/api/settings/invitations', {
       method: 'POST',
-      credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, permissions: selected }),
     });
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { error?: string } | null;
       setError(
-        body?.error === 'member_identity_not_found'
-          ? 'Esse e-mail ainda não tem uma conta administrativa cadastrada.'
-          : body?.error === 'already_member'
-            ? 'Esse integrante já está na equipe.'
-            : 'Não foi possível adicionar o integrante.',
+        body?.error === 'invitation_already_pending'
+          ? 'Já existe um convite pendente para esse e-mail.'
+          : body?.error === 'invitation_email_unavailable'
+            ? 'O envio de convites ainda não está configurado neste ambiente.'
+            : 'Não foi possível enviar o convite.',
       );
       return;
     }
     formElement.reset();
-    setNotice('Integrante adicionado.');
+    setNotice('Convite enviado.');
+    await refresh();
+  }
+
+  async function resendInvitation(invitation: PendingInvitation) {
+    setError('');
+    setNotice('');
+    const response = await apiFetch(`/api/settings/invitations/${invitation.id}/resend`, {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      setError('Não foi possível reenviar o convite.');
+      return;
+    }
+    setNotice(`Convite para ${invitation.email} reenviado.`);
+    await refresh();
+  }
+
+  async function revokeInvitation(invitation: PendingInvitation) {
+    setError('');
+    setNotice('');
+    const response = await apiFetch(`/api/settings/invitations/${invitation.id}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) {
+      setError('Não foi possível revogar o convite.');
+      return;
+    }
+    setNotice(`Convite para ${invitation.email} revogado.`);
     await refresh();
   }
 
@@ -294,12 +334,21 @@ export function SettingsPage({
                 <h2 id="team-title">Acessos e permissões</h2>
               </div>
               {settings.canManageTeam ? (
-                <form className="add-member-form" onSubmit={addMember}>
+                <form className="team-invite-form" onSubmit={inviteMember}>
                   <label>
-                    E-mail da conta administrativa
-                    <input name="email" type="email" required />
+                    E-mail do integrante
+                    <input name="email" type="email" autoComplete="email" required />
                   </label>
-                  <button type="submit">Adicionar integrante</button>
+                  <fieldset>
+                    <legend>Permissões ao aceitar</legend>
+                    {permissions.map((permission) => (
+                      <label key={permission}>
+                        <input name={permission} type="checkbox" />
+                        {permissionLabels[permission]}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <button type="submit">Enviar convite</button>
                 </form>
               ) : null}
             </div>
@@ -307,56 +356,117 @@ export function SettingsPage({
             {!settings.canManageTeam ? (
               <p className="empty-state">Você não tem permissão para gerenciar a equipe.</p>
             ) : (
-              <div className="team-list">
-                {settings.team.map((member) =>
-                  member.role === 'OWNER' ? (
-                    <article className="team-member" key={member.authSubject}>
-                      <div>
-                        <strong>{member.displayName ?? member.email}</strong>
-                        <span>{member.email}</span>
-                      </div>
-                      <span className="owner-badge">Proprietário · acesso total</span>
-                    </article>
-                  ) : (
-                    <form
-                      className="team-member permission-form"
-                      key={member.authSubject}
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void savePermissions(member, event.currentTarget);
-                      }}
-                    >
-                      <div className="team-member-identity">
-                        <strong>{member.displayName ?? member.email}</strong>
-                        <span>{member.email}</span>
-                      </div>
-                      <fieldset>
-                        <legend>Permissões</legend>
-                        {permissions.map((permission) => (
-                          <label key={permission}>
-                            <input
-                              name={permission}
-                              type="checkbox"
-                              defaultChecked={member.permissions.includes(permission)}
-                            />
-                            {permissionLabels[permission]}
-                          </label>
-                        ))}
-                      </fieldset>
-                      <div className="team-actions">
-                        <button type="submit">Salvar permissões</button>
-                        <button
-                          className="danger secondary"
-                          type="button"
-                          onClick={() => void revokeMember(member)}
-                        >
-                          Revogar acesso
-                        </button>
-                      </div>
-                    </form>
-                  ),
-                )}
-              </div>
+              <>
+                {settings.pendingInvites.length ? (
+                  <section className="pending-invites" aria-labelledby="pending-invites-title">
+                    <div>
+                      <span className="eyebrow">Aguardando cadastro</span>
+                      <h3 id="pending-invites-title">Convites pendentes</h3>
+                    </div>
+                    <div className="pending-invite-list">
+                      {settings.pendingInvites.map((invitation) => (
+                        <article className="pending-invite" key={invitation.id}>
+                          <div className="pending-invite-heading">
+                            <div>
+                              <strong>{invitation.email}</strong>
+                              <span>
+                                Expira em{' '}
+                                {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}
+                              </span>
+                            </div>
+                            <span className="status-chip info">
+                              {invitation.deliveryStatus === 'SENT'
+                                ? 'Enviado'
+                                : invitation.deliveryStatus === 'FAILED'
+                                  ? 'Falha no envio'
+                                  : 'Preparando envio'}
+                            </span>
+                          </div>
+                          <div
+                            className="pending-invite-permissions"
+                            aria-label="Permissões do convite"
+                          >
+                            {invitation.permissions.length ? (
+                              invitation.permissions.map((permission) => (
+                                <span key={permission}>{permissionLabels[permission]}</span>
+                              ))
+                            ) : (
+                              <span>Sem permissões sensíveis</span>
+                            )}
+                          </div>
+                          <div className="team-actions">
+                            <button
+                              className="secondary"
+                              type="button"
+                              onClick={() => void resendInvitation(invitation)}
+                            >
+                              Reenviar convite
+                            </button>
+                            <button
+                              className="secondary danger"
+                              type="button"
+                              onClick={() => void revokeInvitation(invitation)}
+                            >
+                              Revogar convite
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                <div className="team-list">
+                  {settings.team.map((member) =>
+                    member.role === 'OWNER' ? (
+                      <article className="team-member" key={member.authSubject}>
+                        <div>
+                          <strong>{member.displayName ?? member.email}</strong>
+                          <span>{member.email}</span>
+                        </div>
+                        <span className="owner-badge">Proprietário · acesso total</span>
+                      </article>
+                    ) : (
+                      <form
+                        className="team-member permission-form"
+                        key={member.authSubject}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void savePermissions(member, event.currentTarget);
+                        }}
+                      >
+                        <div className="team-member-identity">
+                          <strong>{member.displayName ?? member.email}</strong>
+                          <span>{member.email}</span>
+                        </div>
+                        <fieldset>
+                          <legend>Permissões</legend>
+                          {permissions.map((permission) => (
+                            <label key={permission}>
+                              <input
+                                name={permission}
+                                type="checkbox"
+                                defaultChecked={member.permissions.includes(permission)}
+                              />
+                              {permissionLabels[permission]}
+                            </label>
+                          ))}
+                        </fieldset>
+                        <div className="team-actions">
+                          <button type="submit">Salvar permissões</button>
+                          <button
+                            className="danger secondary"
+                            type="button"
+                            onClick={() => void revokeMember(member)}
+                          >
+                            Revogar acesso
+                          </button>
+                        </div>
+                      </form>
+                    ),
+                  )}
+                </div>
+              </>
             )}
           </section>
         </>
