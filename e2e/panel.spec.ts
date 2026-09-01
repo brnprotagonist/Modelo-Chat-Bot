@@ -91,6 +91,47 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   expect(hasHorizontalOverflow).toBe(false);
 });
 
+for (const width of [320, 360, 390, 430]) {
+  test(`Hoje stays operable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+
+    await expect(page.getByTestId('pending-card')).toHaveCount(4);
+    await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+
+    const navButtons = page
+      .getByRole('navigation', { name: 'Navegação mobile' })
+      .getByRole('button');
+    for (const button of await navButtons.all()) {
+      const box = await button.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+  });
+}
+
+test('mobile pending card opens the target conversation directly', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  await page.getByTestId('pending-card').filter({ hasText: 'Orçamentos aguardando valor' }).click();
+
+  await expect(
+    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Conversa aberta')).toBeVisible();
+  const back = page.getByRole('button', { name: 'Voltar para lista' });
+  await expect(back).toBeVisible();
+  const box = await back.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+});
+
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
   page,
 }) => {
