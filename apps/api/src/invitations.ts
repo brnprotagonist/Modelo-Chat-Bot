@@ -45,7 +45,7 @@ function invitationText(input: {
 export function createInvitationService(input: {
   database: Database;
   webOrigin: string;
-  emailAdapter: InvitationEmailAdapter;
+  emailAdapter?: InvitationEmailAdapter;
 }) {
   async function deliver(
     manager: InvitationManager,
@@ -54,6 +54,7 @@ export function createInvitationService(input: {
     token: string,
   ) {
     const url = invitationUrl(input.webOrigin, token);
+    if (!input.emailAdapter) throw new Error('invitation_email_unavailable');
     try {
       await input.emailAdapter.sendInvitation({
         to: invitation.email,
@@ -76,6 +77,34 @@ export function createInvitationService(input: {
   }
 
   return {
+    async createPlatformTenant(args: {
+      authSubject: string;
+      name: string;
+      ownerName: string;
+      ownerEmail: string;
+    }) {
+      const { token, sha256 } = createInvitationToken();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const created = await input.database.createPlatformTenantWithOwnerInvitation(
+        args.authSubject,
+        {
+          name: args.name,
+          ownerName: args.ownerName,
+          ownerEmail: args.ownerEmail,
+          tokenSha256: sha256,
+          expiresAt,
+        },
+      );
+      if (!created) throw new Error('platform_admin_required');
+      const manager: InvitationManager = {
+        authSubject: args.authSubject,
+        tenantId: created.tenant.id,
+        scope: 'PLATFORM',
+      };
+      await deliver(manager, created.ownerInvite, created.tenant.name, token);
+      return created;
+    },
+
     async createInvitation(args: {
       manager: InvitationManager;
       tenantName: string;
@@ -90,7 +119,7 @@ export function createInvitationService(input: {
         email: args.email,
         inviteeName: args.inviteeName,
         role: args.role,
-        permissions: args.permissions,
+        permissions: [...new Set(args.permissions)].sort(),
         tokenSha256: sha256,
         expiresAt,
       });

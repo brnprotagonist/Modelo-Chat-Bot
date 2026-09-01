@@ -64,9 +64,12 @@ function sessionToken(subject: string) {
   return `session-token-${subject}`;
 }
 
-function userFromCookie(cookie: string | undefined): FakeUser | null {
+function userFromCookie(
+  cookie: string | undefined,
+  users: FakeUser[] = fakeUsers,
+): FakeUser | null {
   if (!cookie) return null;
-  for (const user of fakeUsers) {
+  for (const user of users) {
     if (cookie.includes(`__Secure-neon-auth.session_token=${sessionToken(user.subject)}`)) {
       return user;
     }
@@ -82,6 +85,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
   baseUrl: string;
   close: () => Promise<void>;
 }> {
+  const users = [...fakeUsers];
   const server: Server = createServer(async (request, response) => {
     if (request.url === '/health') {
       response.writeHead(200).end('ok');
@@ -92,9 +96,39 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = Buffer.concat(chunks).toString('utf8');
 
+    if (request.url === '/sign-up/email' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email: string; password: string; name: string };
+      const email = parsed.email.trim().toLowerCase();
+      if (users.some((candidate) => candidate.email.toLowerCase() === email)) {
+        response.writeHead(409, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'account already exists' }));
+        return;
+      }
+      if (!parsed.password || !parsed.name?.trim()) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'invalid signup' }));
+        return;
+      }
+      const user = {
+        subject: `auth-signup-${users.length}`,
+        email,
+        name: parsed.name.trim(),
+      };
+      users.push(user);
+      response.setHeader(
+        'set-cookie',
+        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+      );
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ user: { id: user.subject, email: user.email, name: user.name } }),
+      );
+      return;
+    }
+
     if (request.url === '/sign-in/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string };
-      const user = fakeUsers.find((candidate) => candidate.email === parsed.email);
+      const user = users.find((candidate) => candidate.email === parsed.email);
       if (parsed.password !== 'segredo-teste' || !user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid credentials' }));
@@ -110,7 +144,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (request.url === '/get-session' && request.method === 'GET') {
-      const user = userFromCookie(request.headers.cookie);
+      const user = userFromCookie(request.headers.cookie, users);
       if (!user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'unauthenticated' }));

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { setPlatformPrincipal, setTenantPrincipal } from './principal.js';
 
@@ -45,6 +46,17 @@ async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>
   } finally {
     client.release();
   }
+}
+
+function slugBase(name: string) {
+  return (
+    name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'empresa'
+  );
 }
 
 function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
@@ -123,6 +135,75 @@ export function createPlatformStore(pool: Pool) {
           `SELECT app_is_platform_admin() AS allowed`,
         );
         return result.rows[0]?.allowed === true;
+      });
+    },
+
+    async createPlatformTenantWithOwnerInvitation(
+      authSubject: string,
+      input: {
+        name: string;
+        ownerName: string;
+        ownerEmail: string;
+        tokenSha256: string;
+        expiresAt: Date;
+      },
+    ) {
+      return transaction(pool, async (client) => {
+        await setPlatformPrincipal(client, authSubject);
+        const allowed = await client.query<{ allowed: boolean }>(
+          `SELECT app_is_platform_admin() AS allowed`,
+        );
+        if (allowed.rows[0]?.allowed !== true) return null;
+
+        const base = slugBase(input.name);
+        let slug = base;
+        for (let suffix = 2; ; suffix += 1) {
+          const exists = await client.query(`SELECT 1 FROM tenants WHERE slug = $1`, [slug]);
+          if (exists.rowCount === 0) break;
+          slug = `${base}-${suffix}`;
+        }
+        const tenantId = randomUUID();
+        await client.query(
+          `INSERT INTO tenants (id, slug, name, operational_status)
+           VALUES ($1, $2, $3, 'ACTIVE')`,
+          [tenantId, slug, input.name],
+        );
+        const invitation = await client.query<{
+          id: string;
+          email: string;
+          status: 'PENDING';
+          delivery_status: 'PENDING';
+          expires_at: Date;
+        }>(
+          `INSERT INTO tenant_invitations (
+             tenant_id, email, invitee_name, role, permissions, token_sha256,
+             invited_by_auth_subject, expires_at
+           ) VALUES ($1, lower($2), $3, 'OWNER', ARRAY[]::text[], $4, $5, $6)
+           RETURNING id, email, status, delivery_status, expires_at`,
+          [
+            tenantId,
+            input.ownerEmail,
+            input.ownerName,
+            input.tokenSha256,
+            authSubject,
+            input.expiresAt,
+          ],
+        );
+        const ownerInvite = invitation.rows[0]!;
+        return {
+          tenant: { id: tenantId, slug, name: input.name, operationalStatus: 'ACTIVE' as const },
+          ownerInvite: {
+            id: ownerInvite.id,
+            tenantId,
+            email: ownerInvite.email,
+            inviteeName: input.ownerName,
+            role: 'OWNER' as const,
+            permissions: [] as string[],
+            status: ownerInvite.status,
+            deliveryStatus: ownerInvite.delivery_status,
+            expiresAt: ownerInvite.expires_at,
+          },
+        };
       });
     },
 

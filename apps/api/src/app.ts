@@ -5,7 +5,7 @@ import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
-import type { InvitationEmailAdapter } from './invitations.js';
+import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -95,6 +95,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const database = createDatabase(options.databaseUrl);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
+  const invitationService = createInvitationService({
+    database,
+    webOrigin,
+    ...(options.invitationEmailAdapter ? { emailAdapter: options.invitationEmailAdapter } : {}),
+  });
   const authConfig = {
     baseUrl: options.neonAuthBaseUrl,
     cookieSecret: options.authCookieSecret,
@@ -301,10 +306,124 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return { user, scope: 'TENANT' as const, tenant };
   });
 
+  const platformTenantCreateSchema = z
+    .object({
+      name: z.string().trim().min(2).max(160),
+      ownerName: z.string().trim().min(2).max(160),
+      ownerEmail: z.string().trim().email().max(320),
+    })
+    .strict();
+  const invitationTokenSchema = z.object({ token: z.string().min(20).max(512) }).strict();
+
+  app.post('/api/invitations/inspect', async (request, reply) => {
+    const parsed = invitationTokenSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
+    const invitation = await invitationService.inspect(parsed.data.token);
+    if (!('tenantName' in invitation)) {
+      const code = invitation.status === 'invalid' ? 404 : 410;
+      return reply.code(code).send({ error: `invitation_${invitation.status}` });
+    }
+    return {
+      email: invitation.email,
+      inviteeName: invitation.inviteeName,
+      tenantName: invitation.tenantName,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt.toISOString(),
+    };
+  });
+
+  app.post('/api/invitations/accept', async (request, reply) => {
+    const parsed = invitationTokenSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    await database.syncAdminIdentity(user.id, user.email, user.name);
+    const accepted = await invitationService.accept(parsed.data.token, {
+      authSubject: user.id,
+      email: user.email,
+    });
+    if (accepted.status === 'accepted') {
+      const tenant = await database.resolveTenantForAuthSubject(user.id);
+      return reply.code(201).send({ status: 'accepted', tenant });
+    }
+    const errors = {
+      invalid: [404, 'invitation_invalid'],
+      expired: [410, 'invitation_expired'],
+      revoked: [410, 'invitation_revoked'],
+      already_accepted: [409, 'invitation_already_accepted'],
+      email_mismatch: [403, 'invitation_email_mismatch'],
+      membership_conflict: [409, 'invitation_membership_conflict'],
+    } as const;
+    const [statusCode, error] = errors[accepted.status];
+    return reply.code(statusCode).send({ error });
+  });
+
+  app.post('/api/platform/tenants', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformTenantCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    try {
+      const created = await invitationService.createPlatformTenant({
+        authSubject: user.id,
+        ...parsed.data,
+      });
+      return reply.code(201).send(created);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
+        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      }
+      throw error;
+    }
+  });
+
   app.get('/api/platform/tenants', async (request, reply) => {
     const user = await requirePlatformAdmin(request, reply);
     if (!user) return;
     return database.listPlatformTenants(user.id);
+  });
+
+  async function platformInvitationManager(authSubject: string, invitationId: string) {
+    const tenants = await database.listPlatformTenants(authSubject);
+    const tenant = tenants.find((candidate) => candidate.pendingOwnerInvite?.id === invitationId);
+    return tenant
+      ? { tenant, manager: { authSubject, tenantId: tenant.id, scope: 'PLATFORM' as const } }
+      : null;
+  }
+
+  app.post('/api/platform/invitations/:invitationId/resend', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    const target = await platformInvitationManager(user.id, invitationId);
+    if (!target) return reply.code(404).send({ error: 'invitation_not_found' });
+    try {
+      const invitation = await invitationService.resendInvitation({
+        manager: target.manager,
+        invitationId,
+        tenantName: target.tenant.name,
+      });
+      return invitation;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
+        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      }
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
+  });
+
+  app.delete('/api/platform/invitations/:invitationId', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    const target = await platformInvitationManager(user.id, invitationId);
+    if (!target) return reply.code(404).send({ error: 'invitation_not_found' });
+    try {
+      await invitationService.revokeInvitation({ manager: target.manager, invitationId });
+      return reply.code(204).send();
+    } catch {
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
   });
 
   async function recordPlatformSupportRoute(
@@ -434,7 +553,89 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const actor = await resolveTenantRequestActor(request, reply);
     if (!actor) return;
     const { user, tenant, scope } = actor;
-    return database.getTenantSettings(user.id, tenant.id, scope);
+    const settings = await database.getTenantSettings(user.id, tenant.id, scope);
+    const pendingInvites = settings.canManageTeam
+      ? await database.listPendingTenantInvitations(invitationManager(actor))
+      : [];
+    return { ...settings, pendingInvites };
+  });
+
+  const teamInvitationSchema = z
+    .object({
+      email: z.string().trim().email().max(320),
+      permissions: z.array(teamPermissionSchema).max(5),
+    })
+    .strict();
+
+  function invitationManager(actor: TenantRequestActor) {
+    return {
+      authSubject: actor.authSubject,
+      tenantId: actor.tenant.id,
+      scope: actor.scope,
+    } as const;
+  }
+
+  app.post('/api/settings/invitations', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const parsed = teamInvitationSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_invitation' });
+    try {
+      const invitation = await invitationService.createInvitation({
+        manager: invitationManager(actor),
+        tenantName: actor.tenant.name,
+        email: parsed.data.email,
+        inviteeName: null,
+        role: 'MEMBER',
+        permissions: parsed.data.permissions,
+      });
+      return reply.code(201).send(invitation);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
+        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      }
+      if (error instanceof Error && error.message === 'invitation_forbidden') {
+        return reply.code(403).send({ error: 'missing_permission' });
+      }
+      if (error instanceof Error && /tenant_invitations_one_pending_email/.test(String(error))) {
+        return reply.code(409).send({ error: 'invitation_already_pending' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/settings/invitations/:invitationId/resend', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    try {
+      const invitation = await invitationService.resendInvitation({
+        manager: invitationManager(actor),
+        invitationId,
+        tenantName: actor.tenant.name,
+      });
+      return invitation;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
+        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      }
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
+  });
+
+  app.delete('/api/settings/invitations/:invitationId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    try {
+      await invitationService.revokeInvitation({
+        manager: invitationManager(actor),
+        invitationId,
+      });
+      return reply.code(204).send();
+    } catch {
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
   });
 
   app.post('/api/settings/team', async (request, reply) => {

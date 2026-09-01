@@ -1,7 +1,9 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
+import { buildApp } from '../src/app.js';
 import { createInvitationService } from '../src/invitations.js';
+import { startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -182,6 +184,84 @@ describeWithDatabase('secure email invitations', () => {
       [expired.id],
     );
     await expect(service.inspect(expiredToken)).resolves.toEqual({ status: 'expired' });
+    await database.close();
+  });
+
+  it('inspects and accepts an invitation through the HTTP contract after Neon sign-up', async () => {
+    const deliveries: string[] = [];
+    const database = createDatabase(databaseUrl!);
+    const service = createInvitationService({
+      database,
+      webOrigin: 'http://127.0.0.1:5173',
+      emailAdapter: {
+        async sendInvitation(input) {
+          deliveries.push(input.url);
+        },
+      },
+    });
+    await service.createInvitation({
+      manager: manager(),
+      tenantName: 'Invitation Engine',
+      email: 'route-member-accept@example.test',
+      inviteeName: 'Route Member',
+      role: 'MEMBER',
+      permissions: ['ASSUMIR_CHAT'],
+    });
+    const token = new URL(deliveries.at(-1)!).hash.replace(/^#invite=/, '');
+
+    const authServer = await startFakeNeonAuth();
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
+    });
+    const inspected = await app.inject({
+      method: 'POST',
+      url: '/api/invitations/inspect',
+      headers: { 'content-type': 'application/json' },
+      payload: { token },
+    });
+    expect(inspected.statusCode).toBe(200);
+    expect(inspected.json()).toEqual({
+      email: 'route-member-accept@example.test',
+      inviteeName: 'Route Member',
+      tenantName: 'Invitation Engine',
+      role: 'MEMBER',
+      expiresAt: expect.any(String),
+    });
+
+    const signedUp = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: 'http://127.0.0.1:5173', 'content-type': 'application/json' },
+      payload: {
+        email: 'route-member-accept@example.test',
+        password: 'segredo-teste',
+        name: 'Route Member',
+      },
+    });
+    expect(signedUp.statusCode).toBe(200);
+    const rawCookie = signedUp.headers['set-cookie'];
+    const cookie = (Array.isArray(rawCookie) ? rawCookie : [rawCookie])
+      .filter(Boolean)
+      .map((value) => String(value).split(';')[0])
+      .join('; ');
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/api/invitations/accept',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { token },
+    });
+    expect(accepted.statusCode).toBe(201);
+    expect(accepted.json()).toMatchObject({
+      status: 'accepted',
+      tenant: { id: tenantId, role: 'MEMBER' },
+    });
+    await app.close();
+    await authServer.close();
     await database.close();
   });
 
