@@ -229,6 +229,15 @@ test('Configurações manages team access and keeps theme functional on desktop 
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
   await expect(page.getByText('catalogo-aprovado', { exact: true })).toBeVisible();
   await expect(page.getByText('validacao-proprietario', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
+  await expect(page.getByText('Mídia bruta')).toBeVisible();
+  await expect(page.getByText('30 dias após o encerramento da oportunidade')).toBeVisible();
+  await expect(page.getByText('Mensagens e transcrições')).toBeVisible();
+  await expect(page.getByText('90 dias após o encerramento da oportunidade')).toBeVisible();
+  await expect(page.getByText('Memória comercial estruturada')).toBeVisible();
+  await expect(page.getByText('12 meses desde a última atividade')).toBeVisible();
+  await expect(page.getByText('Logs técnicos comuns')).toBeVisible();
+  await expect(page.getByText('Auditoria comercial crítica')).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
   const theme = page.getByLabel('Tema do painel');
@@ -279,6 +288,7 @@ test('Configurações manages team access and keeps theme functional on desktop 
     const themeMobile = page.getByLabel('Tema do painel');
     await expect(themeMobile).toBeVisible();
     await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
 
     const addMember = page.getByRole('button', { name: 'Adicionar integrante' });
     const save = savedMember.getByRole('button', { name: 'Salvar permissões' });

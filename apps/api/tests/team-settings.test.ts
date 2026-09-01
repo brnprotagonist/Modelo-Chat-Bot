@@ -190,6 +190,13 @@ describeWithDatabase('team and settings tracer', () => {
       canManageTeam: true,
       canRequestPlaybookChange: true,
       whatsapp: { connected: true, integrationCount: 1 },
+      retention: {
+        rawMediaDaysAfterOpportunityClose: 30,
+        messagesDaysAfterOpportunityClose: 90,
+        commercialMemoryMonthsAfterLastActivity: 12,
+        technicalLogsDays: 30,
+        criticalAuditMonths: 12,
+      },
       playbook: { version: 'v0.4-test', sources: ['catalog:approved', 'owner:validation'] },
       team: [{ authSubject: 'auth-team-owner', role: 'OWNER', permissions: [] }],
     });
