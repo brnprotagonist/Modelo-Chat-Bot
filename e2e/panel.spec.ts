@@ -195,6 +195,92 @@ test('Oportunidades and Clientes expose the approved commercial history without 
   await expect(page.getByLabel('Nova necessidade comercial')).toBeVisible();
 });
 
+test('Oportunidades stays actionable by touch at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await signIn(page);
+
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Oportunidades' })
+    .click();
+
+  const board = page.getByRole('region', { name: 'Board de oportunidades' });
+  await expect(board).toBeVisible();
+  await expect(page.getByTestId('opportunity-card').first()).toBeVisible();
+
+  const filterButtons = page.getByLabel('Filtros de oportunidades').getByRole('button');
+  for (const button of await filterButtons.all()) {
+    const box = await button.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  const lost = page.getByRole('button', { name: 'Marcar como perdida' }).first();
+  const lostBox = await lost.boundingBox();
+  expect(lostBox).not.toBeNull();
+  expect(lostBox!.height).toBeGreaterThanOrEqual(44);
+  await lost.click();
+
+  const form = page.locator('form.lost-form');
+  await expect(form).toBeVisible();
+  for (const control of [
+    form.getByRole('combobox', { name: 'Motivo' }),
+    form.getByRole('textbox', { name: 'Observação opcional' }),
+    form.getByRole('button', { name: 'Confirmar LOST' }),
+    form.getByRole('button', { name: 'Cancelar' }),
+  ]) {
+    const box = await control.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+});
+
+test('Clientes stays actionable by touch at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await signIn(page);
+
+  const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
+  await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
+  await page
+    .getByRole('dialog', { name: 'Mais opções' })
+    .getByRole('button', { name: 'Clientes' })
+    .click();
+
+  const search = page.getByLabel('Buscar clientes');
+  const searchBox = await search.boundingBox();
+  expect(searchBox).not.toBeNull();
+  expect(searchBox!.height).toBeGreaterThanOrEqual(44);
+
+  const client = page.getByTestId('client-card').first();
+  await expect(client).toBeVisible();
+  const clientBox = await client.boundingBox();
+  expect(clientBox).not.toBeNull();
+  expect(clientBox!.height).toBeGreaterThanOrEqual(44);
+  await client.click();
+
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history).toBeVisible();
+  const need = page.getByLabel('Nova necessidade comercial');
+  const create = page.getByRole('button', { name: 'Criar oportunidade' });
+  for (const control of [need, create]) {
+    const box = await control.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+});
+
 test('mobile keeps full navigation and conversation/context parity at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
