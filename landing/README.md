@@ -4,6 +4,12 @@ Landing comercial da Pulso usando a landing atual da Mimu como template direto d
 
 A V1 é estática e não precisa instalar dependências.
 
+## Publicação
+
+Landing pública: `https://brnprotagonist.github.io/Modelo-Chat-Bot/`
+
+A hospedagem usa GitHub Pages apontando para a raiz da branch `feat/chatbot-landing-v1`; o `index.html` da raiz redireciona para `landing/`.
+
 ## Abrir localmente
 
 Na raiz do repositório:
