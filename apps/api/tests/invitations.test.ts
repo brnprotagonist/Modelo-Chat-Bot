@@ -103,6 +103,40 @@ describeWithDatabase('secure email invitations', () => {
     await database.close();
   });
 
+  it('returns a one-time manual link when no email provider is configured', async () => {
+    const database = createDatabase(databaseUrl!);
+    const service = createInvitationService({
+      database,
+      webOrigin: 'https://panel.example.test',
+    });
+
+    const created = await service.createInvitation({
+      manager: manager(),
+      tenantName: 'Invitation Engine',
+      email: 'manual-invite@example.test',
+      inviteeName: 'Manual Invite',
+      role: 'MEMBER',
+      permissions: ['ASSUMIR_CHAT'],
+    });
+
+    expect(created.delivery.mode).toBe('manual');
+    if (created.delivery.mode !== 'manual') throw new Error('expected manual delivery');
+    expect(created.delivery.url).toContain('https://panel.example.test/#invite=');
+    const rawToken = new URL(created.delivery.url).hash.replace(/^#invite=/, '');
+    const stored = await pool.query<{ token_sha256: string; delivery_status: string }>(
+      `SELECT token_sha256, delivery_status FROM tenant_invitations WHERE id = $1`,
+      [created.id],
+    );
+    expect(stored.rows[0]!.token_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(stored.rows[0]!.token_sha256).not.toBe(rawToken);
+    expect(stored.rows[0]!.delivery_status).toBe('PENDING');
+    await expect(service.inspect(rawToken)).resolves.toMatchObject({
+      email: 'manual-invite@example.test',
+      role: 'MEMBER',
+    });
+    await database.close();
+  });
+
   it('rejects a different authenticated email and invalidates the old token on resend', async () => {
     const deliveries: string[] = [];
     const database = createDatabase(databaseUrl!);

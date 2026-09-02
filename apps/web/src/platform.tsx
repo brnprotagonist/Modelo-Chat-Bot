@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 
+type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
+
 type PlatformTenant = {
   id: string;
   slug: string;
@@ -30,6 +32,7 @@ export function PlatformPage({
   const [statusBusyTenantId, setStatusBusyTenantId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [manualInviteUrl, setManualInviteUrl] = useState('');
   const [showCreate, setShowCreate] = useState(false);
 
   async function refresh() {
@@ -56,6 +59,7 @@ export function PlatformPage({
     setSubmitting(true);
     setError('');
     setNotice('');
+    setManualInviteUrl('');
     const response = await apiFetch('/api/platform/tenants', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -66,18 +70,19 @@ export function PlatformPage({
       }),
     });
     if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      setError(
-        body?.error === 'invitation_email_unavailable'
-          ? 'O envio de convites ainda não está configurado neste ambiente.'
-          : 'Não foi possível criar a empresa.',
-      );
+      setError('Não foi possível criar a empresa.');
       setSubmitting(false);
       return;
     }
+    const created = (await response.json()) as { delivery: InvitationDelivery };
     formElement.reset();
     setShowCreate(false);
-    setNotice('Empresa criada e convite do proprietário enviado.');
+    if (created.delivery.mode === 'manual') {
+      setManualInviteUrl(created.delivery.url);
+      setNotice('Empresa criada. Copie o link abaixo e envie ao proprietário.');
+    } else {
+      setNotice('Empresa criada e convite do proprietário enviado.');
+    }
     setSubmitting(false);
     await refresh();
   }
@@ -89,16 +94,24 @@ export function PlatformPage({
       method: 'POST',
     });
     if (!response.ok) {
-      setError('Não foi possível reenviar o convite.');
+      setError('Não foi possível renovar o convite.');
       return;
     }
-    setNotice('Convite reenviado.');
+    const renewed = (await response.json()) as { delivery: InvitationDelivery };
+    if (renewed.delivery.mode === 'manual') {
+      setManualInviteUrl(renewed.delivery.url);
+      setNotice('Novo link gerado. O link anterior não é mais válido.');
+    } else {
+      setManualInviteUrl('');
+      setNotice('Convite reenviado.');
+    }
     await refresh();
   }
 
   async function revoke(invitationId: string) {
     setError('');
     setNotice('');
+    setManualInviteUrl('');
     const response = await apiFetch(`/api/platform/invitations/${invitationId}`, {
       method: 'DELETE',
     });
@@ -183,7 +196,7 @@ export function PlatformPage({
               <input name="ownerEmail" type="email" required maxLength={320} />
             </label>
             <button type="submit" disabled={submitting}>
-              {submitting ? 'Criando…' : 'Criar e enviar convite'}
+              {submitting ? 'Criando…' : 'Criar empresa e gerar convite'}
             </button>
           </form>
         ) : null}
@@ -197,6 +210,21 @@ export function PlatformPage({
           <p className="platform-feedback" role="status">
             {notice}
           </p>
+        ) : null}
+        {manualInviteUrl ? (
+          <div className="manual-invite-link">
+            <label>
+              Link do convite
+              <input value={manualInviteUrl} readOnly />
+            </label>
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => void navigator.clipboard.writeText(manualInviteUrl)}
+            >
+              Copiar link
+            </button>
+          </div>
         ) : null}
 
         {loading ? (
@@ -245,7 +273,7 @@ export function PlatformPage({
                         type="button"
                         onClick={() => void resend(tenant.pendingOwnerInvite!.id)}
                       >
-                        Reenviar convite
+                        Renovar convite
                       </button>
                       <button
                         className="secondary danger"

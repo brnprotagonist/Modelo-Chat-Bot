@@ -15,6 +15,8 @@ export type InvitationEmailAdapter = {
   sendInvitation(input: InvitationEmailMessage): Promise<void>;
 };
 
+export type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
+
 type Database = ReturnType<typeof createDatabase>;
 
 export function createInvitationToken() {
@@ -52,9 +54,9 @@ export function createInvitationService(input: {
     invitation: { id: string; email: string; role: InvitationRole; expiresAt: Date },
     tenantName: string,
     token: string,
-  ) {
+  ): Promise<InvitationDelivery> {
     const url = invitationUrl(input.webOrigin, token);
-    if (!input.emailAdapter) throw new Error('invitation_email_unavailable');
+    if (!input.emailAdapter) return { mode: 'manual', url };
     try {
       await input.emailAdapter.sendInvitation({
         to: invitation.email,
@@ -70,6 +72,7 @@ export function createInvitationService(input: {
         }),
       });
       await input.database.markInvitationDelivery(manager, invitation.id, 'SENT');
+      return { mode: 'email' };
     } catch (error) {
       await input.database.markInvitationDelivery(manager, invitation.id, 'FAILED');
       throw error;
@@ -101,8 +104,8 @@ export function createInvitationService(input: {
         tenantId: created.tenant.id,
         scope: 'PLATFORM',
       };
-      await deliver(manager, created.ownerInvite, created.tenant.name, token);
-      return created;
+      const delivery = await deliver(manager, created.ownerInvite, created.tenant.name, token);
+      return { ...created, delivery };
     },
 
     async createInvitation(args: {
@@ -124,8 +127,8 @@ export function createInvitationService(input: {
         expiresAt,
       });
       if (!invitation) throw new Error('invitation_forbidden');
-      await deliver(args.manager, invitation, args.tenantName, token);
-      return invitation;
+      const delivery = await deliver(args.manager, invitation, args.tenantName, token);
+      return { ...invitation, delivery };
     },
 
     async resendInvitation(args: {
@@ -144,8 +147,8 @@ export function createInvitationService(input: {
         expiresAt,
       );
       if (!invitation) throw new Error('invitation_not_pending');
-      await deliver(args.manager, invitation, args.tenantName, token);
-      return invitation;
+      const delivery = await deliver(args.manager, invitation, args.tenantName, token);
+      return { ...invitation, delivery };
     },
 
     async revokeInvitation(args: { manager: InvitationManager; invitationId: string }) {

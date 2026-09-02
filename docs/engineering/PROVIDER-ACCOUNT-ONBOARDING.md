@@ -89,28 +89,32 @@ As credenciais ficam no Railway, nunca no bundle do painel. A application key de
 O cadastro oficial do Backblaze B2 informa que não exige cartão. A página oficial de preços informa que os primeiros 10 GB de storage são gratuitos. Em 01/09/2026, o bucket privado e a application key restrita foram configurados no Railway. A autenticação nativa B2 respondeu `200` e o mesmo par de credenciais passou por `PutObject`, `HeadObject` e `DeleteObject` via `@aws-sdk/client-s3`, com confirmação de `404` após a exclusão do objeto temporário. O smoke completo de imagem, áudio e documento continua separado e ainda depende dos demais provedores do fluxo.
 
 
-### 4. Resend
+### 4. Convite manual no início comercial
 
-Resend envia somente convites administrativos de OWNER e MEMBER. Ele não armazena senha e não decide autorização.
+OWNER e MEMBER usam o mesmo token seguro já implementado. Enquanto Resend não estiver configurado, a API devolve o link bruto somente na resposta de criação ou renovação do convite para o admin autorizado. O painel mostra esse link para cópia manual.
 
-Configuração no painel do Resend:
+Regras:
 
-1. usar a conta administrativa canônica da Pulso;
-2. em `Domains`, adicionar um domínio que a Pulso controle no DNS; para e-mail transacional, preferir um subdomínio dedicado;
-3. copiar para o provedor DNS exatamente os registros apresentados pelo Resend e aguardar o status de envio ficar verificado; SPF e DKIM fazem parte da autenticação de envio;
-4. em `API Keys`, criar uma chave exclusiva para convites com permissão somente de envio e, quando disponível, restringi-la ao domínio verificado;
-5. definir um remetente da Pulso dentro do domínio verificado, por exemplo `Pulso <convites@dominio-verificado>`;
-6. salvar somente no Railway:
-   - `RESEND_API_KEY`;
-   - `RESEND_FROM`.
+- o PostgreSQL guarda apenas o SHA-256 do token;
+- o link bruto não entra em logs nem pode ser recuperado depois;
+- recarregar a página remove o link da interface;
+- renovar o convite gera outro token e invalida o anterior;
+- o aceite continua exigindo sessão Neon Auth com o mesmo e-mail convidado;
+- o convite expira em 7 dias.
 
-Não usar `pages.dev` como domínio de envio. O domínio remetente precisa ter DNS controlado pela Pulso para que os registros do Resend possam ser verificados.
+O admin pode enviar o link manualmente pelo Gmail, WhatsApp ou outro canal adequado. Para o primeiro grupo de clientes, esse fluxo substitui o Resend sem reduzir a segurança do aceite.
 
-O link do convite leva o token no fragmento `#invite=...`. O token bruto não entra no banco nem em logs. O PostgreSQL guarda apenas o SHA-256. O aceite exige uma sessão Neon Auth com o mesmo e-mail do convite.
+### 4.1 Resend opcional depois
 
-O adapter envia versão HTML com identidade Pulso e fallback texto. A suíte automatizada valida o payload, mas não prova entrega real. Depois das duas variáveis entrarem no Railway, executar um smoke de convite OWNER e outro MEMBER para destinatários reais e confirmar entrega, abertura do link, criação do acesso e aceite único.
+Resend permanece integrado no backend para automatizar convites quando o volume justificar. Nesse momento:
 
-Referências oficiais de operação: `https://resend.com/pricing`, `https://resend.com/docs` e `https://resend.com/changelog/new-api-key-permissions`.
+1. adicionar um domínio controlado pela Pulso no Resend e validar SPF/DKIM;
+2. criar uma API key exclusiva com permissão somente de envio;
+3. definir o remetente da Pulso;
+4. salvar `RESEND_API_KEY` e `RESEND_FROM` somente no Railway;
+5. executar smoke real de OWNER e MEMBER por e-mail.
+
+Não usar `pages.dev` como domínio de envio. Resend não bloqueia o primeiro go-live comercial.
 
 ### 5. OpenAI
 
@@ -208,7 +212,6 @@ Depois das contas criadas:
 Neon -> Railway
 Railway URL -> Cloudflare Pages
 Backblaze B2 -> Railway
-Resend -> Railway
 OpenAI -> Railway
 Meta app -> Railway
 Railway webhook HTTPS -> Meta
@@ -231,8 +234,7 @@ Todos os itens abaixo precisam estar concluídos:
 - [x] backup/restore em banco Neon descartável registrado;
 - [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
 - [x] bucket B2 controlado configurado, privado e validado com smoke S3 real;
-- [ ] Resend com domínio/remetente verificado e credencial exclusiva do ambiente controlado;
-- [ ] smoke real de entrega de convite OWNER/MEMBER pelo Resend;
+- [ ] smoke real de convite manual e aceite de OWNER/MEMBER;
 - [ ] OpenAI key exclusiva do ambiente controlado;
 - [x] Meta webhook validado com worker pausado;
 - [x] número Meta de teste associado ao tenant controlado;

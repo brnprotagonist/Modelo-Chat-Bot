@@ -380,18 +380,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) return;
     const parsed = platformTenantCreateSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_platform_tenant' });
-    try {
-      const created = await invitationService.createPlatformTenant({
-        authSubject: user.id,
-        ...parsed.data,
-      });
-      return reply.code(201).send(created);
-    } catch (error) {
-      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
-        return reply.code(503).send({ error: 'invitation_email_unavailable' });
-      }
-      throw error;
-    }
+    const created = await invitationService.createPlatformTenant({
+      authSubject: user.id,
+      ...parsed.data,
+    });
+    return reply.code(201).send(created);
   });
 
   app.get('/api/platform/tenants', async (request, reply) => {
@@ -446,10 +439,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       });
       return invitation;
     } catch (error) {
-      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
-        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      if (error instanceof Error && error.message === 'invitation_not_pending') {
+        return reply.code(409).send({ error: 'invitation_not_pending' });
       }
-      return reply.code(409).send({ error: 'invitation_not_pending' });
+      throw error;
     }
   });
 
@@ -632,9 +625,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       });
       return reply.code(201).send(invitation);
     } catch (error) {
-      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
-        return reply.code(503).send({ error: 'invitation_email_unavailable' });
-      }
       if (error instanceof Error && error.message === 'invitation_forbidden') {
         return reply.code(403).send({ error: 'missing_permission' });
       }
@@ -657,10 +647,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       });
       return invitation;
     } catch (error) {
-      if (error instanceof Error && error.message === 'invitation_email_unavailable') {
-        return reply.code(503).send({ error: 'invitation_email_unavailable' });
+      if (error instanceof Error && error.message === 'invitation_not_pending') {
+        return reply.code(409).send({ error: 'invitation_not_pending' });
       }
-      return reply.code(409).send({ error: 'invitation_not_pending' });
+      throw error;
     }
   });
 

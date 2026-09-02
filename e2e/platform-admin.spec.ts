@@ -84,7 +84,7 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await page.getByLabel('Nome da empresa').fill('Cliente Novo E2E');
   await page.getByLabel('Nome do proprietário').fill('Maria Silva');
   await page.getByLabel('E-mail do proprietário').fill(ownerEmail);
-  await page.getByRole('button', { name: 'Criar e enviar convite' }).click();
+  await page.getByRole('button', { name: 'Criar empresa e gerar convite' }).click();
   await expect(page.getByText('Empresa criada e convite do proprietário enviado.')).toBeVisible();
 
   const inviteUrl = await capturedInviteUrl(request, ownerEmail);

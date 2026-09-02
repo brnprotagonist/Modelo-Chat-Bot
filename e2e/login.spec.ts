@@ -282,7 +282,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await expect(pendingInvite).toBeVisible();
   await expect(pendingInvite.getByText('Assumir chat')).toBeVisible();
   await expect(pendingInvite.getByText('Visualizar orçamentos')).toBeVisible();
-  await expect(pendingInvite.getByRole('button', { name: 'Reenviar convite' })).toBeVisible();
+  await expect(pendingInvite.getByRole('button', { name: 'Renovar convite' })).toBeVisible();
   await expect(pendingInvite.getByRole('button', { name: 'Revogar convite' })).toBeVisible();
 
   const inviteUrl = await capturedInviteUrl(request, memberEmail);

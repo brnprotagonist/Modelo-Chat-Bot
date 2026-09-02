@@ -18,6 +18,8 @@ type TeamMember = {
   permissions: TeamPermission[];
 };
 
+type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
+
 type PendingInvitation = {
   id: string;
   email: string;
@@ -77,6 +79,7 @@ export function SettingsPage({
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [manualInviteUrl, setManualInviteUrl] = useState('');
 
   async function refresh() {
     try {
@@ -109,6 +112,7 @@ export function SettingsPage({
     if (!email) return;
     setError('');
     setNotice('');
+    setManualInviteUrl('');
     const response = await apiFetch('/api/settings/invitations', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -119,14 +123,18 @@ export function SettingsPage({
       setError(
         body?.error === 'invitation_already_pending'
           ? 'Já existe um convite pendente para esse e-mail.'
-          : body?.error === 'invitation_email_unavailable'
-            ? 'O envio de convites ainda não está configurado neste ambiente.'
-            : 'Não foi possível enviar o convite.',
+          : 'Não foi possível gerar o convite.',
       );
       return;
     }
+    const created = (await response.json()) as { delivery: InvitationDelivery };
     formElement.reset();
-    setNotice('Convite enviado.');
+    if (created.delivery.mode === 'manual') {
+      setManualInviteUrl(created.delivery.url);
+      setNotice(`Convite criado para ${email}. Copie o link e envie manualmente.`);
+    } else {
+      setNotice('Convite enviado.');
+    }
     await refresh();
   }
 
@@ -137,16 +145,24 @@ export function SettingsPage({
       method: 'POST',
     });
     if (!response.ok) {
-      setError('Não foi possível reenviar o convite.');
+      setError('Não foi possível renovar o convite.');
       return;
     }
-    setNotice(`Convite para ${invitation.email} reenviado.`);
+    const renewed = (await response.json()) as { delivery: InvitationDelivery };
+    if (renewed.delivery.mode === 'manual') {
+      setManualInviteUrl(renewed.delivery.url);
+      setNotice(`Novo link gerado para ${invitation.email}. O anterior não é mais válido.`);
+    } else {
+      setManualInviteUrl('');
+      setNotice(`Convite para ${invitation.email} reenviado.`);
+    }
     await refresh();
   }
 
   async function revokeInvitation(invitation: PendingInvitation) {
     setError('');
     setNotice('');
+    setManualInviteUrl('');
     const response = await apiFetch(`/api/settings/invitations/${invitation.id}`, {
       method: 'DELETE',
     });
@@ -348,7 +364,7 @@ export function SettingsPage({
                       </label>
                     ))}
                   </fieldset>
-                  <button type="submit">Enviar convite</button>
+                  <button type="submit">Gerar convite</button>
                 </form>
               ) : null}
             </div>
@@ -357,6 +373,21 @@ export function SettingsPage({
               <p className="empty-state">Você não tem permissão para gerenciar a equipe.</p>
             ) : (
               <>
+                {manualInviteUrl ? (
+                  <div className="manual-invite-link">
+                    <label>
+                      Link do convite
+                      <input value={manualInviteUrl} readOnly />
+                    </label>
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() => void navigator.clipboard.writeText(manualInviteUrl)}
+                    >
+                      Copiar link
+                    </button>
+                  </div>
+                ) : null}
                 {settings.pendingInvites.length ? (
                   <section className="pending-invites" aria-labelledby="pending-invites-title">
                     <div>
@@ -379,7 +410,7 @@ export function SettingsPage({
                                 ? 'Enviado'
                                 : invitation.deliveryStatus === 'FAILED'
                                   ? 'Falha no envio'
-                                  : 'Preparando envio'}
+                                  : 'Aguardando aceite'}
                             </span>
                           </div>
                           <div
@@ -400,7 +431,7 @@ export function SettingsPage({
                               type="button"
                               onClick={() => void resendInvitation(invitation)}
                             >
-                              Reenviar convite
+                              Renovar convite
                             </button>
                             <button
                               className="secondary danger"

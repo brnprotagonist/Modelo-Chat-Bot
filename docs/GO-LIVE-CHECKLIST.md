@@ -44,14 +44,14 @@ O último gate deve reunir somente o que exige conta faturada, credencial real o
 
 Não executar estes itens enquanto a decisão atual de adiar custos estiver vigente.
 
-### Resend
+### Convites de acesso
 
-- [ ] configurar conta e domínio/remetente verificado da Pulso;
-- [ ] salvar `RESEND_API_KEY` e `RESEND_FROM` somente no ambiente controlado;
-- [ ] executar smoke real de convite e aceite para OWNER e MEMBER;
+- [ ] executar smoke real de convite manual e aceite para OWNER e MEMBER;
 - [x] executar o bootstrap do único `PLATFORM_ADMIN` depois do deploy autorizado do candidato.
 
-Os testes automatizados validam criação, reenvio, revogação, expiração e aceite sem enviar e-mail real. Isso não substitui o smoke do Resend.
+No início comercial, o admin gera um link de convite no painel e envia manualmente pelo canal escolhido. O token bruto aparece somente na resposta de criação ou renovação; o banco guarda apenas o SHA-256. Recarregar a página remove o link da interface. Renovar o convite invalida o token anterior.
+
+Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automação, configurar domínio/remetente, `RESEND_API_KEY` e `RESEND_FROM` e então executar smoke real de envio automático para OWNER e MEMBER.
 
 ### OpenAI
 
