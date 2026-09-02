@@ -35,7 +35,7 @@ describe('Neon Auth session validation', () => {
 
   it('allows the controlled cross-site panel only from its configured origin', async () => {
     const authServer = await startFakeNeonAuth();
-    const webOrigin = 'https://pulso-panel-controlled.pages.dev';
+    const webOrigin = 'https://pulsoadm.pages.dev';
     const app = await buildApp({
       databaseUrl: 'postgresql://user:password@127.0.0.1:1/unavailable',
       neonAuthBaseUrl: authServer.baseUrl,

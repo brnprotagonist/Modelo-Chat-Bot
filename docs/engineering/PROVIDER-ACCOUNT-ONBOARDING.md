@@ -64,9 +64,9 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 ### 3. Cloudflare
 
-O projeto Pages `pulso-panel-controlled` está publicado por deploy direto. O candidato atual aponta para a API Railway controlada e o login real foi validado em Chromium. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
+O projeto Pages canônico do painel é `pulsoadm`, publicado por deploy direto em `https://pulsoadm.pages.dev` e apontando para a API Railway controlada. O projeto histórico `pulso-panel-controlled` permanece apenas como redirecionamento HTTP 301 para a URL canônica. O R2 entra somente quando mídia ou backup justificarem a ativação, conforme `AGENTS.md`. A ativação atual ficou adiada porque a conta Cloudflare exige método de pagamento.
 
-O domínio `https://pulso-panel-controlled.pages.dev` já está cadastrado como domínio confiável no Neon Auth. A API key temporária usada para o onboarding do Neon foi revogada depois dessa configuração.
+Os domínios `https://pulsoadm.pages.dev` e `https://pulso-panel-controlled.pages.dev` estão cadastrados como domínios confiáveis no Neon Auth durante a transição. `WEB_ORIGIN` usa somente `https://pulsoadm.pages.dev`. A API key temporária usada no onboarding inicial do Neon foi revogada.
 
 O Pages recebe somente a configuração pública necessária ao frontend:
 
