@@ -76,8 +76,9 @@ O MVP **não precisa** de billing SaaS, checkout próprio ou onboarding self-ser
 
 2. **Fechar inventário de propriedade e recuperação dos provedores.**
    - O checklist oficial ainda não registra, fora do GitHub, proprietário e administradores de recuperação de todos os provedores.
-   - Railway e Cloudflare têm identidade autenticada confirmada e a auditoria detectou que usam a mesma conta legada.
-   - Os demais provedores precisam de confirmação explícita de propriedade/recuperação.
+   - Railway e Cloudflare têm identidade autenticada confirmada e já usam a conta canônica da Pulso. Não há migração pendente nesses dois serviços.
+   - A conta usada pelo projeto do game é separada e não deve ser usada neste repositório.
+   - Os demais provedores precisam de confirmação explícita de propriedade/recuperação e devem ser alinhados à conta canônica da Pulso quando aplicável.
 
 3. **Executar onboarding real do primeiro cliente.**
    - Tenant real.
@@ -91,10 +92,10 @@ O MVP **não precisa** de billing SaaS, checkout próprio ou onboarding self-ser
 | Serviço | Função atual | Estado técnico | Conta/e-mail de proprietário |
 | --- | --- | --- | --- |
 | GitHub | Código, PRs e CI | Repositório `brnprotagonist/Modelo-Chat-Bot`; sessão CLI corrigida para `brnprotagonist` | Conta confirmada; e-mail primário não pôde ser lido com o escopo atual do token. Não registrar valor aqui. |
-| Railway | Backend/webhook/API | Backend controlado publicado e acessível; configuração efetiva precisa ser alinhada ao `railway.json` | Identidade autenticada confirmada. Usa conta legada; migrar para a conta-alvo definida pelo proprietário. Valor exato fora do Git. |
+| Railway | Backend/webhook/API | Backend controlado publicado e acessível; configuração efetiva precisa ser alinhada ao `railway.json` | Identidade autenticada confirmada na conta canônica da Pulso. Nenhuma migração de e-mail é necessária. Valor exato fora do Git. |
 | Neon PostgreSQL | Banco multi-tenant | `pulso_controlled`; migrations, release check e restore testados | Conta existe e ambiente foi provisionado; e-mail proprietário ainda não confirmado nesta auditoria. |
 | Neon Managed Better Auth | Login do painel | Login cross-site Cloudflare → Railway validado; Platform Admin real ativado | Herdado da conta/projeto Neon; identidade pessoal não deve ser registrada no Git. |
-| Cloudflare Pages | Frontend do Painel ADM | Painel canônico `pulsoadm.pages.dev`; domínio histórico redireciona | Identidade autenticada confirmada. Usa a mesma conta legada do Railway; migrar para a conta-alvo. Valor exato fora do Git. |
+| Cloudflare Pages | Frontend do Painel ADM | Painel canônico `pulsoadm.pages.dev`; domínio histórico redireciona | Identidade autenticada confirmada na mesma conta canônica da Pulso usada no Railway. Nenhuma migração de e-mail é necessária. Valor exato fora do Git. |
 | Cloudflare DNS/TLS | DNS/TLS quando houver domínio próprio | Parte da arquitetura canônica; Pages funciona no domínio atual | Mesmo proprietário da conta Cloudflare acima. |
 | Backblaze B2 | Object storage privado S3-compatible | Bucket controlado privado criado; Put/Head/Delete smoke aprovado na PR #82 | Conta operacional existe; e-mail proprietário não confirmado nesta auditoria. |
 | Meta WhatsApp Cloud API | Canal WhatsApp | Webhook/test number funcionam; envio externo real bloqueado por regularização WABA/Business | Proprietário/recuperação ainda não confirmados; conta empresarial real precisa ser regularizada. |
@@ -115,8 +116,9 @@ O MVP **não precisa** de billing SaaS, checkout próprio ou onboarding self-ser
 ### Confirmado nesta auditoria
 
 - GitHub: usuário operacional correto `brnprotagonist`.
-- Railway: identidade autenticada confirmada; conta legada detectada.
-- Cloudflare: identidade autenticada confirmada; mesma conta legada detectada.
+- Railway: identidade autenticada confirmada na conta canônica da Pulso.
+- Cloudflare: identidade autenticada confirmada na mesma conta canônica da Pulso.
+- A conta do projeto do game permanece separada e não faz parte da operação da Pulso.
 
 ### Ainda precisa de confirmação explícita
 
@@ -150,7 +152,7 @@ Considerar a Pulso pronta para o primeiro cliente pagante somente quando todos o
 1. Corrigir CI da PR #85.
 2. Integrar/ordenar as PRs abertas sem perder a alteração de B2 da #82.
 3. Consolidar uma branch candidata a release e rodar todos os testes.
-4. Configurar/migrar propriedade das contas de serviço para a identidade-alvo definida pelo proprietário, registrando recuperação fora do Git.
+4. Confirmar a propriedade dos provedores restantes e alinhar cada conta à identidade canônica da Pulso quando necessário. Railway e Cloudflare já estão corretos. Registrar recuperação fora do Git e manter a conta do game separada.
 5. Configurar OpenAI real.
 6. Regularizar Meta Business/WABA e o número real do piloto.
 7. Configurar Resend/remetente verificado.
