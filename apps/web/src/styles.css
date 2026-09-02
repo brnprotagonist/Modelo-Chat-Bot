@@ -160,12 +160,6 @@ button.text-button {
   border: 0;
 }
 
-.brand {
-  font-size: 1.45rem;
-  font-weight: 850;
-  letter-spacing: -0.065em;
-}
-
 .brand-logo {
   display: block;
   width: 82px;
@@ -178,6 +172,17 @@ button.text-button {
 
 .brand-logo-header {
   width: 88px;
+}
+
+.brand-wordmark {
+  display: block;
+  width: 96px;
+  height: 20px;
+  background: url('/pulso-wordmark-light.svg') left center / contain no-repeat;
+}
+
+:root[data-theme='dark'] .brand-wordmark {
+  background-image: url('/pulso-wordmark-dark.svg');
 }
 
 .eyebrow {

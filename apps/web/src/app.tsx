@@ -2064,7 +2064,7 @@ export function App() {
     return (
       <main className="login-page">
         <section className="login-card" aria-labelledby="login-title">
-          <div className="brand">pulso</div>
+          <span className="brand-wordmark" role="img" aria-label="Pulso" />
           {authMode === 'reset' ? (
             <>
               <h1 id="login-title">Definir nova senha</h1>
@@ -2180,7 +2180,7 @@ export function App() {
     return (
       <main className="suspended-page">
         <section className="suspended-card" aria-labelledby="suspended-title">
-          <div className="brand">pulso</div>
+          <span className="brand-wordmark" role="img" aria-label="Pulso" />
           <span className="status-chip danger">Empresa suspensa</span>
           <h1 id="suspended-title">Acesso operacional temporariamente suspenso</h1>
           <p>

@@ -132,7 +132,7 @@ export function InvitePage({
   return (
     <main className="invite-page">
       <section className="invite-card" aria-labelledby="invite-title">
-        <div className="brand">pulso</div>
+        <span className="brand-wordmark" role="img" aria-label="Pulso" />
         {loading ? (
           <p role="status">Carregando convite…</p>
         ) : !invitation ? (
