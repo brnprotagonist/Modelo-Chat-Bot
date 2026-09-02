@@ -35,7 +35,9 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
   await expect(
     page.locator('.support-banner').getByText('Admin Pulso', { exact: true }),
   ).toBeVisible();
-  await expect(page.locator('.user-menu').getByText('Admin Pulso', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('.user-menu strong').getByText('Admin Pulso', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
   await expect(page.getByText('Contato Outro Tenant')).toHaveCount(0);

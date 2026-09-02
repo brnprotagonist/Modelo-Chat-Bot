@@ -54,8 +54,8 @@ test('an existing account can define a password from the login screen', async ({
 
   await page.goto('/?reset=1&token=reset-token-e2e');
   await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible();
-  await page.getByLabel('Nova senha').fill('segredo-teste');
-  await page.getByLabel('Confirmar nova senha').fill('segredo-teste');
+  await page.getByLabel('Nova senha', { exact: true }).fill('segredo-teste');
+  await page.getByLabel('Confirmar nova senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Salvar senha' }).click();
   await expect(page.getByRole('status')).toContainText('Senha definida');
 
