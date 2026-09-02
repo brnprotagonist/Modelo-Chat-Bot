@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title" data-master="pulso-2026-08-27">
+  <title id="title">Pulso em atendimento</title>
+  <g fill="none" stroke="#f8f8f5" stroke-width="18" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M30 25h63c27 0 41 14 41 38s-14 38-41 38H30V25Z"/>
+    <path d="M30 66h55"/>
+    <path d="M30 101v31l31-31"/>
+  </g>
+  <g fill="#62efa7">
+    <circle cx="68" cy="71" r="5"/>
+    <circle cx="88" cy="71" r="5"/>
+    <rect x="75" y="48" width="6" height="13" rx="3"/>
+    <circle cx="78" cy="44" r="5"/>
+  </g>
+  <g fill="none" stroke="#62efa7" stroke-width="4" stroke-linecap="round" opacity=".9">
+    <path d="M111 34c8 5 13 13 14 22"/>
+    <path d="M117 24c13 8 21 20 23 35"/>
+  </g>
+</svg>
