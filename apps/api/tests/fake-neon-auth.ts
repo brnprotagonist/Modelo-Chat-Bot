@@ -89,6 +89,8 @@ export async function startFakeNeonAuth(port = 0): Promise<{
   close: () => Promise<void>;
 }> {
   const users = [...fakeUsers];
+  const passwords = new Map(users.map((user) => [user.email, 'segredo-teste']));
+  let passwordResetEmail: string | null = null;
   const server: Server = createServer(async (request, response) => {
     if (request.url === '/health') {
       response.writeHead(200).end('ok');
@@ -118,6 +120,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
         name: parsed.name.trim(),
       };
       users.push(user);
+      passwords.set(email, parsed.password);
       response.setHeader(
         'set-cookie',
         `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
@@ -129,10 +132,39 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       return;
     }
 
+    if (request.url === '/request-password-reset' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email: string };
+      const email = parsed.email.trim().toLowerCase();
+      passwordResetEmail = users.some((candidate) => candidate.email === email) ? email : null;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          status: true,
+          message: 'If this email exists in our system, check your email for the reset link',
+        }),
+      );
+      return;
+    }
+
+    if (request.url === '/reset-password' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { newPassword: string; token?: string };
+      if (parsed.token !== 'reset-token-e2e' || !passwordResetEmail || !parsed.newPassword) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'invalid reset token' }));
+        return;
+      }
+      passwords.set(passwordResetEmail, parsed.newPassword);
+      passwordResetEmail = null;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ status: true }));
+      return;
+    }
+
     if (request.url === '/sign-in/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string };
-      const user = users.find((candidate) => candidate.email === parsed.email);
-      if (parsed.password !== 'segredo-teste' || !user) {
+      const email = parsed.email.trim().toLowerCase();
+      const user = users.find((candidate) => candidate.email === email);
+      if (passwords.get(email) !== parsed.password || !user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid credentials' }));
         return;

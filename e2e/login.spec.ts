@@ -45,6 +45,26 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
   await expect(page.getByText('Outro Tenant')).toHaveCount(0);
 });
 
+test('an existing account can define a password from the login screen', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
+  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
+  await page.getByRole('button', { name: 'Enviar link para definir senha' }).click();
+  await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
+
+  await page.goto('/?reset=1&token=reset-token-e2e');
+  await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible();
+  await page.getByLabel('Nova senha').fill('segredo-teste');
+  await page.getByLabel('Confirmar nova senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Salvar senha' }).click();
+  await expect(page.getByRole('status')).toContainText('Senha definida');
+
+  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { name: 'Empresas da Pulso' })).toBeVisible();
+});
+
 test('a new WhatsApp message appears in Conversas through polling', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Conversas' }).click();

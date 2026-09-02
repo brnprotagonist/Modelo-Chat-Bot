@@ -241,6 +241,19 @@ select {
   padding: 11px 13px;
 }
 
+.login-card .auth-link {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.login-card .auth-link:hover {
+  text-decoration: underline;
+}
+
 .shell {
   min-height: 100vh;
   display: grid;

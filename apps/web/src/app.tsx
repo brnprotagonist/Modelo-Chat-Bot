@@ -1625,9 +1625,29 @@ function consumeInviteTokenFromLocation() {
   return token;
 }
 
+function consumeResetTokenFromLocation() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token');
+  if (!token || params.get('reset') !== '1') return null;
+  params.delete('token');
+  params.delete('reset');
+  const query = params.toString();
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+  );
+  return token;
+}
+
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
+  const [resetToken, setResetToken] = useState<string | null>(consumeResetTokenFromLocation);
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() =>
+    resetToken ? 'reset' : 'login',
+  );
+  const [authNotice, setAuthNotice] = useState('');
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -1828,6 +1848,62 @@ export function App() {
     };
   }, [session, page, metricPeriod]);
 
+  async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setAuthNotice('');
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get('email') ?? '').trim();
+    const response = await apiFetch('/api/auth/request-password-reset', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        redirectTo: `${window.location.origin}/?reset=1`,
+      }),
+    });
+    setSubmitting(false);
+    if (!response.ok) {
+      setError('Não foi possível enviar o link para definir sua senha.');
+      return;
+    }
+    setAuthNotice(
+      'Se esse e-mail existir, você receberá um link para definir ou redefinir sua senha.',
+    );
+  }
+
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetToken) {
+      setError('Este link de definição de senha não é mais válido.');
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const newPassword = String(form.get('password') ?? '');
+    const confirmation = String(form.get('confirmation') ?? '');
+    if (newPassword !== confirmation) {
+      setError('As senhas precisam ser iguais.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    setAuthNotice('');
+    const response = await apiFetch('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ newPassword, token: resetToken }),
+    });
+    setSubmitting(false);
+    if (!response.ok) {
+      setError('Este link expirou ou não é mais válido. Solicite um novo link.');
+      return;
+    }
+    setResetToken(null);
+    setAuthMode('login');
+    setAuthNotice('Senha definida. Agora você já pode entrar no painel.');
+  }
+
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
@@ -1989,26 +2065,108 @@ export function App() {
       <main className="login-page">
         <section className="login-card" aria-labelledby="login-title">
           <div className="brand">pulso</div>
-          <h1 id="login-title">Entrar no painel</h1>
-          <p>Use o acesso administrativo da sua empresa.</p>
-          <form onSubmit={signIn}>
-            <label>
-              E-mail
-              <input name="email" type="email" autoComplete="email" required />
-            </label>
-            <label>
-              Senha
-              <input name="password" type="password" autoComplete="current-password" required />
-            </label>
-            {error ? (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Entrando…' : 'Entrar'}
-            </button>
-          </form>
+          {authMode === 'reset' ? (
+            <>
+              <h1 id="login-title">Definir nova senha</h1>
+              <p>Escolha uma senha para o seu acesso administrativo.</p>
+              <form onSubmit={resetPassword}>
+                <label>
+                  Nova senha
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+                <label>
+                  Confirmar nova senha
+                  <input
+                    name="confirmation"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+                {error ? (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                <button type="submit" disabled={submitting}>
+                  {submitting ? 'Salvando…' : 'Salvar senha'}
+                </button>
+              </form>
+            </>
+          ) : authMode === 'forgot' ? (
+            <>
+              <h1 id="login-title">Definir ou recuperar senha</h1>
+              <p>Informe seu e-mail e enviaremos um link seguro para criar uma nova senha.</p>
+              <form onSubmit={requestPasswordReset}>
+                <label>
+                  E-mail
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                {error ? (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {authNotice ? <p role="status">{authNotice}</p> : null}
+                <button type="submit" disabled={submitting}>
+                  {submitting ? 'Enviando…' : 'Enviar link para definir senha'}
+                </button>
+                <button
+                  className="auth-link"
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                    setAuthNotice('');
+                  }}
+                >
+                  Voltar para login
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <h1 id="login-title">Entrar no painel</h1>
+              <p>Use o acesso administrativo da sua empresa.</p>
+              <form onSubmit={signIn}>
+                <label>
+                  E-mail
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                <label>
+                  Senha
+                  <input name="password" type="password" autoComplete="current-password" required />
+                </label>
+                {error ? (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {authNotice ? <p role="status">{authNotice}</p> : null}
+                <button type="submit" disabled={submitting}>
+                  {submitting ? 'Entrando…' : 'Entrar'}
+                </button>
+                <button
+                  className="auth-link"
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('forgot');
+                    setError('');
+                    setAuthNotice('');
+                  }}
+                >
+                  Esqueci ou quero definir minha senha
+                </button>
+              </form>
+            </>
+          )}
         </section>
       </main>
     );
