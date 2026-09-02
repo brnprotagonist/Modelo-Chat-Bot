@@ -276,7 +276,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await inviteForm.getByLabel('E-mail do integrante').fill(memberEmail);
   await inviteForm.getByLabel('Assumir chat').check();
   await inviteForm.getByLabel('Visualizar orçamentos').check();
-  await inviteForm.getByRole('button', { name: 'Enviar convite' }).click();
+  await inviteForm.getByRole('button', { name: 'Gerar convite' }).click();
 
   const pendingInvite = page.locator('.pending-invite').filter({ hasText: memberEmail });
   await expect(pendingInvite).toBeVisible();
