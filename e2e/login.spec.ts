@@ -62,7 +62,7 @@ test('an existing account can define a password from the login screen', async ({
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas da Pulso' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
 });
 
 test('a new WhatsApp message appears in Conversas through polling', async ({ page, request }) => {

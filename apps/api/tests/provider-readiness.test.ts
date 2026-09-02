@@ -57,12 +57,45 @@ describe('paid-provider readiness', () => {
       text: 'Convite seguro',
     });
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       from: 'Pulso <convites@example.test>',
       to: ['owner@example.test'],
       subject: 'Convite para acessar Cliente Novo na Pulso',
       text: 'Convite seguro',
     });
+    const html = String((body as Record<string, unknown> | null)?.html ?? '');
+    expect(html).toContain('Você foi convidado para a Pulso');
+    expect(html).toContain('Cliente Novo');
+    expect(html).toContain('https://panel.example.test/#invite=opaque-token');
+    expect(html).toContain('Acessar painel');
+  });
+
+  it('escapes tenant content before rendering the invitation HTML', async () => {
+    let body: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL | Request, request?: RequestInit) => {
+        body = JSON.parse(String(request?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ id: 'email-2' }), { status: 200 });
+      }),
+    );
+    const adapter = createResendInvitationEmailAdapter({
+      apiKey: 'secret-resend-key',
+      from: 'Pulso <convites@example.test>',
+    });
+
+    await adapter.sendInvitation({
+      to: 'owner@example.test',
+      url: 'https://panel.example.test/#invite=opaque-token',
+      tenantName: 'Cliente <Novo> & Filhos',
+      role: 'OWNER',
+      expiresAt: new Date('2026-09-08T12:00:00Z'),
+      text: 'Convite seguro',
+    });
+
+    const html = String((body as Record<string, unknown> | null)?.html ?? '');
+    expect(html).toContain('Cliente &lt;Novo&gt; &amp; Filhos');
+    expect(html).not.toContain('Cliente <Novo> & Filhos');
   });
 
   it('uses the approved Luna default and normalizes internal notification recipients', () => {

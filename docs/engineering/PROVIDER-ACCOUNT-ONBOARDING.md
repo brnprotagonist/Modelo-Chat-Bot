@@ -93,14 +93,24 @@ O cadastro oficial do Backblaze B2 informa que não exige cartão. A página ofi
 
 Resend envia somente convites administrativos de OWNER e MEMBER. Ele não armazena senha e não decide autorização.
 
-Configurar uma conta/domínio ou remetente verificado da Pulso e salvar somente no Railway:
+Configuração no painel do Resend:
 
-- `RESEND_API_KEY`;
-- `RESEND_FROM`.
+1. usar a conta administrativa canônica da Pulso;
+2. em `Domains`, adicionar um domínio que a Pulso controle no DNS; para e-mail transacional, preferir um subdomínio dedicado;
+3. copiar para o provedor DNS exatamente os registros apresentados pelo Resend e aguardar o status de envio ficar verificado; SPF e DKIM fazem parte da autenticação de envio;
+4. em `API Keys`, criar uma chave exclusiva para convites com permissão somente de envio e, quando disponível, restringi-la ao domínio verificado;
+5. definir um remetente da Pulso dentro do domínio verificado, por exemplo `Pulso <convites@dominio-verificado>`;
+6. salvar somente no Railway:
+   - `RESEND_API_KEY`;
+   - `RESEND_FROM`.
+
+Não usar `pages.dev` como domínio de envio. O domínio remetente precisa ter DNS controlado pela Pulso para que os registros do Resend possam ser verificados.
 
 O link do convite leva o token no fragmento `#invite=...`. O token bruto não entra no banco nem em logs. O PostgreSQL guarda apenas o SHA-256. O aceite exige uma sessão Neon Auth com o mesmo e-mail do convite.
 
-A suíte automatizada usa um adapter determinístico e não prova entrega real. Manter o smoke Resend como pendência até existir conta/domínio real configurado.
+O adapter envia versão HTML com identidade Pulso e fallback texto. A suíte automatizada valida o payload, mas não prova entrega real. Depois das duas variáveis entrarem no Railway, executar um smoke de convite OWNER e outro MEMBER para destinatários reais e confirmar entrega, abertura do link, criação do acesso e aceite único.
+
+Referências oficiais de operação: `https://resend.com/pricing`, `https://resend.com/docs` e `https://resend.com/changelog/new-api-key-permissions`.
 
 ### 5. OpenAI
 
