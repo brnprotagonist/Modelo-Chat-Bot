@@ -85,6 +85,7 @@ A WABA de teste antiga está bloqueada pela própria Meta por perfil empresarial
 ### Painel e configuração compartilhada
 
 - [x] publicar o candidato do painel no Cloudflare Pages com autorização explícita de deploy;
+- [x] publicar e validar a landing comercial no Cloudflare Pages;
 - [x] compilar o candidato do frontend com `VITE_API_BASE_URL` apontando para a API Railway controlada;
 - [x] definir `AUTH_COOKIE_SAME_SITE=none` enquanto Pages e Railway estiverem em sites diferentes e provar login em Chromium; usar `strict` quando painel e API compartilharem o mesmo site;
 - [ ] executar `pnpm onboarding:check smoke` com todos os provedores reais presentes e worker ainda pausado; o check valida também os formatos da configuração sem imprimir secrets.

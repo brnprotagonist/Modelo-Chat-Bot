@@ -118,6 +118,14 @@ O candidato `4d875b3` adicionou definição/recuperação de senha ao login e fo
 
 Em 01/09/2026, o painel recebeu o wordmark oficial da Pulso e a identificação do operador global passou de `Suporte Pulso` para `Admin Pulso` no candidato `54769ea`. A URL canônica foi então migrada para `https://pulsoadm.pages.dev`. O projeto `pulsoadm` recebeu o deployment `https://dadeab00.pulsoadm.pages.dev`, o Neon Auth passou a confiar no novo domínio e a Railway atualizou `WEB_ORIGIN` para `https://pulsoadm.pages.dev` no deployment `8387ceab-df75-4e65-a952-be4b7ed900e8`. Depois da troca, `/health` e `/readiness` responderam `200`, o fluxo `request-password-reset` aceitou origem e redirect do novo domínio com `200`, e o projeto histórico `pulso-panel-controlled` passou a responder `301` para a URL canônica por meio do deployment `https://fff5901a.pulso-panel-controlled.pages.dev`.
 
+## Verificação integrada e landing de 02/09/2026
+
+O candidato integrado `integration/pulso-release-candidate` passou nos checks da PR #87 com preflight e engineering verdes. A verificação operacional confirmou `/health` e `/readiness` em HTTP 200, `WEB_ORIGIN` apontando para `https://pulsoadm.pages.dev`, `AUTH_COOKIE_SAME_SITE=none`, Neon/PostgreSQL, Neon Managed Better Auth e Backblaze B2 configurados no Railway. `SALES_WORKER_ENABLED=false` permaneceu aplicado.
+
+O `onboarding:check base` passou ao receber `VITE_API_BASE_URL=https://pulsoapi-production-846f.up.railway.app`, que pertence ao frontend e não ao serviço Railway. A configuração Meta de teste continua presente no ambiente controlado, mas deve ser substituída pelos ativos do novo Business Portfolio legítimo antes do smoke externo real. `OPENAI_API_KEY` continua ausente até a ativação autorizada da conta da API. Resend permanece opcional porque o onboarding inicial usa convite manual seguro.
+
+A landing comercial foi publicada por deploy direto no projeto Cloudflare Pages `pulso`, em `https://pulso-ewb.pages.dev/`. A página respondeu HTTP 200, os 19 testes estáticos passaram e o smoke em Chromium confirmou renderização das seções e CTAs em desktop e viewport mobile. O endereço antigo de GitHub Pages respondeu 404 e deixou de ser referência canônica.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:

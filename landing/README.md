@@ -6,9 +6,9 @@ A V1 é estática e não precisa instalar dependências.
 
 ## Publicação
 
-Landing pública: `https://brnprotagonist.github.io/Modelo-Chat-Bot/`
+Landing pública: `https://pulso-ewb.pages.dev/`
 
-A hospedagem usa GitHub Pages apontando para a raiz da branch `feat/chatbot-landing-v1`; o `index.html` da raiz redireciona para `landing/`.
+A hospedagem usa o projeto Cloudflare Pages `pulso`, por deploy direto da pasta `landing/`. Em 02/09/2026, o endereço público respondeu HTTP 200 e passou por smoke em Chromium nos viewports desktop e mobile. O GitHub Pages histórico não está habilitado e não deve ser tratado como endereço canônico.
 
 ## Abrir localmente
 
