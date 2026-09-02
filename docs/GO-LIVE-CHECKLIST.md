@@ -49,7 +49,7 @@ Não executar estes itens enquanto a decisão atual de adiar custos estiver vige
 - [ ] configurar conta e domínio/remetente verificado da Pulso;
 - [ ] salvar `RESEND_API_KEY` e `RESEND_FROM` somente no ambiente controlado;
 - [ ] executar smoke real de convite e aceite para OWNER e MEMBER;
-- [ ] executar o bootstrap do único `PLATFORM_ADMIN` depois do deploy autorizado do candidato.
+- [x] executar o bootstrap do único `PLATFORM_ADMIN` depois do deploy autorizado do candidato.
 
 Os testes automatizados validam criação, reenvio, revogação, expiração e aceite sem enviar e-mail real. Isso não substitui o smoke do Resend.
 

@@ -87,11 +87,11 @@ O commit candidato `4301f75` foi publicado no ambiente controlado com autorizaç
 - `SALES_WORKER_ENABLED=false` permaneceu aplicado;
 - rota `/api/platform/tenants` sem sessão retorna `401`, como esperado;
 - migration `0013_platform_admin_invites.sql` aplicada no Neon controlado, elevando o ledger para 13 migrations;
-- tabela `platform_admins` existe e havia zero administradores ativos após a publicação.
+- tabela `platform_admins` existe; o único `PLATFORM_ADMIN` do MVP foi ativado em 01/09/2026 a partir de uma identidade Neon Auth real, sem registrar dados pessoais neste documento.
 
 O serviço Railway ainda usa configurações antigas salvas no próprio serviço. O deployment manifest mostrou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`, mesmo com `railway.json` versionado. Por isso, nesta publicação o `pnpm release:check` precisou ser executado manualmente depois do deploy. Não assumir que o `railway.json` será aplicado nesse serviço até alinhar a configuração do Railway.
 
-O frontend já pode ser aberto para conferir a tela de login. O painel global só fica acessível depois do bootstrap do único `PLATFORM_ADMIN`. Esse bootstrap continua pendente porque precisa de uma identidade Neon Auth real escolhida pelo administrador da Pulso. Resend também continua sem credencial/domínio real e não foi usado nesta publicação.
+O frontend pode ser aberto pela URL pública do Pages. O bootstrap do único `PLATFORM_ADMIN` foi concluído em 01/09/2026 usando a identidade Neon Auth escolhida pelo administrador da Pulso. Como essa identidade foi criada manualmente no Neon sem senha, o login passou a oferecer o fluxo nativo de definição/recuperação de senha do Managed Better Auth. Resend continua sem credencial/domínio real e não foi usado nesta publicação.
 
 ## Administração da plataforma e convites
 
@@ -101,7 +101,7 @@ O modo suporte exige seleção explícita da empresa, mantém a identidade Pulso
 
 OWNER e MEMBER usam convite por e-mail. Resend é apenas transporte. `RESEND_API_KEY` e `RESEND_FROM` ainda não foram configurados nem validados em smoke real neste ambiente. Os testes E2E capturam convites somente dentro do servidor de teste e não expõem endpoint equivalente em produção.
 
-Antes de liberar esse candidato no ambiente controlado, ainda é necessário autorização de deploy, configurar Resend e executar o bootstrap do único `PLATFORM_ADMIN` com a identidade administrativa correta.
+O candidato `4d875b3` adicionou definição/recuperação de senha ao login e foi publicado no Cloudflare Pages em 01/09/2026 (`https://59e77640.pulso-panel-controlled.pages.dev`). O endpoint nativo `request-password-reset` respondeu `200` para a identidade administrativa real. Antes do smoke completo de onboarding de clientes, ainda é necessário configurar Resend e validar OWNER/MEMBER por e-mail real.
 
 ## Checklist para número de teste Meta
 
