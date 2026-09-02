@@ -2202,7 +2202,11 @@ export function App() {
     <div className="shell">
       <aside className="desktop-sidebar">
         <div className="brand-lockup">
-          <div className="brand">pulso</div>
+          <img
+            className="brand-logo brand-logo-sidebar"
+            src="/pulso-wordmark-dark.svg"
+            alt="Pulso"
+          />
           <span>Painel ADM</span>
         </div>
         <nav aria-label="Navegação principal">
@@ -2236,7 +2240,7 @@ export function App() {
         {session.scope === 'PLATFORM_SUPPORT' ? (
           <div className="support-banner" role="status">
             <div>
-              <strong>Modo suporte Pulso</strong>
+              <strong>Admin Pulso</strong>
               <span>{session.tenant.name}</span>
             </div>
             <button className="secondary" type="button" onClick={() => void exitSupport()}>
@@ -2273,7 +2277,7 @@ export function App() {
               <strong>{session.user.name ?? session.user.email}</strong>
               <span>
                 {session.tenant.role === 'PLATFORM_ADMIN'
-                  ? 'Suporte Pulso'
+                  ? 'Admin Pulso'
                   : session.tenant.role === 'OWNER'
                     ? 'Proprietário'
                     : 'Integrante'}

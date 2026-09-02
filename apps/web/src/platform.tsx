@@ -140,7 +140,11 @@ export function PlatformPage({
     <main className="platform-page">
       <header className="platform-header">
         <div>
-          <div className="brand">pulso</div>
+          <img
+            className="brand-logo brand-logo-header"
+            src="/pulso-wordmark-light.svg"
+            alt="Pulso"
+          />
           <span>Administração</span>
         </div>
         <div className="platform-user">

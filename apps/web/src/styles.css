@@ -166,6 +166,20 @@ button.text-button {
   letter-spacing: -0.065em;
 }
 
+.brand-logo {
+  display: block;
+  width: 82px;
+  height: auto;
+}
+
+.brand-logo-sidebar {
+  flex: 0 0 auto;
+}
+
+.brand-logo-header {
+  width: 88px;
+}
+
 .eyebrow {
   color: var(--muted);
   font-size: 0.7rem;

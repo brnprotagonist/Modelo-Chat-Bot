@@ -8,6 +8,7 @@ async function signInPlatform(page: import('@playwright/test').Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
 }
 
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
@@ -30,7 +31,12 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
   await expect(page.getByText('Outro Tenant')).toBeVisible();
 
   await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
-  await expect(page.getByText(/Modo suporte Pulso.*Robinson & Robinson Tapeçaria/)).toBeVisible();
+  await expect(page.getByText(/Admin Pulso.*Robinson & Robinson Tapeçaria/)).toBeVisible();
+  await expect(
+    page.locator('.support-banner').getByText('Admin Pulso', { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.user-menu').getByText('Admin Pulso', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
   await expect(page.getByText('Contato Outro Tenant')).toHaveCount(0);
 
