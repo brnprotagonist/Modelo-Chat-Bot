@@ -134,6 +134,14 @@ A documentação oficial atual da Cloud API confirma que o Test WhatsApp Busines
 
 O erro de entrega `130497` observado em 31/08 continua como incidente histórico e deve ser retestado depois da renovação do token. Não concluir que o número de teste permanece bloqueado apenas com base nesse callback antigo. Primeiro renovar o token, verificar o destinatário de teste, enviar `hello_world`, responder pelo WhatsApp do destinatário e observar o webhook atual.
 
+## Reteste do número Meta após renovação do token em 03/09/2026
+
+Depois da renovação de `META_WHATSAPP_ACCESS_TOKEN` no serviço Railway `@pulso/api`, a Graph API voltou a responder HTTP 200. O número de teste `Test Number` aparece como `CLOUD_API`, qualidade `GREEN`, throughput `STANDARD` e `name_status=AVAILABLE_WITHOUT_REVIEW`. O template `hello_world` permanece `APPROVED` e o app `Pulso Controlled Test` continua inscrito na WABA. `SALES_WORKER_ENABLED=false` permaneceu aplicado.
+
+O `health_status` da Test WhatsApp Business Account ainda reporta WABA `BLOCKED` por erro de método de pagamento e Business `LIMITED` por verificação empresarial não concluída. Mesmo assim, um novo envio `hello_world` pelo test phone number foi aceito pela Graph API com HTTP 200 e `message_status=accepted`. Em seguida, dois POSTs de callback chegaram a `/webhooks/meta/whatsapp` e ambos responderam HTTP 200. O log HTTP do Railway não expõe o payload de status, portanto a confirmação final de `delivered` depende da chegada no WhatsApp do destinatário ou de um callback observável com status no runtime.
+
+Próximo passo do smoke: o destinatário responde `oi` ao número de teste. Confirmar que o webhook persiste a mensagem no tenant `pulso-controlled-test`. O worker continua desligado até a OpenAI ser configurada e o smoke de entrada estar concluído.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:
