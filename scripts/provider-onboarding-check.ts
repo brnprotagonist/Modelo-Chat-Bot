@@ -1,4 +1,4 @@
-import { parseSalesProviderEnv } from '../apps/api/src/config/env.js';
+import { parseNotificationEnv, parseSalesProviderEnv } from '../apps/api/src/config/env.js';
 
 const baseRequired = [
   'DATABASE_URL',
@@ -11,17 +11,13 @@ const baseRequired = [
   'VITE_API_BASE_URL',
 ] as const;
 
-const smokeRequired = [
+const providerRequired = [
   ...baseRequired,
-  'OPENAI_API_KEY',
-  'OPENAI_MODEL',
-  'OPENAI_TRANSCRIPTION_MODEL',
+  'AI_GATEWAY_API_KEY',
   'META_WHATSAPP_ACCESS_TOKEN',
   'META_GRAPH_API_VERSION',
   'META_WHATSAPP_PHONE_NUMBER_ID',
   'META_WHATSAPP_BUSINESS_ACCOUNT_ID',
-  'META_NOTIFICATION_TEMPLATE_NAME',
-  'META_NOTIFICATION_RECIPIENTS_JSON',
   'OBJECT_STORAGE_ACCESS_KEY_ID',
   'OBJECT_STORAGE_SECRET_ACCESS_KEY',
   'OBJECT_STORAGE_BUCKET',
@@ -29,13 +25,29 @@ const smokeRequired = [
   'OBJECT_STORAGE_ENDPOINT',
 ] as const;
 
+const conversationRequired = [
+  ...providerRequired,
+  'SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON',
+] as const;
+
+const smokeRequired = [
+  ...providerRequired,
+  'META_NOTIFICATION_TEMPLATE_NAME',
+  'META_NOTIFICATION_RECIPIENTS_JSON',
+] as const;
+
 const phase = process.argv[2] ?? 'base';
-if (phase !== 'base' && phase !== 'smoke') {
-  console.error('usage: pnpm onboarding:check [base|smoke]');
+if (phase !== 'base' && phase !== 'conversation' && phase !== 'smoke') {
+  console.error('usage: pnpm onboarding:check [base|conversation|smoke]');
   process.exit(2);
 }
 
-const required = phase === 'smoke' ? smokeRequired : baseRequired;
+const required =
+  phase === 'smoke'
+    ? smokeRequired
+    : phase === 'conversation'
+      ? conversationRequired
+      : baseRequired;
 const missing = required.filter((name) => !process.env[name]?.trim());
 
 if (missing.length) {
@@ -51,9 +63,10 @@ if (process.env.SALES_WORKER_ENABLED === 'true') {
   process.exit(1);
 }
 
-if (phase === 'smoke') {
+if (phase === 'conversation' || phase === 'smoke') {
   try {
     parseSalesProviderEnv(process.env);
+    if (phase === 'smoke') parseNotificationEnv(process.env);
   } catch (error) {
     const issues =
       error && typeof error === 'object' && 'issues' in error && Array.isArray(error.issues)
@@ -66,7 +79,7 @@ if (phase === 'smoke') {
           : 'provider_config',
       ),
     );
-    console.error('onboarding-check: smoke has invalid provider configuration');
+    console.error(`onboarding-check: ${phase} has invalid provider configuration`);
     for (const field of fields) console.error(`- ${field}`);
     process.exit(1);
   }

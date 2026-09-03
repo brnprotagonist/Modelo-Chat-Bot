@@ -43,7 +43,27 @@ async function processJob(
   adapters: SalesExternalAdapters,
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
+  allowedWhatsappUserIds?: ReadonlySet<string>,
 ): Promise<void> {
+  if (allowedWhatsappUserIds?.size) {
+    try {
+      const data = await database.loadSalesContextData(job);
+      if (!allowedWhatsappUserIds.has(data.contact.whatsappUserId)) {
+        await database.finishSalesGenerationWithoutSend(
+          job,
+          'Contact is outside the controlled test allowlist',
+        );
+        return;
+      }
+    } catch (error) {
+      await database.retrySalesGeneration(
+        job,
+        error instanceof Error ? error.message : 'Controlled test allowlist check failed',
+      );
+      return;
+    }
+  }
+
   if (job.sendState === 'SENDING' && job.decisionGeneration === job.generation) {
     await database.markSalesSendUncertain(
       job,
@@ -192,6 +212,7 @@ export function startSalesWorker(
   database: Database,
   adapters: SalesExternalAdapters,
   mediaAdapters?: MediaExternalAdapters,
+  allowedWhatsappUserIds?: ReadonlySet<string>,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -212,7 +233,7 @@ export function startSalesWorker(
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(database, adapters, mediaAdapters, job);
+        await processJob(database, adapters, mediaAdapters, job, allowedWhatsappUserIds);
       } finally {
         clearInterval(leaseTimer);
       }

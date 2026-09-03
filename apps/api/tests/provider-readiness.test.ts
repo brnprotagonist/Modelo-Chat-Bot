@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseInviteEmailEnv, parseSalesProviderEnv } from '../src/config/env.js';
+import {
+  parseInviteEmailEnv,
+  parseNotificationEnv,
+  parseSalesProviderEnv,
+} from '../src/config/env.js';
 import { createProductionMediaAdapters } from '../src/media-providers.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
 import { createResendInvitationEmailAdapter } from '../src/invitations/resend.js';
 
 const baseProviderEnv = {
-  OPENAI_API_KEY: 'test-openai-key',
+  AI_GATEWAY_API_KEY: 'test-gateway-key',
   META_WHATSAPP_ACCESS_TOKEN: 'test-meta-token',
   META_GRAPH_API_VERSION: 'v26.0',
   META_WHATSAPP_PHONE_NUMBER_ID: '1234567890',
@@ -101,9 +105,26 @@ describe('paid-provider readiness', () => {
   it('uses the approved Luna default and normalizes internal notification recipients', () => {
     const parsed = parseSalesProviderEnv(baseProviderEnv);
 
-    expect(parsed.OPENAI_MODEL).toBe('gpt-5.6-luna');
-    expect(parsed.META_NOTIFICATION_TEMPLATE_LANGUAGE).toBe('pt_BR');
-    expect(parsed.META_NOTIFICATION_RECIPIENTS_JSON).toEqual({ 'auth-owner': '5511999999999' });
+    expect(parsed.AI_GATEWAY_BASE_URL).toBe('https://ai-gateway.vercel.sh/v1');
+    expect(parsed.AI_GATEWAY_MODEL).toBe('openai/gpt-5.6-luna');
+    expect(parsed.AI_GATEWAY_TRANSCRIPTION_MODEL).toBe('openai/gpt-4o-mini-transcribe');
+    expect(
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: JSON.stringify(['+5513991111111']),
+      }).SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON,
+    ).toEqual(['5513991111111']);
+
+    expect(
+      parseNotificationEnv({
+        META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
+        META_NOTIFICATION_RECIPIENTS_JSON: JSON.stringify({ 'auth-owner': '+5511999999999' }),
+      }),
+    ).toEqual({
+      META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
+      META_NOTIFICATION_TEMPLATE_LANGUAGE: 'pt_BR',
+      META_NOTIFICATION_RECIPIENTS_JSON: { 'auth-owner': '5511999999999' },
+    });
   });
 
   it('accepts private S3-compatible object storage configuration before smoke', () => {
@@ -127,9 +148,10 @@ describe('paid-provider readiness', () => {
     const adapters = createProductionMediaAdapters({
       metaAccessToken: 'test-meta-token',
       metaGraphApiVersion: 'v26.0',
-      openAIApiKey: 'test-openai-key',
-      openAIModel: 'gpt-5.6-luna',
-      transcriptionModel: 'gpt-4o-mini-transcribe',
+      aiGatewayApiKey: 'test-gateway-key',
+      aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
+      aiGatewayModel: 'openai/gpt-5.6-luna',
+      transcriptionModel: 'openai/gpt-4o-mini-transcribe',
       objectStorageAccessKeyId: 'b2-access',
       objectStorageSecretAccessKey: 'b2-secret',
       objectStorageBucket: 'pulso-controlled-media',
@@ -141,10 +163,66 @@ describe('paid-provider readiness', () => {
     expect(adapters.deleteRawMedia).toBeTypeOf('function');
   });
 
+  it('keeps external Meta notifications optional for conversation-only smoke but rejects half configuration', () => {
+    expect(parseNotificationEnv({})).toBeNull();
+    expect(() =>
+      parseNotificationEnv({ META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required' }),
+    ).toThrow();
+  });
+
+  it('transcribes audio through the Vercel AI Gateway endpoint without the OpenAI audio route', async () => {
+    let requestedUrl: string | URL | Request | null = null;
+    let requestedInit: RequestInit | undefined;
+    const fetchMock = vi.fn(async (url: string | URL | Request, request?: RequestInit) => {
+      requestedUrl = url;
+      requestedInit = request;
+      return new Response(
+        JSON.stringify({ text: 'áudio de teste', segments: [], language: 'pt' }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapters = createProductionMediaAdapters({
+      metaAccessToken: 'test-meta-token',
+      metaGraphApiVersion: 'v26.0',
+      aiGatewayApiKey: 'test-gateway-key',
+      aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
+      aiGatewayModel: 'openai/gpt-5.6-luna',
+      transcriptionModel: 'openai/gpt-4o-mini-transcribe',
+      objectStorageAccessKeyId: 'b2-access',
+      objectStorageSecretAccessKey: 'b2-secret',
+      objectStorageBucket: 'pulso-controlled-media',
+      objectStorageRegion: 'us-west-004',
+      objectStorageEndpoint: 'https://s3.us-west-004.backblazeb2.com',
+    });
+
+    await expect(
+      adapters.transcribeAudio({
+        bytes: Buffer.from('voice-note'),
+        mimeType: 'audio/ogg',
+        filename: 'voice-note.ogg',
+      }),
+    ).resolves.toBe('áudio de teste');
+    expect(String(requestedUrl)).toBe('https://ai-gateway.vercel.sh/v4/ai/transcription-model');
+    expect(requestedInit?.headers).toMatchObject({
+      Authorization: 'Bearer test-gateway-key',
+      'ai-model-id': 'openai/gpt-4o-mini-transcribe',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(String(requestedInit?.body))).toEqual({
+      audio: Buffer.from('voice-note').toString('base64'),
+      mediaType: 'audio/ogg',
+    });
+  });
+
   it('rejects an empty external notification recipient map before smoke', () => {
     expect(() =>
-      parseSalesProviderEnv({
-        ...baseProviderEnv,
+      parseNotificationEnv({
+        META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
         META_NOTIFICATION_RECIPIENTS_JSON: '{}',
       }),
     ).toThrow();

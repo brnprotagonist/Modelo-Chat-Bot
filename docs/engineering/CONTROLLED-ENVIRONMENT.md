@@ -122,7 +122,7 @@ Em 01/09/2026, o painel recebeu o wordmark oficial da Pulso e a identificação 
 
 O candidato integrado `integration/pulso-release-candidate` passou nos checks da PR #87 com preflight e engineering verdes. A verificação operacional confirmou `/health` e `/readiness` em HTTP 200, `WEB_ORIGIN` apontando para `https://pulsoadm.pages.dev`, `AUTH_COOKIE_SAME_SITE=none`, Neon/PostgreSQL, Neon Managed Better Auth e Backblaze B2 configurados no Railway. `SALES_WORKER_ENABLED=false` permaneceu aplicado.
 
-O `onboarding:check base` passou ao receber `VITE_API_BASE_URL=https://pulsoapi-production-846f.up.railway.app`, que pertence ao frontend e não ao serviço Railway. A configuração Meta de teste continua presente no ambiente controlado, mas deve ser substituída pelos ativos do novo Business Portfolio legítimo antes do smoke externo real. `OPENAI_API_KEY` continua ausente até a ativação autorizada da conta da API. Resend permanece opcional porque o onboarding inicial usa convite manual seguro.
+O `onboarding:check base` passou ao receber `VITE_API_BASE_URL=https://pulsoapi-production-846f.up.railway.app`, que pertence ao frontend e não ao serviço Railway. A configuração Meta de teste continua presente no ambiente controlado, mas deve ser substituída pelos ativos do novo Business Portfolio legítimo antes do smoke externo real. A credencial direta `OPENAI_API_KEY` foi substituída no ambiente controlado por `AI_GATEWAY_API_KEY`, sem chamada real de IA nesta etapa. Resend permanece opcional porque o onboarding inicial usa convite manual seguro.
 
 A landing comercial foi publicada por deploy direto no projeto Cloudflare Pages `pulso`, em `https://pulso-ewb.pages.dev/`. A página respondeu HTTP 200, os 19 testes estáticos passaram e o smoke em Chromium confirmou renderização das seções e CTAs em desktop e viewport mobile. O endereço antigo de GitHub Pages respondeu 404 e deixou de ser referência canônica.
 
@@ -146,7 +146,15 @@ Próximo passo do smoke: o destinatário responde `oi` ao número de teste. Conf
 
 Após o destinatário responder `oi` ao número de teste da Meta, um novo POST chegou a `/webhooks/meta/whatsapp` e respondeu HTTP 200. A mensagem foi persistida no Neon como `INBOUND`, tipo `text`, no tenant `pulso-controlled-test`, com `external_message_id` e conversa associados. A checagem de idempotência não encontrou nenhum `external_message_id` duplicado no período do teste.
 
-`SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar `OPENAI_API_KEY`, executar o smoke do provedor e só então habilitar o worker temporariamente no ambiente controlado.
+`SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar a allowlist do contato autorizado, publicar o adapter do AI Gateway com autorização explícita e só então habilitar o worker temporariamente no ambiente controlado.
+
+## Preparação do AI Gateway sem consumo em 03/09/2026
+
+A `AI_GATEWAY_API_KEY` está presente no serviço Railway `@pulso/api`, mas nenhuma chamada de geração, transcrição, `/v1/credits` ou outro endpoint autenticado de IA foi feita durante a preparação. O runtime candidato foi adaptado para usar `https://ai-gateway.vercel.sh/v1` com `openai/gpt-5.6-luna`; a transcrição usa `/v4/ai/transcription-model` com `openai/gpt-4o-mini-transcribe`.
+
+Para obedecer ao limite de custo do teste, o worker ganhou `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON`. A checagem acontece antes de mídia e antes de `SalesTurnDecision`; contatos fora da lista não chamam IA. O tenant `pulso-controlled-test` tem duas identidades de contato históricas e zero jobs pendentes no momento desta preparação, então a allowlist precisa apontar manualmente apenas para o contato autorizado antes de ligar o worker. A tentativa de derivar e gravar esse dado pessoal automaticamente foi bloqueada pelo Gatee e não foi contornada.
+
+`pnpm onboarding:check conversation` valida a configuração do primeiro teste restrito sem fazer request ao modelo. `pnpm onboarding:check smoke` continua sendo o gate completo e ainda exige as notificações externas Meta. `SALES_WORKER_ENABLED=false` permanece obrigatório até autorização explícita do teste real.
 
 ## Checklist para número de teste Meta
 

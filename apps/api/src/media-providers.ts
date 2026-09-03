@@ -1,5 +1,5 @@
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import OpenAI, { toFile } from 'openai';
+import OpenAI from 'openai';
 import type { ResponseInputContent } from 'openai/resources/responses/responses';
 import { z } from 'zod';
 import { zodTextFormat } from 'openai/helpers/zod';
@@ -14,6 +14,8 @@ const mediaUrlSchema = z.object({
   mime_type: z.string().min(1),
   sha256: z.string().min(1).nullable().optional(),
 });
+
+const transcriptionResponseSchema = z.object({ text: z.string().min(1) });
 
 const mediaObservationSchema = z
   .object({
@@ -49,8 +51,9 @@ async function checkedBody(response: Response, mimeType: string): Promise<Buffer
 export function createProductionMediaAdapters(input: {
   metaAccessToken: string;
   metaGraphApiVersion: string;
-  openAIApiKey: string;
-  openAIModel: string;
+  aiGatewayApiKey: string;
+  aiGatewayBaseUrl: string;
+  aiGatewayModel: string;
   transcriptionModel: string;
   objectStorageEndpoint: string;
   objectStorageRegion: string;
@@ -58,7 +61,10 @@ export function createProductionMediaAdapters(input: {
   objectStorageSecretAccessKey: string;
   objectStorageBucket: string;
 }): MediaExternalAdapters {
-  const openai = new OpenAI({ apiKey: input.openAIApiKey });
+  const openai = new OpenAI({
+    apiKey: input.aiGatewayApiKey,
+    baseURL: input.aiGatewayBaseUrl,
+  });
   const objectStorage = new S3Client({
     region: input.objectStorageRegion,
     endpoint: input.objectStorageEndpoint,
@@ -112,16 +118,20 @@ export function createProductionMediaAdapters(input: {
       );
     },
 
-    async transcribeAudio({ bytes, mimeType, filename }) {
-      const file = await toFile(bytes, filename ?? 'voice-note.ogg', { type: mimeType });
-      const result = await openai.audio.transcriptions.create({
-        file,
-        model: input.transcriptionModel,
-        language: 'pt',
+    async transcribeAudio({ bytes, mimeType }) {
+      const response = await fetch(new URL('/v4/ai/transcription-model', input.aiGatewayBaseUrl), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${input.aiGatewayApiKey}`,
+          'ai-model-id': input.transcriptionModel,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ audio: bytes.toString('base64'), mediaType: mimeType }),
       });
-      const transcript = result.text.trim();
-      if (!transcript) throw new Error('OpenAI returned an empty audio transcript');
-      return transcript;
+      if (!response.ok) {
+        throw new Error(`AI Gateway transcription failed with HTTP ${response.status}`);
+      }
+      return transcriptionResponseSchema.parse(await response.json()).text.trim();
     },
 
     async interpretMedia({ kind, bytes, mimeType, filename }): Promise<MediaObservation> {
@@ -138,7 +148,7 @@ export function createProductionMediaAdapters(input: {
               filename: filename ?? 'customer-document.pdf',
             };
       const response = await openai.responses.parse({
-        model: input.openAIModel,
+        model: input.aiGatewayModel,
         input: [
           {
             role: 'user',
@@ -148,7 +158,7 @@ export function createProductionMediaAdapters(input: {
         text: { format: zodTextFormat(mediaObservationSchema, 'media_observation') },
       });
       if (!response.output_parsed)
-        throw new Error('OpenAI returned no structured media observation');
+        throw new Error('AI Gateway returned no structured media observation');
       return response.output_parsed;
     },
   };

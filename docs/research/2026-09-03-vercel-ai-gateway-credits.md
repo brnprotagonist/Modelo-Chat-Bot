@@ -2,7 +2,7 @@
 
 Data: 03/09/2026
 
-Status: pesquisa concluída; nenhuma troca de provedor aplicada ao runtime ainda.
+Status: pesquisa concluída; adaptação do runtime implementada no candidato integrado, ainda sem chamada real ao Gateway.
 
 ## Pergunta
 
@@ -131,3 +131,10 @@ A implementação mínima é:
 Criar uma API key exclusiva para a Pulso, por exemplo `pulso-controlled`, e configurar um budget pequeno no AI Gateway para o primeiro smoke. Não colocar a chave no GitHub nem no chat; salvar somente no Railway.
 
 Essa abordagem permite usar os créditos Vercel já existentes sem comprar saldo diretamente na OpenAI agora. Se no futuro a Pulso decidir chamar a OpenAI diretamente, o adapter pode voltar ao endpoint OpenAI sem alterar o domínio comercial do Motor.
+
+
+## Proteção de custo no smoke controlado
+
+O candidato integrado adiciona `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON`. Quando configurada, o sales worker carrega apenas o contexto mínimo do job e compara `whatsapp_user_id` antes de processar mídia ou chamar o modelo. Um contato fora da allowlist é finalizado sem envio e sem chamada ao AI Gateway.
+
+O check `pnpm onboarding:check conversation` exige essa allowlist. O `smoke` completo usa o conjunto normal de provedores e continua exigindo as notificações externas Meta. Nenhum teste automatizado deste adapter usa a chave real; o teste de transcrição substitui `fetch` por mock.

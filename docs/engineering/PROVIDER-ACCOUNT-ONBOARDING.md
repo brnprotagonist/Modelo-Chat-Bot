@@ -116,15 +116,19 @@ Resend permanece integrado no backend para automatizar convites quando o volume 
 
 Não usar `pages.dev` como domínio de envio. Resend não bloqueia o primeiro go-live comercial.
 
-### 5. OpenAI
+### 5. OpenAI via Vercel AI Gateway
 
-Criar um projeto/chave exclusivos do ambiente controlado. Não reutilizar chave pessoal nem chave de outro produto.
+Para o ambiente controlado, os modelos OpenAI passam pelo Vercel AI Gateway para consumir os créditos já existentes da Pulso. Não reutilizar chave de outro produto.
 
 Salvar no Railway:
 
-- `OPENAI_API_KEY`;
-- `OPENAI_MODEL`, com `gpt-5.6-luna` como default aprovado do MVP;
-- `OPENAI_TRANSCRIPTION_MODEL`.
+- `AI_GATEWAY_API_KEY`;
+- `AI_GATEWAY_BASE_URL`, default `https://ai-gateway.vercel.sh/v1`;
+- `AI_GATEWAY_MODEL`, default `openai/gpt-5.6-luna`;
+- `AI_GATEWAY_TRANSCRIPTION_MODEL`, default `openai/gpt-4o-mini-transcribe`;
+- `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente durante o smoke controlado, contendo apenas os contatos autorizados a consumir IA.
+
+O Motor continua usando a OpenAI Responses API e structured outputs pelo SDK `openai`, apenas com a base URL do Gateway. Áudio usa o endpoint REST de transcrição do Vercel AI Gateway. A allowlist é checada antes de mídia ou decisão de IA, então contatos fora dela não geram consumo de modelo.
 
 ### 6. Meta
 
@@ -164,9 +168,11 @@ A conta administrativa usada neste ambiente não representa hoje uma pessoa jur�
 | `VITE_API_BASE_URL` | Railway | Cloudflare Pages | não |
 | `RESEND_API_KEY` | Resend | Railway | sim |
 | `RESEND_FROM` | Resend/Pulso | Railway | não |
-| `OPENAI_API_KEY` | OpenAI | Railway | sim |
-| `OPENAI_MODEL` | Pulso | Railway | não |
-| `OPENAI_TRANSCRIPTION_MODEL` | Pulso | Railway | não |
+| `AI_GATEWAY_API_KEY` | Vercel AI Gateway | Railway | sim |
+| `AI_GATEWAY_BASE_URL` | Pulso | Railway | não |
+| `AI_GATEWAY_MODEL` | Pulso | Railway | não |
+| `AI_GATEWAY_TRANSCRIPTION_MODEL` | Pulso | Railway | não |
+| `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` | Pulso | Railway, somente smoke controlado | sim |
 | `META_APP_SECRET` | Meta | Railway | sim |
 | `META_WEBHOOK_VERIFY_TOKEN` | Pulso | Railway + configuração Meta | sim |
 | `META_WHATSAPP_ACCESS_TOKEN` | Meta | Railway | sim |
@@ -194,7 +200,13 @@ pnpm onboarding:check base
 
 Esse check valida a configuração mínima para backend, painel, banco e handshake Meta. Ele só imprime nomes de variáveis ausentes, nunca seus valores.
 
-Quando OpenAI, número Meta de teste e o object storage estiverem preparados:
+Quando AI Gateway, número Meta de teste e object storage estiverem preparados para a primeira conversa restrita:
+
+```bash
+pnpm onboarding:check conversation
+```
+
+Esse check exige `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` e mantém `SALES_WORKER_ENABLED=false`. Ele não chama nenhum modelo. Para o smoke completo com notificações externas, usar:
 
 ```bash
 pnpm onboarding:check smoke
@@ -212,7 +224,7 @@ Depois das contas criadas:
 Neon -> Railway
 Railway URL -> Cloudflare Pages
 Backblaze B2 -> Railway
-OpenAI -> Railway
+Vercel AI Gateway -> Railway
 Meta app -> Railway
 Railway webhook HTTPS -> Meta
 Phone Number ID de teste -> tenant controlado

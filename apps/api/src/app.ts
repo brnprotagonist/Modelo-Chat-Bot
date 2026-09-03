@@ -47,6 +47,7 @@ export type BuildAppOptions = {
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
+  salesAllowedWhatsappUserIds?: ReadonlySet<string>;
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
@@ -106,7 +107,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     sameSite: authCookieSameSite,
   };
   const salesWorker = options.salesAdapters
-    ? startSalesWorker(database, options.salesAdapters, options.mediaAdapters)
+    ? startSalesWorker(
+        database,
+        options.salesAdapters,
+        options.mediaAdapters,
+        options.salesAllowedWhatsappUserIds,
+      )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
     ? startMediaRetentionWorker(database, options.mediaAdapters)

@@ -131,7 +131,7 @@ O piloto só entra em go-live depois de testes automatizados, Core Evals, Client
 
 ### Motor comercial e OpenAI
 
-- Um único provedor/modelo OpenAI é usado inicialmente, configurado por `OPENAI_MODEL` e `OPENAI_API_KEY`; não haverá interface multi-provider até existir um segundo provedor real.
+- Um único modelo OpenAI é usado inicialmente por meio do Vercel AI Gateway, configurado por `AI_GATEWAY_MODEL` e `AI_GATEWAY_API_KEY`; não haverá interface multi-provider até existir uma necessidade real.
 - O LLM nunca envia mensagem diretamente. Ele produz uma `SalesTurnDecision` estruturada, validada por schema antes de qualquer ação.
 - A decisão preserva os conceitos aprovados: reply, intent, estágio comercial, temperatura, sinais, motivo, objeção, fatos aprendidos, observações de mídia, fontes usadas, estado de conhecimento, dados faltantes, Next Best Action, ação proposta, handoff, updates de memória e oportunidade.
 - Ações de alto risco não são executadas apenas porque o LLM as sugeriu. Preço, desconto, condição especial, pagamento, cancelamento, garantia e prazo seguem regras determinísticas/humanas do Playbook.

@@ -219,6 +219,60 @@ describeWithDatabase('sales worker tracer', () => {
     await Promise.all([app1.close(), app2.close()]);
   });
 
+  it('does not call the model for a contact outside the controlled test allowlist', async () => {
+    let decideCalls = 0;
+    let sendCalls = 0;
+    const allowed = '5513991010101';
+    const blocked = '5513992020202';
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAllowedWhatsappUserIds: new Set([allowed]),
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          return validDecision;
+        },
+        sendWhatsAppText: async () => {
+          sendCalls += 1;
+          return { messageId: 'should-not-send-outside-allowlist' };
+        },
+      },
+    });
+
+    expect(
+      (await postWebhook(app, payload(blocked, [{ id: 'wamid.ticket49.blocked', body: 'Oi' }])))
+        .statusCode,
+    ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    expect(decideCalls).toBe(0);
+    expect(sendCalls).toBe(0);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const result = await pool.query<{
+      generation: string;
+      processed_generation: string;
+      last_error: string | null;
+    }>(
+      `SELECT generation, processed_generation, last_error
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.blocked'`,
+      [tenantId],
+    );
+    await pool.end();
+    expect(result.rows[0]).toEqual(
+      expect.objectContaining({
+        generation: result.rows[0]!.processed_generation,
+        last_error: 'Contact is outside the controlled test allowlist',
+      }),
+    );
+    await app.close();
+  });
+
   it('recovers a persisted pending job after the process restarts', async () => {
     const body = payload('5513992222222', [
       { id: 'wamid.ticket49.restart', body: 'Vocês reformam poltrona?' },

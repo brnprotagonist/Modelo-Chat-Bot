@@ -10,8 +10,12 @@ Nunca invente preço, desconto, condição de pagamento, prazo, estoque, disponi
 Não execute ações externas. Produza somente a SalesTurnDecision estruturada.
 A resposta ao cliente deve ser natural, curta e compatível com o tom do Playbook.`;
 
-export function createOpenAISalesDecider(input: { apiKey: string; model: string }) {
-  const client = new OpenAI({ apiKey: input.apiKey });
+export function createOpenAISalesDecider(input: {
+  apiKey: string;
+  baseURL: string;
+  model: string;
+}) {
+  const client = new OpenAI({ apiKey: input.apiKey, baseURL: input.baseURL });
 
   return async (context: ContextPack): Promise<unknown> => {
     const response = await client.responses.parse({

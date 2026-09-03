@@ -53,13 +53,16 @@ No início comercial, o admin gera um link de convite no painel e envia manualme
 
 Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automação, configurar domínio/remetente, `RESEND_API_KEY` e `RESEND_FROM` e então executar smoke real de envio automático para OWNER e MEMBER.
 
-### OpenAI
+### OpenAI via Vercel AI Gateway
 
-- [ ] adicionar saldo à conta de API da Pulso;
-- [ ] criar credencial exclusiva do projeto `pulso-controlled`;
-- [ ] salvar `OPENAI_API_KEY`, `OPENAI_MODEL` e `OPENAI_TRANSCRIPTION_MODEL` no ambiente controlado;
-- [ ] executar smoke real do `SalesTurnDecision` com o modelo escolhido;
+- [x] usar os créditos já disponíveis no Vercel AI Gateway no ambiente controlado, sem compra adicional para o primeiro teste;
+- [x] salvar uma `AI_GATEWAY_API_KEY` exclusiva no Railway sem expor o valor no repositório;
+- [x] preparar `openai/gpt-5.6-luna` como modelo padrão e `openai/gpt-4o-mini-transcribe` para áudio;
+- [ ] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;
+- [ ] executar o primeiro `SalesTurnDecision` real somente depois de mensagem explícita do contato autorizado;
 - [ ] medir custo e qualidade antes de qualquer decisão de modelo mais caro.
+
+O smoke de conversa usa `pnpm onboarding:check conversation`, exige a allowlist de teste e não exige o template de notificação externa. O `smoke` completo continua exigindo `META_NOTIFICATION_TEMPLATE_NAME` e `META_NOTIFICATION_RECIPIENTS_JSON` antes do piloto. A allowlist é proteção temporária do ambiente controlado e deve ficar ausente no runtime normal de produção.
 
 ### Object storage privado S3 compatível
 
@@ -99,14 +102,16 @@ Quando o último gate for autorizado:
 2. cadastrar secrets no ambiente controlado
 3. manter SALES_WORKER_ENABLED=false
 4. validar health/readiness, migrations e restore
-5. executar onboarding:check smoke
-6. validar OpenAI real
-7. validar texto real no WhatsApp
-8. validar mídia real com o object storage privado
-9. habilitar o worker apenas para o smoke controlado
-10. executar o fluxo comercial completo
-11. revisar logs, Evals e falhas críticas
-12. desligar ou manter o worker conforme decisão de piloto
+5. executar onboarding:check conversation para o primeiro teste restrito
+6. publicar o adapter do AI Gateway somente com autorização explícita de deploy
+7. habilitar o worker apenas durante a janela do smoke controlado
+8. enviar mensagem somente do contato autorizado e validar Motor + resposta no WhatsApp
+9. validar mídia real com o object storage privado
+10. desligar o worker novamente
+11. configurar notificações externas e executar onboarding:check smoke
+12. executar o fluxo comercial completo quando o gate completo estiver verde
+13. revisar logs, Evals e falhas críticas
+14. decidir separadamente se o piloto pode manter o worker ativo
 ```
 
 O fluxo comercial que precisa passar é:

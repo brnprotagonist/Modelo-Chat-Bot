@@ -38,7 +38,7 @@ Regras:
 | --- | --- | --- |
 | `DATABASE_URL` | backend → Neon | Railway/teste local protegido |
 | `AUTH_SECRET` | sessão/autenticação ADM | backend/provedor auth |
-| `OPENAI_API_KEY` | chamadas de IA | backend Railway |
+| `AI_GATEWAY_API_KEY` | modelos OpenAI via Vercel AI Gateway | backend Railway |
 | `META_APP_SECRET` | validação Meta | backend Railway |
 | `META_WEBHOOK_VERIFY_TOKEN` | handshake do webhook | backend Railway + configuração Meta |
 | `META_WHATSAPP_ACCESS_TOKEN` | envio pela Cloud API | backend Railway |

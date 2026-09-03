@@ -44,20 +44,38 @@ const notificationRecipientsSchema = z
     'at least one notification recipient is required',
   );
 
+const testAllowedWhatsappUserIdsSchema = z
+  .string()
+  .min(1)
+  .transform((value, context) => {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: 'custom', message: 'invalid test WhatsApp allowlist JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.array(notificationPhoneSchema).min(1).max(5));
+
+const notificationEnvSchema = z.object({
+  META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
+  META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
+  META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
+});
+
 const salesProviderEnvSchema = z
   .object({
-    OPENAI_API_KEY: z.string().min(1),
-    OPENAI_MODEL: z.string().min(1).default('gpt-5.6-luna'),
+    AI_GATEWAY_API_KEY: z.string().min(1),
+    AI_GATEWAY_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
+    AI_GATEWAY_MODEL: z.string().min(1).default('openai/gpt-5.6-luna'),
+    AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('openai/gpt-4o-mini-transcribe'),
+    SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: testAllowedWhatsappUserIdsSchema.optional(),
     META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     META_GRAPH_API_VERSION: z
       .string()
       .regex(/^v\d+\.\d+$/)
       .default('v26.0'),
     META_WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
-    META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
-    META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
-    META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
-    OPENAI_TRANSCRIPTION_MODEL: z.string().min(1).default('gpt-4o-mini-transcribe'),
     OBJECT_STORAGE_ACCESS_KEY_ID: z.string().min(1),
     OBJECT_STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
     OBJECT_STORAGE_BUCKET: z.string().min(1),
@@ -77,6 +95,7 @@ const salesProviderEnvSchema = z
 export type AppEnv = z.infer<typeof envSchema>;
 export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
+export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
 
 export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return envSchema.parse(input);
@@ -84,6 +103,20 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
+}
+
+export function parseNotificationEnv(
+  input: NodeJS.ProcessEnv = process.env,
+): NotificationEnv | null {
+  const template = input.META_NOTIFICATION_TEMPLATE_NAME?.trim();
+  const recipients = input.META_NOTIFICATION_RECIPIENTS_JSON?.trim();
+  if (!template && !recipients) return null;
+  return notificationEnvSchema.parse({
+    META_NOTIFICATION_TEMPLATE_NAME: template,
+    META_NOTIFICATION_TEMPLATE_LANGUAGE:
+      input.META_NOTIFICATION_TEMPLATE_LANGUAGE?.trim() || undefined,
+    META_NOTIFICATION_RECIPIENTS_JSON: recipients,
+  });
 }
 
 export function parseInviteEmailEnv(input: NodeJS.ProcessEnv = process.env): InviteEmailEnv | null {
