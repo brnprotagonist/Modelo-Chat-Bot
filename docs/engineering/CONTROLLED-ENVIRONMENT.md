@@ -148,6 +148,14 @@ Após o destinatário responder `oi` ao número de teste da Meta, um novo POST c
 
 `SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar a allowlist do contato autorizado, publicar o adapter do AI Gateway com autorização explícita e só então habilitar o worker temporariamente no ambiente controlado.
 
+## Deploy do adapter do AI Gateway em 03/09/2026
+
+Com autorização explícita, o commit `76cfd12` foi publicado no serviço Railway `@pulso/api` sem alterar variáveis de ambiente. O deployment ativo é `cf7182b6-3e63-4270-bc3b-363caada6588`. Após o deploy, `/health` respondeu 200 com `status=ok` e `/readiness` respondeu 200 com `status=ready` e `database=ok`.
+
+`pnpm onboarding:check conversation` passou usando as variáveis reais do Railway. `AI_GATEWAY_API_KEY` e `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` estão presentes, `SALES_WORKER_ENABLED=false` e o tenant `pulso-controlled-test` permanece com zero jobs de conversa pendentes. Nenhuma geração, transcrição, consulta de créditos ou outra chamada autenticada ao Vercel AI Gateway foi executada durante o deploy ou a validação.
+
+Esse deploy deixa o runtime pronto para uma janela de smoke controlada. Ativar o worker e enviar a primeira mensagem real continuam ações separadas e devem acontecer somente com autorização explícita do teste.
+
 ## Preparação do AI Gateway sem consumo em 03/09/2026
 
 A `AI_GATEWAY_API_KEY` está presente no serviço Railway `@pulso/api`, mas nenhuma chamada de geração, transcrição, `/v1/credits` ou outro endpoint autenticado de IA foi feita durante a preparação. O runtime candidato foi adaptado para usar `https://ai-gateway.vercel.sh/v1` com `openai/gpt-5.6-luna`; a transcrição usa `/v4/ai/transcription-model` com `openai/gpt-4o-mini-transcribe`.

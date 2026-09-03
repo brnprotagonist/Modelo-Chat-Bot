@@ -58,6 +58,7 @@ Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automa�
 - [x] usar os créditos já disponíveis no Vercel AI Gateway no ambiente controlado, sem compra adicional para o primeiro teste;
 - [x] salvar uma `AI_GATEWAY_API_KEY` exclusiva no Railway sem expor o valor no repositório;
 - [x] preparar `openai/gpt-5.6-luna` como modelo padrão e `openai/gpt-4o-mini-transcribe` para áudio;
+- [x] publicar o adapter do Vercel AI Gateway no Railway controlado com o worker pausado e validar health/readiness;
 - [ ] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;
 - [ ] executar o primeiro `SalesTurnDecision` real somente depois de mensagem explícita do contato autorizado;
 - [ ] medir custo e qualidade antes de qualquer decisão de modelo mais caro.
