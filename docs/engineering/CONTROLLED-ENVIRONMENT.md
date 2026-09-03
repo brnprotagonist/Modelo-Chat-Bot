@@ -126,6 +126,14 @@ O `onboarding:check base` passou ao receber `VITE_API_BASE_URL=https://pulsoapi-
 
 A landing comercial foi publicada por deploy direto no projeto Cloudflare Pages `pulso`, em `https://pulso-ewb.pages.dev/`. A página respondeu HTTP 200, os 19 testes estáticos passaram e o smoke em Chromium confirmou renderização das seções e CTAs em desktop e viewport mobile. O endereço antigo de GitHub Pages respondeu 404 e deixou de ser referência canônica.
 
+## Rechecagem do número de teste Meta em 03/09/2026
+
+A Graph API foi consultada novamente usando as credenciais já armazenadas no Railway. O bloqueio imediato atual é o access token temporário: a Meta respondeu OAuth `190`, subcode `463`, informando que a sessão expirou em 31/08/2026. Por isso, enquanto esse token não for renovado, não é possível consultar o estado atual do Phone Number ID/WABA nem executar um novo envio real.
+
+A documentação oficial atual da Cloud API confirma que o Test WhatsApp Business Account e o test business phone number criados no onboarding são recursos próprios para desenvolvimento, têm limites relaxados e não exigem método de pagamento para envio de template de teste. O fluxo oficial em `App Dashboard > WhatsApp > API Setup` permite gerar novo token temporário, selecionar o número de origem, adicionar/verificar um destinatário e enviar a primeira mensagem. O token temporário expira rapidamente; depois do smoke deve ser substituído por token de system user com `business_management`, `whatsapp_business_messaging` e `whatsapp_business_management`.
+
+O erro de entrega `130497` observado em 31/08 continua como incidente histórico e deve ser retestado depois da renovação do token. Não concluir que o número de teste permanece bloqueado apenas com base nesse callback antigo. Primeiro renovar o token, verificar o destinatário de teste, enviar `hello_world`, responder pelo WhatsApp do destinatário e observar o webhook atual.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:
