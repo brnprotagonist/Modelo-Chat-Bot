@@ -142,6 +142,12 @@ O `health_status` da Test WhatsApp Business Account ainda reporta WABA `BLOCKED`
 
 Próximo passo do smoke: o destinatário responde `oi` ao número de teste. Confirmar que o webhook persiste a mensagem no tenant `pulso-controlled-test`. O worker continua desligado até a OpenAI ser configurada e o smoke de entrada estar concluído.
 
+## Smoke de entrada WhatsApp concluído em 03/09/2026
+
+Após o destinatário responder `oi` ao número de teste da Meta, um novo POST chegou a `/webhooks/meta/whatsapp` e respondeu HTTP 200. A mensagem foi persistida no Neon como `INBOUND`, tipo `text`, no tenant `pulso-controlled-test`, com `external_message_id` e conversa associados. A checagem de idempotência não encontrou nenhum `external_message_id` duplicado no período do teste.
+
+`SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar `OPENAI_API_KEY`, executar o smoke do provedor e só então habilitar o worker temporariamente no ambiente controlado.
+
 ## Checklist para número de teste Meta
 
 Antes de conectar qualquer ativo controlado:
