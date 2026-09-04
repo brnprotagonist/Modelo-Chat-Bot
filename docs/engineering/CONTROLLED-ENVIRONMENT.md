@@ -154,6 +154,8 @@ O primeiro inbound real após ativar temporariamente o worker chegou ao webhook 
 
 O diagnóstico direto na Graph API confirmou `OAuthException` código `190`, subcódigo `467`: a sessão do access token está inválida porque o usuário fez logout. O problema está no token Meta, não no Vercel AI Gateway nem no Playbook. A decisão gerada permaneceu salva no job, `send_state=NONE`, e o job foi marcado como processado com `last_error=Meta rejected message with HTTP 401`.
 
+Depois da renovação manual do token, a Graph API voltou a responder HTTP 200 para `/me` e para o Phone Number ID, com qualidade `GREEN`. A decisão já persistida da geração 1 foi reaberta para um reenvio controlado usando o próprio worker, mas com o adapter `decide` substituído por um bloqueio explícito que falharia se qualquer nova geração de IA fosse tentada. O runtime reutilizou a decisão existente e a Meta aceitou o envio. O job terminou com `send_state=SENT`, `last_error=NULL`, e a mensagem outbound foi persistida com `external_message_id`. Nenhuma nova chamada ao AI Gateway ocorreu nesse reenvio.
+
 Para evitar consumo adicional enquanto o token é renovado, `SALES_WORKER_ENABLED` voltou para `false` e o candidato atual foi republicado no Railway. `/health` e `/readiness` voltaram a responder 200. Não enviar nova mensagem de teste até substituir `META_WHATSAPP_ACCESS_TOKEN` por um token válido e revalidar a Graph API.
 
 ## Playbook Pulso Demo ativado em 04/09/2026
