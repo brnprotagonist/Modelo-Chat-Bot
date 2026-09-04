@@ -125,7 +125,7 @@ Salvar no Railway:
 - `AI_GATEWAY_API_KEY`;
 - `AI_GATEWAY_BASE_URL`, default `https://ai-gateway.vercel.sh/v1`;
 - `AI_GATEWAY_MODEL`, default `openai/gpt-5.6-luna`;
-- `AI_GATEWAY_TRANSCRIPTION_MODEL`, default `openai/gpt-4o-mini-transcribe`;
+- `AI_GATEWAY_TRANSCRIPTION_MODEL`, default `google/gemini-3.5-transcribe`;
 - `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente durante o smoke controlado, contendo apenas os contatos autorizados a consumir IA.
 
 O Motor continua usando a OpenAI Responses API e structured outputs pelo SDK `openai`, apenas com a base URL do Gateway. Áudio usa o endpoint REST de transcrição do Vercel AI Gateway. A allowlist é checada antes de mídia ou decisão de IA, então contatos fora dela não geram consumo de modelo.

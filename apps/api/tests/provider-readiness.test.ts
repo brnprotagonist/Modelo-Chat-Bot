@@ -107,7 +107,7 @@ describe('paid-provider readiness', () => {
 
     expect(parsed.AI_GATEWAY_BASE_URL).toBe('https://ai-gateway.vercel.sh/v1');
     expect(parsed.AI_GATEWAY_MODEL).toBe('openai/gpt-5.6-luna');
-    expect(parsed.AI_GATEWAY_TRANSCRIPTION_MODEL).toBe('openai/gpt-4o-mini-transcribe');
+    expect(parsed.AI_GATEWAY_TRANSCRIPTION_MODEL).toBe('google/gemini-3.5-transcribe');
     expect(
       parseSalesProviderEnv({
         ...baseProviderEnv,

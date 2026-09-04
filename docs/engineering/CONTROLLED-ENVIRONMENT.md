@@ -184,7 +184,7 @@ Esse deploy deixa o runtime pronto para uma janela de smoke controlada. Ativar o
 
 ## Preparação do AI Gateway sem consumo em 03/09/2026
 
-A `AI_GATEWAY_API_KEY` está presente no serviço Railway `@pulso/api`, mas nenhuma chamada de geração, transcrição, `/v1/credits` ou outro endpoint autenticado de IA foi feita durante a preparação. O runtime candidato foi adaptado para usar `https://ai-gateway.vercel.sh/v1` com `openai/gpt-5.6-luna`; a transcrição usa `/v4/ai/transcription-model` com `openai/gpt-4o-mini-transcribe`.
+A `AI_GATEWAY_API_KEY` está presente no serviço Railway `@pulso/api`, mas nenhuma chamada de geração, transcrição, `/v1/credits` ou outro endpoint autenticado de IA foi feita durante a preparação. O runtime candidato foi adaptado para usar `https://ai-gateway.vercel.sh/v1` com `openai/gpt-5.6-luna`; a transcrição usa `/v4/ai/transcription-model`; após o smoke real de áudio, o default passou para `google/gemini-3.5-transcribe` porque o WhatsApp entrega voice notes como `audio/ogg` e o modelo OpenAI rejeitou esse formato com HTTP 400.
 
 Para obedecer ao limite de custo do teste, o worker ganhou `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON`. A checagem acontece antes de mídia e antes de `SalesTurnDecision`; contatos fora da lista não chamam IA. O tenant `pulso-controlled-test` tem duas identidades de contato históricas e zero jobs pendentes no momento desta preparação, então a allowlist precisa apontar manualmente apenas para o contato autorizado antes de ligar o worker. A tentativa de derivar e gravar esse dado pessoal automaticamente foi bloqueada pelo Gatee e não foi contornada.
 

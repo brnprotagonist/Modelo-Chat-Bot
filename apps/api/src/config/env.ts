@@ -68,7 +68,7 @@ const salesProviderEnvSchema = z
     AI_GATEWAY_API_KEY: z.string().min(1),
     AI_GATEWAY_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
     AI_GATEWAY_MODEL: z.string().min(1).default('openai/gpt-5.6-luna'),
-    AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('openai/gpt-4o-mini-transcribe'),
+    AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('google/gemini-3.5-transcribe'),
     SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: testAllowedWhatsappUserIdsSchema.optional(),
     META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     META_GRAPH_API_VERSION: z
