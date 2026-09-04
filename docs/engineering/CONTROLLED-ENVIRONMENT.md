@@ -148,6 +148,14 @@ Após o destinatário responder `oi` ao número de teste da Meta, um novo POST c
 
 `SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar a allowlist do contato autorizado, publicar o adapter do AI Gateway com autorização explícita e só então habilitar o worker temporariamente no ambiente controlado.
 
+## Playbook Pulso Demo ativado em 04/09/2026
+
+O tenant técnico `pulso-controlled-test` passou a usar o nome interno `Pulso Demo` e recebeu o Playbook `0.1-demo`, versionado em `docs/clients/pulso-demo/PLAYBOOK.md`. Antes da ativação, esse tenant não possuía Playbook ativo. O Playbook da Robinson & Robinson não foi copiado, alterado nem ativado nesse tenant.
+
+A versão demo vende a própria Pulso pela experiência da conversa. Ela entende o negócio do interessado, identifica gargalos do atendimento no WhatsApp, explica apenas capacidades confirmadas, oferece uma mini simulação quando a pessoa quiser testar e encaminha proposta/preço para humano sem inventar condições comerciais. A primeira apresentação usa a identidade Pulso de forma natural e só chama a conversa de demonstração quando isso for perguntado ou necessário.
+
+Após a ativação, o banco confirmou `0.1-demo` como Playbook ativo, `SALES_WORKER_ENABLED=false` e zero jobs de conversa pendentes. Nenhuma chamada ao Vercel AI Gateway foi feita nessa operação. O próximo passo é uma janela de smoke real, separadamente autorizada, em que o worker será ligado apenas para o contato presente na allowlist.
+
 ## Deploy do adapter do AI Gateway em 03/09/2026
 
 Com autorização explícita, o commit `76cfd12` foi publicado no serviço Railway `@pulso/api` sem alterar variáveis de ambiente. O deployment ativo é `cf7182b6-3e63-4270-bc3b-363caada6588`. Após o deploy, `/health` respondeu 200 com `status=ok` e `/readiness` respondeu 200 com `status=ready` e `database=ok`.
