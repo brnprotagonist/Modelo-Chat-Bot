@@ -215,3 +215,11 @@ Criar ou alterar serviços compartilhados na Railway/Cloudflare, configurar secr
 A troca do default de transcrição para `google/gemini-3.5-transcribe` foi publicada no Railway a partir de `integration/pulso-release-candidate`, HEAD `87c7bbd`, no deployment `60c11ccb-737f-4800-baa8-7170f0428b4a`. O serviço voltou a `Online`; `/health` respondeu 200 com `status=ok` e `/readiness` respondeu 200 com banco `ok`.
 
 `SALES_WORKER_ENABLED` permaneceu `false` durante e depois do deploy. `AI_GATEWAY_TRANSCRIPTION_MODEL` não está sobrescrito no Railway, portanto o runtime usa o novo default do código. O job do áudio que falhou com o modelo OpenAI permaneceu congelado para 05/09/2026, sem retry durante esta publicação. Nenhuma chamada autenticada de geração ou transcrição foi executada para validar o deploy.
+
+## Retry de audio apos alinhamento com Gateway v4 em 04/09/2026
+
+O adapter de transcricao passou a enviar `ai-transcription-model-specification-version: 4`, conforme a implementacao oficial atual do `@ai-sdk/gateway`, e a registrar somente codigo/tipo e mensagem curta de erro do provedor. A mudanca foi commitada em `c9b19a8` e publicada no Railway no deployment `722a46ab-ff28-44bb-a6b1-4621f9f70755` com `SALES_WORKER_ENABLED=false`.
+
+No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
+
+O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
