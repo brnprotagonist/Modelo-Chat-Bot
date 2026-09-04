@@ -211,12 +211,63 @@ describe('paid-provider readiness', () => {
     expect(requestedInit?.headers).toMatchObject({
       Authorization: 'Bearer test-gateway-key',
       'ai-model-id': 'openai/gpt-4o-mini-transcribe',
+      'ai-transcription-model-specification-version': '4',
       'Content-Type': 'application/json',
     });
     expect(JSON.parse(String(requestedInit?.body))).toEqual({
       audio: Buffer.from('voice-note').toString('base64'),
       mediaType: 'audio/ogg',
     });
+  });
+
+  it('keeps transcription errors useful without persisting provider payloads or credentials', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                type: 'invalid_request',
+                message: 'Speech beta is not enabled for this team',
+              },
+              audio: 'c2Vuc2l0aXZlLWF1ZGlvLWJhc2U2NA==',
+              authorization: 'Bearer secret-provider-token',
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    const adapters = createProductionMediaAdapters({
+      metaAccessToken: 'test-meta-token',
+      metaGraphApiVersion: 'v26.0',
+      aiGatewayApiKey: 'test-gateway-key',
+      aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
+      aiGatewayModel: 'openai/gpt-5.6-luna',
+      transcriptionModel: 'google/gemini-3.5-transcribe',
+      objectStorageAccessKeyId: 'b2-access',
+      objectStorageSecretAccessKey: 'b2-secret',
+      objectStorageBucket: 'pulso-controlled-media',
+      objectStorageRegion: 'us-west-004',
+      objectStorageEndpoint: 'https://s3.us-west-004.backblazeb2.com',
+    });
+
+    const error = await adapters
+      .transcribeAudio({
+        bytes: Buffer.from('voice-note'),
+        mimeType: 'audio/ogg',
+        filename: 'voice-note.ogg',
+      })
+      .catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      'AI Gateway transcription failed with HTTP 400: invalid_request: Speech beta is not enabled for this team',
+    );
+    expect((error as Error).message).not.toContain('c2Vuc2l0aXZl');
+    expect((error as Error).message).not.toContain('secret-provider-token');
+    expect((error as Error).message.length).toBeLessThan(240);
   });
 
   it('rejects an empty external notification recipient map before smoke', () => {

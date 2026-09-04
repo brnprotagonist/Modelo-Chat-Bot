@@ -16,6 +16,38 @@ const mediaUrlSchema = z.object({
 });
 
 const transcriptionResponseSchema = z.object({ text: z.string().min(1) });
+const transcriptionErrorSchema = z.object({
+  error: z
+    .object({
+      code: z.union([z.string(), z.number()]).optional(),
+      type: z.string().optional(),
+      message: z.string().optional(),
+    })
+    .optional(),
+});
+
+function safeProviderErrorText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value)
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/\b[A-Za-z0-9+/]{80,}={0,2}\b/g, '[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? text.slice(0, maxLength) : null;
+}
+
+async function transcriptionErrorDetail(response: Response): Promise<string | null> {
+  try {
+    const parsed = transcriptionErrorSchema.safeParse(await response.json());
+    if (!parsed.success || !parsed.data.error) return null;
+    const error = parsed.data.error;
+    const code = safeProviderErrorText(error.code ?? error.type, 80);
+    const message = safeProviderErrorText(error.message, 160);
+    return [code, message].filter(Boolean).join(': ') || null;
+  } catch {
+    return null;
+  }
+}
 
 const mediaObservationSchema = z
   .object({
@@ -124,12 +156,16 @@ export function createProductionMediaAdapters(input: {
         headers: {
           Authorization: `Bearer ${input.aiGatewayApiKey}`,
           'ai-model-id': input.transcriptionModel,
+          'ai-transcription-model-specification-version': '4',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ audio: bytes.toString('base64'), mediaType: mimeType }),
       });
       if (!response.ok) {
-        throw new Error(`AI Gateway transcription failed with HTTP ${response.status}`);
+        const detail = await transcriptionErrorDetail(response);
+        throw new Error(
+          `AI Gateway transcription failed with HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+        );
       }
       return transcriptionResponseSchema.parse(await response.json()).text.trim();
     },
