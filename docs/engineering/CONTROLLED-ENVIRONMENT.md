@@ -148,6 +148,14 @@ Após o destinatário responder `oi` ao número de teste da Meta, um novo POST c
 
 `SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar a allowlist do contato autorizado, publicar o adapter do AI Gateway com autorização explícita e só então habilitar o worker temporariamente no ambiente controlado.
 
+## Primeiro smoke real do agente em 04/09/2026
+
+O primeiro inbound real após ativar temporariamente o worker chegou ao webhook e foi persistido no tenant `pulso-controlled-test`, com `Pulso Demo` e Playbook `0.1-demo` ativos. A allowlist reconheceu o contato autorizado e o Motor gerou e persistiu uma `SalesTurnDecision` para a geração 1. O envio outbound não ocorreu porque a Meta recusou a chamada com HTTP 401.
+
+O diagnóstico direto na Graph API confirmou `OAuthException` código `190`, subcódigo `467`: a sessão do access token está inválida porque o usuário fez logout. O problema está no token Meta, não no Vercel AI Gateway nem no Playbook. A decisão gerada permaneceu salva no job, `send_state=NONE`, e o job foi marcado como processado com `last_error=Meta rejected message with HTTP 401`.
+
+Para evitar consumo adicional enquanto o token é renovado, `SALES_WORKER_ENABLED` voltou para `false` e o candidato atual foi republicado no Railway. `/health` e `/readiness` voltaram a responder 200. Não enviar nova mensagem de teste até substituir `META_WHATSAPP_ACCESS_TOKEN` por um token válido e revalidar a Graph API.
+
 ## Playbook Pulso Demo ativado em 04/09/2026
 
 O tenant técnico `pulso-controlled-test` passou a usar o nome interno `Pulso Demo` e recebeu o Playbook `0.1-demo`, versionado em `docs/clients/pulso-demo/PLAYBOOK.md`. Antes da ativação, esse tenant não possuía Playbook ativo. O Playbook da Robinson & Robinson não foi copiado, alterado nem ativado nesse tenant.
