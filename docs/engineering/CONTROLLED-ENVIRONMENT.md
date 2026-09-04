@@ -209,3 +209,9 @@ Antes de conectar qualquer ativo controlado:
 ## Ações que continuam bloqueadas
 
 Criar ou alterar serviços compartilhados na Railway/Cloudflare, configurar secrets em provedores, vincular ativos Meta, conectar o número real da Robinson & Robinson, ativar o worker comercial e liberar tráfego do piloto continuam exigindo autorização explícita. Deploy técnico e go-live são etapas separadas.
+
+## Deployment do transcritor OGG em 04/09/2026
+
+A troca do default de transcrição para `google/gemini-3.5-transcribe` foi publicada no Railway a partir de `integration/pulso-release-candidate`, HEAD `87c7bbd`, no deployment `60c11ccb-737f-4800-baa8-7170f0428b4a`. O serviço voltou a `Online`; `/health` respondeu 200 com `status=ok` e `/readiness` respondeu 200 com banco `ok`.
+
+`SALES_WORKER_ENABLED` permaneceu `false` durante e depois do deploy. `AI_GATEWAY_TRANSCRIPTION_MODEL` não está sobrescrito no Railway, portanto o runtime usa o novo default do código. O job do áudio que falhou com o modelo OpenAI permaneceu congelado para 05/09/2026, sem retry durante esta publicação. Nenhuma chamada autenticada de geração ou transcrição foi executada para validar o deploy.
