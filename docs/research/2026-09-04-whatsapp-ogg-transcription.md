@@ -33,3 +33,19 @@ O adapter continua genérico: se `AI_GATEWAY_TRANSCRIPTION_MODEL` for configurad
 ## Regra de custo para validação
 
 Não executar chamada autenticada de smoke ao AI Gateway. A próxima validação real deve acontecer apenas quando o usuário enviar um áudio pelo WhatsApp e esperar a resposta da Pulso.
+## Comparação de custo em 04/09/2026
+
+O catálogo público do Vercel AI Gateway lista:
+
+- `google/gemini-3.5-transcribe`: US$ 2,00 por 1 milhão de tokens de entrada de áudio e US$ 12,00 por 1 milhão de tokens de saída.
+- `openai/gpt-4o-mini-transcribe`: US$ 1,25 por 1 milhão de tokens de entrada de áudio e US$ 5,00 por 1 milhão de tokens de saída.
+
+Fonte oficial: https://ai-gateway.vercel.sh/v1/models
+
+A documentação do Google informa 32 tokens de áudio por segundo, ou 1.920 tokens por minuto. Com o preço atual do Gateway, um minuto de áudio custa cerca de US$ 0,00384 apenas na entrada. A saída é cobrada à parte, de acordo com o tamanho da transcrição. Por exemplo, 200 tokens de texto acrescentam cerca de US$ 0,0024, totalizando aproximadamente US$ 0,00624 naquele exemplo.
+
+O Gemini custa 60% a mais por token de áudio de entrada e 140% a mais por token de saída que `openai/gpt-4o-mini-transcribe`. A vantagem para a Pulso é operacional: Gemini aceita `audio/ogg` e `audio/opus` diretamente, enquanto a documentação atual da OpenAI não lista OGG entre os formatos aceitos. Isso evita uma etapa de transcodificação no backend.
+
+Fonte oficial para tokenização e formatos do Gemini: https://ai.google.dev/gemini-api/docs/audio
+
+Fonte oficial para formatos aceitos pela OpenAI: https://platform.openai.com/docs/guides/speech-to-text
