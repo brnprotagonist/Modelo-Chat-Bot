@@ -49,3 +49,21 @@ O Gemini custa 60% a mais por token de áudio de entrada e 140% a mais por token
 Fonte oficial para tokenização e formatos do Gemini: https://ai.google.dev/gemini-api/docs/audio
 
 Fonte oficial para formatos aceitos pela OpenAI: https://platform.openai.com/docs/guides/speech-to-text
+
+## Projecao mensal para um cliente piloto
+
+Cenario de referencia: 200 clientes entram em contato em 30 dias; 80 deles enviam audio; cada cliente com audio envia de 1 a 2 voice notes; cada voice note dura de 15 a 30 segundos.
+
+A documentacao do Google informa 32 tokens de audio por segundo. Para estimar os tokens de saida da transcricao, foi usada uma aproximacao operacional de fala conversacional de cerca de 150 palavras por minuto e aproximadamente 1,3 token por palavra. Essa parte e uma estimativa, nao uma regra de faturamento do provedor.
+
+Com os precos do Vercel AI Gateway em 04/09/2026, `google/gemini-3.5-transcribe` custa US$ 2,00 por 1 milhao de tokens de entrada de audio e US$ 12,00 por 1 milhao de tokens de saida.
+
+| Cenario | Audios no mes | Duracao media | Transcricao estimada | Custo mensal estimado |
+| --- | ---: | ---: | ---: | ---: |
+| Baixo | 80 | 15 s | ~49 tokens/audio | US$ 0,12 |
+| Provavel | 120 | 22,5 s | ~73 tokens/audio | US$ 0,28 |
+| Alto | 160 | 30 s | ~98 tokens/audio | US$ 0,50 |
+
+Mesmo usando um cenario de folga de 160 audios de 30 segundos e 150 tokens de transcricao por audio, o custo estimado fica em cerca de US$ 0,60 por mes. O valor em reais depende do cambio e deve ser tratado apenas como conversao de referencia.
+
+Para a mesma carga, `openai/gpt-4o-mini-transcribe`, se aceitasse diretamente o formato recebido do WhatsApp, ficaria aproximadamente entre US$ 0,07 e US$ 0,27 por mes. A economia maxima neste volume seria de cerca de US$ 0,23 por mes, pequena diante da complexidade adicional de transcodificar OGG no backend.
