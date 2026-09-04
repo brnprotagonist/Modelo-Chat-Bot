@@ -148,6 +148,14 @@ Após o destinatário responder `oi` ao número de teste da Meta, um novo POST c
 
 `SALES_WORKER_ENABLED=false` permaneceu aplicado durante todo o smoke, portanto nenhuma resposta automática foi tentada. Isso valida o caminho real WhatsApp do destinatário -> Meta Cloud API -> webhook Railway -> resolução pelo Phone Number ID -> Neon PostgreSQL. O próximo passo para validar resposta real do bot é configurar a allowlist do contato autorizado, publicar o adapter do AI Gateway com autorização explícita e só então habilitar o worker temporariamente no ambiente controlado.
 
+## Primeiro envio real de áudio em 04/09/2026
+
+O primeiro áudio enviado no WhatsApp foi recebido e persistido como mensagem `audio`, mas não criou `message_media` nem avançou o job comercial. A investigação confirmou que o webhook chegou às 15:25:43Z, antes do deployment CLI atual entrar em serviço às 15:27:24Z.
+
+Nesse intervalo, o Railway estava atendendo com um deployment automático da branch `main`, commit `2bd29b0`, criado após alteração manual de variável no serviço. Essa versão é anterior ao pipeline multimodal atual e, com o worker pausado, persistiu a mensagem sem os metadados de mídia necessários para download e transcrição. O áudio original não pode ser reprocessado pelo pipeline atual porque o `external_media_id` não foi armazenado por aquela versão.
+
+O deployment atual `ccede4e2-7bc2-44cc-90cc-91d1953b1395` foi enviado pela CLI a partir de `integration/pulso-release-candidate` e contém o pipeline multimodal, o adapter do Vercel AI Gateway e a allowlist controlada. Alterações futuras de variáveis no Railway não devem disparar um deployment automático de `main` durante o smoke; usar `--skip-deploys` e publicar o candidato atual explicitamente quando uma mudança de runtime exigir restart.
+
 ## Primeiro smoke real do agente em 04/09/2026
 
 O primeiro inbound real após ativar temporariamente o worker chegou ao webhook e foi persistido no tenant `pulso-controlled-test`, com `Pulso Demo` e Playbook `0.1-demo` ativos. A allowlist reconheceu o contato autorizado e o Motor gerou e persistiu uma `SalesTurnDecision` para a geração 1. O envio outbound não ocorreu porque a Meta recusou a chamada com HTTP 401.
