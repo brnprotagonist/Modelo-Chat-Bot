@@ -130,3 +130,19 @@ Coexistence com o WhatsApp Business App está fora das dependências do MVP. Nã
 - quem possui acesso aos provedores.
 
 Esses itens pertencem à estrutura Pulso, não ao Playbook da tapeçaria.
+
+## 9. Número real dedicado para testes antes do piloto
+
+Decisão registrada em 09/09/2026: para substituir a experiência limitada do número de teste da Meta, a Pulso pode usar um número móvel real separado, inclusive eSIM, desde que consiga receber o código de verificação exigido pela Meta.
+
+Caminho preferido para o ambiente controlado:
+
+- usar um número novo e dedicado ao Cloud API;
+- não ativar esse mesmo número primeiro no WhatsApp Business App, evitando depender de Coexistence;
+- cadastrar o número no Business Portfolio/WABA controlado legítimo;
+- validar SMS ou chamada de verificação;
+- gerar credencial estável adequada para o backend;
+- manter `SALES_WORKER_ENABLED=false` durante configuração;
+- testar a partir de outro WhatsApp como cliente comum.
+
+O WhatsApp Business App e a Cloud API podem operar no mesmo número apenas pelo fluxo de Coexistence quando a conta for elegível e o onboarding suportar esse modo. Coexistence não é necessário para validar o Pulso e continua fora das dependências do MVP. Para o smoke controlado, um número real dedicado ao Cloud API reduz variáveis e se aproxima mais da operação final do que o test phone number da Meta.
