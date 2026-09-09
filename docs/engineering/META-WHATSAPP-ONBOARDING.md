@@ -146,3 +146,9 @@ Caminho preferido para o ambiente controlado:
 - testar a partir de outro WhatsApp como cliente comum.
 
 O WhatsApp Business App e a Cloud API podem operar no mesmo número apenas pelo fluxo de Coexistence quando a conta for elegível e o onboarding suportar esse modo. Coexistence não é necessário para validar o Pulso e continua fora das dependências do MVP. Para o smoke controlado, um número real dedicado ao Cloud API reduz variáveis e se aproxima mais da operação final do que o test phone number da Meta.
+
+### Verificação do número dedicado
+
+Confirmação em 09/09/2026 pela documentação oficial atual da Meta: o número usado na Cloud API deve conseguir receber **SMS ou chamada de voz**. O código de verificação é entregue pela linha telefônica, não por uma conversa no WhatsApp.
+
+Para o caminho padrão de registro na Cloud API, um número já em uso no WhatsApp precisa ser removido do WhatsApp antes do registro. Por isso, para o eSIM dedicado ao smoke do Pulso, não ativar primeiro o WhatsApp Business App. Manter o número disponível para SMS/chamada e registrá-lo diretamente na WABA/Cloud API.
