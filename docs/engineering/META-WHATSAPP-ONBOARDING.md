@@ -117,6 +117,14 @@ Qualquer falha crítica interrompe a autorização do piloto.
 
 Coexistence com o WhatsApp Business App está fora das dependências do MVP. Não atrasar o piloto para implementar esse caminho. Se for avaliado no futuro, precisa preservar autorização do backend e Conversation Lock.
 
+### Número móvel ou eSIM para testes controlados
+
+Para substituir o número de teste gerado pela Meta, preferir um número móvel ou eSIM novo, controlado pela Pulso, capaz de receber SMS ou ligação de verificação. Registrar esse número diretamente como business phone number da WhatsApp Business Platform / Cloud API.
+
+Não ativar primeiro esse número no app WhatsApp Business como caminho padrão do Pulso. A documentação oficial da Meta atualizada em 21/05/2026 informa que números já em uso no WhatsApp precisam ser removidos do WhatsApp antes do registro convencional na Cloud API. O caminho de coexistência é separado e continua fora do MVP.
+
+O eSIM pode permanecer ativo no aparelho para receber SMS e chamadas de OTP. Depois do registro na Cloud API, o envio e recebimento das conversas do bot passam pela plataforma e pelo backend Pulso, não por uma sessão comum do app WhatsApp Business.
+
 ## 8. O que não pode ficar para descobrir no dia do go-live
 
 - URL do backend;
