@@ -5,6 +5,45 @@ Status: **PRODUCT DEFINITION GATE APROVADO; ativos reais continuam bloqueados at
 
 Antes deste checklist do piloto real, concluir o ambiente e o número de teste conforme `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
+
+## 0. Novo número controlado pela Pulso — 10/09/2026
+
+A Pulso já possui um novo número móvel/eSIM dedicado ao ambiente controlado. Esse número ainda não deve ser cadastrado no WhatsApp Business App. O próximo passo é adicioná-lo diretamente à WhatsApp Business Platform / Cloud API.
+
+Para evitar herdar o estado problemático da WABA de teste anterior, usar um **Business Portfolio dedicado à Pulso** e uma WABA vinculada a esse portfólio. Não reutilizar a WABA antiga que registrou bloqueio/limitação no smoke de agosto/setembro. Não preencher dados empresariais fictícios para contornar verificações da Meta.
+
+A documentação oficial consultada em 10/09/2026 confirma que:
+
+- em `App Dashboard > WhatsApp > API Setup`, o app pode ser conectado a uma WABA existente ou a uma nova;
+- um número comercial precisa ser verificado para envio, usando código recebido por SMS ou ligação de voz;
+- o token temporário gerado em API Setup é apenas para testes e expira rapidamente;
+- para uso estável, criar um System User no Business Portfolio, atribuir os ativos do WhatsApp e gerar token apropriado;
+- portfólios novos começam com limite reduzido de números e podem ter esse limite ampliado conforme verificação/uso.
+
+Fontes oficiais:
+
+- https://developers.facebook.com/docs/whatsapp/cloud-api/get-started/
+- https://developers.facebook.com/docs/whatsapp/cloud-api/phone-numbers/
+
+### Sequência de vinculação do novo número
+
+1. Acessar `developers.facebook.com/apps` e abrir o app dedicado à Pulso. Se ainda não existir um app no novo Business Portfolio, criar um app com o caso de uso WhatsApp.
+2. Em `WhatsApp > API Setup`, conectar o app à WABA do Business Portfolio dedicado à Pulso.
+3. Em `From`, escolher `Add phone number` / adicionar novo número.
+4. Preencher o perfil comercial solicitado pela Meta com dados verdadeiros e o nome de exibição desejado para o número.
+5. Selecionar Brasil e informar o novo número em formato internacional.
+6. Solicitar o código por SMS. Se o SMS não chegar, usar ligação de voz.
+7. Informar o código recebido e concluir a verificação do número. Nunca salvar o OTP no GitHub.
+8. Guardar fora do GitHub o `Phone Number ID` e o `WhatsApp Business Account ID` exibidos em API Setup.
+9. Gerar um token temporário somente para provar a primeira chamada. Não tratá-lo como credencial de produção.
+10. Em Business Settings, criar um System User, atribuir o app/WABA e gerar um token permanente com as permissões necessárias para mensageria e administração do WhatsApp. Guardar o token somente no Railway/cofre.
+11. No app Meta, configurar o webhook com o callback Pulso `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp` e o mesmo `META_WEBHOOK_VERIFY_TOKEN` já guardado no ambiente Railway. Assinar o campo `messages`.
+12. Atualizar no Railway, sem versionar valores, `META_WHATSAPP_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_BUSINESS_ACCOUNT_ID` e demais identificadores aplicáveis. Manter `SALES_WORKER_ENABLED=false`.
+13. Associar o novo `Phone Number ID` apenas ao tenant controlado e rodar `pnpm onboarding:check conversation` com as credenciais carregadas de forma segura.
+14. Fazer primeiro um smoke de entrada com o worker desligado. Confirmar WhatsApp -> Meta -> Railway -> Neon -> Painel. Só depois abrir uma janela controlada para resposta automática.
+
+Em 10/09/2026, antes da vinculação do novo número, o backend canônico respondeu `200` em `/health` e `/readiness`.
+
 ## Objetivo
 
 Evitar que a integração real da Robinson & Robinson vire uma nova rodada de arquitetura. Quando o runtime estiver aprovado, este checklist guia apenas a vinculação dos ativos Meta e a validação do canal.
