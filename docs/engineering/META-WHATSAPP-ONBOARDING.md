@@ -171,3 +171,24 @@ Coexistence com o WhatsApp Business App está fora das dependências do MVP. Nã
 Esses itens pertencem à estrutura Pulso, não ao Playbook da tapeçaria.
 
 Em 10/09/2026, o onboarding do novo número chegou à tela Meta **Etapa 2 > Configurar webhooks**. Preencher `URL de callback` com `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp` e `Verificar token` com o mesmo `META_WEBHOOK_VERIFY_TOKEN` armazenado no Railway. O endpoint respondeu `403` a um token de teste incorreto, confirmando que a verificação de token está ativa.
+
+### Incidente de verificação do novo eSIM em 10/09/2026
+
+Durante a adição do novo número Correios Celular à Meta, nem o OTP por SMS nem a ligação de voz da Meta chegaram, embora o aparelho mostre o eSIM como ativo.
+
+A documentação oficial do Correios Celular consultada em 10/09/2026 informa que a leitura do QR Code ativa o chip virtual no aparelho e que a linha pode levar até 24 horas para ficar ativa. Em caso de dificuldade, o suporte oficial atende em `*288` a partir da própria linha ou `10543` de qualquer operadora. A FAQ também confirma que, mesmo após expiração de recarga no primeiro estágio, a linha ainda recebe chamadas e SMS, portanto a ausência de OTP deve ser diagnosticada primeiro como provisionamento/recepção da linha ou entrega do remetente Meta, não como falta de pacote de dados.
+
+Antes de repetir tentativas na Meta, validar fora da Meta:
+
+1. a linha Correios está habilitada no aparelho e com sinal, sem `SOS`/`Sem Serviço`;
+2. uma ligação comum feita de outro telefone para o novo número toca;
+3. um SMS comum enviado de outro telefone para o novo número chega;
+4. `*288` pode ser chamado usando a linha Correios.
+
+Se ligação ou SMS comuns não chegarem, acionar Correios Celular e pedir checagem de provisionamento de SMS e voz de entrada do eSIM novo. Se ambos funcionarem, revisar o formato do número na Meta e tratar a falha como entrega do OTP Meta, sem trocar arquitetura do Pulso.
+
+Fontes oficiais:
+
+- https://www.correioscelular.com.br/e-sim/
+- https://www.correioscelular.com.br/sobre-e-faq/
+- https://developers.facebook.com/docs/whatsapp/cloud-api/phone-numbers/
