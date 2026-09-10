@@ -125,6 +125,8 @@ Não ativar primeiro esse número no app WhatsApp Business como caminho padrão 
 
 O eSIM pode permanecer ativo no aparelho para receber SMS e chamadas de OTP. Depois do registro na Cloud API, o envio e recebimento das conversas do bot passam pela plataforma e pelo backend Pulso, não por uma sessão comum do app WhatsApp Business.
 
+Um número virtual dedicado também pode ser usado no smoke se permanecer sob controle da Pulso e conseguir receber o OTP por SMS ou voz. Não usar números temporários, compartilhados ou vendidos apenas para uma ativação. O fornecedor deve manter o número acessível para uma eventual nova verificação da Meta. Detalhes e fontes: `docs/research/2026-09-10-whatsapp-virtual-number-testing.md`.
+
 ## 8. O que não pode ficar para descobrir no dia do go-live
 
 - URL do backend;
