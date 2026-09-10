@@ -89,3 +89,5 @@ Entre comprar um número temporário em bot do Telegram e contratar um eSIM móv
 - evita o risco estrutural de serviços de OTP que reciclam o número entre usuários.
 
 Antes de registrar na Meta, validar na prática se a linha recebe o OTP do WhatsApp/Meta por SMS. Se o SMS não chegar, testar o método de chamada de voz permitido no onboarding da Meta. Não ativar primeiro no WhatsApp Business App.
+
+- 2026-09-10: eSIM Correios Celular adquirido para o smoke controlado; aguardando confirmação do pagamento e envio do QR Code por e-mail antes da ativação.
