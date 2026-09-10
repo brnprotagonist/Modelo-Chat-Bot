@@ -248,3 +248,31 @@ O Chatwoot publica atualizações frequentes e a documentação recomenda manter
 O Chatwoot é uma opção válida e madura para dar ao proprietário uma inbox de WhatsApp sem usar o aplicativo WhatsApp Business. A Community Edition pode ser self-hosted gratuitamente e tem os componentes necessários para conversar com o Motor Pulso.
 
 Para o estado atual do projeto, porém, adotá-lo agora criaria mais trabalho do que removeria. O painel Pulso já tem a inbox como requisito central e o smoke real ainda precisa provar esse caminho. A decisão de adotar Chatwoot deve vir depois do primeiro smoke, com uma comparação objetiva entre a nossa inbox e uma instalação Community isolada.
+
+## 10. Verificação concreta da inbox Pulso em 10/09/2026
+
+Foi revisada a implementação atual, não apenas a especificação.
+
+A interface em `apps/web/src/app.tsx` já possui:
+
+- carregamento de `/api/conversations`;
+- abertura de `/api/conversations/:conversationId`;
+- histórico visual de mensagens inbound e outbound;
+- previews de imagem, áudio e documento quando há mídia;
+- estado `AI_ACTIVE` / `HUMAN_ACTIVE`;
+- ação `Assumir conversa`;
+- ação `Devolver para IA`;
+- compositor humano com envio de texto;
+- navegação específica para a experiência mobile.
+
+O backend em `apps/api/src/app.ts` já possui as rotas correspondentes para listar, abrir, assumir, devolver e enviar mensagem humana. O envio humano usa o `whatsappSender`, que em produção é ligado ao sender da Meta em `apps/api/src/server.ts` / `apps/api/src/sales/meta.ts`.
+
+Também existem testes E2E de navegador que descrevem o fluxo completo. `e2e/login.spec.ts` injeta um webhook de WhatsApp, espera a nova conversa aparecer sem recarregar a página, abre a conversa no mobile, assume, responde pelo compositor, confirma a mensagem no histórico e devolve para a IA. `e2e/panel.spec.ts` cobre listagem, abertura e experiência mobile.
+
+Validações executadas em 10/09/2026:
+
+- `VITE_API_BASE_URL=http://127.0.0.1:3001 pnpm --filter @pulso/web run build`: passou;
+- `pnpm --filter @pulso/api run typecheck`: passou;
+- testes focados de `whatsapp-webhook.test.ts` e `human-takeover.test.ts`: arquivos passaram, porém os casos que exigem PostgreSQL real foram `skipped` porque `TEST_DATABASE_URL` não está disponível neste worktree/sessão.
+
+Conclusão da verificação: a funcionalidade está implementada de ponta a ponta no código e existe cobertura E2E para o comportamento esperado. O que ainda falta para afirmar que o caminho real está validado em produção é executar o smoke com o novo eSIM + Meta Cloud API + banco/ambiente controlado. Até esse smoke, a afirmação correta é **implementado e automatizado, ainda não provado com o novo número real da Meta**.
