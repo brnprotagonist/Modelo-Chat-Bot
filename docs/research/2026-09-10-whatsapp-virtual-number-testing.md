@@ -63,3 +63,29 @@ Não é necessário instalar o WhatsApp Business App nesse número para o MVP Pu
 ## Migração posterior para SIM/eSIM definitivo
 
 Se o número virtual for apenas de teste, tratá-lo como ativo descartável do ambiente controlado. O número de produção deve ser controlado de forma duradoura. Trocar o número depois exige novo onboarding/verificação e atualização das credenciais/identificadores associados ao número no ambiente seguro.
+
+
+## Opção prática pesquisada em 10/09/2026: Correios Celular eSIM
+
+A página oficial da Correios Celular oferece contratação de eSIM sem chip físico. O fluxo é feito online e o QR Code de ativação é enviado por e-mail; a página informa ativação em até 24 horas.
+
+Fonte: https://www.correioscelular.com.br/e-sim/
+
+O eSIM é uma linha móvel, não um número descartável de OTP. A própria página descreve que ele funciona como um chip tradicional e a operadora oferece planos com ligações e SMS.
+
+A FAQ oficial também explica a regra de manutenção da linha pré-paga. Sem recarga/renovação, a linha passa por estágios até desativação; enquanto estiver ativa e mantida pelo titular, não funciona como um pool público de números temporários. A FAQ informa que, após falta de créditos, a linha pode permanecer ativa por até 75 dias após a notificação de insuficiência, conforme o processo descrito pela operadora.
+
+Fonte: https://www.correioscelular.com.br/sobre-e-faq/
+
+### Recomendação para o smoke Pulso
+
+Entre comprar um número temporário em bot do Telegram e contratar um eSIM móvel brasileiro, preferir o eSIM. Para o smoke atual, a Correios Celular é candidata forte porque:
+
+- contratação e ativação podem ser feitas sem SIM físico;
+- o QR Code chega por e-mail;
+- é uma linha móvel brasileira real;
+- possui voz e SMS;
+- pode ser mantida sob controle do titular por recargas/renovações;
+- evita o risco estrutural de serviços de OTP que reciclam o número entre usuários.
+
+Antes de registrar na Meta, validar na prática se a linha recebe o OTP do WhatsApp/Meta por SMS. Se o SMS não chegar, testar o método de chamada de voz permitido no onboarding da Meta. Não ativar primeiro no WhatsApp Business App.
