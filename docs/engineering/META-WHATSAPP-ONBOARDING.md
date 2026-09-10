@@ -169,3 +169,5 @@ Coexistence com o WhatsApp Business App está fora das dependências do MVP. Nã
 - quem possui acesso aos provedores.
 
 Esses itens pertencem à estrutura Pulso, não ao Playbook da tapeçaria.
+
+Em 10/09/2026, o onboarding do novo número chegou à tela Meta **Etapa 2 > Configurar webhooks**. Preencher `URL de callback` com `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp` e `Verificar token` com o mesmo `META_WEBHOOK_VERIFY_TOKEN` armazenado no Railway. O endpoint respondeu `403` a um token de teste incorreto, confirmando que a verificação de token está ativa.
