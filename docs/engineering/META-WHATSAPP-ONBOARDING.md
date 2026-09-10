@@ -192,3 +192,11 @@ Fontes oficiais:
 - https://www.correioscelular.com.br/e-sim/
 - https://www.correioscelular.com.br/sobre-e-faq/
 - https://developers.facebook.com/docs/whatsapp/cloud-api/phone-numbers/
+
+### Rate limit de OTP da Meta em 10/09/2026
+
+Depois de a linha Correios Celular passar a receber SMS e chamadas normalmente, a Meta passou a exibir `You have requested a verification code too many times. Please try again later.` durante a verificação do novo número. Isso confirma que o bloqueio atual está no rate limit de solicitação de código da Meta, não no provisionamento do eSIM.
+
+A documentação oficial da Cloud API confirma os métodos `SMS` e `VOICE` para `/PHONE_NUMBER_ID/request_code`, mas não publica, nessa referência, um cooldown exato para esse bloqueio de excesso de solicitações. Para não prolongar o rate limit, não alternar repetidamente entre SMS e ligação e não continuar clicando em reenviar. Procedimento operacional adotado: aguardar pelo menos 24 horas desde a última tentativa antes de solicitar um único novo código. Se ainda houver bloqueio após essa janela, registrar o erro e abrir suporte na Meta em vez de tentar contornar o rate limit.
+
+Não usar outro número, recriar WABA ou tentar chamadas repetidas à API como forma de burlar esse limite. O número já provou capacidade de receber SMS e voz; a prioridade é preservar a vinculação correta e esperar o throttle expirar.
