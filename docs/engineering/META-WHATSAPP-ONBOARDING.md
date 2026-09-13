@@ -295,3 +295,7 @@ A PR #92 foi mergeada em `main` no commit `99caf97`, corrigindo a causa que perm
 Após o deploy do commit `99caf97`, o smoke de conversa passou com `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` restrita ao contato autorizado. O worker processou a geração pendente, executou uma decisão real pelo Vercel AI Gateway usando o modelo OpenAI configurado e enviou uma resposta real pela Meta Cloud API. O job terminou com `processed_generation = generation`, `send_state = SENT` e sem `last_error`. Em seguida `SALES_WORKER_ENABLED` voltou para `false`; o último deployment permaneceu `SUCCESS`, `/health` e `/readiness` responderam HTTP 200.
 
 O ambiente usa `AI_GATEWAY_API_KEY` e não possui `OPENAI_API_KEY`. Portanto o custo do smoke foi debitado dos créditos do Vercel AI Gateway, ainda que o modelo chamado seja da OpenAI; não houve consumo de saldo direto de uma conta OpenAI.
+
+### Janela de teste contínuo autorizada em 13/09/2026
+
+Por autorização explícita do usuário, `SALES_WORKER_ENABLED` foi deixado em `true` para permitir uma conversa de teste contínua no WhatsApp até nova instrução de parada. A allowlist permanece restrita a um único contato autorizado, evitando consumo por terceiros durante a janela. O runtime usa `openai/gpt-5.6-luna` como modelo principal e `google/gemini-3.5-transcribe` como transcritor padrão para voice notes `audio/ogg` do WhatsApp. Após o deploy, `/health` e `/readiness` responderam HTTP 200.
