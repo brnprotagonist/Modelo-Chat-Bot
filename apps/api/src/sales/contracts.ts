@@ -47,10 +47,12 @@ export type ContextPack = {
   playbook: { version: string; runtime_content: string };
   approved_sources: string[];
   opportunity_summary: string | null;
+  entry_route: { id: string; title: string } | null;
   recent_messages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sent_at: string;
+    interaction: { id: string; title: string } | null;
     media: {
       kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
       filename: string | null;

@@ -49,6 +49,7 @@ export type IncomingWhatsAppMessage = {
   contactName: string | null;
   messageType: string;
   textBody: string | null;
+  interaction: { id: string; title: string } | null;
   media: IncomingWhatsAppMedia | null;
   sentAt: Date;
 };
@@ -371,8 +372,8 @@ export function createDatabase(connectionString: string) {
           const insertedMessage = await client.query<{ id: string }>(
             `INSERT INTO messages (
                tenant_id, conversation_id, external_message_id, message_type,
-               text_body, sent_at
-             ) VALUES ($1, $2, $3, $4, $5, $6)
+               text_body, interactive_reply_id, interactive_reply_title, sent_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (tenant_id, external_message_id) DO NOTHING
              RETURNING id`,
             [
@@ -381,6 +382,8 @@ export function createDatabase(connectionString: string) {
               message.externalMessageId,
               message.messageType,
               message.textBody,
+              message.interaction?.id ?? null,
+              message.interaction?.title ?? null,
               message.sentAt,
             ],
           );
@@ -410,7 +413,9 @@ export function createDatabase(connectionString: string) {
             salesReady &&
             conversation.rows[0]!.control_state === 'AI_ACTIVE' &&
             insertedMessage.rowCount === 1 &&
-            (message.messageType === 'text' || message.media !== null)
+            (message.messageType === 'text' ||
+              message.media !== null ||
+              message.interaction !== null)
           ) {
             await enqueueConversationJob(client, {
               tenantId,

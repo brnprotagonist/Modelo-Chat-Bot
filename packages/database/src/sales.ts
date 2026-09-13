@@ -63,6 +63,7 @@ export type SalesContextData = {
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sentAt: Date;
+    interaction: { id: string; title: string } | null;
     media: {
       kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
       filename: string | null;
@@ -431,6 +432,8 @@ export function createSalesStore(pool: Pool) {
           direction: 'INBOUND' | 'OUTBOUND';
           text_body: string | null;
           sent_at: Date;
+          interactive_reply_id: string | null;
+          interactive_reply_title: string | null;
           media_kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT' | null;
           media_filename: string | null;
           media_transcript: string | null;
@@ -438,6 +441,7 @@ export function createSalesStore(pool: Pool) {
           media_processing_status: 'PENDING' | 'PROCESSED' | null;
         }>(
           `SELECT messages.direction, messages.text_body, messages.sent_at,
+                  messages.interactive_reply_id, messages.interactive_reply_title,
                   media.kind AS media_kind, media.filename AS media_filename,
                   media.transcript AS media_transcript,
                   media.observation AS media_observation,
@@ -498,6 +502,10 @@ export function createSalesStore(pool: Pool) {
               direction: message.direction,
               body: message.text_body,
               sentAt: message.sent_at,
+              interaction:
+                message.interactive_reply_id && message.interactive_reply_title
+                  ? { id: message.interactive_reply_id, title: message.interactive_reply_title }
+                  : null,
               media:
                 message.media_kind && message.media_processing_status === 'PROCESSED'
                   ? {

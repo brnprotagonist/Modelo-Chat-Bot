@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import { parseWhatsAppWebhook } from '../src/whatsapp/webhook.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -45,6 +46,53 @@ function messagePayload(phoneNumberId: string, messageIds: string[], from: strin
     ],
   };
 }
+
+describe('Meta webhook parsing', () => {
+  it('parses a reply button as visible text plus a stable interaction id', () => {
+    const parsed = parseWhatsAppWebhook(
+      Buffer.from(
+        JSON.stringify({
+          object: 'whatsapp_business_account',
+          entry: [
+            {
+              changes: [
+                {
+                  field: 'messages',
+                  value: {
+                    messaging_product: 'whatsapp',
+                    metadata: { phone_number_id: 'phone-entry' },
+                    contacts: [{ profile: { name: 'Cliente' }, wa_id: '5513999991111' }],
+                    messages: [
+                      {
+                        from: '5513999991111',
+                        id: 'wamid.button.hire',
+                        timestamp: '1725000000',
+                        type: 'interactive',
+                        interactive: {
+                          type: 'button_reply',
+                          button_reply: { id: 'HIRE', title: 'Quero contratar' },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    expect(parsed.get('phone-entry')).toEqual([
+      expect.objectContaining({
+        externalMessageId: 'wamid.button.hire',
+        messageType: 'interactive',
+        textBody: 'Quero contratar',
+        interaction: { id: 'HIRE', title: 'Quero contratar' },
+      }),
+    ]);
+  });
+});
 
 describe('Meta webhook verification', () => {
   it('returns the challenge only for the configured verify token', async () => {
@@ -219,6 +267,71 @@ describeWithDatabase('WhatsApp message ingestion', () => {
     expect(persisted.rows[0]).toEqual({
       count: '2',
       tenant_id: '11111111-1111-4111-8111-111111111111',
+    });
+    await app.close();
+  });
+
+  it('persists reply button id and title as interaction metadata', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: { phone_number_id: 'phone-robinson' },
+                contacts: [{ profile: { name: 'Maria' }, wa_id: '5513991234567' }],
+                messages: [
+                  {
+                    from: '5513991234567',
+                    id: 'wamid.ticket48.button',
+                    timestamp: '1725000300',
+                    type: 'interactive',
+                    interactive: {
+                      type: 'button_reply',
+                      button_reply: { id: 'HIRE', title: 'Quero contratar' },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/meta/whatsapp',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+      payload: body,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const persisted = await pool.query<{
+      message_type: string;
+      text_body: string | null;
+      interactive_reply_id: string | null;
+      interactive_reply_title: string | null;
+    }>(
+      `SELECT message_type, text_body, interactive_reply_id, interactive_reply_title
+       FROM messages WHERE external_message_id = 'wamid.ticket48.button'`,
+    );
+    expect(persisted.rows[0]).toEqual({
+      message_type: 'interactive',
+      text_body: 'Quero contratar',
+      interactive_reply_id: 'HIRE',
+      interactive_reply_title: 'Quero contratar',
     });
     await app.close();
   });
