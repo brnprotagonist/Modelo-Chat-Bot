@@ -130,3 +130,9 @@ Coexistence com o WhatsApp Business App está fora das dependências do MVP. Nã
 - quem possui acesso aos provedores.
 
 Esses itens pertencem à estrutura Pulso, não ao Playbook da tapeçaria.
+
+### Falha de transcrição de áudio em 13/09/2026
+
+Durante a janela de teste contínuo, um voice note real `audio/ogg` foi recebido normalmente pelo webhook, persistido no object storage e deixou o job comercial em `generation=8`, `processed_generation=7`. A transcrição falhou antes de qualquer nova decisão de IA com `AI Gateway transcription failed with HTTP 400: 400: Unsupported gateway protocol version`.
+
+A causa raiz foi o endpoint legado do adapter: o código ainda enviava transcrição para `/v4/ai/transcription-model`. A implementação atual do Vercel AI Gateway usa o endpoint OpenAI-compatible baseado em `AI_GATEWAY_BASE_URL`, resultando em `/v1/transcription-model`, enquanto o header `ai-transcription-model-specification-version: 4` permanece correto. O teste de regressão em `provider-readiness.test.ts` agora fixa esse contrato. O deploy e o retry do áudio real permanecem separados desta correção e exigem autorização operacional explícita.
