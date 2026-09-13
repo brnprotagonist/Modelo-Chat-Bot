@@ -221,3 +221,7 @@ Em 13/09/2026, antes dessa troca de credenciais, `/health` e `/readiness` do bac
 ### Sessão de navegador para concluir a integração em 13/09/2026
 
 A sessão de navegador controlada pelo Gatee foi aberta em `developers.facebook.com/apps`, mas a Meta redirecionou para a tela de login do Facebook. O próximo passo exige autenticação interativa do titular da conta. Credenciais, senha, códigos 2FA e tokens não devem ser enviados ao assistente nem versionados. Após o titular concluir o login na sessão, o Gatee pode continuar a navegação para selecionar o app Pulso, coletar apenas os identificadores não secretos necessários, configurar webhook/assinatura `messages` e orientar a geração segura do token de System User.
+
+### Handoff remoto de autenticação Meta em 13/09/2026
+
+Como o titular estava sem acesso à máquina do Gate, foi aberta uma sessão isolada do `agent-browser` na tela oficial de login da Meta e o dashboard interativo foi exposto temporariamente por um túnel ngrok protegido por Basic Auth. Nenhuma credencial de Facebook/Meta, código 2FA, cookie de sessão ou token foi salvo no repositório. O túnel deve ser encerrado assim que o titular concluir a autenticação, antes de continuar a configuração da Cloud API.
