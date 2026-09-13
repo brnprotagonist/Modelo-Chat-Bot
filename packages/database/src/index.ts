@@ -1650,7 +1650,13 @@ export async function configureWhatsAppIntegration(
 }
 
 export { publishPlaybookVersion } from './sales.js';
-export type { ClaimedSalesJob, SalesContextData } from './sales.js';
+export type {
+  ClaimedSalesJob,
+  PlaybookEntryButton,
+  PlaybookEntryFlow,
+  PlaybookEntryMessage,
+  SalesContextData,
+} from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
 export type {

@@ -9,12 +9,26 @@ const CLAIM_LEASE_SECONDS = 120;
 const paymentEvidencePattern =
   /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
+export type PlaybookEntryButton = {
+  id: string;
+  title: string;
+};
+
+export type PlaybookEntryMessage =
+  | { type: 'text'; body: string }
+  | { type: 'reply_buttons'; body: string; buttons: PlaybookEntryButton[] };
+
+export type PlaybookEntryFlow = {
+  messages: PlaybookEntryMessage[];
+};
+
 export type PublishPlaybookInput = {
   tenantId: string;
   version: string;
   contentMarkdown: string;
   sourceRefs: string[];
   publishedBy: string;
+  entryFlow?: PlaybookEntryFlow | null;
 };
 
 export type ClaimedSalesJob = {
@@ -38,7 +52,9 @@ export type SalesContextData = {
     version: string;
     contentMarkdown: string;
     sourceRefs: string[];
+    entryFlow: PlaybookEntryFlow | null;
   };
+  hasOutboundMessages: boolean;
   opportunitySummary: string | null;
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
@@ -55,6 +71,47 @@ export type SalesContextData = {
     } | null;
   }>;
 };
+
+function validatedEntryFlow(
+  entryFlow: PlaybookEntryFlow | null | undefined,
+): PlaybookEntryFlow | null {
+  if (entryFlow == null) return null;
+  if (
+    !Array.isArray(entryFlow.messages) ||
+    entryFlow.messages.length < 1 ||
+    entryFlow.messages.length > 3
+  ) {
+    throw new Error('Playbook entry flow must contain between 1 and 3 messages');
+  }
+  const buttonIds = new Set<string>();
+  const buttonTitles = new Set<string>();
+  for (const [index, message] of entryFlow.messages.entries()) {
+    if (message.body.trim().length < 1 || message.body.length > 600) {
+      throw new Error('Playbook entry flow message body must contain between 1 and 600 characters');
+    }
+    if (message.type === 'reply_buttons') {
+      if (index !== entryFlow.messages.length - 1) {
+        throw new Error('Playbook reply buttons must be on the last entry flow message');
+      }
+      if (message.buttons.length < 1 || message.buttons.length > 3) {
+        throw new Error('Playbook entry flow must contain between 1 and 3 reply buttons');
+      }
+      for (const button of message.buttons) {
+        const id = button.id.trim();
+        const title = button.title.trim();
+        if (id.length < 1 || id.length > 256 || title.length < 1 || title.length > 20) {
+          throw new Error('Playbook reply button id or title is invalid');
+        }
+        if (buttonIds.has(id) || buttonTitles.has(title)) {
+          throw new Error('Playbook reply button ids and titles must be unique');
+        }
+        buttonIds.add(id);
+        buttonTitles.add(title);
+      }
+    }
+  }
+  return entryFlow;
+}
 
 type KeyValue = { key: string; value: string };
 
@@ -306,6 +363,8 @@ export function createSalesStore(pool: Pool) {
           version: string;
           content_markdown: string;
           source_refs: string[];
+          entry_flow: PlaybookEntryFlow | null;
+          has_outbound_messages: boolean;
           opportunity_summary: OpportunitySummary | null;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
@@ -322,6 +381,14 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.version,
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
+                  playbook_versions.entry_flow,
+                  EXISTS (
+                    SELECT 1
+                    FROM messages AS outbound
+                    WHERE outbound.tenant_id = conversations.tenant_id
+                      AND outbound.conversation_id = conversations.id
+                      AND outbound.direction = 'OUTBOUND'
+                  ) AS has_outbound_messages,
                   opportunities.summary AS opportunity_summary,
                   opportunities.commercial_stage,
                   opportunities.temperature,
@@ -406,7 +473,9 @@ export function createSalesStore(pool: Pool) {
             version: row.version,
             contentMarkdown: row.content_markdown,
             sourceRefs: row.source_refs,
+            entryFlow: row.entry_flow,
           },
+          hasOutboundMessages: row.has_outbound_messages,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
           opportunitySummary:
             row.opportunity_summary &&
@@ -904,6 +973,8 @@ export async function publishPlaybookVersion(
 ): Promise<string> {
   const contentSha256 = createHash('sha256').update(input.contentMarkdown).digest('hex');
   const sourceRefs = JSON.stringify(input.sourceRefs);
+  const entryFlow = validatedEntryFlow(input.entryFlow);
+  const serializedEntryFlow = entryFlow === null ? null : JSON.stringify(entryFlow);
   const pool = new Pool({ connectionString });
   const client = await pool.connect();
   try {
@@ -913,8 +984,9 @@ export async function publishPlaybookVersion(
       id: string;
       content_sha256: string;
       source_refs: string[];
+      entry_flow: PlaybookEntryFlow | null;
     }>(
-      `SELECT id, content_sha256, source_refs
+      `SELECT id, content_sha256, source_refs, entry_flow
        FROM playbook_versions
        WHERE tenant_id = $1 AND version = $2`,
       [input.tenantId, input.version],
@@ -923,14 +995,16 @@ export async function publishPlaybookVersion(
     let playbookId = existing.rows[0]?.id;
     if (playbookId) {
       const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
-      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources) {
+      const sameEntryFlow =
+        JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
+      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
         throw new Error(`Playbook ${input.version} is already published and immutable`);
       }
     } else {
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO playbook_versions (
-           tenant_id, version, content_markdown, content_sha256, source_refs, published_by
-         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+           tenant_id, version, content_markdown, content_sha256, source_refs, published_by, entry_flow
+         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)
          RETURNING id`,
         [
           input.tenantId,
@@ -939,6 +1013,7 @@ export async function publishPlaybookVersion(
           contentSha256,
           sourceRefs,
           input.publishedBy,
+          serializedEntryFlow,
         ],
       );
       playbookId = inserted.rows[0]!.id;
