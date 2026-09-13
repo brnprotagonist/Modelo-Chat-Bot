@@ -223,3 +223,19 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+## Entrada guiada do Pulso Demo em produção em 13/09/2026
+
+Com autorização explícita para produção, a PR #104 (`feat: add guided WhatsApp entry flow`) foi mergeada em `main` no commit `b7c1e54d8e5e70208c6b5c34a8fa7ed3985cdc0a`.
+
+Antes do merge, o `release-check` oficial foi executado contra o PostgreSQL de produção e aplicou `0015_playbook_entry_flow.sql`, deixando o ledger com 15 migrations. A migration adiciona a configuração versionada do fluxo de entrada, o marcador de entrega da abertura por conversa e os metadados de resposta interativa. Ela foi aplicada antes do código novo porque o serviço Railway ainda está com `preDeployCommand=null`.
+
+O merge disparou automaticamente o deployment Railway `fbc36005-fcf5-43d8-86f1-029b04ed2565` do serviço `@pulso/api`. O deployment terminou com `SUCCESS` usando o commit `b7c1e54`. Depois do deploy, `/health` respondeu `200 {"status":"ok"}` e `/readiness` respondeu `200 {"status":"ready","database":"ok"}`.
+
+O tenant `Pulso Demo` passou então a usar o Playbook `0.4-demo`, publicado com `docs/clients/pulso-demo/PLAYBOOK.md` e `docs/clients/pulso-demo/ENTRY-FLOW.json` como fontes. O Playbook publicado recebeu o ID `2f02ae4a-4b5e-44ab-8332-3a11d8710324`. A auditoria do banco confirmou `entry_flow` ativo com três mensagens.
+
+A abertura guiada envia duas mensagens de texto e uma mensagem interativa. A terceira mensagem oferece os caminhos `Quero contratar`, `Ver como funciona` e `Tirar dúvidas`, informa que o contato também pode mandar áudio e mantém o link canônico `https://pulso-ewb.pages.dev/`. O clique é persistido como rota explícita e validado contra os IDs publicados no Playbook antes da IA responder. A abertura não chama o modelo e é marcada como concluída somente depois da confirmação da última mensagem pela Meta, evitando repetição em retries.
+
+Contatos que já possuíam histórico antes desta ativação podem receber a abertura uma vez na próxima mensagem recebida. Depois que `entry_flow_sent_at` é preenchido, a conversa segue normalmente e o menu não é reenviado. Playbooks de outros tenants sem `entry_flow` mantêm o comportamento anterior.
+
+A validação final confirmou `SALES_WORKER_ENABLED=true`, allowlist controlada com exatamente um contato, zero jobs pendentes e zero jobs com envio `UNCERTAIN`. O modelo efetivo de conversa continua `openai/gpt-5.6-luna` e a transcrição continua `google/gemini-3.5-transcribe`. Nenhum contato fora da allowlist foi liberado neste rollout.
