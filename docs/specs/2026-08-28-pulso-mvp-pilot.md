@@ -131,7 +131,7 @@ O piloto só entra em go-live depois de testes automatizados, Core Evals, Client
 
 ### Motor comercial e OpenAI
 
-- Um único provedor/modelo OpenAI é usado inicialmente, configurado por `OPENAI_MODEL` e `OPENAI_API_KEY`; não haverá interface multi-provider até existir um segundo provedor real.
+- Um único modelo OpenAI é usado inicialmente por meio do Vercel AI Gateway, configurado por `AI_GATEWAY_MODEL` e `AI_GATEWAY_API_KEY`; não haverá interface multi-provider até existir uma necessidade real.
 - O LLM nunca envia mensagem diretamente. Ele produz uma `SalesTurnDecision` estruturada, validada por schema antes de qualquer ação.
 - A decisão preserva os conceitos aprovados: reply, intent, estágio comercial, temperatura, sinais, motivo, objeção, fatos aprendidos, observações de mídia, fontes usadas, estado de conhecimento, dados faltantes, Next Best Action, ação proposta, handoff, updates de memória e oportunidade.
 - Ações de alto risco não são executadas apenas porque o LLM as sugeriu. Preço, desconto, condição especial, pagamento, cancelamento, garantia e prazo seguem regras determinísticas/humanas do Playbook.
@@ -153,7 +153,7 @@ O piloto só entra em go-live depois de testes automatizados, Core Evals, Client
 
 - Texto é persistido diretamente no PostgreSQL.
 - Metadados/referências de mídia ficam no banco; bytes brutos não ficam em coluna PostgreSQL.
-- Cloudflare R2 permanece desativado até o ticket que implementar retenção real de foto/áudio/documento. Como o MVP multimodal exige guardar mídia bruta pelo período aprovado, esse ticket ativa um bucket R2 com acesso apenas server-side.
+- Mídia bruta usa object storage privado compatível com S3, com acesso apenas server-side. Backblaze B2 é o padrão do ambiente controlado; o contrato não depende de um domínio específico de provedor. O bucket permanece privado e a retenção continua sob responsabilidade do backend.
 - Áudio recebido é transcrito; imagem e documento são interpretados com separação entre fato observável, inferência e incerteza.
 - Retenção: mídia bruta 30 dias após encerramento da oportunidade; mensagens/transcrições 90 dias; memória estruturada 12 meses desde última atividade; logs comuns 30 dias; auditoria crítica 12 meses.
 - Uma rotina simples e idempotente de limpeza executa periodicamente pelo backend/worker; não haverá plataforma separada de lifecycle.
@@ -202,7 +202,7 @@ O piloto só entra em go-live depois de testes automatizados, Core Evals, Client
 ### Operação e deploy
 
 - Ambientes: local, teste controlado e piloto, com credenciais/bancos separados.
-- Secrets ficam em Railway/Neon/Cloudflare/Meta/OpenAI; nenhum valor real é versionado.
+- Secrets ficam nos gerenciadores de Railway/Neon/Cloudflare/Meta/OpenAI e do object storage escolhido; nenhum valor real é versionado.
 - Health/readiness não executa ação comercial.
 - Logs usam correlation IDs e minimização de dados.
 - Deploy e go-live permanecem ações separadas.

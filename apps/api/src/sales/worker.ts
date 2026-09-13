@@ -1,4 +1,5 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
@@ -19,6 +20,12 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
+  const unauthorizedPaymentConfirmation =
+    /(?:\b(?:pagamento|pix|recebimento)\b.{0,30}\bconfirmad[oa]\b|\bconfirmad[oa]\b.{0,30}\b(?:pagamento|pix|recebimento)\b)/i;
+  if (unauthorizedPaymentConfirmation.test(parsed.data.reply)) {
+    throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
+  }
+
   const allowedSources = new Set([
     `playbook:${context.playbook.version}`,
     ...context.approved_sources,
@@ -34,12 +41,53 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
 async function processJob(
   database: Database,
   adapters: SalesExternalAdapters,
+  mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
+  allowedWhatsappUserIds?: ReadonlySet<string>,
 ): Promise<void> {
+  if (allowedWhatsappUserIds?.size) {
+    try {
+      const data = await database.loadSalesContextData(job);
+      if (!allowedWhatsappUserIds.has(data.contact.whatsappUserId)) {
+        await database.finishSalesGenerationWithoutSend(
+          job,
+          'Contact is outside the controlled test allowlist',
+        );
+        return;
+      }
+    } catch (error) {
+      await database.retrySalesGeneration(
+        job,
+        error instanceof Error ? error.message : 'Controlled test allowlist check failed',
+      );
+      return;
+    }
+  }
+
   if (job.sendState === 'SENDING' && job.decisionGeneration === job.generation) {
     await database.markSalesSendUncertain(
       job,
       'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    );
+    return;
+  }
+
+  try {
+    await processPendingMediaForSalesJob(database, mediaAdapters, job);
+  } catch (error) {
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Media processing failed',
+    );
+    return;
+  }
+
+  try {
+    await database.ensurePaymentVerificationForIncoming(job);
+  } catch (error) {
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Payment verification creation failed',
     );
     return;
   }
@@ -61,10 +109,64 @@ async function processJob(
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
+        opportunitySummary: data.opportunitySummary,
+        quoteState: data.quoteState,
         recentMessages: data.recentMessages,
       });
       decision = validateDecision(await adapters.decide(context), context);
       if (!(await database.saveSalesDecision(job, decision))) return;
+    }
+    const opportunityId = await database.upsertOpportunityQualification(job, {
+      commercialStage: decision.commercial_stage,
+      temperature: decision.temperature,
+      signals: decision.signals,
+      classificationReason: decision.classification_reason,
+      nextBestAction: decision.next_best_action,
+      proposedAction: decision.proposed_action,
+      objection: decision.objection,
+      factsLearned: decision.facts_learned,
+      opportunityUpdates: decision.opportunity_updates,
+    });
+    if (!opportunityId) {
+      await database.finishSalesGenerationWithoutSend(
+        job,
+        'Conversation became HUMAN_ACTIVE before commercial state update',
+      );
+      return;
+    }
+    const blockingKnowledgeIssue =
+      decision.knowledge_status !== 'SUFFICIENT' &&
+      (decision.proposed_action === 'HANDOFF' || decision.handoff.requested);
+    if (blockingKnowledgeIssue) {
+      await database.ensureActionablePendency({
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: `knowledge:${job.conversationId}`,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode:
+          decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
+      });
+    } else if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
+      await database.ensureActionablePendency({
+        tenantId: job.tenantId,
+        kind: 'HUMAN_REQUEST',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+      });
+    }
+    if (
+      decision.proposed_action === 'REQUEST_QUOTE' &&
+      decision.commercial_stage === 'QUOTE_READY' &&
+      decision.missing_required_fields.length === 0
+    ) {
+      await database.ensureQuoteRequest(job, opportunityId);
     }
   } catch (error) {
     if (error instanceof RejectedDecisionError) {
@@ -106,7 +208,12 @@ async function processJob(
   }
 }
 
-export function startSalesWorker(database: Database, adapters: SalesExternalAdapters) {
+export function startSalesWorker(
+  database: Database,
+  adapters: SalesExternalAdapters,
+  mediaAdapters?: MediaExternalAdapters,
+  allowedWhatsappUserIds?: ReadonlySet<string>,
+) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
 
@@ -126,7 +233,7 @@ export function startSalesWorker(database: Database, adapters: SalesExternalAdap
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(database, adapters, job);
+        await processJob(database, adapters, mediaAdapters, job, allowedWhatsappUserIds);
       } finally {
         clearInterval(leaseTimer);
       }

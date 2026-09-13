@@ -1,13 +1,17 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '../src/bootstrap-pilot.js';
+import { bootstrapPlatformAdmin } from '../src/bootstrap-platform-admin.js';
 import { createDatabase, migrate } from '../src/index.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+const robinsonTenantId = '11111111-1111-4111-8111-111111111111';
+const otherTenantId = '22222222-2222-4222-8222-222222222222';
 
 describeWithDatabase('tenant membership resolution', () => {
   let admin: Pool;
+  let rlsDatabaseUrl: string;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -19,26 +23,278 @@ describeWithDatabase('tenant membership resolution', () => {
       displayName: 'Daniel Prado',
     });
     await admin.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
-      VALUES ('auth-other', 'other@example.test', 'Outro Usuário') ON CONFLICT (auth_subject) DO NOTHING`);
-    await admin.query(`INSERT INTO tenants (id, slug, name)
-      VALUES ('22222222-2222-4222-8222-222222222222', 'outro-tenant', 'Outro Tenant') ON CONFLICT (id) DO NOTHING`);
-    await admin.query(`INSERT INTO memberships (tenant_id, auth_subject, role)
-      VALUES ('22222222-2222-4222-8222-222222222222', 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`);
+      VALUES
+        ('auth-other', 'other@example.test', 'Outro Usuário'),
+        ('auth-platform-admin', 'platform@example.test', 'Pulso Platform'),
+        ('auth-platform-inactive', 'platform-inactive@example.test', 'Pulso Inativo'),
+        ('auth-platform-second', 'platform-second@example.test', 'Pulso Segundo'),
+        ('auth-single-membership', 'single-membership@example.test', 'Membership Única'),
+        ('auth-second-owner', 'second-owner@example.test', 'Segundo Owner')
+      ON CONFLICT (auth_subject) DO UPDATE
+      SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
+    await admin.query(
+      `INSERT INTO tenants (id, slug, name)
+      VALUES ($1, 'outro-tenant', 'Outro Tenant')
+      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+      [otherTenantId],
+    );
+    await admin.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+      VALUES ($1, 'auth-other', 'OWNER')
+      ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
+      [otherTenantId],
+    );
+    await admin.query(`INSERT INTO platform_admins (auth_subject, is_active)
+      VALUES ('auth-platform-admin', true), ('auth-platform-inactive', false)
+      ON CONFLICT (auth_subject) DO UPDATE SET is_active = EXCLUDED.is_active`);
+
+    await admin.query(
+      `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id)
+      VALUES ($1, 'phone-rls-robinson'), ($2, 'phone-rls-other')
+      ON CONFLICT (phone_number_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id`,
+      [robinsonTenantId, otherTenantId],
+    );
+    await admin.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+      VALUES
+        ('44444444-4444-4444-8444-444444444441', $1, '5513000000011', 'Contato Robinson RLS'),
+        ('44444444-4444-4444-8444-444444444442', $2, '5513000000022', 'Contato Outro RLS')
+      ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+      [robinsonTenantId, otherTenantId],
+    );
+    await admin.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+      VALUES
+        ('33333333-3333-4333-8333-333333333331', $1, '44444444-4444-4444-8444-444444444441', 'phone-rls-robinson', 'AI_ACTIVE'),
+        ('33333333-3333-4333-8333-333333333332', $2, '44444444-4444-4444-8444-444444444442', 'phone-rls-other', 'AI_ACTIVE')
+      ON CONFLICT (id) DO UPDATE SET control_state = 'AI_ACTIVE'`,
+      [robinsonTenantId, otherTenantId],
+    );
+
+    await admin.query(`DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_rls_test') THEN
+          CREATE ROLE pulso_rls_test LOGIN PASSWORD 'pulso-rls-test-password' NOBYPASSRLS;
+        END IF;
+      END
+    $$`);
+    await admin.query(`GRANT USAGE ON SCHEMA public TO pulso_rls_test`);
+    await admin.query(
+      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_rls_test`,
+    );
+    await admin.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_rls_test`);
+
+    const url = new URL(databaseUrl);
+    url.username = 'pulso_rls_test';
+    url.password = 'pulso-rls-test-password';
+    rlsDatabaseUrl = url.toString();
   });
 
   afterAll(async () => {
     if (admin) await admin.end();
   });
 
+  async function visibleSeedConversationIds(input: {
+    authSubject?: string;
+    tenantId: string;
+    worker?: string;
+    platformSupport?: boolean;
+  }) {
+    const pool = new Pool({ connectionString: rlsDatabaseUrl });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (input.authSubject)
+        await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [input.authSubject]);
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);
+      if (input.worker)
+        await client.query(`SELECT set_config('app.worker', $1, true)`, [input.worker]);
+      if (input.platformSupport)
+        await client.query(`SELECT set_config('app.platform_support', 'true', true)`);
+      const result = await client.query<{ id: string }>(
+        `SELECT id
+         FROM conversations
+         WHERE id = ANY($1::uuid[])
+         ORDER BY id`,
+        [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+      );
+      return result.rows.map((row) => row.id);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+      await pool.end();
+    }
+  }
+
   it('resolves Daniel to Robinson & Robinson only', async () => {
     const db = createDatabase(databaseUrl!);
     await expect(db.resolveTenantForAuthSubject('auth-daniel')).resolves.toEqual({
-      id: '11111111-1111-4111-8111-111111111111',
+      id: robinsonTenantId,
       slug: 'robinson-robinson',
       name: 'Robinson & Robinson Tapeçaria',
       role: 'OWNER',
+      operationalStatus: 'ACTIVE',
     });
     await expect(db.listVisibleTenants('auth-daniel')).resolves.toHaveLength(1);
     await db.close();
+  });
+
+  it('migrates global platform admin authority outside tenant memberships', async () => {
+    const result = await admin.query<{ relation: string | null }>(
+      `SELECT to_regclass('public.platform_admins')::text AS relation`,
+    );
+    expect(result.rows[0]?.relation).toBe('platform_admins');
+  });
+
+  it('recognizes the platform admin without creating a tenant membership', async () => {
+    const db = createDatabase(databaseUrl!);
+    await expect(db.isPlatformAdmin('auth-platform-admin')).resolves.toBe(true);
+    await expect(db.isPlatformAdmin('auth-platform-inactive')).resolves.toBe(false);
+    await expect(db.listVisibleTenants('auth-platform-admin')).resolves.toEqual([]);
+    await db.close();
+  });
+
+  it('limits platform support to the explicitly selected tenant', async () => {
+    const db = createDatabase(databaseUrl!);
+    const tenant = await db.getPlatformTenant('auth-platform-admin', robinsonTenantId);
+    expect(tenant).toMatchObject({
+      id: robinsonTenantId,
+      slug: 'robinson-robinson',
+      name: 'Robinson & Robinson Tapeçaria',
+      operationalStatus: 'ACTIVE',
+    });
+    const conversations = await db.listConversations(
+      'auth-platform-admin',
+      robinsonTenantId,
+      'PLATFORM_SUPPORT',
+    );
+    expect(conversations.some((item) => item.id === '33333333-3333-4333-8333-333333333331')).toBe(
+      true,
+    );
+    expect(conversations.some((item) => item.id === '33333333-3333-4333-8333-333333333332')).toBe(
+      false,
+    );
+    await db.close();
+  });
+
+  it('does not treat app.tenant_id alone as tenant authorization', async () => {
+    await expect(visibleSeedConversationIds({ tenantId: robinsonTenantId })).resolves.toEqual([]);
+  });
+
+  it('keeps explicit internal workers tenant-scoped', async () => {
+    await expect(
+      visibleSeedConversationIds({ tenantId: robinsonTenantId, worker: 'sales' }),
+    ).resolves.toEqual(['33333333-3333-4333-8333-333333333331']);
+  });
+
+  it('does not let a tenant owner forge platform support into another tenant', async () => {
+    await expect(
+      visibleSeedConversationIds({
+        authSubject: 'auth-daniel',
+        tenantId: otherTenantId,
+        platformSupport: true,
+      }),
+    ).resolves.not.toContain('33333333-3333-4333-8333-333333333332');
+  });
+
+  it('requires an active platform admin for support RLS', async () => {
+    await expect(
+      visibleSeedConversationIds({
+        authSubject: 'auth-platform-admin',
+        tenantId: robinsonTenantId,
+        platformSupport: true,
+      }),
+    ).resolves.toEqual(['33333333-3333-4333-8333-333333333331']);
+    await expect(
+      visibleSeedConversationIds({
+        authSubject: 'auth-platform-inactive',
+        tenantId: robinsonTenantId,
+        platformSupport: true,
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it('bootstraps the same platform admin idempotently', async () => {
+    await bootstrapPlatformAdmin(databaseUrl!, {
+      authSubject: 'auth-platform-admin',
+      email: 'platform@example.test',
+      displayName: 'Admin Pulso Atualizado',
+    });
+    const result = await admin.query<{ is_active: boolean; display_name: string | null }>(
+      `SELECT platform_admins.is_active, admin_identities.display_name
+       FROM platform_admins
+       JOIN admin_identities USING (auth_subject)
+       WHERE platform_admins.auth_subject = 'auth-platform-admin'`,
+    );
+    expect(result.rows).toEqual([{ is_active: true, display_name: 'Admin Pulso Atualizado' }]);
+  });
+
+  it('enforces one active platform admin', async () => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await expect(
+        client.query(
+          `INSERT INTO platform_admins (auth_subject, is_active) VALUES ('auth-platform-second', true)`,
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('enforces one active tenant membership per identity', async () => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES ($1, 'auth-single-membership', 'MEMBER', true)`,
+        [robinsonTenantId],
+      );
+      await expect(
+        client.query(
+          `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES ($1, 'auth-single-membership', 'MEMBER', true)`,
+          [otherTenantId],
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('enforces one active owner per tenant', async () => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await expect(
+        client.query(
+          `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES ($1, 'auth-second-owner', 'OWNER', true)`,
+          [robinsonTenantId],
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('adds tenant suspension, invitation, and platform audit schema', async () => {
+    const columns = await admin.query<{ table_name: string; column_name: string }>(`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND (
+        (table_name = 'tenants' AND column_name = 'operational_status') OR
+        (table_name = 'audit_events' AND column_name = 'actor_scope')
+      ) ORDER BY table_name, column_name
+    `);
+    expect(columns.rows).toEqual([
+      { table_name: 'audit_events', column_name: 'actor_scope' },
+      { table_name: 'tenants', column_name: 'operational_status' },
+    ]);
+    const invitationTable = await admin.query<{ relation: string | null }>(
+      `SELECT to_regclass('public.tenant_invitations')::text AS relation`,
+    );
+    expect(invitationTable.rows[0]?.relation).toBe('tenant_invitations');
   });
 });

@@ -1,0 +1,686 @@
+import { createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { InjectOptions } from 'fastify';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const tenantId = '52525252-5252-4252-8252-525252525252';
+const phoneNumberId = 'phone-robinson-ticket52';
+const appSecret = 'meta-app-secret-ticket-52';
+const verifyToken = 'verify-token-ticket-52';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+
+const collectingDecision: SalesTurnDecision = {
+  reply:
+    'Consigo confirmar o valor pra você. Antes, me passa a quantidade, as medidas aproximadas e a localização?',
+  intent: 'PEDIDO_ORCAMENTO',
+  commercial_stage: 'DISCOVERY',
+  temperature: 'MORNO',
+  signals: ['cliente pediu orçamento'],
+  classification_reason: 'Há intenção de preço, mas ainda faltam dados para precificar.',
+  objection: null,
+  facts_learned: [{ key: 'item', value: 'sofá' }],
+  media_observations: [],
+  knowledge_sources_used: ['playbook:0.4'],
+  knowledge_status: 'SUFFICIENT',
+  missing_required_fields: ['quantidade', 'medidas', 'localização'],
+  next_best_action: 'Coletar os dados mínimos para orçamento.',
+  proposed_action: 'REQUEST_QUOTE',
+  handoff: { requested: false, reason: null },
+  memory_updates: [{ key: 'item', value: 'sofá' }],
+  opportunity_updates: [{ key: 'interesse', value: 'reforma de sofá' }],
+};
+
+const quoteReadyDecision: SalesTurnDecision = {
+  ...collectingDecision,
+  reply: 'Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.',
+  commercial_stage: 'QUOTE_READY',
+  temperature: 'QUENTE',
+  signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],
+  classification_reason: 'O pedido tem contexto suficiente para decisão humana de preço.',
+  facts_learned: [
+    { key: 'quantidade', value: '1' },
+    { key: 'medidas', value: '2,10 m' },
+    { key: 'localização', value: 'Centro, Bertioga' },
+    { key: 'problema', value: 'tecido descascando' },
+  ],
+  missing_required_fields: [],
+  next_best_action: 'Aguardar aprovação humana do orçamento.',
+  proposed_action: 'REQUEST_QUOTE',
+  opportunity_updates: [{ key: 'interesse', value: 'reforma de sofá com estimativa prévia' }],
+};
+
+function payload(id: string, from: string, body: string, timestamp: string) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket52',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: 'Cliente Orçamento' }, wa_id: from }],
+              messages: [
+                {
+                  from,
+                  id,
+                  timestamp,
+                  type: 'text',
+                  text: { body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function signature(body: string) {
+  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
+}
+
+async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/webhooks/meta/whatsapp',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+    payload: body,
+  });
+}
+
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
+
+function authenticatedSession(subject: string) {
+  const cookies = new Map<string, string>();
+  const initial = fakeNeonSessionCookie(subject);
+  const separator = initial.indexOf('=');
+  cookies.set(initial.slice(0, separator), initial.slice(separator + 1));
+
+  function absorb(raw: string | string[] | undefined) {
+    for (const value of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+      const first = value.split(';', 1)[0]!;
+      const equals = first.indexOf('=');
+      if (equals <= 0) continue;
+      const name = first.slice(0, equals);
+      const cookieValue = first.slice(equals + 1);
+      if (cookieValue) cookies.set(name, cookieValue);
+      else cookies.delete(name);
+    }
+  }
+
+  return {
+    async inject(app: TestApp, options: InjectOptions) {
+      const cookie = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+      const response = await app.inject({
+        ...options,
+        headers: { ...(options.headers ?? {}), cookie },
+      });
+      absorb(response.headers['set-cookie']);
+      return response;
+    },
+  };
+}
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 7_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await predicate())) {
+    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describeWithDatabase('quote approval tracer', () => {
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
+      ('auth-quote-owner', 'quote-owner@example.test', 'Owner Orçamentos'),
+      ('auth-quote-member', 'quote-member@example.test', 'Membro Orçamentos')
+      ON CONFLICT (auth_subject) DO UPDATE
+      SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name)
+       VALUES ($1, 'ticket-52-quotes', 'Tenant Ticket 52 Orçamentos')
+       ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+      [tenantId],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role) VALUES
+       ($1, 'auth-quote-owner', 'OWNER'),
+       ($1, 'auth-quote-member', 'MEMBER')
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE
+       SET role = EXCLUDED.role, is_active = true`,
+      [tenantId],
+    );
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [
+        'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md',
+        'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md',
+      ],
+      publishedBy: 'test-operator',
+    });
+    authServer = await startFakeNeonAuth();
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await authServer.close();
+    await pool.end();
+  });
+
+  async function waitForSalesJobToSettle(externalMessageId: string) {
+    await waitFor(async () => {
+      const job = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation
+                AND processing_generation IS NULL
+                AND send_state <> 'SENDING' AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = $2`,
+        [tenantId, externalMessageId],
+      );
+      return job.rows[0]?.settled === true;
+    });
+  }
+
+  it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
+    const salesSends: Array<{ to: string; body: string }> = [];
+    const quoteSends: Array<{ to: string; body: string }> = [];
+    const contexts: ContextPack[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
+          return latest.startsWith('Quanto fica') ? collectingDecision : quoteReadyDecision;
+        },
+        sendWhatsAppText: async ({ to, body }) => {
+          salesSends.push({ to, body });
+          return { messageId: `wamid.ai.ticket52.${salesSends.length}` };
+        },
+      },
+      whatsappSender: async ({ to, body }) => {
+        quoteSends.push({ to, body });
+        return { messageId: `wamid.quote.ticket52.${quoteSends.length}` };
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const member = authenticatedSession('auth-quote-member');
+    const from = '5513995200001';
+
+    const early = payload(
+      'wamid.ticket52.early',
+      from,
+      'Quanto fica para reformar meu sofá?',
+      '1725005201',
+    );
+    expect((await postWebhook(app, early)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 1);
+    await waitForSalesJobToSettle('wamid.ticket52.early');
+    expect(salesSends[0]?.body).not.toMatch(/R\$\s*\d/);
+
+    const beforeReady = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(beforeReady.statusCode).toBe(200);
+    expect(
+      beforeReady
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        ),
+    ).toBeUndefined();
+
+    const ready = payload(
+      'wamid.ticket52.ready',
+      from,
+      'É 1 sofá de 2,10 m, no Centro de Bertioga. O tecido está descascando.',
+      '1725005202',
+    );
+    expect((await postWebhook(app, ready)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 2);
+    await waitForSalesJobToSettle('wamid.ticket52.ready');
+    expect(salesSends[1]?.body).not.toMatch(/R\$\s*\d/);
+
+    const actionCenter = await daniel.inject(app, {
+      method: 'GET',
+      url: '/api/action-center?tenant_id=22222222-2222-4222-8222-222222222222',
+    });
+    expect(actionCenter.statusCode).toBe(200);
+    const pending = actionCenter.json().quotesAwaitingValue;
+    const pendingItem = pending.items.find(
+      (candidate: { contact: { whatsappUserId: string } }) =>
+        candidate.contact.whatsappUserId === from,
+    );
+    expect(pendingItem).toEqual(
+      expect.objectContaining({
+        status: 'PENDING',
+        contact: { name: 'Cliente Orçamento', whatsappUserId: from },
+        scope: expect.objectContaining({
+          facts: expect.arrayContaining([
+            { key: 'item', value: 'sofá' },
+            { key: 'quantidade', value: '1' },
+            { key: 'medidas', value: '2,10 m' },
+            { key: 'localização', value: 'Centro, Bertioga' },
+          ]),
+        }),
+      }),
+    );
+    const requestId = pendingItem.id as string;
+    const conversationId = pendingItem.conversationId as string;
+    const opportunityId = pendingItem.opportunityId as string;
+
+    const waiting = payload(
+      'wamid.ticket52.waiting',
+      from,
+      'Ainda estou aguardando o orçamento.',
+      '1725005203',
+    );
+    expect((await postWebhook(app, waiting)).statusCode).toBe(200);
+    await waitFor(() => salesSends.length === 3);
+    await waitForSalesJobToSettle('wamid.ticket52.waiting');
+    expect(contexts.at(-1)?.quote_state).toEqual({ status: 'PENDING' });
+
+    const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(memberCenter.statusCode).toBe(200);
+    expect(memberCenter.json().quotesAwaitingValue).toEqual({ count: 0, items: [] });
+
+    const forbidden = await member.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve?tenant_id=${tenantId}`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'ESTIMATE',
+        amountCents: 200_000,
+        conditions: '50% de entrada e 50% na entrega.',
+      },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(quoteSends).toHaveLength(0);
+
+    const approved = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'ESTIMATE',
+        amountCents: 200_000,
+        conditions: '50% de entrada e 50% na entrega.',
+      },
+    });
+    expect(approved.statusCode).toBe(201);
+    await waitFor(() => quoteSends.length === 1);
+    expect(quoteSends[0]).toEqual(
+      expect.objectContaining({
+        to: from,
+        body: expect.stringMatching(/R\$\s2\.000,00/),
+      }),
+    );
+    expect(quoteSends[0]!.body).toContain('50% de entrada e 50% na entrega.');
+    expect(quoteSends[0]!.body).toContain('7 dias');
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const quote = detail.json();
+    expect(quote).toEqual(
+      expect.objectContaining({
+        id: requestId,
+        status: 'SENT',
+        conversationId,
+        opportunityId,
+        versions: [
+          expect.objectContaining({
+            version: 1,
+            valueType: 'ESTIMATE',
+            amountCents: 200_000,
+            conditions: '50% de entrada e 50% na entrega.',
+            approvedByAuthSubject: 'auth-quote-owner',
+            approvedAt: expect.any(String),
+            sendState: 'SENT',
+          }),
+        ],
+      }),
+    );
+    const presentedAt = new Date(quote.versions[0].presentedAt as string).getTime();
+    const expiresAt = new Date(quote.versions[0].expiresAt as string).getTime();
+    expect(expiresAt - presentedAt).toBe(7 * 24 * 60 * 60 * 1000);
+
+    const conversation = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${conversationId}`,
+    });
+    expect(conversation.statusCode).toBe(200);
+    expect(conversation.json()).toEqual(
+      expect.objectContaining({
+        controlState: 'AI_ACTIVE',
+        messages: expect.arrayContaining([
+          expect.objectContaining({ direction: 'OUTBOUND', body: quoteSends[0]!.body }),
+        ]),
+      }),
+    );
+
+    const afterSend = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(afterSend.statusCode).toBe(200);
+    expect(
+      afterSend
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        ),
+    ).toBeUndefined();
+    await app.close();
+  });
+
+  it('invalidates a pending quote when a price-relevant scope field changes', async () => {
+    const firstScope: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      facts_learned: [
+        { key: 'item', value: 'sofá' },
+        { key: 'quantidade', value: '1' },
+        { key: 'medidas', value: '2,10 m' },
+        { key: 'localização', value: 'Centro, Bertioga' },
+        { key: 'problema', value: 'tecido descascando' },
+      ],
+    };
+    const changedScope: SalesTurnDecision = {
+      ...firstScope,
+      facts_learned: [{ key: 'medidas', value: '2,30 m' }],
+      classification_reason: 'A medida mudou e o preço precisa ser revalidado.',
+    };
+    let sendSequence = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
+          return latest.startsWith('Corrigindo:') ? changedScope : firstScope;
+        },
+        sendWhatsAppText: async () => {
+          sendSequence += 1;
+          return { messageId: `wamid.ai.ticket52.scope.${sendSequence}` };
+        },
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const from = '5513995200002';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.scope.1',
+            from,
+            'É 1 sofá de 2,10 m no Centro. Quero orçamento.',
+            '1725005211',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+    let firstRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      firstRequestId = item?.id ?? '';
+      return Boolean(firstRequestId);
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket52.scope.2', from, 'Corrigindo: a medida é 2,30 m.', '1725005212'),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let replacement: {
+      id: string;
+      scope: { facts: Array<{ key: string; value: string }> };
+    } | null = null;
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      replacement =
+        center
+          .json()
+          .quotesAwaitingValue.items.find(
+            (candidate: { contact: { whatsappUserId: string }; id: string }) =>
+              candidate.contact.whatsappUserId === from && candidate.id !== firstRequestId,
+          ) ?? null;
+      return replacement !== null;
+    });
+    expect(replacement!.scope.facts).toContainEqual({ key: 'medidas', value: '2,30 m' });
+
+    const old = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${firstRequestId}`,
+    });
+    expect(old.statusCode).toBe(200);
+    expect(old.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
+    await app.close();
+  }, 15_000);
+
+  it('requires a new approval after the seven-day proposal validity expires', async () => {
+    const scopeDecision: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      facts_learned: [
+        { key: 'item', value: 'sofá' },
+        { key: 'quantidade', value: '1' },
+        { key: 'medidas', value: '2,00 m' },
+        { key: 'localização', value: 'Centro, Bertioga' },
+        { key: 'problema', value: 'tecido rasgado' },
+      ],
+    };
+    let turn = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => scopeDecision,
+        sendWhatsAppText: async () => {
+          turn += 1;
+          return { messageId: `wamid.ai.ticket52.expiry.${turn}` };
+        },
+      },
+      whatsappSender: async () => ({ messageId: 'wamid.quote.ticket52.expiry' }),
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const from = '5513995200003';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.expiry.1',
+            from,
+            'É 1 sofá de 2 m no Centro, com tecido rasgado. Quero orçamento.',
+            '1725005221',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let originalRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      originalRequestId = item?.id ?? '';
+      return Boolean(originalRequestId);
+    });
+
+    const approved = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${originalRequestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
+    });
+    expect(approved.statusCode).toBe(201);
+
+    // Time travel only the fixture; the behavior under test remains HTTP -> engine -> Action Center.
+    await pool.query(
+      `UPDATE quote_versions
+       SET presented_at = now() - interval '8 days', expires_at = now() - interval '1 day'
+       WHERE tenant_id = $1 AND quote_request_id = $2`,
+      [tenantId, originalRequestId],
+    );
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.expiry.2',
+            from,
+            'Quero seguir com aquele orçamento.',
+            '1725005222',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let replacementRequestId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string }; id: string }) =>
+            candidate.contact.whatsappUserId === from && candidate.id !== originalRequestId,
+        );
+      replacementRequestId = item?.id ?? '';
+      return Boolean(replacementRequestId);
+    });
+    expect(replacementRequestId).not.toBe(originalRequestId);
+
+    const expired = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${originalRequestId}`,
+    });
+    expect(expired.statusCode).toBe(200);
+    expect(expired.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
+    await app.close();
+  });
+
+  it('lets an authorized human take over directly from a pending quote', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => quoteReadyDecision,
+        sendWhatsAppText: async () => ({ messageId: 'wamid.ai.ticket52.takeover' }),
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const from = '5513995200004';
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.takeover',
+            from,
+            'Quero orçamento e prefiro falar com o responsável depois.',
+            '1725005231',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let conversationId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      conversationId = item?.conversationId ?? '';
+      return Boolean(conversationId);
+    });
+    await waitFor(async () => {
+      const job = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation
+                AND processing_generation IS NULL
+                AND send_state <> 'SENDING' AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, conversationId],
+      );
+      return job.rows[0]?.settled === true;
+    });
+
+    const takeover = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversationId}/takeover`,
+    });
+    expect(takeover.statusCode).toBe(200);
+    expect(takeover.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+
+    const conversation = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${conversationId}`,
+    });
+    expect(conversation.statusCode).toBe(200);
+    expect(conversation.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+    await app.close();
+  });
+});

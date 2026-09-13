@@ -669,101 +669,36 @@ Usar nas fronteiras de fase ou ao mover trabalho para outro ambiente/diretório/
 
 ## Etapa atual
 
-**Status: REVISÃO FUNCIONAL — PROGRAMAÇÃO PAUSADA.**
+**Status: IMPLEMENTAÇÃO DO MVP CONCLUÍDA ATÉ O GATE DE SMOKE REAL.**
 
-Decisões já fechadas e que não precisam voltar ao Wayfinder sem nova evidência:
+O Product Definition Gate foi aprovado em 28/08/2026. A spec oficial e os tickets verticais foram criados. Os tickets #51 a #61 estão implementados em PRs empilhadas com CI verde. O ticket #62 prepara o ambiente controlado e não autoriza piloto nem conexão do número real da Robinson & Robinson.
 
-- função principal: vendedor virtual especializado por empresa;
-- motor único + Playbook Comercial por empresa;
-- Meta WhatsApp Cloud API;
-- OpenAI GPT-5.6 Luna como modelo inicial do MVP;
-- Neon PostgreSQL multi-tenant;
-- Neon Managed Better Auth para o painel ADM;
-- Railway para backend/webhook;
-- Cloudflare Pages + DNS/TLS + R2 quando necessário;
-- painel próprio;
-- sem alta disponibilidade complexa no MVP.
-- fluxo padrão de orçamento: IA coleta contexto -> ADM aprova preço ou assume -> IA retoma quando autorizado;
+A decisão operacional de 01/09/2026 mantém adiadas as ativações que exigem pagamento. O storage de mídia deixa de depender do R2 e passa a usar object storage privado compatível com S3, com Backblaze B2 como padrão do ambiente controlado. OpenAI e uma WABA Meta legítima apta ao Brasil continuam no último gate de smoke real.
 
-O PR de implementação `#5` permanece Draft e não deve ser mergeado nem receber novas funcionalidades até o Product Definition Gate ser concluído.
-
-## Ordem recomendada das próximas sessões
-
-### Sessão 1 — Atendimento humanizado
-
-Skills:
+## Ordem atual
 
 ```text
-grill-with-docs
-+ domain-modeling
-+ ponytail
+1. manter checks e Evals verdes sem provedores pagos
+2. eliminar lacunas de código/documentação que não dependam de terceiros
+3. autorizar o gate final de provedores
+4. ativar somente os serviços necessários e cadastrar secrets
+5. executar onboarding:check smoke com o worker pausado
+6. executar smoke real de OpenAI, WhatsApp e mídia
+7. revisar falhas críticas e custo
+8. autorizar separadamente a conexão da Robinson & Robinson
+9. iniciar piloto controlado
 ```
 
-Saída: regras concretas de como o bot fala e conduz a conversa.
+## Regras enquanto os provedores pagos estiverem adiados
 
-### Sessão 2 — Vendas
+- não substituir Meta Cloud API ou OpenAI por outra arquitetura só para contornar o gate;
+- usar adapters determinísticos nos testes automatizados;
+- não considerar mídia pronta para produção sem armazenamento privado e lifecycle real;
+- não usar dados empresariais fictícios para liberar Meta;
+- manter `SALES_WORKER_ENABLED=false` no ambiente controlado;
+- deploy compartilhado, go-live e conexão do número real continuam exigindo autorização explícita.
 
-Definir descoberta, recomendação, objeções e fechamento.
-
-### Sessão 3 — Lead qualification
-
-Definir frio/morno/quente, sinais, score se realmente necessário e mudanças de estado.
-
-### Sessão 4 — Handoff humano
-
-Definir exatamente quando, como e para quem transferir.
-
-### Sessão 5 — Conhecimento e memória
-
-Definir o que o bot sabe, como consulta e o que persiste entre conversas.
-
-### Sessão 6 — Painel do proprietário
-
-Usar `prototype` se precisarmos ver opções concretas de UI antes de decidir.
-
-### Sessão 7 — MVP e métricas
-
-Aplicar `ponytail full` agressivamente para remover tudo que não precisamos provar no primeiro piloto.
-
-### Sessão 8 — Fechar Wayfinder
-
-Todas as decisões necessárias devem estar resolvidas ou explicitamente fora do escopo.
-
-### Sessão 9 — `to-spec`
-
-Gerar a spec oficial do MVP.
-
-### Sessão 10 — `to-tickets`
-
-Transformar a spec em tracer bullets.
-
-### Sessões seguintes — implementação
-
-Um ticket por vez:
-
-```text
-implement -> tdd -> ponytail -> code-review -> git-commit -> PR
-```
-
----
-
-# Definição de pronto para começar a programar
-
-Só retomamos implementação quando:
-
-```text
-Wayfinder sem decisões críticas abertas
-+
-Product Definition Gate completo
-+
-Spec aprovada
-+
-Tickets verticais aprovados
-+
-Seams de teste acordados
-```
-
-Até lá, qualquer código é experimento/protótipo e não produção.
+O checklist operacional atualizado está em `docs/GO-LIVE-CHECKLIST.md`.
 
 ---
 

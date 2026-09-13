@@ -37,7 +37,7 @@ export async function bootstrapRobinsonOwner(
     await client.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role)
        VALUES ($1, $2, 'OWNER')
-       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER'`,
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
       [ROBINSON_ROBINSON_TENANT_ID, owner.authSubject],
     );
     await client.query('COMMIT');

@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./bootstrap-pilot": "./src/bootstrap-pilot.ts"
+    "./bootstrap-pilot": "./src/bootstrap-pilot.ts",
+    "./bootstrap-platform-admin": "./src/bootstrap-platform-admin.ts"
   },
   "scripts": {
     "test": "pnpm --dir ../.. exec vitest run --project database",

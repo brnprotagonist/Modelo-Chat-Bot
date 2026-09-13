@@ -5,6 +5,8 @@ const enabled = Boolean(databaseUrl);
 
 export default defineConfig({
   testDir: './e2e',
+  // E2E files intentionally share one seeded tenant/database. Keep mutations deterministic.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: 'http://localhost:5173',
@@ -34,7 +36,8 @@ export default defineConfig({
           },
         },
         {
-          command: 'pnpm --filter @pulso/web run dev -- --port 5173',
+          command:
+            'pnpm --filter @pulso/web run build && pnpm --filter @pulso/web exec vite preview --host 127.0.0.1 --port 5173',
           url: 'http://localhost:5173',
           reuseExistingServer: !process.env.CI,
           env: { VITE_API_BASE_URL: 'http://localhost:3001' },

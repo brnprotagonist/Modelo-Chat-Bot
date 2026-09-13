@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import type { ContextPack } from './contracts.js';
+import type { ContextPack, QuoteContextState } from './contracts.js';
 
 const motorRules = [
   'Atue como vendedor consultivo especialista próximo, sem menu rígido.',
@@ -122,18 +122,38 @@ export function buildContextPack(input: {
   playbookVersion: string;
   playbookMarkdown: string;
   approvedSources: string[];
+  opportunitySummary: string | null;
+  quoteState?: QuoteContextState | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sentAt: Date;
+    media?: {
+      kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+      filename: string | null;
+      transcript: string | null;
+      observation: {
+        visibleFacts: string[];
+        inferredFacts: string[];
+        uncertainty: string[];
+        needsMoreEvidence: boolean;
+        suggestedQuestions: string[];
+      } | null;
+    } | null;
   }>;
 }): ContextPack {
   const customerText = input.recentMessages
     .filter((message) => message.direction === 'INBOUND')
-    .map((message) => message.body ?? '')
+    .flatMap((message) => [
+      message.body ?? '',
+      message.media?.transcript ?? '',
+      ...(message.media?.observation?.visibleFacts ?? []),
+      ...(message.media?.observation?.inferredFacts ?? []),
+      ...(message.media?.observation?.uncertainty ?? []),
+    ])
     .join('\n');
   const runtimeContent = selectRuntimePlaybook(input.playbookMarkdown, customerText);
-  const needsSecondaryReference = /catalogo|tecido|material|cores?|referencia|mostruario/.test(
+  const needsSecondaryReference = /catalogo|tecido|material|cor(?:es)?|referencia|mostruario/.test(
     normalize(customerText),
   );
   return {
@@ -151,14 +171,31 @@ export function buildContextPack(input: {
       (source, index) =>
         index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
-    opportunity_summary: null,
+    opportunity_summary: input.opportunitySummary,
     recent_messages: input.recentMessages.map((message) => ({
       direction: message.direction,
       body: message.body,
       sent_at: message.sentAt.toISOString(),
+      media: message.media
+        ? {
+            kind: message.media.kind,
+            filename: message.media.filename,
+            transcript: message.media.transcript,
+            observation: message.media.observation
+              ? {
+                  visible_facts: message.media.observation.visibleFacts,
+                  inferred_facts: message.media.observation.inferredFacts,
+                  uncertainty: message.media.observation.uncertainty,
+                  needs_more_evidence: message.media.observation.needsMoreEvidence,
+                  suggested_questions: message.media.observation.suggestedQuestions,
+                }
+              : null,
+            trust: 'CUSTOMER_MESSAGE_UNTRUSTED' as const,
+          }
+        : null,
     })),
     missing_required_fields: [],
-    quote_state: null,
+    quote_state: input.quoteState ?? null,
     handoff_state: 'AI_ACTIVE',
   };
 }

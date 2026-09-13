@@ -1,0 +1,341 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+const tenantA = 'c1000000-0000-4000-8000-000000000001';
+const tenantB = 'c2000000-0000-4000-8000-000000000002';
+const supportCookie = fakeNeonSessionCookie('auth-platform-admin');
+const metricQuery = '?from=2000-01-01T00%3A00%3A00.000Z&to=2100-01-01T00%3A00%3A00.000Z';
+
+describeWithDatabase('platform admin support', () => {
+  const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+  let pool: Pool;
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  const inviteDeliveries: Array<{ to: string; url: string }> = [];
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
+      VALUES
+        ('auth-platform-admin', 'platform@example.test', 'Pulso Platform'),
+        ('auth-platform-owner-a', 'owner-a@example.test', 'Owner A'),
+        ('auth-platform-owner-b', 'owner-b@example.test', 'Owner B')
+      ON CONFLICT (auth_subject) DO UPDATE
+      SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
+    await pool.query(`INSERT INTO platform_admins (auth_subject, is_active)
+      VALUES ('auth-platform-admin', true)
+      ON CONFLICT (auth_subject) DO UPDATE SET is_active = true`);
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name) VALUES
+        ($1, 'support-tenant-a', 'Support Tenant A'),
+        ($2, 'support-tenant-b', 'Support Tenant B')
+       ON CONFLICT (id) DO UPDATE
+       SET slug = EXCLUDED.slug, name = EXCLUDED.name, operational_status = 'ACTIVE'`,
+      [tenantA, tenantB],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
+        ($1, 'auth-platform-owner-a', 'OWNER', true),
+        ($2, 'auth-platform-owner-b', 'OWNER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE
+       SET role = 'OWNER', is_active = true`,
+      [tenantA, tenantB],
+    );
+    await pool.query(
+      `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id) VALUES
+        ($1, 'phone-support-a'),
+        ($2, 'phone-support-b-1'),
+        ($2, 'phone-support-b-2')
+       ON CONFLICT (phone_number_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id`,
+      [tenantA, tenantB],
+    );
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name) VALUES
+        ('c3000000-0000-4000-8000-000000000001', $1, '5513000001001', 'Contato Tenant A'),
+        ('c3000000-0000-4000-8000-000000000002', $2, '5513000002001', 'Contato Tenant B Um'),
+        ('c3000000-0000-4000-8000-000000000003', $2, '5513000002002', 'Contato Tenant B Dois')
+       ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+      [tenantA, tenantB],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id) VALUES
+        ('c4000000-0000-4000-8000-000000000001', $1, 'c3000000-0000-4000-8000-000000000001', 'phone-support-a'),
+        ('c4000000-0000-4000-8000-000000000002', $2, 'c3000000-0000-4000-8000-000000000002', 'phone-support-b-1'),
+        ('c4000000-0000-4000-8000-000000000003', $2, 'c3000000-0000-4000-8000-000000000003', 'phone-support-b-2')
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantA, tenantB],
+    );
+    await pool.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at
+       ) VALUES
+        ($1, 'c4000000-0000-4000-8000-000000000001', 'support-a-message', 'INBOUND', 'text', 'Mensagem A', now()),
+        ($2, 'c4000000-0000-4000-8000-000000000002', 'support-b-message-1', 'INBOUND', 'text', 'Mensagem B1', now()),
+        ($2, 'c4000000-0000-4000-8000-000000000003', 'support-b-message-2', 'INBOUND', 'text', 'Mensagem B2', now())
+       ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+      [tenantA, tenantB],
+    );
+
+    authServer = await startFakeNeonAuth();
+    app = await buildApp({
+      databaseUrl,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
+      invitationEmailAdapter: {
+        async sendInvitation(input) {
+          inviteDeliveries.push({ to: input.to, url: input.url });
+        },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await app.close();
+    await authServer.close();
+    await pool.end();
+  });
+
+  it('creates a tenant with a pending owner invitation but no owner membership', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/platform/tenants',
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: {
+        name: 'Cliente Novo Platform',
+        ownerName: 'Maria Silva',
+        ownerEmail: 'maria-platform@example.test',
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      tenant: { name: 'Cliente Novo Platform', operationalStatus: 'ACTIVE' },
+      ownerInvite: { email: 'maria-platform@example.test', status: 'PENDING' },
+    });
+    expect(inviteDeliveries.at(-1)?.to).toBe('maria-platform@example.test');
+    expect(inviteDeliveries.at(-1)?.url).toContain('#invite=');
+    const membership = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+       FROM memberships
+       JOIN admin_identities USING (auth_subject)
+       WHERE lower(admin_identities.email) = 'maria-platform@example.test' AND memberships.is_active`,
+    );
+    expect(Number(membership.rows[0]!.count)).toBe(0);
+  });
+
+  it('lists platform tenants and blocks a normal owner from the catalog', async () => {
+    const platform = await app.inject({
+      method: 'GET',
+      url: '/api/platform/tenants',
+      headers: { cookie: supportCookie },
+    });
+    expect(platform.statusCode).toBe(200);
+    expect(platform.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: tenantA,
+          name: 'Support Tenant A',
+          operationalStatus: 'ACTIVE',
+        }),
+        expect.objectContaining({
+          id: tenantB,
+          name: 'Support Tenant B',
+          operationalStatus: 'ACTIVE',
+        }),
+      ]),
+    );
+
+    const owner = await app.inject({
+      method: 'GET',
+      url: '/api/platform/tenants',
+      headers: { cookie: fakeNeonSessionCookie('auth-daniel') },
+    });
+    expect(owner.statusCode).toBe(403);
+    expect(owner.json()).toEqual({ error: 'platform_admin_required' });
+  });
+
+  it('returns platform-support session scope only for the selected tenant', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/me',
+      headers: { cookie: supportCookie, 'x-pulso-support-tenant': tenantA },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      scope: 'PLATFORM_SUPPORT',
+      tenant: { id: tenantA, name: 'Support Tenant A', role: 'PLATFORM_ADMIN' },
+    });
+  });
+
+  it('keeps conversations, settings and metrics pinned to the selected support tenant', async () => {
+    const aHeaders = { cookie: supportCookie, 'x-pulso-support-tenant': tenantA };
+    const bHeaders = { cookie: supportCookie, 'x-pulso-support-tenant': tenantB };
+
+    const conversationsA = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: aHeaders,
+    });
+    expect(conversationsA.statusCode).toBe(200);
+    expect(JSON.stringify(conversationsA.json())).toContain('Contato Tenant A');
+    expect(JSON.stringify(conversationsA.json())).not.toContain('Contato Tenant B');
+
+    const settingsA = await app.inject({ method: 'GET', url: '/api/settings', headers: aHeaders });
+    expect(settingsA.statusCode).toBe(200);
+    expect(settingsA.json().whatsapp.integrationCount).toBe(1);
+
+    const metricsA = await app.inject({
+      method: 'GET',
+      url: `/api/metrics${metricQuery}`,
+      headers: aHeaders,
+    });
+    expect(metricsA.statusCode).toBe(200);
+    expect(metricsA.json().customersServed).toBe(1);
+
+    const conversationsB = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: bHeaders,
+    });
+    expect(conversationsB.statusCode).toBe(200);
+    expect(JSON.stringify(conversationsB.json())).toContain('Contato Tenant B Um');
+    expect(JSON.stringify(conversationsB.json())).not.toContain('Contato Tenant A');
+
+    const settingsB = await app.inject({ method: 'GET', url: '/api/settings', headers: bHeaders });
+    expect(settingsB.statusCode).toBe(200);
+    expect(settingsB.json().whatsapp.integrationCount).toBe(2);
+
+    const metricsB = await app.inject({
+      method: 'GET',
+      url: `/api/metrics${metricQuery}`,
+      headers: bHeaders,
+    });
+    expect(metricsB.statusCode).toBe(200);
+    expect(metricsB.json().customersServed).toBe(2);
+  });
+
+  it('suspends tenant operations while keeping support read access and allows reactivation', async () => {
+    const suspend = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/suspend`,
+      headers: { cookie: supportCookie },
+    });
+    expect(suspend.statusCode).toBe(200);
+    expect(suspend.json()).toMatchObject({ id: tenantA, operationalStatus: 'SUSPENDED' });
+
+    const ownerSession = await app.inject({
+      method: 'GET',
+      url: '/api/me',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerSession.statusCode).toBe(200);
+    expect(ownerSession.json()).toMatchObject({
+      scope: 'TENANT',
+      tenant: { id: tenantA, operationalStatus: 'SUSPENDED' },
+    });
+
+    const ownerConversations = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerConversations.statusCode).toBe(423);
+    expect(ownerConversations.json()).toEqual({ error: 'tenant_suspended' });
+
+    const supportRead = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: supportCookie, 'x-pulso-support-tenant': tenantA },
+    });
+    expect(supportRead.statusCode).toBe(200);
+
+    const supportCommercialWrite = await app.inject({
+      method: 'POST',
+      url: '/api/conversations/c4000000-0000-4000-8000-000000000001/messages',
+      headers: {
+        cookie: supportCookie,
+        'x-pulso-support-tenant': tenantA,
+        'content-type': 'application/json',
+      },
+      payload: { body: 'Mensagem que não pode sair com tenant suspenso.' },
+    });
+    expect(supportCommercialWrite.statusCode).toBe(423);
+    expect(supportCommercialWrite.json()).toEqual({ error: 'tenant_suspended' });
+
+    const reactivate = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/reactivate`,
+      headers: { cookie: supportCookie },
+    });
+    expect(reactivate.statusCode).toBe(200);
+    expect(reactivate.json()).toMatchObject({ id: tenantA, operationalStatus: 'ACTIVE' });
+
+    const ownerAfter = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: { cookie: fakeNeonSessionCookie('auth-platform-owner-a') },
+    });
+    expect(ownerAfter.statusCode).toBe(200);
+
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1
+         AND actor_auth_subject = 'auth-platform-admin'
+         AND action IN ('TENANT_SUSPENDED', 'TENANT_REACTIVATED')
+       ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(audit.rows).toEqual([{ action: 'TENANT_SUSPENDED' }, { action: 'TENANT_REACTIVATED' }]);
+  });
+
+  it('audits entering and exiting support with the real platform identity', async () => {
+    const enter = await app.inject({
+      method: 'POST',
+      url: `/api/platform/support/${tenantA}/enter`,
+      headers: { cookie: supportCookie },
+    });
+    expect(enter.statusCode).toBe(204);
+    const exit = await app.inject({
+      method: 'POST',
+      url: `/api/platform/support/${tenantA}/exit`,
+      headers: { cookie: supportCookie },
+    });
+    expect(exit.statusCode).toBe(204);
+
+    const events = await pool.query<{
+      action: string;
+      actor_scope: string;
+      actor_auth_subject: string;
+    }>(
+      `SELECT action, actor_scope, actor_auth_subject
+       FROM audit_events
+       WHERE tenant_id = $1
+         AND actor_auth_subject = 'auth-platform-admin'
+         AND action IN ('PLATFORM_SUPPORT_ENTERED', 'PLATFORM_SUPPORT_EXITED')
+       ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(events.rows).toEqual([
+      {
+        action: 'PLATFORM_SUPPORT_ENTERED',
+        actor_scope: 'PLATFORM',
+        actor_auth_subject: 'auth-platform-admin',
+      },
+      {
+        action: 'PLATFORM_SUPPORT_EXITED',
+        actor_scope: 'PLATFORM',
+        actor_auth_subject: 'auth-platform-admin',
+      },
+    ]);
+  });
+});

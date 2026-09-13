@@ -330,14 +330,14 @@ describeWithDatabase('human takeover tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async () => decision,
-        sendWhatsAppText: async ({ body: reply }) => {
-          sends.push(reply);
+        sendWhatsAppText: async ({ to }) => {
+          sends.push(to);
           return { messageId: 'should-not-send-ticket50-race' };
         },
       },
     });
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(sends).toHaveLength(0);
+    expect(sends).not.toContain('5513995000002');
     await worker.close();
   });
 });

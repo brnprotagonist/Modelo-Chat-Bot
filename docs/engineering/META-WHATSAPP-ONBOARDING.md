@@ -3,6 +3,8 @@
 Data: 28/08/2026
 Status: **PRODUCT DEFINITION GATE APROVADO; ativos reais continuam bloqueados até ambiente controlado funcional e smoke test preparado**.
 
+Antes deste checklist do piloto real, concluir o ambiente e o número de teste conforme `PROVIDER-ACCOUNT-ONBOARDING.md`.
+
 ## Objetivo
 
 Evitar que a integração real da Robinson & Robinson vire uma nova rodada de arquitetura. Quando o runtime estiver aprovado, este checklist guia apenas a vinculação dos ativos Meta e a validação do canal.

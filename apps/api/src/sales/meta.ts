@@ -13,16 +13,8 @@ export class MetaSendError extends Error {
   }
 }
 
-export function createMetaWhatsAppSender(input: { accessToken: string; graphApiVersion: string }) {
-  return async ({
-    phoneNumberId,
-    to,
-    body,
-  }: {
-    phoneNumberId: string;
-    to: string;
-    body: string;
-  }) => {
+function createMetaMessageSender(input: { accessToken: string; graphApiVersion: string }) {
+  return async (phoneNumberId: string, payload: Record<string, unknown>) => {
     let response: Response;
     try {
       response = await fetch(
@@ -36,9 +28,7 @@ export function createMetaWhatsAppSender(input: { accessToken: string; graphApiV
           body: JSON.stringify({
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
-            to,
-            type: 'text',
-            text: { body, preview_url: false },
+            ...payload,
           }),
         },
       );
@@ -66,4 +56,40 @@ export function createMetaWhatsAppSender(input: { accessToken: string; graphApiV
     }
     return { messageId: parsed.data.messages[0]!.id };
   };
+}
+
+export function createMetaWhatsAppSender(input: { accessToken: string; graphApiVersion: string }) {
+  const send = createMetaMessageSender(input);
+  return ({ phoneNumberId, to, body }: { phoneNumberId: string; to: string; body: string }) =>
+    send(phoneNumberId, {
+      to,
+      type: 'text',
+      text: { body, preview_url: false },
+    });
+}
+
+export function createMetaWhatsAppTemplateSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+}) {
+  const send = createMetaMessageSender(input);
+  return ({
+    phoneNumberId,
+    to,
+    templateName,
+    languageCode,
+  }: {
+    phoneNumberId: string;
+    to: string;
+    templateName: string;
+    languageCode: string;
+  }) =>
+    send(phoneNumberId, {
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+      },
+    });
 }

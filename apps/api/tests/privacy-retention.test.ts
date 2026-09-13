@@ -1,0 +1,743 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { migrate } from '@pulso/database';
+import { buildApp } from '../src/app.js';
+import { startFakeNeonAuth } from './fake-neon-auth.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+const tenantId = 'a9595959-5959-4959-8959-595959595959';
+const otherTenantId = 'b9696969-6969-4969-8969-696969696969';
+const contactId = 'a1000000-0000-4000-8000-000000005901';
+const conversationId = 'a2000000-0000-4000-8000-000000005901';
+const opportunityId = 'a3000000-0000-4000-8000-000000005901';
+const messageId = 'a4000000-0000-4000-8000-000000005901';
+const mediaId = 'a5000000-0000-4000-8000-000000005901';
+const quoteRequestId = 'a6000000-0000-4000-8000-000000005901';
+const pendingQuoteRequestId = 'a6000000-0000-4000-8000-000000005902';
+const pendingMessageId = 'a4000000-0000-4000-8000-000000005904';
+const pendingPendencyId = 'a8000000-0000-4000-8000-000000005901';
+const paymentId = 'a7000000-0000-4000-8000-000000005901';
+const otherContactId = 'b1000000-0000-4000-8000-000000005901';
+const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
+
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('Timed out waiting for lifecycle worker');
+}
+
+async function signIn(app: TestApp, email: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    headers: { origin: 'http://127.0.0.1:5173', 'content-type': 'application/json' },
+    payload: { email, password: 'segredo-teste' },
+  });
+  expect(response.statusCode).toBe(200);
+  const raw = response.headers['set-cookie'];
+  return (Array.isArray(raw) ? raw : [raw])
+    .filter(Boolean)
+    .map((value) => String(value).split(';')[0])
+    .join('; ');
+}
+
+function appOptions(authBaseUrl: string) {
+  return {
+    databaseUrl: databaseUrl!,
+    neonAuthBaseUrl: authBaseUrl,
+    authCookieSecret: cookieSecret,
+    webOrigin: 'http://127.0.0.1:5173',
+    metaAppSecret: 'privacy-app-secret',
+    metaWebhookVerifyToken: 'privacy-verify-token',
+  };
+}
+
+describe('technical logging contract', () => {
+  it('keeps correlation IDs without logging query strings or request content', async () => {
+    const logs: string[] = [];
+    const app = await buildApp({
+      databaseUrl: 'postgresql://127.0.0.1:1/unused',
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'privacy-app-secret',
+      metaWebhookVerifyToken: 'verify-secret-ticket59',
+      logger: { write: (message) => logs.push(message) },
+    });
+
+    const verified = await app.inject({
+      method: 'GET',
+      url: '/webhooks/meta/whatsapp?hub.mode=subscribe&hub.verify_token=verify-secret-ticket59&hub.challenge=ok',
+      headers: { 'x-correlation-id': 'corr-ticket59-log-get' },
+    });
+    expect(verified.statusCode).toBe(200);
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/webhooks/meta/whatsapp',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': 'sha256=invalid',
+        'x-correlation-id': 'corr-ticket59-log-post',
+      },
+      payload: { receipt: 'pix-sensitive-ticket59' },
+    });
+    expect(rejected.statusCode).toBe(401);
+    await app.close();
+
+    const output = logs.join('');
+    expect(output).toContain('corr-ticket59-log-get');
+    expect(output).toContain('corr-ticket59-log-post');
+    expect(output).toContain('/webhooks/meta/whatsapp');
+    expect(output).not.toContain('verify-secret-ticket59');
+    expect(output).not.toContain('hub.verify_token');
+    expect(output).not.toContain('pix-sensitive-ticket59');
+    expect(output).not.toContain('x-hub-signature-256');
+  });
+});
+
+describeWithDatabase('privacy request tracer', () => {
+  let pool: Pool;
+  let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
+       ('auth-privacy-owner', 'privacy-owner@example.test', 'Owner Privacidade'),
+       ('auth-privacy-member', 'privacy-member@example.test', 'Membro Privacidade'),
+       ('auth-privacy-other', 'privacy-other@example.test', 'Owner Outro Privacidade')
+       ON CONFLICT (auth_subject) DO UPDATE
+       SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+    );
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name) VALUES
+       ($1, 'ticket-59-privacy', 'Tenant Privacidade'),
+       ($2, 'ticket-59-privacy-other', 'Outro Tenant Privacidade')
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantId, otherTenantId],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
+       ($1, 'auth-privacy-owner', 'OWNER', true),
+       ($1, 'auth-privacy-member', 'MEMBER', true),
+       ($2, 'auth-privacy-other', 'OWNER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+      [tenantId, otherTenantId],
+    );
+    authServer = await startFakeNeonAuth();
+  });
+
+  beforeEach(async () => {
+    if (!databaseUrl) return;
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, relationship, updated_at)
+       VALUES ($1, $2, '5513995900001', 'Maria Privacidade', 'CUSTOMER', now())
+       ON CONFLICT (id) DO UPDATE
+       SET whatsapp_user_id = '5513995900001', display_name = 'Maria Privacidade',
+           relationship = 'CUSTOMER', updated_at = now(), anonymized_at = NULL`,
+      [contactId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, control_state, updated_at)
+       VALUES ($1, $2, $3, 'HUMAN_ACTIVE', now())
+       ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id, updated_at = now()`,
+      [conversationId, tenantId, contactId],
+    );
+    await pool.query(
+      `INSERT INTO messages (
+         id, tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at, received_at
+       ) VALUES ($1, $2, $3, 'wamid.ticket59.private', 'INBOUND', 'image',
+                 'Meu endereço é Rua Exemplo 10 e quero reformar o sofá.', now(), now())
+       ON CONFLICT (id) DO UPDATE
+       SET text_body = EXCLUDED.text_body, sent_at = now(), received_at = now(),
+           content_expired_at = NULL`,
+      [messageId, tenantId, conversationId],
+    );
+    await pool.query(
+      `INSERT INTO messages (
+         id, tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at, received_at
+       ) VALUES ($1, $2, $3, 'wamid.ticket59.pending', 'INBOUND', 'text',
+                 'Mensagem vinculada à pendência que deve ser encerrada.',
+                 now() + interval '1 second', now() + interval '1 second')
+       ON CONFLICT (id) DO UPDATE
+       SET text_body = EXCLUDED.text_body, sent_at = EXCLUDED.sent_at, received_at = EXCLUDED.received_at,
+           content_expired_at = NULL`,
+      [pendingMessageId, tenantId, conversationId],
+    );
+    await pool.query(
+      `INSERT INTO message_media (
+         id, tenant_id, message_id, external_media_id, kind, mime_type, filename, caption,
+         source_sha256, storage_key, storage_status, processing_status, transcript, observation,
+         stored_at, processed_at, raw_deleted_at
+       ) VALUES (
+         $1, $2, $3, 'media-ticket59-private', 'IMAGE', 'image/jpeg', 'maria-sofa.jpg',
+         'Foto da sala da Maria', 'sha-ticket59', 'ticket59/private.jpg', 'STORED', 'PROCESSED',
+         'Transcrição privada', '{"visibleFacts":["sofá azul"],"inferredFacts":[],"uncertainty":[],"needsMoreEvidence":false,"suggestedQuestions":[]}'::jsonb,
+         now(), now(), NULL
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET filename = EXCLUDED.filename, caption = EXCLUDED.caption, source_sha256 = EXCLUDED.source_sha256,
+           storage_status = 'STORED', transcript = EXCLUDED.transcript, observation = EXCLUDED.observation,
+           raw_deleted_at = NULL, raw_delete_requested_at = NULL, content_expired_at = NULL`,
+      [mediaId, tenantId, messageId],
+    );
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action, proposed_action, summary,
+         result, won_at, won_by_auth_subject, started_at, created_at, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, 'WON', 'QUENTE', '["pagou"]'::jsonb, '["pagou"]'::jsonb,
+         'Cliente fechou a reforma do sofá.', 'Aguardar pós-venda humano.', 'NONE',
+         '{"facts":[{"key":"interest","value":"reforma de sofá azul"}],"updates":[],"objection":null}'::jsonb,
+         'WON', now(), 'auth-privacy-owner', now() - interval '2 days', now() - interval '2 days', now()
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET signals = EXCLUDED.signals, signal_history = EXCLUDED.signal_history,
+           classification_reason = EXCLUDED.classification_reason, next_best_action = EXCLUDED.next_best_action,
+           summary = EXCLUDED.summary, result = 'WON', won_at = now(), updated_at = now(),
+           memory_expired_at = NULL`,
+      [opportunityId, tenantId, conversationId, contactId],
+    );
+    await pool.query(
+      `INSERT INTO quote_requests (
+         id, tenant_id, contact_id, conversation_id, opportunity_id, source_external_message_id,
+         scope_snapshot, scope_fingerprint, status, created_at, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, 'wamid.ticket59.private',
+         '{"facts":[{"key":"address","value":"Rua Exemplo 10"}],"updates":[]}'::jsonb,
+         'ticket59-fingerprint', 'SENT', now(), now()
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET scope_snapshot = EXCLUDED.scope_snapshot, scope_fingerprint = EXCLUDED.scope_fingerprint,
+           status = 'SENT', updated_at = now()`,
+      [quoteRequestId, tenantId, contactId, conversationId, opportunityId],
+    );
+    await pool.query(
+      `INSERT INTO quote_requests (
+         id, tenant_id, contact_id, conversation_id, opportunity_id, source_external_message_id,
+         scope_snapshot, scope_fingerprint, status, created_at, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, 'wamid.ticket59.pending',
+         '{"facts":[{"key":"item","value":"pendência privada"}],"updates":[]}'::jsonb,
+         'ticket59-pending-fingerprint', 'PENDING', now(), now()
+       )
+       ON CONFLICT (id) DO UPDATE SET status = 'PENDING', updated_at = now()`,
+      [pendingQuoteRequestId, tenantId, contactId, conversationId, opportunityId],
+    );
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         id, tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, status, opened_at, next_notification_at, updated_at
+       ) VALUES (
+         $1, $2, 'QUOTE_REQUEST', 'privacy-pending-quote', 'QUOTE_REQUEST', $3, $4,
+         'APROVAR_REJEITAR_ORCAMENTOS', 'OPEN', now(), now(), now()
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET status = 'OPEN', closed_at = NULL, next_notification_at = now(), updated_at = now()`,
+      [pendingPendencyId, tenantId, pendingQuoteRequestId, conversationId],
+    );
+    await pool.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents, conditions,
+         approved_by_auth_subject, approved_at, send_state, external_message_id, presented_at, expires_at
+       ) VALUES ($1, $2, 1, 'FINAL', 250000, '50% de entrada. Entrega na Rua Exemplo 10.',
+                 'auth-privacy-owner', now(), 'SENT', 'wamid.ticket59.quote', now(), now() + interval '7 days')
+       ON CONFLICT (tenant_id, quote_request_id, version) DO UPDATE
+       SET amount_cents = 250000, conditions = EXCLUDED.conditions, send_state = 'SENT'`,
+      [tenantId, quoteRequestId],
+    );
+    await pool.query(
+      `INSERT INTO payment_verifications (
+         id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id, quote_version,
+         source_external_message_id, expected_amount_cents, status, confirmed_amount_cents,
+         verified_by_auth_subject, verified_at, decision_note, receipt_received_at, created_at, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6, 1, 'wamid.ticket59.private', 250000, 'CONFIRMED', 250000,
+         'auth-privacy-owner', now(), 'PIX da Maria localizado.', now(), now(), now()
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET status = 'CONFIRMED', confirmed_amount_cents = 250000,
+           decision_note = 'PIX da Maria localizado.', updated_at = now()`,
+      [paymentId, tenantId, contactId, conversationId, opportunityId, quoteRequestId],
+    );
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, $2, '5513995999999', 'Outro Cliente Privado')
+       ON CONFLICT (id) DO UPDATE SET display_name = 'Outro Cliente Privado'`,
+      [otherContactId, otherTenantId],
+    );
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await authServer.close();
+    await pool.end();
+  });
+
+  it('records an owner-authorized ACCESS request with correlation and never crosses tenants', async () => {
+    const app = await buildApp(appOptions(authServer.baseUrl));
+    const owner = await signIn(app, 'privacy-owner@example.test');
+    const member = await signIn(app, 'privacy-member@example.test');
+    const otherOwner = await signIn(app, 'privacy-other@example.test');
+
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/privacy-requests',
+      headers: { cookie: member, 'content-type': 'application/json' },
+      payload: { contactId, type: 'ACCESS' },
+    });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toEqual({ error: 'missing_permission' });
+
+    const created = await app.inject({
+      method: 'POST',
+      url: `/api/privacy-requests?tenant_id=${otherTenantId}`,
+      headers: {
+        cookie: owner,
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-ticket59-access',
+      },
+      payload: { contactId, type: 'ACCESS' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.headers['x-correlation-id']).toBe('corr-ticket59-access');
+    expect(created.json()).toMatchObject({ contactId, type: 'ACCESS', status: 'PENDING' });
+    const requestId = created.json().id as string;
+
+    const crossTenant = await app.inject({
+      method: 'GET',
+      url: `/api/privacy-requests/${requestId}?tenant_id=${tenantId}`,
+      headers: { cookie: otherOwner },
+    });
+    expect(crossTenant.statusCode).toBe(404);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/privacy-requests/${requestId}`,
+      headers: { cookie: owner },
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({
+      id: requestId,
+      contactId,
+      type: 'ACCESS',
+      data: {
+        contact: {
+          id: contactId,
+          displayName: 'Maria Privacidade',
+          whatsappUserId: '5513995900001',
+          relationship: 'CUSTOMER',
+        },
+      },
+    });
+    expect(JSON.stringify(detail.json())).toContain('Rua Exemplo 10');
+    expect(JSON.stringify(detail.json())).not.toContain('Outro Cliente Privado');
+
+    const audit = await pool.query<{ action: string; correlation_id: string | null }>(
+      `SELECT action, correlation_id FROM audit_events
+       WHERE tenant_id = $1 AND target_type = 'PRIVACY_REQUEST' AND target_id = $2
+       ORDER BY created_at`,
+      [tenantId, requestId],
+    );
+    expect(audit.rows).toEqual([
+      { action: 'PRIVACY_REQUEST_CREATED', correlation_id: 'corr-ticket59-access' },
+    ]);
+    await app.close();
+  });
+
+  it('applies human correction and deletion without breaking commercial or audit integrity', async () => {
+    const app = await buildApp(appOptions(authServer.baseUrl));
+    const owner = await signIn(app, 'privacy-owner@example.test');
+    const member = await signIn(app, 'privacy-member@example.test');
+
+    const correction = await app.inject({
+      method: 'POST',
+      url: '/api/privacy-requests',
+      headers: { cookie: owner, 'content-type': 'application/json' },
+      payload: { contactId, type: 'CORRECTION' },
+    });
+    expect(correction.statusCode).toBe(201);
+    const correctionId = correction.json().id as string;
+
+    const blocked = await app.inject({
+      method: 'POST',
+      url: `/api/privacy-requests/${correctionId}/resolve`,
+      headers: { cookie: member, 'content-type': 'application/json' },
+      payload: {
+        resolutionSummary: 'Titular pediu correção do nome.',
+        correction: { displayName: 'Maria Corrigida' },
+      },
+    });
+    expect(blocked.statusCode).toBe(403);
+
+    const corrected = await app.inject({
+      method: 'POST',
+      url: `/api/privacy-requests/${correctionId}/resolve`,
+      headers: {
+        cookie: owner,
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-ticket59-correction',
+      },
+      payload: {
+        resolutionSummary: 'Nome corrigido conforme pedido confirmado pela titular.',
+        correction: { displayName: 'Maria Corrigida' },
+      },
+    });
+    expect(corrected.statusCode).toBe(200);
+    expect(corrected.json()).toMatchObject({ status: 'RESOLVED', type: 'CORRECTION' });
+
+    const correctionDetail = await app.inject({
+      method: 'GET',
+      url: `/api/privacy-requests/${correctionId}`,
+      headers: { cookie: owner },
+    });
+    expect(correctionDetail.json().data.contact.displayName).toBe('Maria Corrigida');
+
+    const deletion = await app.inject({
+      method: 'POST',
+      url: '/api/privacy-requests',
+      headers: { cookie: owner, 'content-type': 'application/json' },
+      payload: { contactId, type: 'DELETION' },
+    });
+    const deletionId = deletion.json().id as string;
+    const deleted = await app.inject({
+      method: 'POST',
+      url: `/api/privacy-requests/${deletionId}/resolve`,
+      headers: {
+        cookie: owner,
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-ticket59-deletion',
+      },
+      payload: {
+        resolutionSummary: 'Exclusão aprovada pelo controlador para os dados do contato.',
+      },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({ status: 'RESOLVED', type: 'DELETION' });
+
+    const conversation = await app.inject({
+      method: 'GET',
+      url: `/api/conversations/${conversationId}`,
+      headers: { cookie: owner },
+    });
+    expect(conversation.statusCode).toBe(200);
+    expect(conversation.json().contact.name).toBeNull();
+    expect(conversation.json().contact.whatsappUserId).toMatch(/^anonymized:/);
+    expect(conversation.json().messages[0]).toMatchObject({
+      body: null,
+      media: { filename: null, transcript: null, observation: null },
+    });
+
+    const retained = await pool.query<{
+      amount_cents: string;
+      conditions: string | null;
+      payment_status: string;
+      decision_note: string | null;
+      raw_delete_requested_at: Date | null;
+      pending_quote_status: string;
+      pendency_status: string;
+    }>(
+      `SELECT quote_versions.amount_cents::text, quote_versions.conditions,
+              payment_verifications.status AS payment_status, payment_verifications.decision_note,
+              message_media.raw_delete_requested_at,
+              pending_quote.status AS pending_quote_status,
+              pendency.status AS pendency_status
+       FROM quote_versions
+       JOIN quote_requests
+         ON quote_requests.tenant_id = quote_versions.tenant_id
+        AND quote_requests.id = quote_versions.quote_request_id
+       JOIN payment_verifications
+         ON payment_verifications.tenant_id = quote_requests.tenant_id
+        AND payment_verifications.quote_request_id = quote_requests.id
+       JOIN message_media ON message_media.tenant_id = quote_requests.tenant_id
+       JOIN quote_requests AS pending_quote
+         ON pending_quote.tenant_id = quote_requests.tenant_id AND pending_quote.id = $3
+       JOIN actionable_pendencies AS pendency
+         ON pendency.tenant_id = quote_requests.tenant_id AND pendency.id = $4
+       WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2`,
+      [tenantId, quoteRequestId, pendingQuoteRequestId, pendingPendencyId],
+    );
+    expect(retained.rows[0]).toMatchObject({
+      amount_cents: '250000',
+      conditions: null,
+      payment_status: 'CONFIRMED',
+      decision_note: null,
+      pending_quote_status: 'CANCELLED',
+      pendency_status: 'RESOLVED',
+    });
+    expect(retained.rows[0]?.raw_delete_requested_at).toBeInstanceOf(Date);
+
+    const audit = await pool.query<{ action: string; correlation_id: string | null }>(
+      `SELECT action, correlation_id FROM audit_events
+       WHERE tenant_id = $1 AND target_type = 'PRIVACY_REQUEST'
+         AND target_id = ANY($2::uuid[])
+       ORDER BY created_at`,
+      [tenantId, [correctionId, deletionId]],
+    );
+    expect(audit.rows).toEqual(
+      expect.arrayContaining([
+        { action: 'PRIVACY_CORRECTION_RESOLVED', correlation_id: 'corr-ticket59-correction' },
+        { action: 'PRIVACY_DELETION_RESOLVED', correlation_id: 'corr-ticket59-deletion' },
+      ]),
+    );
+    await app.close();
+  });
+
+  it('expires 90-day conversation content and 12-month commercial memory/audit idempotently', async () => {
+    const contentContactId = 'a1000000-0000-4000-8000-000000005902';
+    const contentConversationId = 'a2000000-0000-4000-8000-000000005902';
+    const contentOpportunityId = 'a3000000-0000-4000-8000-000000005902';
+    const contentMessageId = 'a4000000-0000-4000-8000-000000005902';
+    const contentMediaId = 'a5000000-0000-4000-8000-000000005902';
+    const staleContactId = 'a1000000-0000-4000-8000-000000005903';
+    const staleConversationId = 'a2000000-0000-4000-8000-000000005903';
+    const staleOpportunityId = 'a3000000-0000-4000-8000-000000005903';
+    const staleMessageId = 'a4000000-0000-4000-8000-000000005903';
+
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, updated_at)
+       VALUES
+         ($1, $3, '5513995900002', 'Conteúdo 90 dias', now()),
+         ($2, $3, '5513995900003', 'Memória 12 meses', now() - interval '13 months')
+       ON CONFLICT (id) DO UPDATE
+       SET whatsapp_user_id = EXCLUDED.whatsapp_user_id,
+           display_name = EXCLUDED.display_name,
+           updated_at = EXCLUDED.updated_at,
+           anonymized_at = NULL`,
+      [contentContactId, staleContactId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, control_state, updated_at)
+       VALUES
+         ($1, $5, $2, 'HUMAN_ACTIVE', now()),
+         ($3, $5, $4, 'HUMAN_ACTIVE', now() - interval '13 months')
+       ON CONFLICT (id) DO UPDATE
+       SET contact_id = EXCLUDED.contact_id, control_state = EXCLUDED.control_state,
+           updated_at = EXCLUDED.updated_at`,
+      [contentConversationId, contentContactId, staleConversationId, staleContactId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO messages (
+         id, tenant_id, conversation_id, external_message_id, direction, message_type,
+         text_body, sent_at, received_at, content_expired_at
+       ) VALUES
+         ($1, $5, $2, 'wamid.ticket59.content-90', 'INBOUND', 'audio',
+          'Conteúdo bruto com 100 dias.', now() - interval '100 days', now() - interval '100 days', NULL),
+         ($3, $5, $4, 'wamid.ticket59.memory-12', 'INBOUND', 'text',
+          'Conteúdo antigo da memória.', now() - interval '13 months', now() - interval '13 months', NULL)
+       ON CONFLICT (id) DO UPDATE
+       SET text_body = EXCLUDED.text_body, sent_at = EXCLUDED.sent_at,
+           received_at = EXCLUDED.received_at, content_expired_at = NULL`,
+      [contentMessageId, contentConversationId, staleMessageId, staleConversationId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO message_media (
+         id, tenant_id, message_id, external_media_id, kind, mime_type, filename,
+         storage_key, storage_status, processing_status, transcript, stored_at, processed_at,
+         raw_deleted_at, raw_delete_requested_at, content_expired_at
+       ) VALUES (
+         $1, $2, $3, 'media-ticket59-content-90', 'AUDIO', 'audio/ogg', 'cliente.ogg',
+         'ticket59/content-90.ogg', 'DELETED', 'PROCESSED', 'Transcrição com 100 dias.',
+         now() - interval '100 days', now() - interval '100 days', now() - interval '70 days', NULL, NULL
+       )
+       ON CONFLICT (id) DO UPDATE
+       SET filename = EXCLUDED.filename, transcript = EXCLUDED.transcript,
+           storage_status = 'DELETED', processing_status = 'PROCESSED',
+           raw_deleted_at = EXCLUDED.raw_deleted_at, raw_delete_requested_at = NULL,
+           content_expired_at = NULL`,
+      [contentMediaId, tenantId, contentMessageId],
+    );
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action, proposed_action, summary,
+         result, won_at, won_by_auth_subject, started_at, created_at, updated_at, memory_expired_at
+       ) VALUES
+         ($1, $7, $2, $3, 'WON', 'QUENTE', '["fechou"]'::jsonb, '["fechou"]'::jsonb,
+          'Memória ainda dentro de 12 meses.', 'Pós-venda humano.', 'NONE',
+          '{"facts":[{"key":"interest","value":"sofá recente"}],"updates":[],"objection":null}'::jsonb,
+          'WON', now() - interval '100 days', 'auth-privacy-owner', now() - interval '120 days',
+          now() - interval '120 days', now() - interval '100 days', NULL),
+         ($4, $7, $5, $6, 'WON', 'QUENTE', '["fechou antigo"]'::jsonb, '["fechou antigo"]'::jsonb,
+          'Memória antiga identificável.', 'Ação antiga identificável.', 'NONE',
+          '{"facts":[{"key":"interest","value":"sofá muito antigo"}],"updates":[],"objection":"texto antigo"}'::jsonb,
+          'WON', now() - interval '13 months', 'auth-privacy-owner', now() - interval '14 months',
+          now() - interval '14 months', now() - interval '13 months', NULL)
+       ON CONFLICT (id) DO UPDATE
+       SET signals = EXCLUDED.signals, signal_history = EXCLUDED.signal_history,
+           classification_reason = EXCLUDED.classification_reason,
+           next_best_action = EXCLUDED.next_best_action, summary = EXCLUDED.summary,
+           result = 'WON', won_at = EXCLUDED.won_at, started_at = EXCLUDED.started_at,
+           updated_at = EXCLUDED.updated_at, memory_expired_at = NULL`,
+      [
+        contentOpportunityId,
+        contentConversationId,
+        contentContactId,
+        staleOpportunityId,
+        staleConversationId,
+        staleContactId,
+        tenantId,
+      ],
+    );
+    const oldAudit = await pool.query<{ id: string }>(
+      `INSERT INTO audit_events (
+         tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id, created_at
+       ) VALUES ($1, 'auth-privacy-owner', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2,
+                 'corr-ticket59-old-audit', now() - interval '13 months')
+       RETURNING id`,
+      [tenantId, staleConversationId],
+    );
+    const recentAudit = await pool.query<{ id: string }>(
+      `INSERT INTO audit_events (
+         tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id, created_at
+       ) VALUES ($1, 'auth-privacy-owner', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2,
+                 'corr-ticket59-recent-audit', now())
+       RETURNING id`,
+      [tenantId, contentConversationId],
+    );
+
+    const app = await buildApp({ ...appOptions(authServer.baseUrl), dataLifecycleWorker: true });
+    const owner = await signIn(app, 'privacy-owner@example.test');
+
+    await waitFor(async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/conversations/${contentConversationId}`,
+        headers: { cookie: owner },
+      });
+      return response.statusCode === 200 && response.json().messages[0]?.body === null;
+    });
+
+    const contentDetail = await app.inject({
+      method: 'GET',
+      url: `/api/conversations/${contentConversationId}`,
+      headers: { cookie: owner },
+    });
+    expect(contentDetail.statusCode).toBe(200);
+    expect(contentDetail.json()).toMatchObject({
+      contact: { name: 'Conteúdo 90 dias', whatsappUserId: '5513995900002' },
+      messages: [
+        {
+          body: null,
+          media: { filename: null, transcript: null, observation: null, storageStatus: 'DELETED' },
+        },
+      ],
+    });
+
+    await waitFor(async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/conversations/${staleConversationId}`,
+        headers: { cookie: owner },
+      });
+      return (
+        response.statusCode === 200 && /^anonymized:/.test(response.json().contact.whatsappUserId)
+      );
+    });
+    const staleDetail = await app.inject({
+      method: 'GET',
+      url: `/api/conversations/${staleConversationId}`,
+      headers: { cookie: owner },
+    });
+    expect(staleDetail.statusCode).toBe(200);
+    expect(staleDetail.json().contact).toMatchObject({ name: null });
+    expect(staleDetail.json().contact.whatsappUserId).toMatch(/^anonymized:/);
+    expect(staleDetail.json().messages[0].body).toBeNull();
+
+    const firstState = await pool.query<{
+      content_expired_at: Date;
+      memory_expired_at: Date;
+      stale_summary: unknown;
+      stale_result: string;
+      old_audit_action: string;
+      old_audit_actor: string | null;
+      old_audit_correlation: string | null;
+      old_audit_expired_at: Date;
+      recent_audit_action: string;
+      recent_audit_actor: string | null;
+      recent_audit_correlation: string | null;
+      recent_audit_expired_at: Date | null;
+    }>(
+      `SELECT content_message.content_expired_at,
+              stale_opportunity.memory_expired_at,
+              stale_opportunity.summary AS stale_summary,
+              stale_opportunity.result AS stale_result,
+              old_audit.action AS old_audit_action,
+              old_audit.actor_auth_subject AS old_audit_actor,
+              old_audit.correlation_id AS old_audit_correlation,
+              old_audit.expired_at AS old_audit_expired_at,
+              recent_audit.action AS recent_audit_action,
+              recent_audit.actor_auth_subject AS recent_audit_actor,
+              recent_audit.correlation_id AS recent_audit_correlation,
+              recent_audit.expired_at AS recent_audit_expired_at
+       FROM messages AS content_message
+       CROSS JOIN opportunities AS stale_opportunity
+       CROSS JOIN audit_events AS old_audit
+       CROSS JOIN audit_events AS recent_audit
+       WHERE content_message.tenant_id = $1 AND content_message.id = $2
+         AND stale_opportunity.tenant_id = $1 AND stale_opportunity.id = $3
+         AND old_audit.id = $4 AND recent_audit.id = $5`,
+      [
+        tenantId,
+        contentMessageId,
+        staleOpportunityId,
+        oldAudit.rows[0]!.id,
+        recentAudit.rows[0]!.id,
+      ],
+    );
+    expect(firstState.rows[0]).toMatchObject({
+      stale_summary: { facts: [], updates: [], objection: null },
+      stale_result: 'WON',
+      old_audit_action: 'AUDIT_EXPIRED',
+      old_audit_actor: null,
+      old_audit_correlation: null,
+      recent_audit_action: 'CONVERSATION_TAKEOVER',
+      recent_audit_actor: 'auth-privacy-owner',
+      recent_audit_correlation: 'corr-ticket59-recent-audit',
+      recent_audit_expired_at: null,
+    });
+    expect(firstState.rows[0]?.content_expired_at).toBeInstanceOf(Date);
+    expect(firstState.rows[0]?.memory_expired_at).toBeInstanceOf(Date);
+    expect(firstState.rows[0]?.old_audit_expired_at).toBeInstanceOf(Date);
+    await app.close();
+
+    const secondApp = await buildApp({
+      ...appOptions(authServer.baseUrl),
+      dataLifecycleWorker: true,
+    });
+    await secondApp.close();
+    const secondState = await pool.query<{
+      content_expired_at: Date;
+      memory_expired_at: Date;
+      old_audit_expired_at: Date;
+    }>(
+      `SELECT content_message.content_expired_at, stale_opportunity.memory_expired_at,
+              old_audit.expired_at AS old_audit_expired_at
+       FROM messages AS content_message
+       CROSS JOIN opportunities AS stale_opportunity
+       CROSS JOIN audit_events AS old_audit
+       WHERE content_message.tenant_id = $1 AND content_message.id = $2
+         AND stale_opportunity.tenant_id = $1 AND stale_opportunity.id = $3
+         AND old_audit.id = $4`,
+      [tenantId, contentMessageId, staleOpportunityId, oldAudit.rows[0]!.id],
+    );
+    expect(secondState.rows[0]?.content_expired_at.toISOString()).toBe(
+      firstState.rows[0]?.content_expired_at.toISOString(),
+    );
+    expect(secondState.rows[0]?.memory_expired_at.toISOString()).toBe(
+      firstState.rows[0]?.memory_expired_at.toISOString(),
+    );
+    expect(secondState.rows[0]?.old_audit_expired_at.toISOString()).toBe(
+      firstState.rows[0]?.old_audit_expired_at.toISOString(),
+    );
+  }, 15_000);
+});

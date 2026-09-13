@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
+import type { MediaObservation } from './media.js';
+import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
 const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
+
+const paymentEvidencePattern =
+  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
 export type PublishPlaybookInput = {
   tenantId: string;
@@ -33,8 +38,64 @@ export type SalesContextData = {
     contentMarkdown: string;
     sourceRefs: string[];
   };
-  recentMessages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null; sentAt: Date }>;
+  opportunitySummary: string | null;
+  quoteState: {
+    status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
+  } | null;
+  recentMessages: Array<{
+    direction: 'INBOUND' | 'OUTBOUND';
+    body: string | null;
+    sentAt: Date;
+    media: {
+      kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
+      filename: string | null;
+      transcript: string | null;
+      observation: MediaObservation | null;
+    } | null;
+  }>;
 };
+
+type KeyValue = { key: string; value: string };
+
+export type OpportunityQualificationInput = {
+  commercialStage: string;
+  temperature: 'FRIO' | 'MORNO' | 'QUENTE';
+  signals: string[];
+  classificationReason: string;
+  nextBestAction: string;
+  proposedAction: 'REPLY_ONLY' | 'REQUEST_QUOTE' | 'HANDOFF' | 'NONE';
+  objection: string | null;
+  factsLearned: KeyValue[];
+  opportunityUpdates: KeyValue[];
+};
+
+export type OpportunitySummary = {
+  facts: KeyValue[];
+  updates: KeyValue[];
+  objection: string | null;
+};
+
+function mergeKeyValues(current: KeyValue[], incoming: KeyValue[]): KeyValue[] {
+  const merged = new Map(current.map((item) => [item.key, item]));
+  for (const item of incoming) merged.set(item.key, item);
+  return [...merged.values()];
+}
+
+export function quoteScopeSnapshot(summary: OpportunitySummary) {
+  const sort = (items: KeyValue[]) =>
+    [...items].sort((left, right) =>
+      left.key === right.key
+        ? left.value.localeCompare(right.value)
+        : left.key.localeCompare(right.key),
+    );
+  return { facts: sort(summary.facts), updates: sort(summary.updates) };
+}
+
+export function quoteScopeFingerprint(summary: OpportunitySummary): string {
+  return createHash('sha256')
+    .update(JSON.stringify(quoteScopeSnapshot(summary)))
+    .digest('hex');
+}
 
 async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -99,13 +160,15 @@ export function createSalesStore(pool: Pool) {
           send_state: ClaimedSalesJob['sendState'];
         }>(
           `WITH candidate AS (
-             SELECT id
-             FROM conversation_jobs
-             WHERE processed_generation < generation
-               AND available_at <= now()
-               AND (processing_generation IS NULL OR lease_until < now())
-             ORDER BY updated_at
-             FOR UPDATE SKIP LOCKED
+             SELECT jobs.id
+             FROM conversation_jobs AS jobs
+             JOIN tenants ON tenants.id = jobs.tenant_id
+             WHERE tenants.operational_status = 'ACTIVE'
+               AND jobs.processed_generation < jobs.generation
+               AND jobs.available_at <= now()
+               AND (jobs.processing_generation IS NULL OR jobs.lease_until < now())
+             ORDER BY jobs.updated_at
+             FOR UPDATE OF jobs SKIP LOCKED
              LIMIT 1
            )
            UPDATE conversation_jobs AS jobs
@@ -150,6 +213,86 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
+    async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const target = await client.query<{ text_body: string | null; sent_at: Date }>(
+          `SELECT text_body, sent_at
+           FROM messages
+           WHERE tenant_id = $1 AND conversation_id = $2 AND external_message_id = $3`,
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+        );
+        const message = target.rows[0];
+        if (!message || !paymentEvidencePattern.test(message.text_body ?? '')) return null;
+
+        const closeContext = await client.query<{
+          contact_id: string;
+          opportunity_id: string;
+          quote_request_id: string;
+          quote_version: number;
+        }>(
+          `SELECT opportunities.contact_id, opportunities.id AS opportunity_id,
+                  quote_requests.id AS quote_request_id, quote_versions.version AS quote_version
+           FROM opportunities
+           JOIN quote_requests
+             ON quote_requests.tenant_id = opportunities.tenant_id
+            AND quote_requests.opportunity_id = opportunities.id
+            AND quote_requests.status = 'SENT'
+           JOIN quote_versions
+             ON quote_versions.tenant_id = quote_requests.tenant_id
+            AND quote_versions.quote_request_id = quote_requests.id
+            AND quote_versions.send_state = 'SENT'
+           WHERE opportunities.tenant_id = $1 AND opportunities.conversation_id = $2
+             AND opportunities.result IS NULL
+           ORDER BY quote_versions.version DESC, quote_versions.presented_at DESC NULLS LAST
+           LIMIT 1`,
+          [job.tenantId, job.conversationId],
+        );
+        const row = closeContext.rows[0];
+        if (!row) return null;
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO payment_verifications (
+             tenant_id, contact_id, conversation_id, opportunity_id,
+             quote_request_id, quote_version, source_external_message_id, receipt_received_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+           RETURNING id`,
+          [
+            job.tenantId,
+            row.contact_id,
+            job.conversationId,
+            row.opportunity_id,
+            row.quote_request_id,
+            row.quote_version,
+            job.latestExternalMessageId,
+            message.sent_at,
+          ],
+        );
+        let verificationId = inserted.rows[0]?.id ?? null;
+        if (!verificationId) {
+          const existing = await client.query<{ id: string; status: string }>(
+            `SELECT id, status FROM payment_verifications
+             WHERE tenant_id = $1 AND source_external_message_id = $2`,
+            [job.tenantId, job.latestExternalMessageId],
+          );
+          if (existing.rows[0]?.status !== 'PENDING_VERIFICATION')
+            return existing.rows[0]?.id ?? null;
+          verificationId = existing.rows[0].id;
+        }
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'PAYMENT_VERIFICATION',
+          dedupeKey: verificationId,
+          targetType: 'PAYMENT_VERIFICATION',
+          targetId: verificationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'APROVAR_PAGAMENTOS',
+        });
+        return verificationId;
+      });
+    },
+
     async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
@@ -160,13 +303,37 @@ export function createSalesStore(pool: Pool) {
           version: string;
           content_markdown: string;
           source_refs: string[];
+          opportunity_summary: OpportunitySummary | null;
+          commercial_stage: string | null;
+          temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
+          signals: string[] | null;
+          classification_reason: string | null;
+          next_best_action: string | null;
+          opportunity_started_at: Date | null;
+          quote_status:
+            'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED' | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
-                  playbook_versions.source_refs
+                  playbook_versions.source_refs,
+                  opportunities.summary AS opportunity_summary,
+                  opportunities.commercial_stage,
+                  opportunities.temperature,
+                  opportunities.signals,
+                  opportunities.classification_reason,
+                  opportunities.next_best_action,
+                  opportunities.started_at AS opportunity_started_at,
+                  (
+                    SELECT quote_requests.status
+                    FROM quote_requests
+                    WHERE quote_requests.tenant_id = conversations.tenant_id
+                      AND quote_requests.opportunity_id = opportunities.id
+                    ORDER BY quote_requests.created_at DESC
+                    LIMIT 1
+                  ) AS quote_status
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -180,6 +347,10 @@ export function createSalesStore(pool: Pool) {
              ON target.tenant_id = conversations.tenant_id
             AND target.conversation_id = conversations.id
             AND target.external_message_id = $3
+           LEFT JOIN opportunities
+             ON opportunities.tenant_id = conversations.tenant_id
+            AND opportunities.conversation_id = conversations.id
+            AND opportunities.result IS NULL
            WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
@@ -190,21 +361,39 @@ export function createSalesStore(pool: Pool) {
           direction: 'INBOUND' | 'OUTBOUND';
           text_body: string | null;
           sent_at: Date;
+          media_kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT' | null;
+          media_filename: string | null;
+          media_transcript: string | null;
+          media_observation: MediaObservation | null;
+          media_processing_status: 'PENDING' | 'PROCESSED' | null;
         }>(
-          `SELECT direction, text_body, sent_at
+          `SELECT messages.direction, messages.text_body, messages.sent_at,
+                  media.kind AS media_kind, media.filename AS media_filename,
+                  media.transcript AS media_transcript,
+                  media.observation AS media_observation,
+                  media.processing_status AS media_processing_status
            FROM messages
-           WHERE tenant_id = $1
-             AND conversation_id = $2
-             AND received_at <= (
+           LEFT JOIN message_media AS media
+             ON media.tenant_id = messages.tenant_id
+            AND media.message_id = messages.id
+           WHERE messages.tenant_id = $1
+             AND messages.conversation_id = $2
+             AND ($4::timestamptz IS NULL OR messages.received_at >= $4)
+             AND messages.received_at <= (
                SELECT target.received_at
                FROM messages AS target
                WHERE target.tenant_id = $1
                  AND target.conversation_id = $2
                  AND target.external_message_id = $3
              )
-           ORDER BY sent_at DESC, received_at DESC
+           ORDER BY messages.sent_at DESC, messages.received_at DESC
            LIMIT 12`,
-          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+          [
+            job.tenantId,
+            job.conversationId,
+            job.latestExternalMessageId,
+            row.opportunity_started_at,
+          ],
         );
 
         return {
@@ -215,14 +404,274 @@ export function createSalesStore(pool: Pool) {
             contentMarkdown: row.content_markdown,
             sourceRefs: row.source_refs,
           },
+          quoteState: row.quote_status ? { status: row.quote_status } : null,
+          opportunitySummary:
+            row.opportunity_summary &&
+            row.commercial_stage &&
+            row.temperature &&
+            row.signals &&
+            row.classification_reason &&
+            row.next_best_action
+              ? JSON.stringify({
+                  ...row.opportunity_summary,
+                  commercialStage: row.commercial_stage,
+                  temperature: row.temperature,
+                  signals: row.signals,
+                  classificationReason: row.classification_reason,
+                  nextBestAction: row.next_best_action,
+                })
+              : null,
           recentMessages: recent.rows
             .map((message) => ({
               direction: message.direction,
               body: message.text_body,
               sentAt: message.sent_at,
+              media:
+                message.media_kind && message.media_processing_status === 'PROCESSED'
+                  ? {
+                      kind: message.media_kind,
+                      filename: message.media_filename,
+                      transcript: message.media_transcript,
+                      observation: message.media_observation,
+                    }
+                  : null,
             }))
             .reverse(),
         };
+      });
+    },
+
+    async upsertOpportunityQualification(
+      job: ClaimedSalesJob,
+      input: OpportunityQualificationInput,
+    ): Promise<string | null> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const existing = await client.query<{
+          id: string;
+          signal_history: string[];
+          summary: OpportunitySummary;
+        }>(
+          `SELECT id, signal_history, summary
+           FROM opportunities
+           WHERE tenant_id = $1 AND conversation_id = $2 AND result IS NULL
+           FOR UPDATE`,
+          [job.tenantId, job.conversationId],
+        );
+        const current = existing.rows[0];
+        const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
+          `SELECT control_state
+           FROM conversations
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [job.tenantId, job.conversationId],
+        );
+        if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
+
+        const summary: OpportunitySummary = {
+          facts: mergeKeyValues(current?.summary.facts ?? [], input.factsLearned),
+          updates: mergeKeyValues(current?.summary.updates ?? [], input.opportunityUpdates),
+          objection: input.objection,
+        };
+        const signalHistory = [...new Set([...(current?.signal_history ?? []), ...input.signals])];
+
+        if (current) {
+          await client.query(
+            `UPDATE opportunities
+             SET commercial_stage = $3,
+                 temperature = $4,
+                 signals = $5::jsonb,
+                 signal_history = $6::jsonb,
+                 classification_reason = $7,
+                 next_best_action = $8,
+                 proposed_action = $9,
+                 summary = $10::jsonb,
+                 updated_at = now()
+             WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
+            [
+              job.tenantId,
+              current.id,
+              input.commercialStage,
+              input.temperature,
+              JSON.stringify(input.signals),
+              JSON.stringify(signalHistory),
+              input.classificationReason,
+              input.nextBestAction,
+              input.proposedAction,
+              JSON.stringify(summary),
+            ],
+          );
+          return current.id;
+        }
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO opportunities (
+             tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+             signals, signal_history, classification_reason, next_best_action,
+             proposed_action, summary, started_at
+           )
+           SELECT $1, conversations.id, conversations.contact_id, $3, $4,
+                  $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb,
+                  COALESCE(
+                    (
+                      SELECT min(messages.received_at)
+                      FROM messages
+                      JOIN messages AS target
+                        ON target.tenant_id = messages.tenant_id
+                       AND target.conversation_id = messages.conversation_id
+                       AND target.external_message_id = $11
+                      WHERE messages.tenant_id = $1
+                        AND messages.conversation_id = $2
+                        AND messages.received_at <= target.received_at
+                    ),
+                    now()
+                  )
+           FROM conversations
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           RETURNING id`,
+          [
+            job.tenantId,
+            job.conversationId,
+            input.commercialStage,
+            input.temperature,
+            JSON.stringify(input.signals),
+            JSON.stringify(signalHistory),
+            input.classificationReason,
+            input.nextBestAction,
+            input.proposedAction,
+            JSON.stringify(summary),
+            job.latestExternalMessageId,
+          ],
+        );
+        const opportunityId = inserted.rows[0]?.id;
+        if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
+        return opportunityId;
+      });
+    },
+
+    async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const opportunity = await client.query<{
+          contact_id: string;
+          summary: OpportunitySummary;
+        }>(
+          `SELECT contact_id, summary
+           FROM opportunities
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [job.tenantId, opportunityId],
+        );
+        const row = opportunity.rows[0];
+        if (!row) return null;
+        const scope = quoteScopeSnapshot(row.summary);
+        const fingerprint = quoteScopeFingerprint(row.summary);
+
+        const expired = await client.query<{ id: string }>(
+          `UPDATE quote_requests AS requests
+           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE requests.tenant_id = $1
+             AND requests.opportunity_id = $2
+             AND requests.status = 'SENT'
+             AND EXISTS (
+               SELECT 1
+               FROM quote_versions AS versions
+               WHERE versions.tenant_id = requests.tenant_id
+                 AND versions.quote_request_id = requests.id
+                 AND versions.version = (
+                   SELECT max(latest.version)
+                   FROM quote_versions AS latest
+                   WHERE latest.tenant_id = requests.tenant_id
+                     AND latest.quote_request_id = requests.id
+                 )
+                 AND versions.send_state = 'SENT'
+                 AND versions.expires_at <= now()
+             )
+           RETURNING requests.id`,
+          [job.tenantId, opportunityId],
+        );
+        const stale = await client.query<{ id: string }>(
+          `UPDATE quote_requests
+           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE tenant_id = $1
+             AND opportunity_id = $2
+             AND status IN ('PENDING', 'APPROVED', 'SENT')
+             AND scope_fingerprint <> $3
+           RETURNING id`,
+          [job.tenantId, opportunityId, fingerprint],
+        );
+        for (const request of [...expired.rows, ...stale.rows]) {
+          await closeActionablePendencies(client, {
+            tenantId: job.tenantId,
+            status: 'REPLACED',
+            kind: 'QUOTE_REQUEST',
+            targetId: request.id,
+          });
+        }
+
+        const existing = await client.query<{ id: string; status: string }>(
+          `SELECT id, status
+           FROM quote_requests
+           WHERE tenant_id = $1
+             AND opportunity_id = $2
+             AND scope_fingerprint = $3
+             AND status IN ('PENDING', 'APPROVED', 'SENT')
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [job.tenantId, opportunityId, fingerprint],
+        );
+        if (existing.rows[0]?.status === 'PENDING') {
+          await ensureActionablePendency(client, {
+            tenantId: job.tenantId,
+            kind: 'QUOTE_REQUEST',
+            dedupeKey: existing.rows[0].id,
+            targetType: 'QUOTE_REQUEST',
+            targetId: existing.rows[0].id,
+            conversationId: job.conversationId,
+            requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+          });
+          return existing.rows[0].id;
+        }
+        if (existing.rows[0]?.status === 'APPROVED') return existing.rows[0].id;
+        if (existing.rows[0]?.status === 'SENT') return null;
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO quote_requests (
+             tenant_id, contact_id, conversation_id, opportunity_id,
+             source_external_message_id, scope_snapshot, scope_fingerprint
+           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+           ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+           RETURNING id`,
+          [
+            job.tenantId,
+            row.contact_id,
+            job.conversationId,
+            opportunityId,
+            job.latestExternalMessageId,
+            JSON.stringify(scope),
+            fingerprint,
+          ],
+        );
+        let requestId = inserted.rows[0]?.id ?? null;
+        if (!requestId) {
+          const duplicate = await client.query<{ id: string; status: string }>(
+            `SELECT id, status FROM quote_requests
+             WHERE tenant_id = $1 AND source_external_message_id = $2`,
+            [job.tenantId, job.latestExternalMessageId],
+          );
+          if (duplicate.rows[0]?.status !== 'PENDING') return duplicate.rows[0]?.id ?? null;
+          requestId = duplicate.rows[0].id;
+        }
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'QUOTE_REQUEST',
+          dedupeKey: requestId,
+          targetType: 'QUOTE_REQUEST',
+          targetId: requestId,
+          conversationId: job.conversationId,
+          requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+        });
+        return requestId;
       });
     },
 
@@ -242,9 +691,40 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
+    async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = GREATEST(processed_generation, $2),
+               processing_generation = NULL,
+               claim_token = NULL,
+               lease_until = NULL,
+               send_state = 'NONE',
+               last_error = $3,
+               updated_at = now()
+           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+          [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
+        );
+      });
+    },
+
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+          `SELECT operational_status FROM tenants WHERE id = $1`,
+          [job.tenantId],
+        );
+        if (tenant.rows[0]?.operational_status !== 'ACTIVE') {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 send_state = 'NONE', last_error = 'Tenant is SUSPENDED', updated_at = now()
+             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+            [job.id, job.generation, job.claimToken],
+          );
+          return false;
+        }
         const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
           `SELECT control_state FROM conversations
            WHERE tenant_id = $1 AND id = $2
@@ -309,6 +789,13 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
           [job.id, job.generation, job.claimToken],
         );
+        await closeActionablePendencies(client, {
+          tenantId: job.tenantId,
+          status: 'RESOLVED',
+          kind: 'CRITICAL_BLOCK',
+          conversationId: job.conversationId,
+          reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
+        });
       });
     },
 
@@ -326,6 +813,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_DECISION_REJECTED',
+        });
       });
     },
 
@@ -343,6 +841,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_RETRY_BLOCKED',
+        });
       });
     },
 
@@ -360,6 +869,17 @@ export function createSalesStore(pool: Pool) {
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
           [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
         );
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'SALES_SEND_UNCERTAIN',
+        });
       });
     },
   };

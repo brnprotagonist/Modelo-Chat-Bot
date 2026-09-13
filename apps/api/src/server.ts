@@ -1,15 +1,32 @@
 import { buildApp } from './app.js';
-import { parseEnv, parseSalesProviderEnv } from './config/env.js';
+import {
+  parseEnv,
+  parseInviteEmailEnv,
+  parseNotificationEnv,
+  parseSalesProviderEnv,
+} from './config/env.js';
+import { createProductionMediaAdapters } from './media-providers.js';
+import { createResendInvitationEmailAdapter } from './invitations/resend.js';
+import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppSender } from './sales/meta.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
 const env = parseEnv();
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
+const inviteEmailEnv = parseInviteEmailEnv();
+const notificationEnv = providerEnv ? parseNotificationEnv() : null;
+const invitationEmailAdapter = inviteEmailEnv
+  ? createResendInvitationEmailAdapter({
+      apiKey: inviteEmailEnv.RESEND_API_KEY,
+      from: inviteEmailEnv.RESEND_FROM,
+    })
+  : null;
 const salesAdapters = providerEnv
   ? {
       decide: createOpenAISalesDecider({
-        apiKey: providerEnv.OPENAI_API_KEY,
-        model: providerEnv.OPENAI_MODEL,
+        apiKey: providerEnv.AI_GATEWAY_API_KEY,
+        baseURL: providerEnv.AI_GATEWAY_BASE_URL,
+        model: providerEnv.AI_GATEWAY_MODEL,
       }),
       sendWhatsAppText: createMetaWhatsAppSender({
         accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
@@ -17,15 +34,52 @@ const salesAdapters = providerEnv
       }),
     }
   : null;
+const notificationAdapter =
+  providerEnv && notificationEnv
+    ? createMetaNotificationAdapter({
+        accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+        graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+        phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
+        templateName: notificationEnv.META_NOTIFICATION_TEMPLATE_NAME,
+        templateLanguage: notificationEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
+        recipients: notificationEnv.META_NOTIFICATION_RECIPIENTS_JSON,
+      })
+    : null;
+const mediaAdapters = providerEnv
+  ? createProductionMediaAdapters({
+      metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+      metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+      aiGatewayApiKey: providerEnv.AI_GATEWAY_API_KEY,
+      aiGatewayBaseUrl: providerEnv.AI_GATEWAY_BASE_URL,
+      aiGatewayModel: providerEnv.AI_GATEWAY_MODEL,
+      transcriptionModel: providerEnv.AI_GATEWAY_TRANSCRIPTION_MODEL,
+      objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
+      objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
+      objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
+      objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
+      objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
+    })
+  : null;
 
 const app = await buildApp({
   databaseUrl: env.DATABASE_URL,
   neonAuthBaseUrl: env.NEON_AUTH_BASE_URL,
   authCookieSecret: env.NEON_AUTH_COOKIE_SECRET,
+  authCookieSameSite: env.AUTH_COOKIE_SAME_SITE,
   webOrigin: env.WEB_ORIGIN,
   metaAppSecret: env.META_APP_SECRET,
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
+  logger: true,
+  dataLifecycleWorker: true,
   ...(salesAdapters ? { salesAdapters } : {}),
+  ...(providerEnv?.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON
+    ? {
+        salesAllowedWhatsappUserIds: new Set(providerEnv.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON),
+      }
+    : {}),
+  ...(mediaAdapters ? { mediaAdapters } : {}),
+  ...(notificationAdapter ? { notificationAdapter } : {}),
+  ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
 });
 
 try {

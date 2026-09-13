@@ -1,0 +1,9 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "deploy": {
+    "preDeployCommand": ["pnpm release:check"],
+    "startCommand": "pnpm --filter @pulso/api start",
+    "healthcheckPath": "/readiness",
+    "healthcheckTimeout": 60
+  }
+}

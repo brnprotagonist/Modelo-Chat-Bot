@@ -1,32 +1,147 @@
 import cors from '@fastify/cors';
-import Fastify, { type FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
+import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
+import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import {
+  startNotificationWorker,
+  type NotificationExternalAdapter,
+} from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { startSalesWorker } from './sales/worker.js';
-import { parseWhatsAppWebhook, validMetaSignature } from './whatsapp/webhook.js';
+import { startDataLifecycleWorker } from './privacy/worker.js';
+import {
+  parseWhatsAppStatuses,
+  parseWhatsAppWebhook,
+  validMetaSignature,
+} from './whatsapp/webhook.js';
+
+function renderQuoteProposal(input: {
+  valueType: 'ESTIMATE' | 'FINAL';
+  amountCents: number;
+  conditions: string | null;
+}): string {
+  const value = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(input.amountCents / 100);
+  const label = input.valueType === 'ESTIMATE' ? 'valor estimado' : 'valor final';
+  const parts = [`Consegui confirmar pra você. O ${label} fica em ${value}.`];
+  if (input.conditions) parts.push(input.conditions);
+  parts.push('Esse valor é válido por 7 dias se o escopo não mudar.');
+  if (input.valueType === 'ESTIMATE') {
+    parts.push('A estimativa ainda depende da visita e das medidas finais.');
+  }
+  return parts.join(' ');
+}
 
 export type BuildAppOptions = {
   databaseUrl: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
+  authCookieSameSite?: 'strict' | 'lax' | 'none';
   webOrigin: string;
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
+  salesAllowedWhatsappUserIds?: ReadonlySet<string>;
   whatsappSender?: WhatsAppTextSender;
+  notificationAdapter?: NotificationExternalAdapter;
+  mediaAdapters?: MediaExternalAdapters;
+  invitationEmailAdapter?: InvitationEmailAdapter;
+  logger?: boolean | { write(message: string): void };
+  dataLifecycleWorker?: boolean;
+};
+
+type TenantRequestActor = {
+  user: { id: string; name: string | null; email: string };
+  authSubject: string;
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    role: 'OWNER' | 'MEMBER' | 'PLATFORM_ADMIN';
+    operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  };
+  scope: 'TENANT' | 'PLATFORM_SUPPORT';
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: options.logger
+      ? {
+          level: 'info',
+          ...(typeof options.logger === 'boolean' ? {} : { stream: options.logger }),
+          serializers: {
+            req: (request) => ({
+              id: request.id,
+              method: request.method,
+              url: request.url.replace(/\?.*$/, ''),
+            }),
+            res: (reply) => ({ statusCode: reply.statusCode }),
+          },
+        }
+      : false,
+    requestIdHeader: 'x-correlation-id',
+    genReqId: (request) => {
+      const incoming = request.headers['x-correlation-id'];
+      return typeof incoming === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incoming)
+        ? incoming
+        : randomUUID();
+    },
+  });
   const database = createDatabase(options.databaseUrl);
-  const authConfig = { baseUrl: options.neonAuthBaseUrl, cookieSecret: options.authCookieSecret };
+  const authCookieSameSite = options.authCookieSameSite ?? 'strict';
+  const webOrigin = new URL(options.webOrigin).origin;
+  const invitationService = createInvitationService({
+    database,
+    webOrigin,
+    ...(options.invitationEmailAdapter ? { emailAdapter: options.invitationEmailAdapter } : {}),
+  });
+  const authConfig = {
+    baseUrl: options.neonAuthBaseUrl,
+    cookieSecret: options.authCookieSecret,
+    sameSite: authCookieSameSite,
+  };
   const salesWorker = options.salesAdapters
-    ? startSalesWorker(database, options.salesAdapters)
+    ? startSalesWorker(
+        database,
+        options.salesAdapters,
+        options.mediaAdapters,
+        options.salesAllowedWhatsappUserIds,
+      )
+    : null;
+  const mediaRetentionWorker = options.mediaAdapters
+    ? startMediaRetentionWorker(database, options.mediaAdapters)
+    : null;
+  const notificationWorker = options.notificationAdapter
+    ? startNotificationWorker(database, options.notificationAdapter)
+    : null;
+  const dataLifecycleWorker = options.dataLifecycleWorker
+    ? startDataLifecycleWorker(database)
     : null;
 
-  await app.register(cors, { origin: options.webOrigin, credentials: true });
+  await app.register(cors, {
+    origin: webOrigin,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
+    exposedHeaders: ['x-correlation-id'],
+  });
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-correlation-id', request.id);
+    if (
+      authCookieSameSite === 'none' &&
+      request.url.startsWith('/api/') &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
+      request.headers.origin !== webOrigin
+    ) {
+      return reply.code(403).send({ error: 'invalid_origin' });
+    }
+  });
 
   app.get('/health', async () => ({ status: 'ok' as const }));
   app.get('/readiness', async (_request, reply) => {
@@ -69,10 +184,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
 
       let batches: ReturnType<typeof parseWhatsAppWebhook>;
+      let statuses: ReturnType<typeof parseWhatsAppStatuses>;
       try {
         batches = parseWhatsAppWebhook(rawBody);
+        statuses = parseWhatsAppStatuses(rawBody);
       } catch {
         return reply.code(400).send('Invalid payload');
+      }
+
+      for (const status of statuses) {
+        request.log.info(
+          {
+            whatsappMessageId: status.externalMessageId,
+            whatsappStatus: status.status,
+            errorCodes: status.errorCodes,
+          },
+          'whatsapp delivery status',
+        );
       }
 
       for (const [phoneNumberId, messages] of batches) {
@@ -95,42 +223,817 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   });
 
+  async function resolveTenantRequestActor(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<TenantRequestActor | null> {
+    const enforceOperationalStatus = (actor: TenantRequestActor): TenantRequestActor | null => {
+      if (actor.tenant.operationalStatus === 'ACTIVE') return actor;
+      if (actor.scope === 'TENANT') {
+        reply.code(423).send({ error: 'tenant_suspended' });
+        return null;
+      }
+      const supportRead = request.method === 'GET' || request.method === 'HEAD';
+      const supportAdministration =
+        request.url.startsWith('/api/settings/invitations') ||
+        request.url.startsWith('/api/settings/team');
+      if (!supportRead && !supportAdministration) {
+        reply.code(423).send({ error: 'tenant_suspended' });
+        return null;
+      }
+      return actor;
+    };
+
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) {
+      reply.code(401).send({ error: 'unauthenticated' });
+      return null;
+    }
+
+    const supportTenant = request.headers['x-pulso-support-tenant'];
+    if (supportTenant !== undefined) {
+      if (Array.isArray(supportTenant) || !(await database.isPlatformAdmin(user.id))) {
+        reply.code(403).send({ error: 'platform_support_forbidden' });
+        return null;
+      }
+      const tenant = await database.getPlatformTenant(user.id, supportTenant);
+      if (!tenant) {
+        reply.code(404).send({ error: 'tenant_not_found' });
+        return null;
+      }
+      return enforceOperationalStatus({
+        user,
+        authSubject: user.id,
+        tenant: {
+          id: tenant.id,
+          slug: tenant.slug,
+          name: tenant.name,
+          role: 'PLATFORM_ADMIN',
+          operationalStatus: tenant.operationalStatus,
+        },
+        scope: 'PLATFORM_SUPPORT',
+      });
+    }
+
+    const tenant = await database.resolveTenantForAuthSubject(user.id);
+    if (!tenant) {
+      reply.code(403).send({ error: 'no_membership' });
+      return null;
+    }
+    return enforceOperationalStatus({ user, authSubject: user.id, tenant, scope: 'TENANT' });
+  }
+
+  async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply) {
+    const user = await getAuthenticatedUser(request, reply, authConfig);
+    if (!user) {
+      reply.code(401).send({ error: 'unauthenticated' });
+      return null;
+    }
+    if (!(await database.isPlatformAdmin(user.id))) {
+      reply.code(403).send({ error: 'platform_admin_required' });
+      return null;
+    }
+    return user;
+  }
+
   app.get('/api/me', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    await database.syncAdminIdentity(user.id, user.email, user.name);
 
+    const supportTenant = request.headers['x-pulso-support-tenant'];
+    if (supportTenant !== undefined) {
+      if (Array.isArray(supportTenant) || !(await database.isPlatformAdmin(user.id))) {
+        return reply.code(403).send({ error: 'platform_support_forbidden' });
+      }
+      const tenant = await database.getPlatformTenant(user.id, supportTenant);
+      if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+      return {
+        user,
+        scope: 'PLATFORM_SUPPORT' as const,
+        tenant: {
+          id: tenant.id,
+          slug: tenant.slug,
+          name: tenant.name,
+          role: 'PLATFORM_ADMIN' as const,
+          operationalStatus: tenant.operationalStatus,
+        },
+      };
+    }
+
+    if (await database.isPlatformAdmin(user.id)) {
+      return { user, scope: 'PLATFORM' as const, tenant: null };
+    }
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-
-    return { user, tenant };
+    return { user, scope: 'TENANT' as const, tenant };
   });
 
-  app.get('/api/conversations', async (request, reply) => {
+  const platformTenantCreateSchema = z
+    .object({
+      name: z.string().trim().min(2).max(160),
+      ownerName: z.string().trim().min(2).max(160),
+      ownerEmail: z.string().trim().email().max(320),
+    })
+    .strict();
+  const invitationTokenSchema = z.object({ token: z.string().min(20).max(512) }).strict();
+
+  app.post('/api/invitations/inspect', async (request, reply) => {
+    const parsed = invitationTokenSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
+    const invitation = await invitationService.inspect(parsed.data.token);
+    if (!('tenantName' in invitation)) {
+      const code = invitation.status === 'invalid' ? 404 : 410;
+      return reply.code(code).send({ error: `invitation_${invitation.status}` });
+    }
+    return {
+      email: invitation.email,
+      inviteeName: invitation.inviteeName,
+      tenantName: invitation.tenantName,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt.toISOString(),
+    };
+  });
+
+  app.post('/api/invitations/accept', async (request, reply) => {
+    const parsed = invitationTokenSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return database.listConversations(user.id, tenant.id);
+    await database.syncAdminIdentity(user.id, user.email, user.name);
+    const accepted = await invitationService.accept(parsed.data.token, {
+      authSubject: user.id,
+      email: user.email,
+    });
+    if (accepted.status === 'accepted') {
+      const tenant = await database.resolveTenantForAuthSubject(user.id);
+      return reply.code(201).send({ status: 'accepted', tenant });
+    }
+    const errors = {
+      invalid: [404, 'invitation_invalid'],
+      expired: [410, 'invitation_expired'],
+      revoked: [410, 'invitation_revoked'],
+      already_accepted: [409, 'invitation_already_accepted'],
+      email_mismatch: [403, 'invitation_email_mismatch'],
+      membership_conflict: [409, 'invitation_membership_conflict'],
+    } as const;
+    const [statusCode, error] = errors[accepted.status];
+    return reply.code(statusCode).send({ error });
+  });
+
+  app.post('/api/platform/tenants', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformTenantCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    const created = await invitationService.createPlatformTenant({
+      authSubject: user.id,
+      ...parsed.data,
+    });
+    return reply.code(201).send(created);
+  });
+
+  app.get('/api/platform/tenants', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    return database.listPlatformTenants(user.id);
+  });
+
+  async function setPlatformTenantStatus(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    status: 'ACTIVE' | 'SUSPENDED',
+  ) {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantOperationalStatus(user.id, tenantId, status))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  }
+
+  app.post('/api/platform/tenants/:tenantId/suspend', async (request, reply) =>
+    setPlatformTenantStatus(request, reply, 'SUSPENDED'),
+  );
+
+  app.post('/api/platform/tenants/:tenantId/reactivate', async (request, reply) =>
+    setPlatformTenantStatus(request, reply, 'ACTIVE'),
+  );
+
+  async function platformInvitationManager(authSubject: string, invitationId: string) {
+    const tenants = await database.listPlatformTenants(authSubject);
+    const tenant = tenants.find((candidate) => candidate.pendingOwnerInvite?.id === invitationId);
+    return tenant
+      ? { tenant, manager: { authSubject, tenantId: tenant.id, scope: 'PLATFORM' as const } }
+      : null;
+  }
+
+  app.post('/api/platform/invitations/:invitationId/resend', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    const target = await platformInvitationManager(user.id, invitationId);
+    if (!target) return reply.code(404).send({ error: 'invitation_not_found' });
+    try {
+      const invitation = await invitationService.resendInvitation({
+        manager: target.manager,
+        invitationId,
+        tenantName: target.tenant.name,
+      });
+      return invitation;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_not_pending') {
+        return reply.code(409).send({ error: 'invitation_not_pending' });
+      }
+      throw error;
+    }
+  });
+
+  app.delete('/api/platform/invitations/:invitationId', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    const target = await platformInvitationManager(user.id, invitationId);
+    if (!target) return reply.code(404).send({ error: 'invitation_not_found' });
+    try {
+      await invitationService.revokeInvitation({ manager: target.manager, invitationId });
+      return reply.code(204).send();
+    } catch {
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
+  });
+
+  async function recordPlatformSupportRoute(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    action: 'PLATFORM_SUPPORT_ENTERED' | 'PLATFORM_SUPPORT_EXITED',
+  ) {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    await database.recordSupportEvent(user.id, tenantId, action);
+    return reply.code(204).send();
+  }
+
+  app.post('/api/platform/support/:tenantId/enter', async (request, reply) =>
+    recordPlatformSupportRoute(request, reply, 'PLATFORM_SUPPORT_ENTERED'),
+  );
+  app.post('/api/platform/support/:tenantId/exit', async (request, reply) =>
+    recordPlatformSupportRoute(request, reply, 'PLATFORM_SUPPORT_EXITED'),
+  );
+
+  app.get('/api/conversations', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listConversations(user.id, tenant.id, scope);
+  });
+
+  app.get('/api/action-center', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listActionCenter(user.id, tenant.id, scope);
+  });
+
+  const privacyRequestSchema = z
+    .object({ contactId: z.string().uuid(), type: z.enum(['ACCESS', 'CORRECTION', 'DELETION']) })
+    .strict();
+  const privacyResolutionSchema = z
+    .object({
+      resolutionSummary: z.string().trim().min(5).max(1_000),
+      correction: z
+        .object({ displayName: z.string().trim().min(1).max(200) })
+        .strict()
+        .nullable()
+        .optional(),
+    })
+    .strict();
+
+  app.post('/api/privacy-requests', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = privacyRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_request' });
+    const result = await database.createPrivacyRequest(
+      user.id,
+      tenant.id,
+      parsed.data.contactId,
+      parsed.data.type,
+      request.id,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'contact_not_found' });
+    return reply.code(201).send(result.request);
+  });
+
+  app.get('/api/privacy-requests/:requestId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.getPrivacyRequest(user.id, tenant.id, requestId, scope);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'privacy_request_not_found' });
+    return result.request;
+  });
+
+  app.post('/api/privacy-requests/:requestId/resolve', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = privacyResolutionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_privacy_resolution' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.resolvePrivacyRequest(
+      user.id,
+      tenant.id,
+      requestId,
+      {
+        resolutionSummary: parsed.data.resolutionSummary,
+        correction: parsed.data.correction ?? null,
+      },
+      request.id,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'privacy_request_not_found' });
+    if (result.status === 'invalid')
+      return reply.code(400).send({ error: 'invalid_privacy_resolution' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'privacy_request_conflict' });
+    return { ...result.request, idempotent: result.idempotent };
+  });
+
+  const teamPermissionSchema = z.enum([
+    'ASSUMIR_CHAT',
+    'APROVAR_PAGAMENTOS',
+    'VISUALIZAR_ORCAMENTOS',
+    'APROVAR_REJEITAR_ORCAMENTOS',
+    'GERENCIAR_EQUIPE',
+  ]);
+  const addTeamMemberSchema = z.object({ email: z.string().trim().email().max(320) }).strict();
+  const teamPermissionsSchema = z
+    .object({ permissions: z.array(teamPermissionSchema).max(5) })
+    .strict();
+
+  app.get('/api/settings', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const settings = await database.getTenantSettings(user.id, tenant.id, scope);
+    const pendingInvites = settings.canManageTeam
+      ? await database.listPendingTenantInvitations(invitationManager(actor))
+      : [];
+    return { ...settings, pendingInvites };
+  });
+
+  const teamInvitationSchema = z
+    .object({
+      email: z.string().trim().email().max(320),
+      permissions: z.array(teamPermissionSchema).max(5),
+    })
+    .strict();
+
+  function invitationManager(actor: TenantRequestActor) {
+    return {
+      authSubject: actor.authSubject,
+      tenantId: actor.tenant.id,
+      scope: actor.scope,
+    } as const;
+  }
+
+  app.post('/api/settings/invitations', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const parsed = teamInvitationSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_invitation' });
+    try {
+      const invitation = await invitationService.createInvitation({
+        manager: invitationManager(actor),
+        tenantName: actor.tenant.name,
+        email: parsed.data.email,
+        inviteeName: null,
+        role: 'MEMBER',
+        permissions: parsed.data.permissions,
+      });
+      return reply.code(201).send(invitation);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_forbidden') {
+        return reply.code(403).send({ error: 'missing_permission' });
+      }
+      if (error instanceof Error && /tenant_invitations_one_pending_email/.test(String(error))) {
+        return reply.code(409).send({ error: 'invitation_already_pending' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/settings/invitations/:invitationId/resend', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    try {
+      const invitation = await invitationService.resendInvitation({
+        manager: invitationManager(actor),
+        invitationId,
+        tenantName: actor.tenant.name,
+      });
+      return invitation;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_not_pending') {
+        return reply.code(409).send({ error: 'invitation_not_pending' });
+      }
+      throw error;
+    }
+  });
+
+  app.delete('/api/settings/invitations/:invitationId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const invitationId = (request.params as { invitationId: string }).invitationId;
+    try {
+      await invitationService.revokeInvitation({
+        manager: invitationManager(actor),
+        invitationId,
+      });
+      return reply.code(204).send();
+    } catch {
+      return reply.code(409).send({ error: 'invitation_not_pending' });
+    }
+  });
+
+  app.post('/api/settings/team', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = addTeamMemberSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_member' });
+    const result = await database.addTeamMember(
+      user.id,
+      tenant.id,
+      parsed.data.email,
+      request.id,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'identity_not_found') {
+      return reply.code(404).send({ error: 'member_identity_not_found' });
+    }
+    if (result.status === 'already_member')
+      return reply.code(409).send({ error: 'already_member' });
+    return reply.code(201).send(result.member);
+  });
+
+  app.put('/api/settings/team/:authSubject/permissions', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = teamPermissionsSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_team_permissions' });
+    const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
+    const result = await database.setTeamMemberPermissions(
+      user.id,
+      tenant.id,
+      targetAuthSubject,
+      parsed.data.permissions,
+      request.id,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'protected_owner')
+      return reply.code(403).send({ error: 'protected_owner' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'team_member_not_found' });
+    return result.member;
+  });
+
+  app.route({
+    method: 'DELETE',
+    url: '/api/settings/team/:authSubject',
+    handler: async (request, reply) => {
+      const actor = await resolveTenantRequestActor(request, reply);
+      if (!actor) return;
+      const { user, tenant, scope } = actor;
+      const targetAuthSubject = (request.params as { authSubject: string }).authSubject;
+      const result = await database.revokeTeamMember(
+        user.id,
+        tenant.id,
+        targetAuthSubject,
+        request.id,
+        scope,
+      );
+      if (result.status === 'forbidden')
+        return reply.code(403).send({ error: 'missing_permission' });
+      if (result.status === 'protected_owner')
+        return reply.code(403).send({ error: 'protected_owner' });
+      if (result.status === 'not_found')
+        return reply.code(404).send({ error: 'team_member_not_found' });
+      return reply.code(204).send();
+    },
+  });
+
+  app.post('/api/settings/playbook/change-request', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const result = await database.requestPlaybookChange(user.id, tenant.id, request.id, scope);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    return reply.code(201).send({ status: 'REQUESTED', requestedAt: result.requestedAt });
+  });
+
+  const metricPeriodSchema = z.object({
+    from: z.string().datetime({ offset: true }),
+    to: z.string().datetime({ offset: true }),
+  });
+  app.get('/api/metrics', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    if (tenant.role === 'MEMBER') return reply.code(403).send({ error: 'missing_permission' });
+    const query = request.query as { from?: string; to?: string };
+    const parsed = metricPeriodSchema.safeParse({ from: query.from, to: query.to });
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_metric_period' });
+    const from = new Date(parsed.data.from);
+    const to = new Date(parsed.data.to);
+    if (from >= to) return reply.code(400).send({ error: 'invalid_metric_period' });
+    return database.getPilotMetrics(user.id, tenant.id, { from, to }, scope);
+  });
+
+  const opportunityFilterSchema = z.enum(['ALL', 'OPEN', 'WON', 'LOST']);
+  app.get('/api/opportunities', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const query = request.query as { result?: string };
+    const parsed = opportunityFilterSchema.safeParse(query.result ?? 'ALL');
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_opportunity_filter' });
+    return database.listOpportunities(user.id, tenant.id, parsed.data, scope);
+  });
+
+  app.get('/api/clients', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    return database.listClients(user.id, tenant.id, scope);
+  });
+
+  const newOpportunitySchema = z.object({ interest: z.string().trim().min(1).max(500) }).strict();
+  app.post('/api/clients/:contactId/opportunities', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = newOpportunitySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_new_opportunity' });
+    const contactId = (request.params as { contactId: string }).contactId;
+    const result = await database.createOpportunityForClient(
+      user.id,
+      tenant.id,
+      contactId,
+      parsed.data.interest,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'client_not_found' });
+    if (result.status === 'conflict') {
+      return reply.code(409).send({ error: 'active_opportunity_exists' });
+    }
+    return reply.code(201).send(result.opportunity);
+  });
+
+  const lostReasonSchema = z.enum([
+    'PRICE',
+    'TIMING_POSTPONED',
+    'COMPETITOR',
+    'TRUST',
+    'FINANCIAL_CONSTRAINT',
+    'NO_FIT',
+    'NO_RESPONSE',
+    'OTHER',
+  ]);
+  const lostOpportunitySchema = z
+    .object({
+      reason: lostReasonSchema,
+      note: z.string().trim().min(1).max(500).nullable().optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (value.reason === 'OTHER' && !value.note) {
+        context.addIssue({
+          code: 'custom',
+          path: ['note'],
+          message: 'OTHER requires a note',
+        });
+      }
+    });
+  app.post('/api/opportunities/:opportunityId/lost', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = lostOpportunitySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_lost_decision' });
+    const opportunityId = (request.params as { opportunityId: string }).opportunityId;
+    const result = await database.markOpportunityLost(
+      user.id,
+      tenant.id,
+      opportunityId,
+      {
+        reason: parsed.data.reason,
+        note: parsed.data.note ?? null,
+      },
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found')
+      return reply.code(404).send({ error: 'opportunity_not_found' });
+    if (result.status === 'busy') return reply.code(409).send({ error: 'conversation_busy' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'opportunity_already_closed' });
+    return { id: opportunityId, ...result };
+  });
+
+  app.get('/api/quote-requests/:requestId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const requestId = (request.params as { requestId: string }).requestId;
+    const result = await database.getQuoteRequest(user.id, tenant.id, requestId, scope);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
+    return result.quote;
+  });
+
+  const quoteApprovalSchema = z
+    .object({
+      valueType: z.enum(['ESTIMATE', 'FINAL']),
+      amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      conditions: z.string().trim().min(1).max(2_000).nullable().optional(),
+    })
+    .strict();
+  app.post('/api/quote-requests/:requestId/approve', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = quoteApprovalSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_quote_approval' });
+    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
+    const requestId = (request.params as { requestId: string }).requestId;
+    const prepared = await database.prepareQuoteApproval(
+      user.id,
+      tenant.id,
+      requestId,
+      {
+        ...parsed.data,
+        conditions: parsed.data.conditions ?? null,
+      },
+      request.id,
+      scope,
+    );
+    if (prepared.status === 'forbidden') {
+      return reply.code(403).send({ error: 'missing_permission' });
+    }
+    if (prepared.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
+    if (prepared.status === 'stale') {
+      return reply.code(409).send({ error: 'quote_revalidation_required' });
+    }
+    if (prepared.status === 'conflict') return reply.code(409).send({ error: 'quote_not_pending' });
+
+    const body = renderQuoteProposal(prepared);
+    try {
+      const sent = await sender({
+        phoneNumberId: prepared.phoneNumberId,
+        to: prepared.to,
+        body,
+      });
+      if (
+        !(await database.completeQuoteSend(
+          user.id,
+          tenant.id,
+          requestId,
+          prepared.version,
+          sent.messageId,
+          body,
+          request.id,
+          scope,
+        ))
+      ) {
+        await database.markQuoteSendUncertain(
+          user.id,
+          tenant.id,
+          requestId,
+          prepared.version,
+          scope,
+        );
+        return reply.code(502).send({ error: 'quote_send_uncertain' });
+      }
+      return reply.code(201).send({
+        id: requestId,
+        version: prepared.version,
+        status: 'SENT',
+        messageId: sent.messageId,
+      });
+    } catch {
+      await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version, scope);
+      return reply.code(502).send({ error: 'quote_send_uncertain' });
+    }
+  });
+
+  app.get('/api/payment-verifications/:verificationId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const verificationId = (request.params as { verificationId: string }).verificationId;
+    const result = await database.getPaymentVerification(user.id, tenant.id, verificationId, scope);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') {
+      return reply.code(404).send({ error: 'payment_verification_not_found' });
+    }
+    return result.verification;
+  });
+
+  const paymentDecisionSchema = z
+    .object({
+      result: z.enum(['CONFIRMED', 'AMOUNT_MISMATCH', 'NOT_FOUND']),
+      amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+      note: z.string().trim().min(1).max(2_000).nullable().optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (value.result === 'CONFIRMED' && !value.amountCents) {
+        context.addIssue({
+          code: 'custom',
+          path: ['amountCents'],
+          message: 'confirmed payment requires amountCents',
+        });
+      }
+    });
+
+  app.post('/api/payment-verifications/:verificationId/decision', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const parsed = paymentDecisionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_payment_decision' });
+    const verificationId = (request.params as { verificationId: string }).verificationId;
+    const result = await database.decidePaymentVerification(
+      user.id,
+      tenant.id,
+      verificationId,
+      {
+        result: parsed.data.result,
+        amountCents: parsed.data.amountCents ?? null,
+        note: parsed.data.note ?? null,
+      },
+      request.id,
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') {
+      return reply.code(404).send({ error: 'payment_verification_not_found' });
+    }
+    if (result.status === 'invalid')
+      return reply.code(400).send({ error: 'invalid_payment_decision' });
+    if (result.status === 'busy') return reply.code(409).send({ error: 'conversation_busy' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({ error: 'payment_already_decided' });
+    return { id: verificationId, status: result.result, idempotent: result.idempotent };
   });
 
   app.get('/api/conversations/:conversationId', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const conversation = await database.getConversation(user.id, tenant.id, conversationId);
+    const conversation = await database.getConversation(user.id, tenant.id, conversationId, scope);
     if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
     return conversation;
   });
 
   app.post('/api/conversations/:conversationId/takeover', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const result = await database.takeoverConversation(user.id, tenant.id, conversationId);
+    const result = await database.takeoverConversation(
+      user.id,
+      tenant.id,
+      conversationId,
+      request.id,
+      scope,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
@@ -139,28 +1042,38 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.post('/api/conversations/:conversationId/return-to-ai', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const result = await database.returnConversationToAI(user.id, tenant.id, conversationId);
+    const result = await database.returnConversationToAI(
+      user.id,
+      tenant.id,
+      conversationId,
+      request.id,
+      scope,
+    );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
+    if (result.status === 'closed_won') {
+      return reply.code(409).send({ error: 'won_conversation_is_human_only' });
+    }
+    if (result.status === 'closed_lost') {
+      return reply.code(409).send({ error: 'lost_opportunity_requires_new_opportunity' });
+    }
     return result;
   });
 
   const humanMessageSchema = z.object({ body: z.string().trim().min(1).max(4096) });
   app.post('/api/conversations/:conversationId/messages', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
-    const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
     const parsed = humanMessageSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_message' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId);
+    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId, scope);
     if (prepared.status === 'forbidden')
       return reply.code(403).send({ error: 'missing_permission' });
     if (prepared.status === 'not_found')
@@ -180,12 +1093,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       conversationId,
       sent.messageId,
       parsed.data.body,
+      scope,
     );
     return reply.code(201).send({ messageId: sent.messageId });
   });
 
   app.addHook('onClose', async () => {
     await salesWorker?.stop();
+    await notificationWorker?.stop();
+    await mediaRetentionWorker?.stop();
+    await dataLifecycleWorker?.stop();
     await database.close();
   });
   return app;

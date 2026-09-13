@@ -5,6 +5,7 @@ import { z } from 'zod';
 export type NeonAuthConfig = {
   baseUrl: string;
   cookieSecret: string;
+  sameSite?: 'strict' | 'lax' | 'none';
 };
 
 const sessionSchema = z.object({
@@ -74,7 +75,7 @@ export async function proxyNeonAuth(
     path,
     baseUrl: config.baseUrl,
     cookieSecret: config.cookieSecret,
-    sameSite: 'strict',
+    sameSite: config.sameSite ?? 'strict',
   });
   copyProxyHeaders(reply, response);
   reply.code(response.status);
@@ -91,7 +92,7 @@ export async function getAuthenticatedUser(
     path: 'get-session',
     baseUrl: config.baseUrl,
     cookieSecret: config.cookieSecret,
-    sameSite: 'strict',
+    sameSite: config.sameSite ?? 'strict',
   });
   copyProxyHeaders(reply, response);
   if (!response.ok) return null;

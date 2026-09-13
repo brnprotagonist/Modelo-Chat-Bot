@@ -8,21 +8,71 @@ type FakeUser = {
 
 const fakeUsers: FakeUser[] = [
   { subject: 'auth-daniel', email: 'daniel@example.test', name: 'Daniel Prado' },
+  { subject: 'auth-platform-admin', email: 'platform@example.test', name: 'Pulso Platform' },
+  { subject: 'auth-platform-owner-a', email: 'owner-a@example.test', name: 'Owner A' },
+  { subject: 'auth-platform-owner-b', email: 'owner-b@example.test', name: 'Owner B' },
+  { subject: 'auth-platform-e2e', email: 'platform-e2e@example.test', name: 'Admin Pulso' },
+  { subject: 'auth-e2e-owner', email: 'daniel-e2e@example.test', name: 'Daniel Prado' },
   {
     subject: 'auth-member-ticket50',
     email: 'member@example.test',
     name: 'Integrante Teste',
   },
+  {
+    subject: 'auth-quote-owner',
+    email: 'quote-owner@example.test',
+    name: 'Owner Orçamentos',
+  },
+  {
+    subject: 'auth-quote-member',
+    email: 'quote-member@example.test',
+    name: 'Membro Orçamentos',
+  },
   { subject: 'auth-other', email: 'other@example.test', name: 'Outro Usuário' },
+  {
+    subject: 'auth-notify-owner',
+    email: 'notify-owner@example.test',
+    name: 'Owner Notificações',
+  },
+  { subject: 'auth-media-owner', email: 'media-owner@example.test', name: 'Owner Media' },
+  { subject: 'auth-media-other', email: 'media-other@example.test', name: 'Owner Outro Media' },
+  { subject: 'auth-opp-owner', email: 'opp-owner@example.test', name: 'Owner Oportunidades' },
+  { subject: 'auth-opp-member', email: 'opp-member@example.test', name: 'Membro Oportunidades' },
+  { subject: 'auth-opp-other', email: 'opp-other@example.test', name: 'Owner Outro Tenant' },
+  { subject: 'auth-team-owner', email: 'team-owner@example.test', name: 'Owner Equipe' },
+  { subject: 'auth-team-member', email: 'team-member@example.test', name: 'Membro Equipe' },
+  { subject: 'auth-team-helper', email: 'team-helper@example.test', name: 'Ajudante Equipe' },
+  { subject: 'auth-team-cross', email: 'team-cross@example.test', name: 'Owner Outro Equipe' },
+  { subject: 'auth-privacy-owner', email: 'privacy-owner@example.test', name: 'Owner Privacidade' },
+  {
+    subject: 'auth-privacy-member',
+    email: 'privacy-member@example.test',
+    name: 'Membro Privacidade',
+  },
+  {
+    subject: 'auth-privacy-other',
+    email: 'privacy-other@example.test',
+    name: 'Owner Outro Privacidade',
+  },
+  { subject: 'auth-e2e-team-member', email: 'e2e-team-member@example.test', name: 'Membro E2E' },
+  { subject: 'auth-metrics-owner', email: 'metrics-owner@example.test', name: 'Owner Métricas' },
+  {
+    subject: 'auth-metrics-other',
+    email: 'metrics-other@example.test',
+    name: 'Owner Outro Métricas',
+  },
 ];
 
 function sessionToken(subject: string) {
   return `session-token-${subject}`;
 }
 
-function userFromCookie(cookie: string | undefined): FakeUser | null {
+function userFromCookie(
+  cookie: string | undefined,
+  users: FakeUser[] = fakeUsers,
+): FakeUser | null {
   if (!cookie) return null;
-  for (const user of fakeUsers) {
+  for (const user of users) {
     if (cookie.includes(`__Secure-neon-auth.session_token=${sessionToken(user.subject)}`)) {
       return user;
     }
@@ -38,6 +88,9 @@ export async function startFakeNeonAuth(port = 0): Promise<{
   baseUrl: string;
   close: () => Promise<void>;
 }> {
+  const users = [...fakeUsers];
+  const passwords = new Map(users.map((user) => [user.email, 'segredo-teste']));
+  let passwordResetEmail: string | null = null;
   const server: Server = createServer(async (request, response) => {
     if (request.url === '/health') {
       response.writeHead(200).end('ok');
@@ -48,10 +101,70 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = Buffer.concat(chunks).toString('utf8');
 
+    if (request.url === '/sign-up/email' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email: string; password: string; name: string };
+      const email = parsed.email.trim().toLowerCase();
+      if (users.some((candidate) => candidate.email.toLowerCase() === email)) {
+        response.writeHead(409, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'account already exists' }));
+        return;
+      }
+      if (!parsed.password || !parsed.name?.trim()) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'invalid signup' }));
+        return;
+      }
+      const user = {
+        subject: `auth-signup-${users.length}`,
+        email,
+        name: parsed.name.trim(),
+      };
+      users.push(user);
+      passwords.set(email, parsed.password);
+      response.setHeader(
+        'set-cookie',
+        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+      );
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ user: { id: user.subject, email: user.email, name: user.name } }),
+      );
+      return;
+    }
+
+    if (request.url === '/request-password-reset' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email: string };
+      const email = parsed.email.trim().toLowerCase();
+      passwordResetEmail = users.some((candidate) => candidate.email === email) ? email : null;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          status: true,
+          message: 'If this email exists in our system, check your email for the reset link',
+        }),
+      );
+      return;
+    }
+
+    if (request.url === '/reset-password' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { newPassword: string; token?: string };
+      if (parsed.token !== 'reset-token-e2e' || !passwordResetEmail || !parsed.newPassword) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'invalid reset token' }));
+        return;
+      }
+      passwords.set(passwordResetEmail, parsed.newPassword);
+      passwordResetEmail = null;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ status: true }));
+      return;
+    }
+
     if (request.url === '/sign-in/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string };
-      const user = fakeUsers.find((candidate) => candidate.email === parsed.email);
-      if (parsed.password !== 'segredo-teste' || !user) {
+      const email = parsed.email.trim().toLowerCase();
+      const user = users.find((candidate) => candidate.email === email);
+      if (passwords.get(email) !== parsed.password || !user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid credentials' }));
         return;
@@ -66,7 +179,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (request.url === '/get-session' && request.method === 'GET') {
-      const user = userFromCookie(request.headers.cookie);
+      const user = userFromCookie(request.headers.cookie, users);
       if (!user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'unauthenticated' }));

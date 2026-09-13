@@ -1,0 +1,233 @@
+import { Pool, type PoolClient } from 'pg';
+
+export type ActionablePendencyKind =
+  'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION' | 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
+
+export type ActionablePendencyPermission =
+  'APROVAR_REJEITAR_ORCAMENTOS' | 'APROVAR_PAGAMENTOS' | 'ASSUMIR_CHAT';
+
+export type ActionablePendencyInput = {
+  tenantId: string;
+  kind: ActionablePendencyKind;
+  dedupeKey: string;
+  targetType: string;
+  targetId: string;
+  conversationId: string | null;
+  requiredPermission: ActionablePendencyPermission;
+  reasonCode?: string | null;
+};
+
+export type NotificationDispatch = {
+  attemptId: string;
+  recipientAuthSubject: string;
+  tenantId: string;
+  kind: ActionablePendencyKind;
+  pendencyId: string;
+  targetId: string;
+  conversationId: string | null;
+  attemptNumber: number;
+  reasonCode: string | null;
+};
+
+async function withNotificationWorker<T>(
+  pool: Pool,
+  fn: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function ensureActionablePendency(
+  client: PoolClient,
+  input: ActionablePendencyInput,
+): Promise<string> {
+  const result = await client.query<{ id: string }>(
+    `INSERT INTO actionable_pendencies (
+       tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+       required_permission, reason_code
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (tenant_id, kind, dedupe_key) WHERE status = 'OPEN'
+     DO UPDATE SET updated_at = now()
+     RETURNING id`,
+    [
+      input.tenantId,
+      input.kind,
+      input.dedupeKey,
+      input.targetType,
+      input.targetId,
+      input.conversationId,
+      input.requiredPermission,
+      input.reasonCode ?? null,
+    ],
+  );
+  return result.rows[0]!.id;
+}
+
+export async function closeActionablePendencies(
+  client: PoolClient,
+  input: {
+    tenantId: string;
+    status: 'RESOLVED' | 'ASSUMED' | 'REPLACED';
+    kind?: ActionablePendencyKind;
+    targetId?: string;
+    conversationId?: string;
+    reasonCodes?: string[];
+  },
+): Promise<void> {
+  await client.query(
+    `UPDATE actionable_pendencies
+     SET status = $2, closed_at = now(), next_notification_at = now(), updated_at = now()
+     WHERE tenant_id = $1 AND status = 'OPEN'
+       AND ($3::text IS NULL OR kind = $3)
+       AND ($4::uuid IS NULL OR target_id = $4)
+       AND ($5::uuid IS NULL OR conversation_id = $5)
+       AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))`,
+    [
+      input.tenantId,
+      input.status,
+      input.kind ?? null,
+      input.targetId ?? null,
+      input.conversationId ?? null,
+      input.reasonCodes ?? null,
+    ],
+  );
+}
+
+export function createNotificationStore(pool: Pool) {
+  return {
+    async ensureActionablePendency(input: ActionablePendencyInput): Promise<string> {
+      return withNotificationWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);
+        return ensureActionablePendency(client, input);
+      });
+    },
+
+    async closeActionablePendencies(input: {
+      tenantId: string;
+      status: 'RESOLVED' | 'ASSUMED' | 'REPLACED';
+      kind?: ActionablePendencyKind;
+      targetId?: string;
+      conversationId?: string;
+      reasonCodes?: string[];
+    }): Promise<void> {
+      await withNotificationWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);
+        await closeActionablePendencies(client, input);
+      });
+    },
+
+    async claimNotificationDispatches(): Promise<NotificationDispatch[]> {
+      return withNotificationWorker(pool, async (client) => {
+        const due = await client.query<{
+          id: string;
+          tenant_id: string;
+          kind: ActionablePendencyKind;
+          target_id: string;
+          conversation_id: string | null;
+          required_permission: ActionablePendencyPermission;
+          reason_code: string | null;
+          opened_at: Date;
+        }>(
+          `SELECT id, tenant_id, kind, target_id, conversation_id,
+                  required_permission, reason_code, opened_at
+           FROM actionable_pendencies
+           WHERE status = 'OPEN' AND next_notification_at <= now()
+           ORDER BY next_notification_at, opened_at
+           FOR UPDATE SKIP LOCKED
+           LIMIT 1`,
+        );
+        const pending = due.rows[0];
+        if (!pending) return [];
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [pending.tenant_id]);
+
+        const advanced = await client.query<{ notification_sequence: number }>(
+          `UPDATE actionable_pendencies
+           SET notification_sequence = notification_sequence + 1,
+               next_notification_at = CASE notification_sequence
+                 WHEN 0 THEN opened_at + interval '3 minutes'
+                 WHEN 1 THEN opened_at + interval '10 minutes'
+                 ELSE GREATEST(next_notification_at, now()) + interval '30 minutes'
+               END,
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND status = 'OPEN'
+           RETURNING notification_sequence`,
+          [pending.tenant_id, pending.id],
+        );
+        const attemptNumber = advanced.rows[0]?.notification_sequence;
+        if (!attemptNumber) return [];
+
+        const recipients = await client.query<{ auth_subject: string }>(
+          `SELECT memberships.auth_subject
+           FROM memberships
+           WHERE memberships.tenant_id = $1
+             AND memberships.is_active
+             AND (
+               memberships.role = 'OWNER'
+               OR EXISTS (
+                 SELECT 1
+                 FROM membership_permissions
+                 WHERE membership_permissions.tenant_id = memberships.tenant_id
+                   AND membership_permissions.auth_subject = memberships.auth_subject
+                   AND membership_permissions.permission = $2
+                   AND membership_permissions.is_active
+               )
+             )
+           ORDER BY memberships.auth_subject`,
+          [pending.tenant_id, pending.required_permission],
+        );
+
+        const dispatches: NotificationDispatch[] = [];
+        for (const recipient of recipients.rows) {
+          const attempt = await client.query<{ id: string }>(
+            `INSERT INTO notification_attempts (
+               tenant_id, pendency_id, sequence, recipient_auth_subject
+             ) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (tenant_id, pendency_id, sequence, recipient_auth_subject) DO NOTHING
+             RETURNING id`,
+            [pending.tenant_id, pending.id, attemptNumber, recipient.auth_subject],
+          );
+          const attemptId = attempt.rows[0]?.id;
+          if (!attemptId) continue;
+          dispatches.push({
+            attemptId,
+            recipientAuthSubject: recipient.auth_subject,
+            tenantId: pending.tenant_id,
+            kind: pending.kind,
+            pendencyId: pending.id,
+            targetId: pending.target_id,
+            conversationId: pending.conversation_id,
+            attemptNumber,
+            reasonCode: pending.reason_code,
+          });
+        }
+        return dispatches;
+      });
+    },
+
+    async completeNotificationAttempt(
+      attemptId: string,
+      status: 'SENT' | 'FAILED',
+      error: string | null,
+    ): Promise<void> {
+      await withNotificationWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE notification_attempts
+           SET status = $2, completed_at = now(), error = $3
+           WHERE id = $1 AND status = 'SENDING'`,
+          [attemptId, status, error?.slice(0, 1_000) ?? null],
+        );
+      });
+    },
+  };
+}

@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  createDatabase,
+  configureWhatsAppIntegration,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
@@ -79,9 +84,9 @@ async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: stri
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 5_000) {
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -194,19 +199,78 @@ describeWithDatabase('sales worker tracer', () => {
     });
 
     const pool = new Pool({ connectionString: databaseUrl! });
-    const outbound = await pool.query<{ direction: string; text_body: string }>(
-      `SELECT direction, text_body
-       FROM messages
-       WHERE tenant_id = $1 AND external_message_id = $2`,
-      [tenantId, 'wamid.outbound.ticket49.1'],
-    );
+    let outbound: Array<{ direction: string; text_body: string }> = [];
+    await waitFor(async () => {
+      const result = await pool.query<{ direction: string; text_body: string }>(
+        `SELECT direction, text_body
+         FROM messages
+         WHERE tenant_id = $1 AND external_message_id = $2`,
+        [tenantId, 'wamid.outbound.ticket49.1'],
+      );
+      outbound = result.rows;
+      return outbound.length === 1;
+    });
     await pool.end();
-    expect(outbound.rows).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
+    expect(outbound).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
 
     expect((await postWebhook(app1, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(sends).toHaveLength(1);
     await Promise.all([app1.close(), app2.close()]);
+  });
+
+  it('does not call the model for a contact outside the controlled test allowlist', async () => {
+    let decideCalls = 0;
+    let sendCalls = 0;
+    const allowed = '5513991010101';
+    const blocked = '5513992020202';
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAllowedWhatsappUserIds: new Set([allowed]),
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          return validDecision;
+        },
+        sendWhatsAppText: async () => {
+          sendCalls += 1;
+          return { messageId: 'should-not-send-outside-allowlist' };
+        },
+      },
+    });
+
+    expect(
+      (await postWebhook(app, payload(blocked, [{ id: 'wamid.ticket49.blocked', body: 'Oi' }])))
+        .statusCode,
+    ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    expect(decideCalls).toBe(0);
+    expect(sendCalls).toBe(0);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const result = await pool.query<{
+      generation: string;
+      processed_generation: string;
+      last_error: string | null;
+    }>(
+      `SELECT generation, processed_generation, last_error
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.blocked'`,
+      [tenantId],
+    );
+    await pool.end();
+    expect(result.rows[0]).toEqual(
+      expect.objectContaining({
+        generation: result.rows[0]!.processed_generation,
+        last_error: 'Contact is outside the controlled test allowlist',
+      }),
+    );
+    await app.close();
   });
 
   it('recovers a persisted pending job after the process restarts', async () => {
@@ -246,6 +310,69 @@ describeWithDatabase('sales worker tracer', () => {
     await waitFor(() => recoveredSends.length === 1);
     expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
     await recovered.close();
+  });
+
+  it('persists inbound messages but does not enqueue or claim sales work while suspended', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(`UPDATE tenants SET operational_status = 'SUSPENDED' WHERE id = $1`, [
+      tenantId,
+    ]);
+
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const suspendedBody = payload('5513997777777', [
+      { id: 'wamid.ticket49.suspended', body: 'Oi, queria um orçamento.' },
+    ]);
+    expect((await postWebhook(app, suspendedBody)).statusCode).toBe(200);
+
+    const persisted = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM messages
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.ticket49.suspended'`,
+      [tenantId],
+    );
+    expect(Number(persisted.rows[0]!.count)).toBe(1);
+    const suspendedJob = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.suspended'`,
+      [tenantId],
+    );
+    expect(Number(suspendedJob.rows[0]!.count)).toBe(0);
+    await app.close();
+
+    await pool.query(`UPDATE tenants SET operational_status = 'ACTIVE' WHERE id = $1`, [tenantId]);
+    const activeBody = payload('5513998888888', [
+      { id: 'wamid.ticket49.suspend-before-claim', body: 'Quero reformar uma cadeira.' },
+    ]);
+    const activeIngest = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    expect((await postWebhook(activeIngest, activeBody)).statusCode).toBe(200);
+    await activeIngest.close();
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.suspend-before-claim'`,
+      [tenantId],
+    );
+    await pool.query(`UPDATE tenants SET operational_status = 'SUSPENDED' WHERE id = $1`, [
+      tenantId,
+    ]);
+
+    const database = createDatabase(databaseUrl!);
+    expect(await database.claimSalesJob()).toBeNull();
+    await database.close();
+    await pool.query(`UPDATE tenants SET operational_status = 'ACTIVE' WHERE id = $1`, [tenantId]);
+    await pool.end();
   });
 
   it('does not send when the model provider errors', async () => {
@@ -297,6 +424,110 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(invalidSends).toHaveLength(0);
+    await app.close();
+  });
+
+  it('turns a knowledge gap into one critical human pendency', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply: 'Essa informação eu preciso confirmar com o responsável antes de te orientar.',
+          knowledge_status: 'GAP',
+          next_best_action: 'Responsável humano deve confirmar a informação ausente.',
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Lacuna de conhecimento específica da empresa.' },
+        }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'wamid.outbound.ticket61.knowledge-gap' };
+        },
+      },
+    });
+    const from = '5513996161001';
+    const body = payload(from, [
+      {
+        id: 'wamid.ticket61.knowledge-gap',
+        body: 'Vocês fazem uma proteção específica que não aparece no material aprovado?',
+      },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+      const result = await client.query<{
+        kind: string;
+        reason_code: string;
+        required_permission: string;
+      }>(
+        `SELECT actionable_pendencies.kind, actionable_pendencies.reason_code,
+                actionable_pendencies.required_permission
+         FROM actionable_pendencies
+         JOIN conversations
+           ON conversations.tenant_id = actionable_pendencies.tenant_id
+          AND conversations.id = actionable_pendencies.conversation_id
+         JOIN contacts
+           ON contacts.tenant_id = conversations.tenant_id
+          AND contacts.id = conversations.contact_id
+         WHERE actionable_pendencies.tenant_id = $1
+           AND actionable_pendencies.status = 'OPEN'
+           AND contacts.whatsapp_user_id = $2
+           AND actionable_pendencies.reason_code = 'KNOWLEDGE_GAP'`,
+        [tenantId, from],
+      );
+      expect(result.rows).toEqual([
+        {
+          kind: 'CRITICAL_BLOCK',
+          reason_code: 'KNOWLEDGE_GAP',
+          required_permission: 'ASSUMIR_CHAT',
+        },
+      ]);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+      await pool.end();
+      await app.close();
+    }
+  });
+
+  it('does not let the model confirm a payment', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply: 'Pagamento confirmado. Pode ficar tranquilo.',
+        }),
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'should-not-confirm-payment' };
+        },
+      },
+    });
+    const body = payload('5513995555555', [
+      { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(sends).toHaveLength(0);
     await app.close();
   });
 });

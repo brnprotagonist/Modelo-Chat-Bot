@@ -20,7 +20,7 @@ Railway — backend/webhook
         ↓
 Neon — PostgreSQL multi-tenant
         ↓
-Cloudflare R2 — mídias e backups
+Object storage S3 compatível — mídias e backups
 
 ADM
  ↓
@@ -64,12 +64,12 @@ Política de custo:
 
 ### 3. Cloudflare
 
-Status em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. O R2 foi identificado como recurso com franquia gratuita, mas exige ativação de assinatura vinculada a cobrança. Por segurança financeira, a assinatura R2 ficará desativada até existir necessidade real de armazenar mídia/backups em produção. A área **Workers & Pages** já foi acessada. O fluxo `Create application` chegou até uma tela de `Create a Worker` com deploy via `npx wrangler deploy`. Como o repositório ainda não possui o frontend do painel nem configuração de build/deploy aprovada, o deploy foi conscientemente adiado para evitar criar um Worker quebrado ou desnecessário. O projeto Cloudflare será criado somente depois do design técnico e da estrutura do frontend estarem definidos.
+Status histórico em 2026-08-24: **CONTA FREE CRIADA E DASHBOARD ACESSÍVEL**. Naquele momento, o R2 foi escolhido para mídia, mas a ativação exigia método de pagamento. Em 01/09/2026 essa decisão foi substituída por object storage privado compatível com S3, usando Backblaze B2 como padrão do ambiente controlado por permitir cadastro sem cartão e manter compatibilidade com o AWS SDK já usado pelo backend. A área **Workers & Pages** já foi acessada. O fluxo `Create application` chegou até uma tela de `Create a Worker` com deploy via `npx wrangler deploy`. Como o repositório ainda não possui o frontend do painel nem configuração de build/deploy aprovada, o deploy foi conscientemente adiado para evitar criar um Worker quebrado ou desnecessário. O projeto Cloudflare será criado somente depois do design técnico e da estrutura do frontend estarem definidos.
 
 Uso:
 
 - Pages para frontend do painel;
-- R2 para mídia e backups;
+- object storage privado compatível com S3 para mídia e backups;
 - DNS/TLS e publicação do sistema quando aplicável.
 
 Site oficial: https://dash.cloudflare.com/sign-up
@@ -78,7 +78,7 @@ Política de custo:
 
 - começar nos recursos gratuitos;
 - não contratar plano pago sem requisito demonstrado;
-- usar R2 para arquivos, evitando armazenar mídia bruta no PostgreSQL.
+- usar object storage privado compatível com S3 para arquivos, evitando armazenar mídia bruta no PostgreSQL.
 
 ### 4. Meta for Developers
 

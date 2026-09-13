@@ -40,7 +40,7 @@ Ver `docs/research/2026-08-22-ai-provider-and-infrastructure.md`.
 
 ## 6. Cloudflare — DECIDIDA VIA PR #40
 
-Cloudflare será usado para **Pages** no frontend do painel, DNS/TLS e, quando necessário, **R2** para mídia/backups. R2 permanece sem ativação paga até existir necessidade real.
+Cloudflare continua responsável por **Pages** no frontend do painel e DNS/TLS. Mídia/backups usam object storage privado compatível com S3; Backblaze B2 é o padrão do ambiente controlado desde 01/09/2026.
 
 Fonte operacional: `docs/SAAS-BOOTSTRAP.md`.
 
@@ -210,7 +210,7 @@ O bot se identifica de forma transparente como **Assistente virtual da Robinson 
 
 ### Exemplos finais e Client Evals — DEFINIDOS
 
-Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSATION-EXAMPLES.md` e os cenários machine-readable em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`. O runner será conectado quando existir runtime do agente; não será criado framework prematuro apenas para executar casos sem produto funcional.
+Os exemplos finais estão em `docs/clients/tapecaria-robinson-robinson/CONVERSATION-EXAMPLES.md` e os cenários machine-readable em `docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json`. O runner já está conectado ao runtime do Motor e roda junto dos Core Evals usando os seams aprovados na spec.
 
 ### Notificações operacionais críticas — DECIDIDAS
 
@@ -234,37 +234,39 @@ No primeiro piloto, o proprietário solicita alterações, mas não edita nem pu
 
 Publicação de Playbook não é concedida por `GERENCIAR_EQUIPE` nem por outra permissão operacional do tenant.
 
-## 18. Bloqueios reais antes da implementação
+## 18. Bloqueios reais antes do smoke e do piloto
 
-Após as decisões das Rodadas 1–4 e do Sales Brain, personalidade, processo comercial, classificação de leads, memória comercial, esqueleto padrão e empresa piloto já estão definidos em nível suficiente para o MVP.
+As decisões de produto, o Playbook v0.4, o Product Definition Gate, a spec e os tickets verticais já foram concluídos. Os tickets #51 a #61 estão implementados em PRs empilhadas. O #62 concentra a preparação do ambiente controlado.
 
-Antes de liberar a integração funcional com o código, ainda precisamos fechar:
+Os bloqueios restantes são operacionais, não novas decisões de produto:
 
-1. **Validação final do Playbook da Robinson & Robinson** — o conteúdo dos áudios 1–7 e o perfil de voz já estão consolidados no Playbook v0.4. O modelo de acesso foi definido: o piloto começa somente com o proprietário e permite equipe com permissões granulares. Resta somente a aprovação formal do proprietário sobre o conteúdo do Playbook. A mensagem curta de validação está pronta em `docs/clients/tapecaria-robinson-robinson/OWNER-VALIDATION.md`. O endereço textual foi confirmado, as referências de catálogo foram curadas/aprovadas e as métricas históricas foram deliberadamente deixadas em branco para que o piloto forme o baseline. O CNPJ foi adiado para cadastro posterior e não é bloqueio funcional do Playbook.
-2. ~~**Painel mínimo**~~ — **FECHADO**. A composição visual e funcional segue `docs/product/ADMIN-PANEL.md`, com fidelidade máxima à imagem aprovada. As permissões continuam sob `docs/product/ACCESS-CONTROL.md`.
-   O checklist pré-gate está em `docs/product/ADMIN-PANEL-IMPLEMENTATION-CHECKLIST.md`. Reativação, notificações críticas, `LOST` e publicação/versionamento do Playbook estão decididos para o piloto.
-3. **Product Definition Gate** — o checklist já está consolidado em `docs/PRODUCT-DEFINITION-GATE.md` e aguarda somente a validação formal do Playbook pelo proprietário para mudar para `APROVADO`.
-4. **Spec/tickets após o gate** — os Client Evals da Tapeçaria já estão definidos. Depois da validação do proprietário e da aprovação do Product Definition Gate, gerar a spec oficial e os tickets verticais antes de retomar código.
+1. **OpenAI real** — saldo e credencial do projeto `pulso-controlled`, adiados até o gate final de provedores.
+2. **Object storage real** — criar o bucket privado S3 compatível e validar upload/delete/lifecycle no smoke multimodal. Backblaze B2 é o padrão controlado; não exige cartão no cadastro atual.
+3. **Meta real apta ao Brasil** — usar entidade comercial legítima, sem inventar dados para passar verificação.
+4. **Smoke real** — validar OpenAI, WhatsApp e mídia com providers reais, sem fakes.
+5. **Piloto Robinson & Robinson** — conexão do número real e go-live exigem autorização explícita separada.
 
-Itens que **não são mais pendência geral**: personalidade-base, linguagem adaptativa, método comercial, AICRA, Next Best Action, qualificação frio/morno/quente sem score, memória comercial, decisão de deixar reativação fora do MVP e escolha da Robinson & Robinson como primeiro Playbook real/piloto de validação.
+Até esse gate, continuar somente com validações sem custo e adapters determinísticos.
 
-
-## 19. Fluxo final pré-implementação — CONFIRMADO
-
-Foi confirmado o fluxo operacional para sair da definição de produto e chegar ao código:
+## 19. Fluxo final até o piloto — CONFIRMADO
 
 ```text
-respostas do proprietário
-→ consolidar e validar o Playbook da Robinson & Robinson
-→ criar/ajustar Client Evals específicos
-→ concluir o Product Definition Gate
-→ gerar a spec oficial do MVP
-→ transformar a spec em tickets verticais/tracer bullets
-→ retomar implementação ticket por ticket
+implementação + testes determinísticos
+→ Core Evals + Client Evals
+→ ambiente controlado pronto com worker pausado
+→ ativar provedores no último gate
+→ onboarding:check smoke
+→ smoke real ponta a ponta
+→ revisar custo e falhas críticas
+→ autorização explícita do piloto
+→ conectar Robinson & Robinson
+→ piloto real
 ```
 
-Os Client Evals validam se o bot especializado segue o Playbook real da empresa. A spec não deve reabrir decisões de produto; ela apenas transforma decisões aprovadas em implementação testável. Os tickets devem entregar comportamento observável de ponta a ponta, evitando divisão horizontal por banco/API/frontend.
+O smoke controlado não autoriza piloto automaticamente.
 
 ## 20. Estado da implementação
 
-A implementação permanece pausada. O PR #5 continua Draft e não deve ser mergeado até o Product Definition Gate, a spec e os tickets verticais serem revisados e aprovados.
+A implementação funcional do MVP já avançou pelos tickets #51 a #61, todos em PRs empilhadas. O ticket #62 está na fase de prontidão operacional. O estado detalhado fica em `docs/GO-LIVE-CHECKLIST.md`.
+
+A cadeia de PRs não deve ser mergeada, publicada como piloto ou conectada ao número real da Robinson & Robinson sem a autorização correspondente.
