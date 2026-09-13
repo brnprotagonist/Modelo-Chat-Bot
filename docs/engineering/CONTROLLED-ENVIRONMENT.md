@@ -223,3 +223,27 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+## Pulso Human Conversation v1 em produção em 13/09/2026
+
+Com autorização explícita para subir a nova conversa humanizada e reabrir o teste real, a PR #99 (`feat: humanize WhatsApp conversation flow`) foi integrada em `main` pelo merge commit `04d1daad66218d7b3f63a5ca565548d7fb7a4611`.
+
+O Railway iniciou automaticamente o deployment `135531fc-6195-4f09-af3c-f0bea4fd5f4f` do serviço `@pulso/api` a partir desse commit e concluiu com status `SUCCESS`. Depois da entrada em serviço, `/health` respondeu `200` com `status=ok` e `/readiness` respondeu `200` com `status=ready` e `database=ok`.
+
+A validação de schema mostrou que o deploy automático não executava migrations e que a coluna `conversation_jobs.sent_reply_parts` ainda não existia em produção. Antes de liberar o teste, o migrator oficial do repositório (`scripts/release-check.ts`) foi executado contra o banco de produção. O release check concluiu com `14 migrations applied`, incluindo `0014_sales_reply_parts.sql`, e a coluna multipart passou a existir.
+
+Em seguida, o Playbook `Pulso Demo 0.2-demo`, aprovado para demonstração e smoke controlado, foi publicado e ativado no tenant técnico `pulso-controlled-test` por meio de `publishPlaybookVersion`. A versão anterior `0.1-demo` permaneceu imutável no histórico e `0.2-demo` passou a ser o Playbook ativo.
+
+Estado final antes do novo teste real:
+
+- `SALES_WORKER_ENABLED=true`;
+- allowlist de teste configurada com exatamente 1 contato autorizado;
+- modelo efetivo `openai/gpt-5.6-luna`;
+- modelo de transcrição efetivo `google/gemini-3.5-transcribe`;
+- Playbook ativo `0.2-demo`;
+- schema multipart presente;
+- zero conversation jobs pendentes no tenant Pulso Demo;
+- zero jobs com `send_state=UNCERTAIN`;
+- `/health` e `/readiness` verdes.
+
+O worker permanece ligado para a janela de teste real já autorizada. O objetivo do smoke é validar no WhatsApp o novo estilo de conversa com 1 a 3 bolhas curtas, preferência por 1 ou 2, pontuação simples, menos paráfrase e perguntas apenas quando úteis.
