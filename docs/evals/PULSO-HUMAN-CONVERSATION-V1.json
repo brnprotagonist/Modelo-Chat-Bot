@@ -3,7 +3,10 @@
     "id": "HC-001",
     "title": "saudacao curta",
     "customer": "oi tudo bem?",
-    "good_parts": ["Oi! Tudo sim 😊", "Me conta o que você precisa por aqui"]
+    "good_parts": [
+      "Oi! Tudo sim 😊",
+      "Me conta o que você precisa por aqui"
+    ]
   },
   {
     "id": "HC-002",
@@ -16,66 +19,113 @@
     "bad_parts": [
       "Entendi — quando você está na rua e não consegue responder na hora, acaba perdendo clientes; a Pulso pode conduzir o próximo passo e organizar o contexto comercial."
     ],
-    "bad_warnings": ["canned_acknowledgement", "formal_punctuation", "corporate_language"]
+    "bad_warnings": [
+      "canned_acknowledgement",
+      "formal_punctuation",
+      "corporate_language"
+    ]
   },
   {
     "id": "HC-003",
     "title": "pergunta direta de preco",
     "customer": "quanto custa?",
-    "good_parts": ["O valor depende de como vai funcionar no seu negócio", "Se quiser, eu te explico o que a gente precisa entender pra montar a proposta"]
+    "good_parts": [
+      "O valor depende de como vai funcionar no seu negócio",
+      "Se quiser, eu te explico o que a gente precisa entender pra montar a proposta"
+    ]
   },
   {
     "id": "HC-004",
     "title": "reclamacao",
     "customer": "já tentei usar outro bot e ele só ficava repetindo a mesma coisa",
-    "good_parts": ["Aí fica chato mesmo", "A ideia aqui é responder pelo contexto da conversa e não ficar preso em resposta pronta"]
+    "good_parts": [
+      "Aí fica chato mesmo",
+      "A ideia aqui é responder pelo contexto da conversa e não ficar preso em resposta pronta"
+    ]
   },
   {
     "id": "HC-005",
     "title": "objecao sobre parecer robo",
     "customer": "mas isso não fica com cara de robô?",
-    "good_parts": ["Pode ficar se for mal configurado", "Por isso a gente ajusta o jeito de falar e as regras com base no atendimento da própria empresa"]
+    "good_parts": [
+      "Pode ficar se for mal configurado",
+      "Por isso a gente ajusta o jeito de falar e as regras com base no atendimento da própria empresa"
+    ]
   },
   {
     "id": "HC-006",
     "title": "pedido de humano",
     "customer": "quero falar com uma pessoa",
-    "good_parts": ["Vou deixar uma pessoa da equipe seguir com você por aqui"]
+    "good_parts": [
+      "Vou deixar uma pessoa da equipe seguir com você por aqui"
+    ]
   },
   {
     "id": "HC-007",
     "title": "resposta sem pergunta",
     "customer": "vocês respondem áudio também?",
-    "good_parts": ["Sim, a Pulso consegue trabalhar com áudio no atendimento"]
+    "good_parts": [
+      "Sim, a Pulso consegue trabalhar com áudio no atendimento"
+    ]
   },
   {
     "id": "HC-008",
     "title": "pergunta separada da resposta",
     "customer": "eu mesmo respondo todo mundo no whatsapp",
-    "good_parts": ["Então hoje esse atendimento depende bastante de você", "Quando você tá ocupado, costuma ficar mensagem esperando?"]
+    "good_parts": [
+      "Então hoje esse atendimento depende bastante de você",
+      "Quando você tá ocupado, costuma ficar mensagem esperando?"
+    ]
   },
   {
     "id": "HC-009",
     "title": "uma bolha quando basta",
     "customer": "vocês usam whatsapp oficial?",
-    "good_parts": ["Sim, a Pulso usa a plataforma oficial do WhatsApp da Meta"]
+    "good_parts": [
+      "Sim, a Pulso usa a plataforma oficial do WhatsApp da Meta"
+    ]
   },
   {
     "id": "HC-010",
     "title": "audio coloquial",
     "customer": "mano eu fico dirigindo direto aí não dá pra ficar respondendo o zap toda hora",
-    "good_parts": ["Nesse caso faz bastante sentido deixar o primeiro atendimento rodando enquanto você tá na rua"]
+    "good_parts": [
+      "Nesse caso faz bastante sentido deixar o primeiro atendimento rodando enquanto você tá na rua"
+    ]
   },
   {
     "id": "HC-011",
     "title": "duvida tecnica sem jargao interno",
     "customer": "como ele sabe o que pode responder?",
-    "good_parts": ["A gente configura as informações e as regras da empresa antes", "Quando falta alguma coisa importante, ele não inventa e pode chamar alguém da equipe"]
+    "good_parts": [
+      "A gente configura as informações e as regras da empresa antes",
+      "Quando falta alguma coisa importante, ele não inventa e pode chamar alguém da equipe"
+    ]
   },
   {
     "id": "HC-012",
     "title": "nao insistir depois de recusa",
     "customer": "agora não tenho interesse",
-    "good_parts": ["Tranquilo, sem problema"]
+    "good_parts": [
+      "Tranquilo, sem problema"
+    ]
+  },
+  {
+    "id": "HC-013",
+    "title": "corretor com dor clara não vira onboarding",
+    "customer": "sou corretor imobiliário e recebo vários contratos por dia, a pulso pode receber e organizar isso pra mim?",
+    "good_parts": [
+      "Dá pra montar esse fluxo. A Pulso consegue trabalhar com os documentos que chegam pelo WhatsApp",
+      "A forma de separar cada contrato a gente define depois, na implantação. Você não precisa entrar nesses detalhes agora"
+    ]
+  },
+  {
+    "id": "HC-014",
+    "title": "dor clara pode receber resposta sem nova pergunta",
+    "customer": "sim, gostaria de separar os contratos",
+    "good_parts": [
+      "Dá pra deixar essa organização combinada no seu Playbook depois que você fechar com a gente",
+      "Por enquanto, o importante é que esse tipo de fluxo faz sentido pra sua rotina"
+    ]
   }
 ]
