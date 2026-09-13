@@ -7,6 +7,7 @@ import {
 import { createProductionMediaAdapters } from '../src/media-providers.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
 import { createResendInvitationEmailAdapter } from '../src/invitations/resend.js';
+import { createMetaWhatsAppReplyButtonsSender } from '../src/sales/meta.js';
 
 const baseProviderEnv = {
   AI_GATEWAY_API_KEY: 'test-gateway-key',
@@ -270,6 +271,51 @@ describe('paid-provider readiness', () => {
     expect((error as Error).message).not.toContain('c2Vuc2l0aXZl');
     expect((error as Error).message).not.toContain('secret-provider-token');
     expect((error as Error).message.length).toBeLessThan(240);
+  });
+
+  it('sends WhatsApp reply buttons with stable ids and visible titles', async () => {
+    let requestedInit: RequestInit | undefined;
+    const fetchMock = vi.fn(async (_url: string | URL | Request, request?: RequestInit) => {
+      requestedInit = request;
+      return new Response(JSON.stringify({ messages: [{ id: 'wamid.entry.buttons' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sender = createMetaWhatsAppReplyButtonsSender({
+      accessToken: 'secret-token',
+      graphApiVersion: 'v26.0',
+    });
+    await sender({
+      phoneNumberId: '1234567890',
+      to: '5511999999999',
+      body: 'Escolha uma opção',
+      buttons: [
+        { id: 'HIRE', title: 'Quero contratar' },
+        { id: 'HOW_IT_WORKS', title: 'Ver como funciona' },
+        { id: 'QUESTIONS', title: 'Tirar dúvidas' },
+      ],
+    });
+
+    expect(JSON.parse(requestedInit!.body as string)).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '5511999999999',
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: 'Escolha uma opção' },
+        action: {
+          buttons: [
+            { type: 'reply', reply: { id: 'HIRE', title: 'Quero contratar' } },
+            { type: 'reply', reply: { id: 'HOW_IT_WORKS', title: 'Ver como funciona' } },
+            { type: 'reply', reply: { id: 'QUESTIONS', title: 'Tirar dúvidas' } },
+          ],
+        },
+      },
+    });
   });
 
   it('rejects an empty external notification recipient map before smoke', () => {

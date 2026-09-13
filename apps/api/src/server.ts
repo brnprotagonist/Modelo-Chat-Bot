@@ -8,7 +8,7 @@ import {
 import { createProductionMediaAdapters } from './media-providers.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
-import { createMetaWhatsAppSender } from './sales/meta.js';
+import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
 const env = parseEnv();
@@ -29,6 +29,10 @@ const salesAdapters = providerEnv
         model: providerEnv.AI_GATEWAY_MODEL,
       }),
       sendWhatsAppText: createMetaWhatsAppSender({
+        accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+        graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+      }),
+      sendWhatsAppReplyButtons: createMetaWhatsAppReplyButtonsSender({
         accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
         graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
       }),

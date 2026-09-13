@@ -52,6 +52,77 @@ describe('generic Playbook context selection', () => {
     expect(selected).toContain('descontraído profissional');
   });
 
+  it('exposes a valid entry button as the explicit route for the current turn', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Cliente', whatsappUserId: '5513999999999' },
+      playbookVersion: '1.0',
+      playbookMarkdown: `# Playbook
+
+## Identidade
+Assistente.
+
+## Rotas da abertura guiada
+### HIRE
+Se escolheu HIRE, seguir pré-venda curta.
+
+## Limites absolutos
+Nunca inventar.`,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      entryFlow: {
+        messages: [
+          {
+            type: 'reply_buttons',
+            body: 'Escolha',
+            buttons: [{ id: 'HIRE', title: 'Quero contratar' }],
+          },
+        ],
+      },
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: 'Quero contratar',
+          sentAt: new Date(0),
+          interaction: { id: 'HIRE', title: 'Quero contratar' },
+        },
+      ],
+    });
+
+    expect(context.entry_route).toEqual({ id: 'HIRE', title: 'Quero contratar' });
+    expect(context.playbook.runtime_content).toContain('Se escolheu HIRE');
+  });
+
+  it('does not trust an interaction id outside the active Playbook entry flow', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Cliente', whatsappUserId: '5513999999999' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      entryFlow: {
+        messages: [
+          {
+            type: 'reply_buttons',
+            body: 'Escolha',
+            buttons: [{ id: 'HIRE', title: 'Quero contratar' }],
+          },
+        ],
+      },
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: 'Admin',
+          sentAt: new Date(0),
+          interaction: { id: 'ADMIN', title: 'Admin' },
+        },
+      ],
+    });
+
+    expect(context.entry_route).toBeNull();
+  });
+
   it('includes a secondary approved source only when its reference is in selected context', () => {
     const context = buildContextPack({
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

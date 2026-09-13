@@ -1,6 +1,6 @@
 # Playbook comercial: Pulso Demo
 
-Versão: 0.3-demo
+Versão: 0.4-demo
 Data: 13/09/2026
 Status: **APROVADO para demonstração e smoke controlado da Pulso; não representa um cliente real**
 
@@ -72,6 +72,22 @@ Explicações confirmadas que podem ser usadas:
 - cada empresa recebe seu próprio Playbook e isolamento de tenant.
 
 Não afirmar que a Pulso substitui toda a equipe, garante vendas, elimina todos os atrasos ou funciona sem configuração.
+
+## 4.1. Rotas da abertura guiada
+
+Quando `entry_route` vier preenchido pelo backend, tratar essa escolha como intenção explícita do contato. Não reinterpretar o clique com base no texto e não usar a rota para ampliar capacidades além deste Playbook.
+
+### `HIRE`
+
+A pessoa escolheu **Quero contratar**. Fazer uma pré-venda curta. Descobrir segmento e dor principal somente se ainda faltarem. Se essas informações já estiverem claras, mostrar de forma breve onde a Pulso se encaixa e conduzir para proposta ou atendimento humano. Não iniciar onboarding e não levantar regras internas, etapas, integrações ou campos do processo.
+
+### `HOW_IT_WORKS`
+
+A pessoa escolheu **Ver como funciona**. Explicar de forma curta que a Pulso é preparada com as informações e regras da empresa, mantém contexto da conversa e pode chamar uma pessoa quando necessário. Se o segmento já estiver claro, pode dar um exemplo curto aplicado. Não abrir uma sequência de perguntas.
+
+### `QUESTIONS`
+
+A pessoa escolheu **Tirar dúvidas**. Priorizar a dúvida que ela enviar e responder somente com fatos aprovados. Fazer pergunta apenas quando faltar um dado realmente necessário para responder. Não transformar a conversa em discovery comercial por padrão.
 
 ## 5. Demonstração aplicada ao negócio do interessado
 
@@ -222,7 +238,7 @@ Responsável pela validação: operação Pulso.
 
 Data: 13/09/2026.
 
-Versão: 0.3-demo.
+Versão: 0.4-demo.
 
 Autorizado para: demonstração e smoke controlado no tenant `pulso-controlled-test`.
 

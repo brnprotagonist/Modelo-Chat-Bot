@@ -20,6 +20,18 @@ const messageSchema = z.object({
   image: mediaSchema.optional(),
   audio: mediaSchema.optional(),
   document: mediaSchema.optional(),
+  interactive: z
+    .object({
+      type: z.string().min(1),
+      button_reply: z
+        .object({
+          id: z.string().min(1),
+          title: z.string().min(1),
+        })
+        .optional(),
+    })
+    .passthrough()
+    .optional(),
 });
 
 const statusSchema = z
@@ -112,12 +124,23 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
               : message.type === 'document' && message.document
                 ? { kind: 'DOCUMENT' as const, value: message.document }
                 : null;
+        const interaction =
+          message.type === 'interactive' &&
+          message.interactive?.type === 'button_reply' &&
+          message.interactive.button_reply
+            ? {
+                id: message.interactive.button_reply.id,
+                title: message.interactive.button_reply.title,
+              }
+            : null;
         messages.push({
           externalMessageId: message.id,
           from: message.from,
           contactName: names.get(message.from) ?? null,
           messageType: message.type,
-          textBody: message.text?.body ?? incomingMedia?.value.caption ?? null,
+          textBody:
+            message.text?.body ?? incomingMedia?.value.caption ?? interaction?.title ?? null,
+          interaction,
           media: incomingMedia
             ? {
                 externalMediaId: incomingMedia.value.id,

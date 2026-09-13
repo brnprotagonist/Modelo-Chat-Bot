@@ -1,0 +1,21 @@
+{
+  "messages": [
+    {
+      "type": "text",
+      "body": "Oi, tudo bem? Bem-vindo à Pulso 👋\n\nA Pulso prepara um vendedor inteligente para o WhatsApp da sua empresa, treinado com as informações, regras e forma de atendimento do seu negócio de ponta a ponta."
+    },
+    {
+      "type": "text",
+      "body": "A ideia é ajudar sua empresa a atender melhor, organizar cada conversa e não deixar oportunidades importantes se perderem."
+    },
+    {
+      "type": "reply_buttons",
+      "body": "Quer ver como isso funcionaria no seu negócio? Escolha uma opção abaixo.\n\nSe preferir, pode mandar um áudio por aqui também. A Pulso entende e responde normalmente.\n\nVenha conhecer melhor a Pulso:\nhttps://pulso-ewb.pages.dev/",
+      "buttons": [
+        { "id": "HIRE", "title": "Quero contratar" },
+        { "id": "HOW_IT_WORKS", "title": "Ver como funciona" },
+        { "id": "QUESTIONS", "title": "Tirar dúvidas" }
+      ]
+    }
+  ]
+}

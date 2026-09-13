@@ -8,6 +8,7 @@ import {
   configureWhatsAppIntegration,
   migrate,
   publishPlaybookVersion,
+  type PlaybookEntryFlow,
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
@@ -701,6 +702,221 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(sends).toHaveLength(0);
+    await app.close();
+  });
+});
+
+describeWithDatabase('guided first contact entry flow', () => {
+  const entryFlow: PlaybookEntryFlow = {
+    messages: [
+      {
+        type: 'text',
+        body: 'Oi, tudo bem? Bem-vindo à Pulso 👋\n\nA Pulso prepara um vendedor inteligente para o WhatsApp da sua empresa, treinado com as informações, regras e forma de atendimento do seu negócio de ponta a ponta.',
+      },
+      {
+        type: 'text',
+        body: 'A ideia é ajudar sua empresa a atender melhor, organizar cada conversa e não deixar oportunidades importantes se perderem.',
+      },
+      {
+        type: 'reply_buttons',
+        body: 'Quer ver como isso funcionaria no seu negócio? Escolha uma opção abaixo.\n\nSe preferir, pode mandar um áudio por aqui também. A Pulso entende e responde normalmente.\n\nVenha conhecer melhor a Pulso:\nhttps://pulso-ewb.pages.dev/',
+        buttons: [
+          { id: 'HIRE', title: 'Quero contratar' },
+          { id: 'HOW_IT_WORKS', title: 'Ver como funciona' },
+          { id: 'QUESTIONS', title: 'Tirar dúvidas' },
+        ],
+      },
+    ],
+  };
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: 'entry-test-1',
+      contentMarkdown: '# Playbook entry test\n\n## Identidade\nAtendimento de teste.',
+      sourceRefs: ['PLAYBOOK.md', 'ENTRY-FLOW.json'],
+      publishedBy: 'test-operator',
+      entryFlow,
+    });
+  });
+
+  it('sends the configured three-part entry flow without calling the model', async () => {
+    let decideCalls = 0;
+    const sends: Array<{
+      type: 'text' | 'reply_buttons';
+      body: string;
+      buttons?: Array<{ id: string; title: string }>;
+    }> = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          return {
+            ...validDecision,
+            reply_parts: ['Agora seguimos por aqui. Me conta o que você quer entender primeiro.'],
+            knowledge_sources_used: ['playbook:entry-test-1'],
+          };
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push({ type: 'text', body });
+          return { messageId: `wamid.entry.out.${sends.length}` };
+        },
+        sendWhatsAppReplyButtons: async ({ body, buttons }) => {
+          sends.push({ type: 'reply_buttons', body, buttons });
+          return { messageId: `wamid.entry.out.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (await postWebhook(app, payload('5513997070701', [{ id: 'wamid.entry.in.1', body: 'Oi' }])))
+        .statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 3);
+
+    expect(decideCalls).toBe(0);
+    expect(sends).toEqual([
+      { type: 'text', body: entryFlow.messages[0]!.body },
+      { type: 'text', body: entryFlow.messages[1]!.body },
+      {
+        type: 'reply_buttons',
+        body: entryFlow.messages[2]!.body,
+        buttons:
+          entryFlow.messages[2]!.type === 'reply_buttons' ? entryFlow.messages[2]!.buttons : [],
+      },
+    ]);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const outbound = await pool.query<{ message_type: string; text_body: string }>(
+      `SELECT message_type, text_body
+       FROM messages
+       WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])
+       ORDER BY external_message_id`,
+      [tenantId, ['wamid.entry.out.1', 'wamid.entry.out.2', 'wamid.entry.out.3']],
+    );
+    expect(outbound.rows).toEqual([
+      { message_type: 'text', text_body: entryFlow.messages[0]!.body },
+      { message_type: 'text', text_body: entryFlow.messages[1]!.body },
+      { message_type: 'interactive', text_body: entryFlow.messages[2]!.body },
+    ]);
+    const delivery = await pool.query<{ sent: boolean }>(
+      `SELECT entry_flow_sent_at IS NOT NULL AS sent
+       FROM conversations
+       JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                    AND contacts.id = conversations.contact_id
+       WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+      [tenantId, '5513997070701'],
+    );
+    expect(delivery.rows[0]?.sent).toBe(true);
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('5513997070701', [
+            { id: 'wamid.entry.in.2', body: 'Quero entender melhor como funciona' },
+          ]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => decideCalls === 1 && sends.length === 4);
+    expect(sends[3]).toEqual({
+      type: 'text',
+      body: 'Agora seguimos por aqui. Me conta o que você quer entender primeiro.',
+    });
+    expect(sends.filter((send) => send.type === 'reply_buttons')).toHaveLength(1);
+
+    await pool.end();
+    await app.close();
+  });
+
+  it('resumes an entry flow without duplicating a confirmed first part', async () => {
+    const attempts: string[] = [];
+    let failSecondOnce = true;
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          return validDecision;
+        },
+        sendWhatsAppText: async ({ body }) => {
+          attempts.push(body);
+          if (body === entryFlow.messages[1]!.body && failSecondOnce) {
+            failSecondOnce = false;
+            throw new MetaSendError('temporary entry failure', 'retryable');
+          }
+          const suffix = body === entryFlow.messages[0]!.body ? '1' : '2';
+          return { messageId: `wamid.entry.retry.out.${suffix}` };
+        },
+        sendWhatsAppReplyButtons: async ({ body }) => {
+          attempts.push(body);
+          return { messageId: 'wamid.entry.retry.out.3' };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('5513997070702', [{ id: 'wamid.entry.retry.in', body: 'Olá' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => attempts.length === 2);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ sent_reply_parts: number; last_error: string | null }>(
+        `SELECT sent_reply_parts, last_error
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.entry.retry.in'`,
+        [tenantId],
+      );
+      return result.rows[0]?.sent_reply_parts === 1 && Boolean(result.rows[0]?.last_error);
+    });
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.entry.retry.in'`,
+      [tenantId],
+    );
+
+    await waitFor(() => attempts.length === 4);
+    expect(decideCalls).toBe(0);
+    expect(attempts).toEqual([
+      entryFlow.messages[0]!.body,
+      entryFlow.messages[1]!.body,
+      entryFlow.messages[1]!.body,
+      entryFlow.messages[2]!.body,
+    ]);
+
+    const outbound = await pool.query<{ text_body: string }>(
+      `SELECT text_body
+       FROM messages
+       WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])
+       ORDER BY external_message_id`,
+      [tenantId, ['wamid.entry.retry.out.1', 'wamid.entry.retry.out.2', 'wamid.entry.retry.out.3']],
+    );
+    expect(outbound.rows.map((row) => row.text_body)).toEqual([
+      entryFlow.messages[0]!.body,
+      entryFlow.messages[1]!.body,
+      entryFlow.messages[2]!.body,
+    ]);
+    await pool.end();
     await app.close();
   });
 });

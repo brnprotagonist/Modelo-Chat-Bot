@@ -1,5 +1,38 @@
 import { z } from 'zod';
 
+const entryButtonSchema = z
+  .object({
+    id: z.string().trim().min(1).max(256),
+    title: z.string().trim().min(1).max(20),
+  })
+  .strict();
+
+const entryMessageSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('text'),
+      body: z.string().trim().min(1).max(600),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('reply_buttons'),
+      body: z.string().trim().min(1).max(600),
+      buttons: z.array(entryButtonSchema).min(1).max(3),
+    })
+    .strict(),
+]);
+
+export const entryFlowDecisionSchema = z
+  .object({
+    kind: z.literal('ENTRY_FLOW'),
+    playbook_version: z.string().min(1).max(120),
+    messages: z.array(entryMessageSchema).min(1).max(3),
+  })
+  .strict();
+
+export type EntryFlowDecision = z.infer<typeof entryFlowDecisionSchema>;
+
 const keyValueSchema = z
   .object({
     key: z.string().min(1).max(120),
@@ -47,10 +80,12 @@ export type ContextPack = {
   playbook: { version: string; runtime_content: string };
   approved_sources: string[];
   opportunity_summary: string | null;
+  entry_route: { id: string; title: string } | null;
   recent_messages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sent_at: string;
+    interaction: { id: string; title: string } | null;
     media: {
       kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
       filename: string | null;
@@ -76,7 +111,15 @@ export type WhatsAppTextSender = (input: {
   body: string;
 }) => Promise<{ messageId: string }>;
 
+export type WhatsAppReplyButtonsSender = (input: {
+  phoneNumberId: string;
+  to: string;
+  body: string;
+  buttons: Array<{ id: string; title: string }>;
+}) => Promise<{ messageId: string }>;
+
 export type SalesExternalAdapters = {
   decide(context: ContextPack): Promise<unknown>;
   sendWhatsAppText: WhatsAppTextSender;
+  sendWhatsAppReplyButtons?: WhatsAppReplyButtonsSender;
 };

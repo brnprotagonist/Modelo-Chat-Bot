@@ -9,12 +9,26 @@ const CLAIM_LEASE_SECONDS = 120;
 const paymentEvidencePattern =
   /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
+export type PlaybookEntryButton = {
+  id: string;
+  title: string;
+};
+
+export type PlaybookEntryMessage =
+  | { type: 'text'; body: string }
+  | { type: 'reply_buttons'; body: string; buttons: PlaybookEntryButton[] };
+
+export type PlaybookEntryFlow = {
+  messages: PlaybookEntryMessage[];
+};
+
 export type PublishPlaybookInput = {
   tenantId: string;
   version: string;
   contentMarkdown: string;
   sourceRefs: string[];
   publishedBy: string;
+  entryFlow?: PlaybookEntryFlow | null;
 };
 
 export type ClaimedSalesJob = {
@@ -38,7 +52,9 @@ export type SalesContextData = {
     version: string;
     contentMarkdown: string;
     sourceRefs: string[];
+    entryFlow: PlaybookEntryFlow | null;
   };
+  entryFlowSent: boolean;
   opportunitySummary: string | null;
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
@@ -47,6 +63,7 @@ export type SalesContextData = {
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
     sentAt: Date;
+    interaction: { id: string; title: string } | null;
     media: {
       kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
       filename: string | null;
@@ -55,6 +72,47 @@ export type SalesContextData = {
     } | null;
   }>;
 };
+
+function validatedEntryFlow(
+  entryFlow: PlaybookEntryFlow | null | undefined,
+): PlaybookEntryFlow | null {
+  if (entryFlow == null) return null;
+  if (
+    !Array.isArray(entryFlow.messages) ||
+    entryFlow.messages.length < 1 ||
+    entryFlow.messages.length > 3
+  ) {
+    throw new Error('Playbook entry flow must contain between 1 and 3 messages');
+  }
+  const buttonIds = new Set<string>();
+  const buttonTitles = new Set<string>();
+  for (const [index, message] of entryFlow.messages.entries()) {
+    if (message.body.trim().length < 1 || message.body.length > 600) {
+      throw new Error('Playbook entry flow message body must contain between 1 and 600 characters');
+    }
+    if (message.type === 'reply_buttons') {
+      if (index !== entryFlow.messages.length - 1) {
+        throw new Error('Playbook reply buttons must be on the last entry flow message');
+      }
+      if (message.buttons.length < 1 || message.buttons.length > 3) {
+        throw new Error('Playbook entry flow must contain between 1 and 3 reply buttons');
+      }
+      for (const button of message.buttons) {
+        const id = button.id.trim();
+        const title = button.title.trim();
+        if (id.length < 1 || id.length > 256 || title.length < 1 || title.length > 20) {
+          throw new Error('Playbook reply button id or title is invalid');
+        }
+        if (buttonIds.has(id) || buttonTitles.has(title)) {
+          throw new Error('Playbook reply button ids and titles must be unique');
+        }
+        buttonIds.add(id);
+        buttonTitles.add(title);
+      }
+    }
+  }
+  return entryFlow;
+}
 
 type KeyValue = { key: string; value: string };
 
@@ -306,6 +364,8 @@ export function createSalesStore(pool: Pool) {
           version: string;
           content_markdown: string;
           source_refs: string[];
+          entry_flow: PlaybookEntryFlow | null;
+          entry_flow_sent: boolean;
           opportunity_summary: OpportunitySummary | null;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
@@ -322,6 +382,8 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.version,
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
+                  playbook_versions.entry_flow,
+                  conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
                   opportunities.summary AS opportunity_summary,
                   opportunities.commercial_stage,
                   opportunities.temperature,
@@ -364,6 +426,8 @@ export function createSalesStore(pool: Pool) {
           direction: 'INBOUND' | 'OUTBOUND';
           text_body: string | null;
           sent_at: Date;
+          interactive_reply_id: string | null;
+          interactive_reply_title: string | null;
           media_kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT' | null;
           media_filename: string | null;
           media_transcript: string | null;
@@ -371,6 +435,7 @@ export function createSalesStore(pool: Pool) {
           media_processing_status: 'PENDING' | 'PROCESSED' | null;
         }>(
           `SELECT messages.direction, messages.text_body, messages.sent_at,
+                  messages.interactive_reply_id, messages.interactive_reply_title,
                   media.kind AS media_kind, media.filename AS media_filename,
                   media.transcript AS media_transcript,
                   media.observation AS media_observation,
@@ -406,7 +471,9 @@ export function createSalesStore(pool: Pool) {
             version: row.version,
             contentMarkdown: row.content_markdown,
             sourceRefs: row.source_refs,
+            entryFlow: row.entry_flow,
           },
+          entryFlowSent: row.entry_flow_sent,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
           opportunitySummary:
             row.opportunity_summary &&
@@ -429,6 +496,10 @@ export function createSalesStore(pool: Pool) {
               direction: message.direction,
               body: message.text_body,
               sentAt: message.sent_at,
+              interaction:
+                message.interactive_reply_id && message.interactive_reply_title
+                  ? { id: message.interactive_reply_id, title: message.interactive_reply_title }
+                  : null,
               media:
                 message.media_kind && message.media_processing_status === 'PROCESSED'
                   ? {
@@ -766,6 +837,8 @@ export function createSalesStore(pool: Pool) {
       body: string,
       partIndex: number,
       isLast: boolean,
+      messageType: 'text' | 'interactive' = 'text',
+      markEntryFlowSent = false,
     ): Promise<void> {
       await withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
@@ -773,15 +846,19 @@ export function createSalesStore(pool: Pool) {
           `INSERT INTO messages (
              tenant_id, conversation_id, external_message_id, direction,
              message_type, text_body, sent_at
-           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ) VALUES ($1, $2, $3, 'OUTBOUND', $4, $5, now())
            ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
-          [job.tenantId, job.conversationId, externalMessageId, body],
+          [job.tenantId, job.conversationId, externalMessageId, messageType, body],
         );
         await client.query(
           `UPDATE conversations
-           SET updated_at = now()
+           SET updated_at = now(),
+               entry_flow_sent_at = CASE
+                 WHEN $3 THEN COALESCE(entry_flow_sent_at, now())
+                 ELSE entry_flow_sent_at
+               END
            WHERE tenant_id = $1 AND id = $2`,
-          [job.tenantId, job.conversationId],
+          [job.tenantId, job.conversationId, markEntryFlowSent],
         );
         const result = await client.query(
           `UPDATE conversation_jobs
@@ -904,6 +981,8 @@ export async function publishPlaybookVersion(
 ): Promise<string> {
   const contentSha256 = createHash('sha256').update(input.contentMarkdown).digest('hex');
   const sourceRefs = JSON.stringify(input.sourceRefs);
+  const entryFlow = validatedEntryFlow(input.entryFlow);
+  const serializedEntryFlow = entryFlow === null ? null : JSON.stringify(entryFlow);
   const pool = new Pool({ connectionString });
   const client = await pool.connect();
   try {
@@ -913,8 +992,9 @@ export async function publishPlaybookVersion(
       id: string;
       content_sha256: string;
       source_refs: string[];
+      entry_flow: PlaybookEntryFlow | null;
     }>(
-      `SELECT id, content_sha256, source_refs
+      `SELECT id, content_sha256, source_refs, entry_flow
        FROM playbook_versions
        WHERE tenant_id = $1 AND version = $2`,
       [input.tenantId, input.version],
@@ -923,14 +1003,16 @@ export async function publishPlaybookVersion(
     let playbookId = existing.rows[0]?.id;
     if (playbookId) {
       const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
-      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources) {
+      const sameEntryFlow =
+        JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
+      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
         throw new Error(`Playbook ${input.version} is already published and immutable`);
       }
     } else {
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO playbook_versions (
-           tenant_id, version, content_markdown, content_sha256, source_refs, published_by
-         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+           tenant_id, version, content_markdown, content_sha256, source_refs, published_by, entry_flow
+         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)
          RETURNING id`,
         [
           input.tenantId,
@@ -939,6 +1021,7 @@ export async function publishPlaybookVersion(
           contentSha256,
           sourceRefs,
           input.publishedBy,
+          serializedEntryFlow,
         ],
       );
       playbookId = inserted.rows[0]!.id;
