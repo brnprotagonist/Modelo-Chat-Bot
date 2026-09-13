@@ -78,7 +78,15 @@ export type WhatsAppTextSender = (input: {
   body: string;
 }) => Promise<{ messageId: string }>;
 
+export type WhatsAppReplyButtonsSender = (input: {
+  phoneNumberId: string;
+  to: string;
+  body: string;
+  buttons: Array<{ id: string; title: string }>;
+}) => Promise<{ messageId: string }>;
+
 export type SalesExternalAdapters = {
   decide(context: ContextPack): Promise<unknown>;
   sendWhatsAppText: WhatsAppTextSender;
+  sendWhatsAppReplyButtons?: WhatsAppReplyButtonsSender;
 };

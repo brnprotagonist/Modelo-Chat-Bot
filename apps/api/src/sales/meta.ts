@@ -68,6 +68,38 @@ export function createMetaWhatsAppSender(input: { accessToken: string; graphApiV
     });
 }
 
+export function createMetaWhatsAppReplyButtonsSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+}) {
+  const send = createMetaMessageSender(input);
+  return ({
+    phoneNumberId,
+    to,
+    body,
+    buttons,
+  }: {
+    phoneNumberId: string;
+    to: string;
+    body: string;
+    buttons: Array<{ id: string; title: string }>;
+  }) =>
+    send(phoneNumberId, {
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: body },
+        action: {
+          buttons: buttons.map((button) => ({
+            type: 'reply',
+            reply: { id: button.id, title: button.title },
+          })),
+        },
+      },
+    });
+}
+
 export function createMetaWhatsAppTemplateSender(input: {
   accessToken: string;
   graphApiVersion: string;
