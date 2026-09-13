@@ -719,7 +719,7 @@ describeWithDatabase('guided first contact entry flow', () => {
       },
       {
         type: 'reply_buttons',
-        body: 'Quer ver como isso funcionaria no seu negócio? Escolha uma opção abaixo.\n\nVenha conhecer melhor a Pulso:\nhttps://pulso-ewb.pages.dev/',
+        body: 'Quer ver como isso funcionaria no seu negócio? Escolha uma opção abaixo.\n\nSe preferir, pode mandar um áudio por aqui também. A Pulso entende e responde normalmente.\n\nVenha conhecer melhor a Pulso:\nhttps://pulso-ewb.pages.dev/',
         buttons: [
           { id: 'HIRE', title: 'Quero contratar' },
           { id: 'HOW_IT_WORKS', title: 'Ver como funciona' },

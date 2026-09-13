@@ -42,6 +42,8 @@ Mensagem 3, interativa:
 
 > Quer ver como isso funcionaria no seu negócio? Escolha uma opção abaixo.
 >
+> Se preferir, pode mandar um áudio por aqui também. A Pulso entende e responde normalmente.
+>
 > Venha conhecer melhor a Pulso:
 > https://pulso-ewb.pages.dev/
 
