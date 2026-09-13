@@ -223,3 +223,15 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+## Pulso Demo 0.3 em produção em 13/09/2026
+
+Após feedback do smoke real, a PR #101 (`feat: simplify Pulso Demo pre-sales discovery`) foi integrada em `main` pelo merge commit `990c20a918d11e6e24bb8188ef4d9b69b1673b06`. O ajuste é restrito ao tenant Pulso Demo e não altera o comportamento dos Playbooks de clientes reais.
+
+O novo Playbook separa explicitamente pré-venda de onboarding. Antes da contratação, o bot busca somente o segmento e a dor principal, perguntando impacto apenas quando isso muda a explicação de valor ou o próximo passo. Quando a dor já está clara, o bot deve parar a descoberta e não levantar regras internas, critérios de organização, etapas, campos de documentos ou outras perguntas de configuração do Playbook.
+
+O tom padrão passou a ser `descontraído profissional`: leve, próximo e simples, sem gíria forçada e sem construções corporativas como `sujeito à configuração e aos testes da implantação`, `conduzir o próximo passo` e `organizar o contexto comercial`. O golden set ganhou cenários específicos para corretor imobiliário e para respostas que terminam sem nova pergunta quando a dor já está clara.
+
+O GitHub Actions da PR passou por testes com PostgreSQL, Core/Client Evals, migrations, backup/restore, build e Playwright. O Railway publicou automaticamente o merge `990c20a` no deployment `b9ead1cf-ec62-46ef-8076-beb05298085f`, concluído com `SUCCESS`.
+
+Depois do deploy, o Playbook `0.3-demo` foi publicado e ativado no tenant `pulso-controlled-test`. A validação final confirmou `/health=ok`, `/readiness=ready`, worker ligado, allowlist com um contato autorizado, `openai/gpt-5.6-luna`, `google/gemini-3.5-transcribe`, zero jobs pendentes e zero jobs com envio incerto.
