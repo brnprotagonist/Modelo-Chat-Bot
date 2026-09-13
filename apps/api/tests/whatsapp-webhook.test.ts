@@ -290,10 +290,10 @@ describeWithDatabase('WhatsApp message ingestion', () => {
               value: {
                 messaging_product: 'whatsapp',
                 metadata: { phone_number_id: 'phone-robinson' },
-                contacts: [{ profile: { name: 'Maria' }, wa_id: '5513991234567' }],
+                contacts: [{ profile: { name: 'Contato Botão' }, wa_id: '5513991234599' }],
                 messages: [
                   {
-                    from: '5513991234567',
+                    from: '5513991234599',
                     id: 'wamid.ticket48.button',
                     timestamp: '1725000300',
                     type: 'interactive',
