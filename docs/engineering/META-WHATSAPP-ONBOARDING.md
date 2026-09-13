@@ -231,3 +231,7 @@ Como o titular estava sem acesso à máquina do Gate, foi aberta uma sessão iso
 O painel remoto apresentou limitação de teclado para colagem e pontuação. A sessão foi movida para o fluxo oficial de recuperação da Meta por número de celular, sem registrar credenciais no repositório.
 
 Login concluído pelo titular em 13/09/2026; o túnel remoto temporário foi encerrado após autenticação.
+
+### Tela atual do app Pulso em 13/09/2026
+
+O titular confirmou acesso ao app `pulso` no Meta for Developers. A tela mostra o painel principal com o caso de uso `Conectar-se com os clientes pelo WhatsApp` já personalizado. Próximo passo na interface atual: abrir `Casos de uso`, entrar em `Conectar-se com os clientes pelo WhatsApp` e seguir `Conectar no WhatsApp > Início rápido > Começar a usar a API`, que redireciona para `Configuração da API`.
