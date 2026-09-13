@@ -28,6 +28,7 @@ export type ClaimedSalesJob = {
   decision: unknown | null;
   decisionGeneration: number | null;
   sendState: 'NONE' | 'SENDING' | 'SENT' | 'UNCERTAIN';
+  sentReplyParts: number;
 };
 
 export type SalesContextData = {
@@ -158,6 +159,7 @@ export function createSalesStore(pool: Pool) {
           decision: unknown | null;
           decision_generation: string | null;
           send_state: ClaimedSalesJob['sendState'];
+          sent_reply_parts: number;
         }>(
           `WITH candidate AS (
              SELECT jobs.id
@@ -180,7 +182,7 @@ export function createSalesStore(pool: Pool) {
            WHERE jobs.id = candidate.id
            RETURNING jobs.id, jobs.tenant_id, jobs.conversation_id, jobs.phone_number_id,
                      jobs.latest_external_message_id, jobs.generation, jobs.claim_token, jobs.decision,
-                     jobs.decision_generation, jobs.send_state`,
+                     jobs.decision_generation, jobs.send_state, jobs.sent_reply_parts`,
           [CLAIM_LEASE_SECONDS],
         );
         const row = result.rows[0];
@@ -197,6 +199,7 @@ export function createSalesStore(pool: Pool) {
           decisionGeneration:
             row.decision_generation === null ? null : Number(row.decision_generation),
           sendState: row.send_state,
+          sentReplyParts: row.sent_reply_parts,
         };
       });
     },
@@ -682,6 +685,7 @@ export function createSalesStore(pool: Pool) {
            SET decision = $3::jsonb,
                decision_generation = $2,
                send_state = 'NONE',
+               sent_reply_parts = 0,
                last_error = NULL,
                updated_at = now()
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
@@ -756,10 +760,12 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async completeSalesSend(
+    async completeSalesReplyPart(
       job: ClaimedSalesJob,
       externalMessageId: string,
       body: string,
+      partIndex: number,
+      isLast: boolean,
     ): Promise<void> {
       await withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
@@ -777,25 +783,32 @@ export function createSalesStore(pool: Pool) {
            WHERE tenant_id = $1 AND id = $2`,
           [job.tenantId, job.conversationId],
         );
-        await client.query(
+        const result = await client.query(
           `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'SENT',
+           SET sent_reply_parts = GREATEST(sent_reply_parts, $4),
+               processed_generation = CASE
+                 WHEN $5 THEN GREATEST(processed_generation, $2)
+                 ELSE processed_generation
+               END,
+               processing_generation = CASE WHEN $5 THEN NULL ELSE processing_generation END,
+               claim_token = CASE WHEN $5 THEN NULL ELSE claim_token END,
+               lease_until = CASE WHEN $5 THEN NULL ELSE lease_until END,
+               send_state = CASE WHEN $5 THEN 'SENT' ELSE 'NONE' END,
                last_error = NULL,
                updated_at = now()
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
-          [job.id, job.generation, job.claimToken],
+          [job.id, job.generation, job.claimToken, partIndex + 1, isLast],
         );
-        await closeActionablePendencies(client, {
-          tenantId: job.tenantId,
-          status: 'RESOLVED',
-          kind: 'CRITICAL_BLOCK',
-          conversationId: job.conversationId,
-          reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
-        });
+        if (result.rowCount !== 1) return;
+        if (isLast) {
+          await closeActionablePendencies(client, {
+            tenantId: job.tenantId,
+            status: 'RESOLVED',
+            kind: 'CRITICAL_BLOCK',
+            conversationId: job.conversationId,
+            reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
+          });
+        }
       });
     },
 

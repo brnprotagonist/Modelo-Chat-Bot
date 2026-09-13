@@ -17,7 +17,7 @@ const verifyToken = 'verify-token-ticket-54';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteDecision: SalesTurnDecision = {
-  reply: 'Perfeito. Vou confirmar o valor certinho pra você.',
+  reply_parts: ['Perfeito. Vou confirmar o valor certinho pra você.'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -43,7 +43,7 @@ const quoteDecision: SalesTurnDecision = {
 
 const humanDecision: SalesTurnDecision = {
   ...quoteDecision,
-  reply: 'Vou chamar uma pessoa da equipe para continuar com você por aqui.',
+  reply_parts: ['Vou chamar uma pessoa da equipe para continuar com você por aqui.'],
   intent: 'PEDIDO_HUMANO',
   commercial_stage: 'HUMAN_REQUESTED',
   classification_reason: 'O cliente pediu atendimento humano.',
@@ -294,7 +294,7 @@ describeWithDatabase('actionable alert tracer', () => {
     let turn = 0;
     const paymentDecision: SalesTurnDecision = {
       ...quoteDecision,
-      reply: 'Recebi o comprovante. Vou encaminhar para conferência.',
+      reply_parts: ['Recebi o comprovante. Vou encaminhar para conferência.'],
       intent: 'COMPROVANTE_PAGAMENTO',
       commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
       classification_reason: 'Pagamento alegado aguardando validação.',

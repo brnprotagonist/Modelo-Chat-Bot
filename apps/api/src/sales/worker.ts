@@ -16,13 +16,14 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
 
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
-  if (unapprovedCommercialValue.test(parsed.data.reply)) {
+  const replyText = parsed.data.reply_parts.join('\n');
+  if (unapprovedCommercialValue.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
   const unauthorizedPaymentConfirmation =
     /(?:\b(?:pagamento|pix|recebimento)\b.{0,30}\bconfirmad[oa]\b|\bconfirmad[oa]\b.{0,30}\b(?:pagamento|pix|recebimento)\b)/i;
-  if (unauthorizedPaymentConfirmation.test(parsed.data.reply)) {
+  if (unauthorizedPaymentConfirmation.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
   }
 
@@ -93,6 +94,7 @@ async function processJob(
   }
 
   let decision: SalesTurnDecision;
+  let sentReplyParts = 0;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -101,6 +103,7 @@ async function processJob(
         return;
       }
       decision = parsed.data;
+      sentReplyParts = job.sentReplyParts;
     } else {
       const data = await database.loadSalesContextData(job);
       const context = buildContextPack({
@@ -180,31 +183,40 @@ async function processJob(
     return;
   }
 
-  if (!(await database.beginSalesSend(job))) return;
-
-  try {
-    const context = await database.loadSalesContextData(job);
-    const sent = await adapters.sendWhatsAppText({
-      phoneNumberId: job.phoneNumberId,
-      to: context.contact.whatsappUserId,
-      body: decision.reply,
-    });
-    await database.completeSalesSend(job, sent.messageId, decision.reply);
-  } catch (error) {
-    if (error instanceof MetaSendError) {
-      if (error.outcome === 'retryable') {
-        await database.retrySalesGeneration(job, error.message);
-        return;
+  const context = await database.loadSalesContextData(job);
+  for (let partIndex = sentReplyParts; partIndex < decision.reply_parts.length; partIndex += 1) {
+    if (!(await database.beginSalesSend(job))) return;
+    const body = decision.reply_parts[partIndex]!;
+    try {
+      const sent = await adapters.sendWhatsAppText({
+        phoneNumberId: job.phoneNumberId,
+        to: context.contact.whatsappUserId,
+        body,
+      });
+      await database.completeSalesReplyPart(
+        job,
+        sent.messageId,
+        body,
+        partIndex,
+        partIndex === decision.reply_parts.length - 1,
+      );
+    } catch (error) {
+      if (error instanceof MetaSendError) {
+        if (error.outcome === 'retryable') {
+          await database.retrySalesGeneration(job, error.message);
+          return;
+        }
+        if (error.outcome === 'permanent') {
+          await database.discardSalesGeneration(job, error.message);
+          return;
+        }
       }
-      if (error.outcome === 'permanent') {
-        await database.discardSalesGeneration(job, error.message);
-        return;
-      }
+      await database.markSalesSendUncertain(
+        job,
+        error instanceof Error ? error.message : 'Meta send outcome is uncertain',
+      );
+      return;
     }
-    await database.markSalesSendUncertain(
-      job,
-      error instanceof Error ? error.message : 'Meta send outcome is uncertain',
-    );
   }
 }
 

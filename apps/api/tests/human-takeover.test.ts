@@ -265,7 +265,7 @@ describeWithDatabase('human takeover tracer', () => {
   it('blocks a ready AI decision when Daniel wins the takeover race before send', async () => {
     const sends: string[] = [];
     const decision: SalesTurnDecision = {
-      reply: 'Resposta que não pode sair depois do takeover.',
+      reply_parts: ['Resposta que não pode sair depois do takeover.'],
       intent: 'TESTE_CORRIDA',
       commercial_stage: 'DISCOVERY',
       temperature: 'MORNO',

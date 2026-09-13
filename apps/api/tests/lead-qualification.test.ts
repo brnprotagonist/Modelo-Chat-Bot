@@ -26,7 +26,7 @@ const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
 
 const warmDecision: SalesTurnDecision = {
-  reply: 'Claro. Me manda uma foto do sofá para eu entender melhor o que você precisa.',
+  reply_parts: ['Claro. Me manda uma foto do sofá para eu entender melhor o que você precisa.'],
   intent: 'REFORMA_SOFA',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -47,7 +47,7 @@ const warmDecision: SalesTurnDecision = {
 
 const hotDecision: SalesTurnDecision = {
   ...warmDecision,
-  reply: 'Perfeito, com essas medidas já dá para avançar no atendimento.',
+  reply_parts: ['Perfeito, com essas medidas já dá para avançar no atendimento.'],
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
   signals: ['enviou as medidas necessárias', 'quer avançar com o orçamento'],

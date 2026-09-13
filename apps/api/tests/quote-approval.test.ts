@@ -17,8 +17,9 @@ const verifyToken = 'verify-token-ticket-52';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const collectingDecision: SalesTurnDecision = {
-  reply:
+  reply_parts: [
     'Consigo confirmar o valor pra você. Antes, me passa a quantidade, as medidas aproximadas e a localização?',
+  ],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -39,7 +40,7 @@ const collectingDecision: SalesTurnDecision = {
 
 const quoteReadyDecision: SalesTurnDecision = {
   ...collectingDecision,
-  reply: 'Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.',
+  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
   signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],
