@@ -142,3 +142,9 @@ A primeira hipótese atribuiu a falha à rota e foi publicada na PR #93, mas o r
 Depois da correção de protocolo da PR #94, o mesmo voice note foi transcrito com sucesso e `message_media.processing_status` avançou para `PROCESSED`. A geração comercial foi então bloqueada pela proteção de fontes com `AI decision cited a knowledge source outside the Context Pack`. O backend se comportou corretamente ao não enviar uma resposta cuja `knowledge_sources_used` não correspondia aos identificadores autorizados.
 
 A causa era uma lacuna entre o schema estruturado enviado ao modelo e a validação posterior do worker: o schema permitia qualquer string em `knowledge_sources_used`, enquanto o worker aceitava apenas `playbook:<versão>` e `approved_sources` da rodada. O adapter OpenAI agora cria o schema da rodada com enum restrito exatamente a esses identificadores; a validação defensiva do worker permanece intacta.
+
+### Reprocessamento de áudio concluído em 13/09/2026
+
+Após o merge das correções #93, #94 e #95 e a publicação automática do `main` no Railway, o voice note real recebido às 17:36:04Z foi reprocessado com sucesso. O arquivo `audio/ogg` passou de `processing_status=PENDING` para `PROCESSED`, a transcrição persistida foi: “Às vezes eu tô na rua ou então não consigo responder na mesma hora o cliente e ele acaba optando por outro por outro estabelecimento.”
+
+O job comercial avançou para `generation=9`, `processed_generation=9`, `send_state=SENT` e `last_error=NULL`. A resposta gerada pela IA foi persistida como mensagem outbound e a Meta Cloud API reportou os callbacks `sent` e `delivered`. Isso valida no ambiente real o caminho WhatsApp voice note -> webhook -> object storage -> transcrição -> decisão da IA -> envio de resposta.
