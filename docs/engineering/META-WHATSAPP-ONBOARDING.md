@@ -239,3 +239,13 @@ O titular confirmou acesso ao app `pulso` no Meta for Developers. A tela mostra 
 ### Etapa 2 de produção visível em 13/09/2026
 
 Na interface atual do app `pulso`, o caso de uso `Conectar no WhatsApp` está com `Integrar com API` selecionado. O próximo item da navegação lateral é `Etapa 2. Configuração da produção`, onde serão concluídos número de produção, webhook e demais parâmetros antes do smoke real.
+
+### Configuração técnica confirmada em 13/09/2026
+
+A inspeção autenticada do app `pulso` confirmou que a configuração de produção já aponta para o callback canônico `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp`, com verify token preenchido, e que o campo `messages` está assinado na versão v26.0.
+
+A WABA de produção da Pulso é `1640575967533187` e o novo `Phone Number ID` é `1290327164166427`. A interface da Meta mostra o novo número como inscrito nos webhooks. O System User `Employee` possui acesso total ao app `pulso` e às contas do WhatsApp de teste e de produção.
+
+No Railway, `META_WHATSAPP_PHONE_NUMBER_ID` e `META_WHATSAPP_BUSINESS_ACCOUNT_ID` foram atualizados com `--skip-deploys`, portanto nenhuma publicação/restart foi disparado. `SALES_WORKER_ENABLED=false` foi confirmado. O novo Phone Number ID também foi associado ao tenant técnico `pulso-controlled-test` no Neon, mantendo a integração antiga para preservar o histórico de teste.
+
+O token atualmente armazenado no Railway não autentica mais na Graph API: uma consulta segura ao novo Phone Number ID retornou HTTP 401. Um novo token permanente de System User foi gerado na Meta com expiração `Nunca` e as permissões `business_management`, `whatsapp_business_management` e `whatsapp_business_messaging`, mas a camada de segurança da sessão impede transferir automaticamente esse segredo do navegador para o Railway. O titular deve copiar um token permanente diretamente da Meta e colá-lo em `META_WHATSAPP_ACCESS_TOKEN` no Railway sem enviá-lo pelo chat. Depois disso, revalidar Graph API e somente então autorizar o deploy/restart necessário para aplicar as novas variáveis ao runtime.
