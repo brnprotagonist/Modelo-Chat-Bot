@@ -189,7 +189,6 @@ describeWithDatabase('lead qualification tracer', () => {
   it('persists and reclassifies the current opportunity, then exposes it in Conversations and Hoje', async () => {
     const contexts: ContextPack[] = [];
     const sends: Array<{ to: string; body: string }> = [];
-    let robinsonTurn = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -201,8 +200,11 @@ describeWithDatabase('lead qualification tracer', () => {
         decide: async (context) => {
           contexts.push(context);
           if (context.tenant.id === otherTenantId) return hotDecision;
-          robinsonTurn += 1;
-          return robinsonTurn === 1 ? warmDecision : hotDecision;
+          const customerText = context.recent_messages
+            .filter((message) => message.direction === 'INBOUND')
+            .map((message) => message.body ?? '')
+            .join(' ');
+          return customerText.includes('2,10 m') ? hotDecision : warmDecision;
         },
         sendWhatsAppText: async ({ to, body }) => {
           sends.push({ to, body });
