@@ -257,3 +257,9 @@ Após o titular atualizar `META_WHATSAPP_ACCESS_TOKEN` no Railway, a Graph API v
 O deploy automático disparado pela alteração da variável concluiu com o serviço `@pulso/api` online. `/health` e `/readiness` responderam HTTP 200 e `SALES_WORKER_ENABLED=false` permaneceu confirmado.
 
 Uma verificação explícita de `/{WABA_ID}/subscribed_apps` retornou inicialmente zero inscrições. A WABA de produção foi então inscrita no app via `POST /{WABA_ID}/subscribed_apps`, que respondeu HTTP 200 `success=true`; nova consulta retornou uma entrada de `whatsapp_business_api_data`. O novo Phone Number ID permanece associado ao tenant `pulso-controlled-test`, com baseline de zero mensagens inbound antes do primeiro smoke real.
+
+### Primeiro smoke real e correção de assinatura em 13/09/2026
+
+O primeiro envio real do titular não apareceu no Neon. A investigação confirmou que o app estava publicado, o callback permanecia configurado e o campo `messages` estava marcado como assinado na UI, mas `GET /{WABA_ID}/subscribed_apps` não retornava nenhum app naquele momento. Portanto a mensagem parou antes do backend.
+
+A WABA de produção foi reinscrita no app `pulso` via Graph API com `POST /{WABA_ID}/subscribed_apps?subscribed_fields=messages` usando o token permanente armazenado no Railway. A operação respondeu HTTP 200 `success=true`. Três consultas subsequentes, separadas por alguns segundos, retornaram de forma estável uma inscrição para o app ID `1619050602921458`. Como o primeiro envio ocorreu antes dessa correção, ele não serve para validar o caminho final e deve ser reenviado após a inscrição persistente.
