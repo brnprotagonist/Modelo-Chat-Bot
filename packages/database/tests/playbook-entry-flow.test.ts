@@ -97,7 +97,7 @@ describeWithDatabase('versioned Playbook entry flow', () => {
     });
 
     expect(context.playbook.entryFlow).toEqual(entryFlow);
-    expect(context.hasOutboundMessages).toBe(false);
+    expect(context.entryFlowSent).toBe(false);
     await database.close();
 
     await expect(

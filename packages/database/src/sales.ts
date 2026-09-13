@@ -54,7 +54,7 @@ export type SalesContextData = {
     sourceRefs: string[];
     entryFlow: PlaybookEntryFlow | null;
   };
-  hasOutboundMessages: boolean;
+  entryFlowSent: boolean;
   opportunitySummary: string | null;
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
@@ -365,7 +365,7 @@ export function createSalesStore(pool: Pool) {
           content_markdown: string;
           source_refs: string[];
           entry_flow: PlaybookEntryFlow | null;
-          has_outbound_messages: boolean;
+          entry_flow_sent: boolean;
           opportunity_summary: OpportunitySummary | null;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
@@ -383,13 +383,7 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
                   playbook_versions.entry_flow,
-                  EXISTS (
-                    SELECT 1
-                    FROM messages AS outbound
-                    WHERE outbound.tenant_id = conversations.tenant_id
-                      AND outbound.conversation_id = conversations.id
-                      AND outbound.direction = 'OUTBOUND'
-                  ) AS has_outbound_messages,
+                  conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
                   opportunities.summary AS opportunity_summary,
                   opportunities.commercial_stage,
                   opportunities.temperature,
@@ -479,7 +473,7 @@ export function createSalesStore(pool: Pool) {
             sourceRefs: row.source_refs,
             entryFlow: row.entry_flow,
           },
-          hasOutboundMessages: row.has_outbound_messages,
+          entryFlowSent: row.entry_flow_sent,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
           opportunitySummary:
             row.opportunity_summary &&

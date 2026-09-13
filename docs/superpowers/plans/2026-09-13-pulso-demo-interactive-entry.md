@@ -35,13 +35,13 @@
 **Interfaces:**
 - Produces: `PlaybookEntryFlow`, `PlaybookEntryMessage`, `PlaybookEntryButton` exported from `@pulso/database`.
 - Produces: `PublishPlaybookInput.entryFlow?: PlaybookEntryFlow | null`.
-- Produces: `SalesContextData.playbook.entryFlow` and `SalesContextData.hasOutboundMessages`.
+- Produces: `SalesContextData.playbook.entryFlow` and `SalesContextData.entryFlowSent`.
 
-- [ ] Add a failing database-backed test publishing a Playbook with `entryFlow`, loading sales context and asserting the exact entry config plus `hasOutboundMessages=false` on a fresh conversation.
+- [ ] Add a failing database-backed test publishing a Playbook with `entryFlow`, loading sales context and asserting the exact entry config plus `entryFlowSent=false` before the guided opening finishes.
 - [ ] Run the focused test with `TEST_DATABASE_URL` in CI-compatible PostgreSQL and confirm RED.
-- [ ] Add migration `0015` with nullable `playbook_versions.entry_flow jsonb` and interaction metadata columns on `messages` needed by Task 2.
+- [ ] Add migration `0015` with nullable `playbook_versions.entry_flow jsonb`, `conversations.entry_flow_sent_at`, and interaction metadata columns on `messages` needed by Task 2.
 - [ ] Extend Playbook publication to persist `entry_flow` and reject same-version republishes when config differs.
-- [ ] Load `entry_flow` and the outbound-exists flag in `loadSalesContextData`.
+- [ ] Load `entry_flow` and the explicit entry-flow delivery marker in `loadSalesContextData`.
 - [ ] Add `ENTRY-FLOW.json` with the exact three approved messages and buttons and bump Pulso Demo to `0.4-demo` with route rules.
 - [ ] Run focused tests and commit.
 
@@ -100,8 +100,8 @@
 - [ ] Add a failing sales-worker test for a fresh Pulso Demo conversation: zero model calls, three sends in order, final send interactive, all three outbound messages persisted.
 - [ ] Add a failing retry test where the first entry part is already persisted and only remaining parts are sent.
 - [ ] Define `EntryFlowDecision` as a second persisted decision shape without changing the AI `SalesTurnDecision` schema.
-- [ ] Before model decision, when `entryFlow` exists and `hasOutboundMessages=false`, save the deterministic entry decision.
-- [ ] Send each entry message using text or reply-buttons adapter according to its type, persisting `message_type` correctly through the existing per-part completion path.
+- [ ] Before model decision, when `entryFlow` exists and `entryFlowSent=false`, save the deterministic entry decision.
+- [ ] Send each entry message using text or reply-buttons adapter according to its type, persisting `message_type` correctly through the existing per-part completion path and setting `entry_flow_sent_at` only on the final confirmed entry part.
 - [ ] Keep the existing uncertain-send behavior unchanged.
 - [ ] Run focused tests and commit.
 

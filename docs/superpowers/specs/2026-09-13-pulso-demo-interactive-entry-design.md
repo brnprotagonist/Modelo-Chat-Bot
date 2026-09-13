@@ -59,10 +59,10 @@ O worker considera o fluxo inicial elegível quando:
 
 - o Playbook ativo possui `entry_flow`;
 - a conversa está `AI_ACTIVE`;
-- ainda não existe mensagem outbound naquela conversa;
+- a abertura guiada ainda não foi concluída naquela conversa;
 - o contato está dentro da allowlist quando a allowlist controlada estiver ativa.
 
-Quando elegível, o worker não chama o modelo. Ele persiste uma decisão determinística de entry flow e envia as mensagens na ordem configurada.
+Quando elegível, o worker não chama o modelo. Ele persiste uma decisão determinística de entry flow e envia as mensagens na ordem configurada. A conversa recebe `entry_flow_sent_at` somente depois da última mensagem confirmada pela Meta. Contatos que já tinham histórico antes da ativação podem receber a nova abertura uma vez na próxima entrada, sem apagar histórico; depois disso ela não se repete.
 
 O progresso reutiliza `conversation_jobs.sent_reply_parts` e os estados de envio atuais. Se a primeira ou a segunda mensagem já foi confirmada e ocorrer um retry, somente as partes restantes são enviadas. Se o processo morrer com um envio em estado incerto, a regra atual de `UNCERTAIN` continua bloqueando reenvio automático para evitar duplicação.
 
@@ -118,7 +118,7 @@ Os botões controlam a intenção da conversa, não as capacidades da Pulso. Per
 
 1. Playbook sem `entry_flow` continua usando a IA desde o primeiro inbound.
 2. Pulso Demo com `entry_flow` envia exatamente duas mensagens de texto e uma mensagem interativa, sem chamar a IA na primeira rodada.
-3. Retry após uma parte confirmada não duplica as partes anteriores.
+3. Retry após uma parte confirmada não duplica as partes anteriores, e a conversa só é marcada como abertura concluída depois da última parte.
 4. Meta sender produz payload `interactive/button` com os três IDs e títulos aprovados.
 5. Webhook persiste `button_reply.id` e `button_reply.title` e enfileira o worker.
 6. Context Pack expõe `HIRE`, `HOW_IT_WORKS` ou `QUESTIONS` como rota explícita quando o clique é válido.
