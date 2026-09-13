@@ -229,3 +229,5 @@ Como o titular estava sem acesso à máquina do Gate, foi aberta uma sessão iso
 ### Handoff remoto Meta em 13/09/2026
 
 O painel remoto apresentou limitação de teclado para colagem e pontuação. A sessão foi movida para o fluxo oficial de recuperação da Meta por número de celular, sem registrar credenciais no repositório.
+
+Login concluído pelo titular em 13/09/2026; o túnel remoto temporário foi encerrado após autenticação.
