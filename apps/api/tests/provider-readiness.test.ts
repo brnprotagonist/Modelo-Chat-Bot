@@ -207,7 +207,7 @@ describe('paid-provider readiness', () => {
         filename: 'voice-note.ogg',
       }),
     ).resolves.toBe('áudio de teste');
-    expect(String(requestedUrl)).toBe('https://ai-gateway.vercel.sh/v4/ai/transcription-model');
+    expect(String(requestedUrl)).toBe('https://ai-gateway.vercel.sh/v1/transcription-model');
     expect(requestedInit?.headers).toMatchObject({
       Authorization: 'Bearer test-gateway-key',
       'ai-model-id': 'openai/gpt-4o-mini-transcribe',

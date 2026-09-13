@@ -151,7 +151,7 @@ export function createProductionMediaAdapters(input: {
     },
 
     async transcribeAudio({ bytes, mimeType }) {
-      const response = await fetch(new URL('/v4/ai/transcription-model', input.aiGatewayBaseUrl), {
+      const response = await fetch(new URL('/v1/transcription-model', input.aiGatewayBaseUrl), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${input.aiGatewayApiKey}`,
