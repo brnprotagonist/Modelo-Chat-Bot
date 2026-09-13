@@ -142,3 +142,9 @@ A primeira hipótese atribuiu a falha à rota e foi publicada na PR #93, mas o r
 Depois da correção de protocolo da PR #94, o mesmo voice note foi transcrito com sucesso e `message_media.processing_status` avançou para `PROCESSED`. A geração comercial foi então bloqueada pela proteção de fontes com `AI decision cited a knowledge source outside the Context Pack`. O backend se comportou corretamente ao não enviar uma resposta cuja `knowledge_sources_used` não correspondia aos identificadores autorizados.
 
 A causa era uma lacuna entre o schema estruturado enviado ao modelo e a validação posterior do worker: o schema permitia qualquer string em `knowledge_sources_used`, enquanto o worker aceitava apenas `playbook:<versão>` e `approved_sources` da rodada. O adapter OpenAI agora cria o schema da rodada com enum restrito exatamente a esses identificadores; a validação defensiva do worker permanece intacta.
+
+### Smoke real de áudio concluído em 13/09/2026
+
+Com as PRs #94 e #95 publicadas, o voice note original foi reprocessado sem reenvio do cliente. A mídia permaneceu `PROCESSED` com transcrição persistida; a função oficial `enqueueConversationJob` criou a geração 9 para a mesma mensagem. O worker gerou uma nova decisão com `decision_generation=9`, concluiu `processed_generation=9`, enviou a resposta com `send_state=SENT` e terminou com `last_error=NULL`.
+
+A Meta confirmou os callbacks `sent` e `delivered` para a resposta, ambos sem códigos de erro. `/health` e `/readiness` permaneceram HTTP 200 durante a validação. `SALES_WORKER_ENABLED=true` foi mantido porque a janela de conversa de teste contínuo segue autorizada até instrução explícita de parada.
