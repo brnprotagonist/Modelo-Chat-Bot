@@ -235,3 +235,7 @@ Login concluído pelo titular em 13/09/2026; o túnel remoto temporário foi enc
 ### Tela atual do app Pulso em 13/09/2026
 
 O titular confirmou acesso ao app `pulso` no Meta for Developers. A tela mostra o painel principal com o caso de uso `Conectar-se com os clientes pelo WhatsApp` já personalizado. Próximo passo na interface atual: abrir `Casos de uso`, entrar em `Conectar-se com os clientes pelo WhatsApp` e seguir `Conectar no WhatsApp > Início rápido > Começar a usar a API`, que redireciona para `Configuração da API`.
+
+### Etapa 2 de produção visível em 13/09/2026
+
+Na interface atual do app `pulso`, o caso de uso `Conectar no WhatsApp` está com `Integrar com API` selecionado. O próximo item da navegação lateral é `Etapa 2. Configuração da produção`, onde serão concluídos número de produção, webhook e demais parâmetros antes do smoke real.
