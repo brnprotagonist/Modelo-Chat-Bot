@@ -269,3 +269,9 @@ A WABA de produção foi reinscrita no app `pulso` via Graph API com `POST /{WAB
 O segundo envio real também não apareceu no Neon. A WABA, porém, estava inscrita corretamente no app `pulso`, o número estava `CONNECTED`, `VERIFIED`, `GREEN` e `CLOUD_API`, e o endpoint de verificação do webhook respondeu HTTP 200 com o verify token do Railway.
 
 A causa raiz foi confirmada por `appsecret_proof`: o `META_APP_SECRET` armazenado no Railway não corresponde ao app `pulso` atual. A Graph API retornou `Invalid appsecret_proof provided in the API argument`. Como o backend valida a assinatura `X-Hub-Signature-256` dos webhooks usando esse segredo, eventos legítimos da Meta são rejeitados antes da persistência. O titular precisa copiar manualmente a `Chave Secreta do Aplicativo` em `Configurações do app > Básico` e substituir `META_APP_SECRET` no Railway. O segredo não deve ser enviado por chat nem versionado.
+
+### App Secret corrigido e webhook assinado validado em 13/09/2026
+
+Após o titular substituir `META_APP_SECRET` no Railway pela chave do app `pulso`, a prova `appsecret_proof` passou e confirmou que o segredo corresponde ao app atual. O deploy automático do Railway concluiu com `@pulso/api` online e `/health` e `/readiness` em HTTP 200; `SALES_WORKER_ENABLED=false` permanece mantido.
+
+Um POST sintético vazio, assinado com HMAC-SHA256 usando o segredo de produção e sem mensagens no payload, foi enviado ao webhook real. O endpoint respondeu HTTP 200 `EVENT_RECEIVED`, confirmando que a validação `X-Hub-Signature-256` funciona com o segredo novo e sem criar conversa ou mensagem falsa. A WABA continua inscrita no app `1619050602921458`. Falta apenas repetir o envio real do WhatsApp para validar entrega Meta -> webhook -> Neon.
