@@ -225,3 +225,7 @@ A sessão de navegador controlada pelo Gatee foi aberta em `developers.facebook.
 ### Handoff remoto de autenticação Meta em 13/09/2026
 
 Como o titular estava sem acesso à máquina do Gate, foi aberta uma sessão isolada do `agent-browser` na tela oficial de login da Meta e o dashboard interativo foi exposto temporariamente por um túnel ngrok protegido por Basic Auth. Nenhuma credencial de Facebook/Meta, código 2FA, cookie de sessão ou token foi salvo no repositório. O túnel deve ser encerrado assim que o titular concluir a autenticação, antes de continuar a configuração da Cloud API.
+
+### Handoff remoto Meta em 13/09/2026
+
+O painel remoto apresentou limitação de teclado para colagem e pontuação. A sessão foi movida para o fluxo oficial de recuperação da Meta por número de celular, sem registrar credenciais no repositório.
