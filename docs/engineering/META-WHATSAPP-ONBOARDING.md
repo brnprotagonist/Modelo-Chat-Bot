@@ -275,3 +275,9 @@ A causa raiz foi confirmada por `appsecret_proof`: o `META_APP_SECRET` armazenad
 Após o titular substituir `META_APP_SECRET` no Railway pela chave do app `pulso`, a prova `appsecret_proof` passou e confirmou que o segredo corresponde ao app atual. O deploy automático do Railway concluiu com `@pulso/api` online e `/health` e `/readiness` em HTTP 200; `SALES_WORKER_ENABLED=false` permanece mantido.
 
 Um POST sintético vazio, assinado com HMAC-SHA256 usando o segredo de produção e sem mensagens no payload, foi enviado ao webhook real. O endpoint respondeu HTTP 200 `EVENT_RECEIVED`, confirmando que a validação `X-Hub-Signature-256` funciona com o segredo novo e sem criar conversa ou mensagem falsa. A WABA continua inscrita no app `1619050602921458`. Falta apenas repetir o envio real do WhatsApp para validar entrega Meta -> webhook -> Neon.
+
+### Smoke inbound real concluído em 13/09/2026
+
+Após corrigir `META_APP_SECRET`, o titular reenviou `oi teste pulso 1309` para o número de produção `+55 13 92007-4656`. O evento chegou ao webhook e foi persistido no Neon como `INBOUND`, tipo `text`, no tenant técnico `pulso-controlled-test`, associado ao novo Phone Number ID. O `external_message_id` apareceu exatamente uma vez, confirmando idempotência no smoke.
+
+A conversa permaneceu em `AI_ACTIVE`, mas nenhuma mensagem outbound foi criada após o inbound porque `SALES_WORKER_ENABLED=false` continua configurado. O job da conversa avançou para uma nova geração e permaneceu sem processamento dessa geração, como esperado com o worker pausado. Com isso, o caminho Meta -> webhook assinado -> resolução por Phone Number ID -> Neon está validado com tráfego real. O próximo passo opcional é um smoke controlado de resposta por IA, que exige autorização explícita antes de ligar temporariamente o worker e gerar custo de IA/outbound.
