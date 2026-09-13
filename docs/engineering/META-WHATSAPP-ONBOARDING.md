@@ -263,3 +263,9 @@ Uma verificação explícita de `/{WABA_ID}/subscribed_apps` retornou inicialmen
 O primeiro envio real do titular não apareceu no Neon. A investigação confirmou que o app estava publicado, o callback permanecia configurado e o campo `messages` estava marcado como assinado na UI, mas `GET /{WABA_ID}/subscribed_apps` não retornava nenhum app naquele momento. Portanto a mensagem parou antes do backend.
 
 A WABA de produção foi reinscrita no app `pulso` via Graph API com `POST /{WABA_ID}/subscribed_apps?subscribed_fields=messages` usando o token permanente armazenado no Railway. A operação respondeu HTTP 200 `success=true`. Três consultas subsequentes, separadas por alguns segundos, retornaram de forma estável uma inscrição para o app ID `1619050602921458`. Como o primeiro envio ocorreu antes dessa correção, ele não serve para validar o caminho final e deve ser reenviado após a inscrição persistente.
+
+### Segundo smoke real e causa raiz confirmada em 13/09/2026
+
+O segundo envio real também não apareceu no Neon. A WABA, porém, estava inscrita corretamente no app `pulso`, o número estava `CONNECTED`, `VERIFIED`, `GREEN` e `CLOUD_API`, e o endpoint de verificação do webhook respondeu HTTP 200 com o verify token do Railway.
+
+A causa raiz foi confirmada por `appsecret_proof`: o `META_APP_SECRET` armazenado no Railway não corresponde ao app `pulso` atual. A Graph API retornou `Invalid appsecret_proof provided in the API argument`. Como o backend valida a assinatura `X-Hub-Signature-256` dos webhooks usando esse segredo, eventos legítimos da Meta são rejeitados antes da persistência. O titular precisa copiar manualmente a `Chave Secreta do Aplicativo` em `Configurações do app > Básico` e substituir `META_APP_SECRET` no Railway. O segredo não deve ser enviado por chat nem versionado.
