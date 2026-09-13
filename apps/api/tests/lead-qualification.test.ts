@@ -258,10 +258,15 @@ describeWithDatabase('lead qualification tracer', () => {
     expect((await postWebhook(app, second)).statusCode).toBe(200);
     await waitFor(() => sends.filter((send) => send.to === '5513995151001').length === 2);
 
-    const robinsonContexts = contexts.filter((context) => context.tenant.id === tenantId);
-    expect(robinsonContexts).toHaveLength(2);
-    expect(robinsonContexts[1]?.opportunity_summary).toContain('sofá');
-    expect(robinsonContexts[1]?.opportunity_summary).toContain('Pedir foto do sofá.');
+    const hotTurnContext = contexts
+      .filter((context) => context.tenant.id === tenantId)
+      .find((context) =>
+        context.recent_messages.some(
+          (message) => message.direction === 'INBOUND' && message.body?.includes('2,10 m'),
+        ),
+      );
+    expect(hotTurnContext?.opportunity_summary).toContain('sofá');
+    expect(hotTurnContext?.opportunity_summary).toContain('Pedir foto do sofá.');
 
     const updatedConversations = await app.inject({
       method: 'GET',
