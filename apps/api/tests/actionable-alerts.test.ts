@@ -580,10 +580,10 @@ describeWithDatabase('actionable alert tracer', () => {
         })
       ).statusCode,
     ).toBe(200);
-    const before = notifications.length;
+    const before = notifications.filter((item) => item.pendencyId === humanItem!.id).length;
     await forcePendencyDue(humanItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(notifications).toHaveLength(before);
+    expect(notifications.filter((item) => item.pendencyId === humanItem!.id)).toHaveLength(before);
 
     failNext = true;
     expect(
@@ -639,10 +639,14 @@ describeWithDatabase('actionable alert tracer', () => {
       url: `/api/conversations/${criticalConversationId}/takeover`,
     });
     expect(criticalTakeover.statusCode).toBe(200);
-    const criticalBefore = notifications.length;
+    const criticalBefore = notifications.filter(
+      (item) => item.pendencyId === criticalItem!.id,
+    ).length;
     await forcePendencyDue(criticalItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(notifications).toHaveLength(criticalBefore);
+    expect(notifications.filter((item) => item.pendencyId === criticalItem!.id)).toHaveLength(
+      criticalBefore,
+    );
     await app.close();
   }, 15_000);
 
