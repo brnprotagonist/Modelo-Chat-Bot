@@ -19,7 +19,7 @@ const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 
 const lostSuggestion: SalesTurnDecision = {
-  reply: 'Entendi. Posso deixar registrado que, por enquanto, você não pretende seguir.',
+  reply_parts: ['Entendi. Posso deixar registrado que, por enquanto, você não pretende seguir.'],
   intent: 'RECUSA_CLARA',
   commercial_stage: 'LOST_SUGGESTED',
   temperature: 'FRIO',
@@ -570,7 +570,7 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
           }
           return {
             ...lostSuggestion,
-            reply: 'Posso continuar te ajudando com esse atendimento.',
+            reply_parts: ['Posso continuar te ajudando com esse atendimento.'],
             intent: 'CONTINUAR_DESCOBERTA',
             commercial_stage: 'DISCOVERY',
             temperature: 'MORNO',

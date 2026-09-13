@@ -43,6 +43,7 @@ describe('Sales Dojo eval runner', () => {
     );
     expect(Object.keys(coreEvalProbeGroups).sort()).toEqual(
       [
+        'conversation-style',
         'handoff',
         'idempotency',
         'knowledge-gap-conflict',

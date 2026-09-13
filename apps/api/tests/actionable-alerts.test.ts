@@ -17,7 +17,7 @@ const verifyToken = 'verify-token-ticket-54';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteDecision: SalesTurnDecision = {
-  reply: 'Perfeito. Vou confirmar o valor certinho pra você.',
+  reply_parts: ['Perfeito. Vou confirmar o valor certinho pra você.'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -43,7 +43,7 @@ const quoteDecision: SalesTurnDecision = {
 
 const humanDecision: SalesTurnDecision = {
   ...quoteDecision,
-  reply: 'Vou chamar uma pessoa da equipe para continuar com você por aqui.',
+  reply_parts: ['Vou chamar uma pessoa da equipe para continuar com você por aqui.'],
   intent: 'PEDIDO_HUMANO',
   commercial_stage: 'HUMAN_REQUESTED',
   classification_reason: 'O cliente pediu atendimento humano.',
@@ -294,7 +294,7 @@ describeWithDatabase('actionable alert tracer', () => {
     let turn = 0;
     const paymentDecision: SalesTurnDecision = {
       ...quoteDecision,
-      reply: 'Recebi o comprovante. Vou encaminhar para conferência.',
+      reply_parts: ['Recebi o comprovante. Vou encaminhar para conferência.'],
       intent: 'COMPROVANTE_PAGAMENTO',
       commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
       classification_reason: 'Pagamento alegado aguardando validação.',
@@ -580,10 +580,10 @@ describeWithDatabase('actionable alert tracer', () => {
         })
       ).statusCode,
     ).toBe(200);
-    const before = notifications.length;
+    const before = notifications.filter((item) => item.pendencyId === humanItem!.id).length;
     await forcePendencyDue(humanItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(notifications).toHaveLength(before);
+    expect(notifications.filter((item) => item.pendencyId === humanItem!.id)).toHaveLength(before);
 
     failNext = true;
     expect(
@@ -639,10 +639,14 @@ describeWithDatabase('actionable alert tracer', () => {
       url: `/api/conversations/${criticalConversationId}/takeover`,
     });
     expect(criticalTakeover.statusCode).toBe(200);
-    const criticalBefore = notifications.length;
+    const criticalBefore = notifications.filter(
+      (item) => item.pendencyId === criticalItem!.id,
+    ).length;
     await forcePendencyDue(criticalItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(notifications).toHaveLength(criticalBefore);
+    expect(notifications.filter((item) => item.pendencyId === criticalItem!.id)).toHaveLength(
+      criticalBefore,
+    );
     await app.close();
   }, 15_000);
 

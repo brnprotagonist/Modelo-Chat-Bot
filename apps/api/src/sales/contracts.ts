@@ -9,7 +9,7 @@ const keyValueSchema = z
 
 export const salesTurnDecisionSchema = z
   .object({
-    reply: z.string().min(1).max(2_000),
+    reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
     intent: z.string().min(1).max(120),
     commercial_stage: z.string().min(1).max(120),
     temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']),

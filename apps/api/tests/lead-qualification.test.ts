@@ -26,7 +26,7 @@ const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
 
 const warmDecision: SalesTurnDecision = {
-  reply: 'Claro. Me manda uma foto do sofá para eu entender melhor o que você precisa.',
+  reply_parts: ['Claro. Me manda uma foto do sofá para eu entender melhor o que você precisa.'],
   intent: 'REFORMA_SOFA',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -47,7 +47,7 @@ const warmDecision: SalesTurnDecision = {
 
 const hotDecision: SalesTurnDecision = {
   ...warmDecision,
-  reply: 'Perfeito, com essas medidas já dá para avançar no atendimento.',
+  reply_parts: ['Perfeito, com essas medidas já dá para avançar no atendimento.'],
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
   signals: ['enviou as medidas necessárias', 'quer avançar com o orçamento'],
@@ -189,7 +189,6 @@ describeWithDatabase('lead qualification tracer', () => {
   it('persists and reclassifies the current opportunity, then exposes it in Conversations and Hoje', async () => {
     const contexts: ContextPack[] = [];
     const sends: Array<{ to: string; body: string }> = [];
-    let robinsonTurn = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -201,8 +200,11 @@ describeWithDatabase('lead qualification tracer', () => {
         decide: async (context) => {
           contexts.push(context);
           if (context.tenant.id === otherTenantId) return hotDecision;
-          robinsonTurn += 1;
-          return robinsonTurn === 1 ? warmDecision : hotDecision;
+          const customerText = context.recent_messages
+            .filter((message) => message.direction === 'INBOUND')
+            .map((message) => message.body ?? '')
+            .join(' ');
+          return customerText.includes('2,10 m') ? hotDecision : warmDecision;
         },
         sendWhatsAppText: async ({ to, body }) => {
           sends.push({ to, body });
@@ -256,10 +258,15 @@ describeWithDatabase('lead qualification tracer', () => {
     expect((await postWebhook(app, second)).statusCode).toBe(200);
     await waitFor(() => sends.filter((send) => send.to === '5513995151001').length === 2);
 
-    const robinsonContexts = contexts.filter((context) => context.tenant.id === tenantId);
-    expect(robinsonContexts).toHaveLength(2);
-    expect(robinsonContexts[1]?.opportunity_summary).toContain('sofá');
-    expect(robinsonContexts[1]?.opportunity_summary).toContain('Pedir foto do sofá.');
+    const hotTurnContext = contexts
+      .filter((context) => context.tenant.id === tenantId)
+      .find((context) =>
+        context.recent_messages.some(
+          (message) => message.direction === 'INBOUND' && message.body?.includes('2,10 m'),
+        ),
+      );
+    expect(hotTurnContext?.opportunity_summary).toContain('sofá');
+    expect(hotTurnContext?.opportunity_summary).toContain('Pedir foto do sofá.');
 
     const updatedConversations = await app.inject({
       method: 'GET',

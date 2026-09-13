@@ -11,6 +11,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { MetaSendError } from '../src/sales/meta.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -23,8 +24,9 @@ const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
 
 const validDecision: SalesTurnDecision = {
-  reply:
+  reply_parts: [
     'Oi! Claro. Para a gente entender direitinho a reforma do sofá, pode me mandar uma foto dele?',
+  ],
   intent: 'REFORMA_SOFA',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -140,17 +142,24 @@ describeWithDatabase('sales worker tracer', () => {
     ).rejects.toThrow('already published and immutable');
   });
 
-  it('coalesces a text burst and sends one Playbook-grounded reply across two workers', async () => {
+  it('coalesces a text burst and sends short reply parts as separate WhatsApp messages', async () => {
     const contexts: ContextPack[] = [];
+    const splitDecision: SalesTurnDecision = {
+      ...validDecision,
+      reply_parts: [
+        'Pode mandar a foto sim',
+        'Se tiver uma de frente e outra da lateral já ajuda bastante',
+      ],
+    };
     const sends: Array<{ phoneNumberId: string; to: string; body: string }> = [];
     const salesAdapters = {
       decide: async (context: ContextPack) => {
         contexts.push(context);
-        return validDecision;
+        return splitDecision;
       },
       sendWhatsAppText: async (input: { phoneNumberId: string; to: string; body: string }) => {
         sends.push(input);
-        return { messageId: 'wamid.outbound.ticket49.1' };
+        return { messageId: `wamid.outbound.ticket49.${sends.length}` };
       },
     };
     const app1 = await buildApp({
@@ -177,7 +186,7 @@ describeWithDatabase('sales worker tracer', () => {
       { id: 'wamid.ticket49.2', body: 'Posso mandar uma foto?' },
     ]);
     expect((await postWebhook(app1, body)).statusCode).toBe(200);
-    await waitFor(() => sends.length === 1);
+    await waitFor(() => sends.length === 2);
 
     expect(contexts).toHaveLength(1);
     expect(contexts[0]).toEqual(
@@ -192,11 +201,13 @@ describeWithDatabase('sales worker tracer', () => {
     );
     expect(contexts[0]!.playbook.runtime_content).toContain('O bot não calcula preços');
     expect(contexts[0]!.approved_sources).toEqual([playbookPath]);
-    expect(sends[0]).toEqual({
-      phoneNumberId,
-      to: '5513991111111',
-      body: validDecision.reply,
-    });
+    expect(sends).toEqual(
+      splitDecision.reply_parts.map((body) => ({
+        phoneNumberId,
+        to: '5513991111111',
+        body,
+      })),
+    );
 
     const pool = new Pool({ connectionString: databaseUrl! });
     let outbound: Array<{ direction: string; text_body: string }> = [];
@@ -204,19 +215,179 @@ describeWithDatabase('sales worker tracer', () => {
       const result = await pool.query<{ direction: string; text_body: string }>(
         `SELECT direction, text_body
          FROM messages
-         WHERE tenant_id = $1 AND external_message_id = $2`,
-        [tenantId, 'wamid.outbound.ticket49.1'],
+         WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])
+         ORDER BY sent_at, external_message_id`,
+        [tenantId, ['wamid.outbound.ticket49.1', 'wamid.outbound.ticket49.2']],
       );
       outbound = result.rows;
-      return outbound.length === 1;
+      return outbound.length === 2;
     });
     await pool.end();
-    expect(outbound).toEqual([{ direction: 'OUTBOUND', text_body: validDecision.reply }]);
+    expect(outbound).toEqual(
+      splitDecision.reply_parts.map((text_body) => ({ direction: 'OUTBOUND', text_body })),
+    );
 
     expect((await postWebhook(app1, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(sends).toHaveLength(1);
+    expect(sends).toHaveLength(2);
     await Promise.all([app1.close(), app2.close()]);
+  });
+
+  it('resumes from the next reply part after a retryable Meta failure', async () => {
+    const from = '5513991212121';
+    const decision: SalesTurnDecision = {
+      ...validDecision,
+      reply_parts: ['Primeira bolha', 'Segunda bolha'],
+    };
+    const attempts: string[] = [];
+    let failedSecondPart = false;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => decision,
+        sendWhatsAppText: async ({ body }) => {
+          attempts.push(body);
+          if (body === 'Segunda bolha' && !failedSecondPart) {
+            failedSecondPart = true;
+            throw new MetaSendError('temporary Meta failure', 'retryable');
+          }
+          return {
+            messageId: `wamid.outbound.ticket49.resume.${body === 'Primeira bolha' ? '1' : '2'}`,
+          };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.ticket49.resume', body: 'Quero saber como funciona' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => attempts.length === 2);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ sent_reply_parts: number; last_error: string | null }>(
+        `SELECT sent_reply_parts, last_error
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.resume'`,
+        [tenantId],
+      );
+      return result.rows[0]?.sent_reply_parts === 1 && Boolean(result.rows[0]?.last_error);
+    });
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.resume'`,
+      [tenantId],
+    );
+
+    await waitFor(() => attempts.length === 3);
+    await waitFor(async () => {
+      const result = await pool.query<{
+        sent_reply_parts: number;
+        generation: string;
+        processed_generation: string;
+        send_state: string;
+      }>(
+        `SELECT sent_reply_parts, generation, processed_generation, send_state
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.resume'`,
+        [tenantId],
+      );
+      const row = result.rows[0];
+      return (
+        row?.sent_reply_parts === 2 &&
+        row.generation === row.processed_generation &&
+        row.send_state === 'SENT'
+      );
+    });
+    expect(attempts).toEqual(['Primeira bolha', 'Segunda bolha', 'Segunda bolha']);
+
+    const outbound = await pool.query<{ text_body: string }>(
+      `SELECT text_body
+       FROM messages
+       WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])
+       ORDER BY external_message_id`,
+      [tenantId, ['wamid.outbound.ticket49.resume.1', 'wamid.outbound.ticket49.resume.2']],
+    );
+    expect(outbound.rows.map((row) => row.text_body)).toEqual(['Primeira bolha', 'Segunda bolha']);
+    await pool.end();
+    await app.close();
+  });
+
+  it('stops after an uncertain second reply part instead of risking a duplicate resend', async () => {
+    const from = '5513991313131';
+    const decision: SalesTurnDecision = {
+      ...validDecision,
+      reply_parts: ['Primeira parte confirmada', 'Segunda parte com resultado incerto'],
+    };
+    const attempts: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => decision,
+        sendWhatsAppText: async ({ body }) => {
+          attempts.push(body);
+          if (body === 'Segunda parte com resultado incerto') {
+            throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+          }
+          return { messageId: 'wamid.outbound.ticket49.uncertain.1' };
+        },
+      },
+    });
+
+    const inbound = payload(from, [
+      { id: 'wamid.ticket49.uncertain', body: 'Quero entender melhor' },
+    ]);
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    await waitFor(() => attempts.length === 2);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{
+        send_state: string;
+        sent_reply_parts: number;
+        generation: string;
+        processed_generation: string;
+      }>(
+        `SELECT send_state, sent_reply_parts, generation, processed_generation
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.uncertain'`,
+        [tenantId],
+      );
+      const row = result.rows[0];
+      return (
+        row?.send_state === 'UNCERTAIN' &&
+        row.sent_reply_parts === 1 &&
+        row.generation === row.processed_generation
+      );
+    });
+
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(attempts).toEqual(['Primeira parte confirmada', 'Segunda parte com resultado incerto']);
+
+    const outbound = await pool.query<{ text_body: string }>(
+      `SELECT text_body FROM messages
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.outbound.ticket49.uncertain.1'`,
+      [tenantId],
+    );
+    expect(outbound.rows).toEqual([{ text_body: 'Primeira parte confirmada' }]);
+    await pool.end();
+    await app.close();
   });
 
   it('does not call the model for a contact outside the controlled test allowlist', async () => {
@@ -299,7 +470,7 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply: 'Sim. A gente reforma poltrona existente.',
+          reply_parts: ['Sim. A gente reforma poltrona existente.'],
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           recoveredSends.push(reply);
@@ -413,7 +584,7 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => ({ ...validDecision, reply: 'Fica R$ 500,00.' }),
+        decide: async () => ({ ...validDecision, reply_parts: ['Fica R$ 500,00.'] }),
         sendWhatsAppText: async ({ body: reply }) => {
           invalidSends.push(reply);
           return { messageId: 'should-not-send' };
@@ -439,7 +610,9 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply: 'Essa informação eu preciso confirmar com o responsável antes de te orientar.',
+          reply_parts: [
+            'Essa informação eu preciso confirmar com o responsável antes de te orientar.',
+          ],
           knowledge_status: 'GAP',
           next_best_action: 'Responsável humano deve confirmar a informação ausente.',
           proposed_action: 'HANDOFF',
@@ -514,7 +687,7 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply: 'Pagamento confirmado. Pode ficar tranquilo.',
+          reply_parts: ['Pagamento confirmado. Pode ficar tranquilo.'],
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);

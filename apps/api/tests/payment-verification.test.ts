@@ -18,7 +18,7 @@ const verifyToken = 'verify-token-ticket-53';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteReadyDecision: SalesTurnDecision = {
-  reply: 'Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.',
+  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -44,8 +44,9 @@ const quoteReadyDecision: SalesTurnDecision = {
 
 const paymentDecision: SalesTurnDecision = {
   ...quoteReadyDecision,
-  reply:
+  reply_parts: [
     'Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.',
+  ],
   intent: 'COMPROVANTE_PAGAMENTO',
   commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
   signals: ['cliente informou pagamento e enviou comprovante'],

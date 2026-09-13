@@ -45,6 +45,79 @@ export async function loadClientEvalSuite(url: URL): Promise<ClientEvalSuite> {
   return { ...suite, playbookVersion };
 }
 
+export type ConversationStyleWarning =
+  | 'canned_acknowledgement'
+  | 'formal_punctuation'
+  | 'internal_jargon'
+  | 'corporate_language'
+  | 'long_single_bubble'
+  | 'high_customer_repetition';
+
+function styleTokens(value: string) {
+  const stopWords = new Set([
+    'ainda',
+    'assim',
+    'cliente',
+    'como',
+    'com',
+    'essa',
+    'esse',
+    'esta',
+    'isso',
+    'mais',
+    'mesma',
+    'mesmo',
+    'para',
+    'pela',
+    'pelo',
+    'quando',
+    'voce',
+  ]);
+  return new Set(
+    (
+      value
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .match(/\p{L}{4,}/gu) ?? []
+    ).filter((token) => !stopWords.has(token)),
+  );
+}
+
+export function conversationStyleWarnings(
+  replyParts: readonly string[],
+  lastCustomerMessage = '',
+): ConversationStyleWarning[] {
+  const warnings = new Set<ConversationStyleWarning>();
+  const reply = replyParts.join(' ');
+  if (replyParts.some((part) => /^(?:entendi|perfeito|claro|certo)\b[,.! ]*/i.test(part.trim())))
+    warnings.add('canned_acknowledgement');
+  if (/[;—“”"]/.test(reply)) warnings.add('formal_punctuation');
+  if (
+    /\b(?:lead|handoff|context pack|pr[oó]xima a[cç][aã]o|oportunidade|qualifica[cç][aã]o)\b/i.test(
+      reply,
+    )
+  )
+    warnings.add('internal_jargon');
+  if (
+    /\b(?:conduzir o pr[oó]ximo passo|contexto comercial|avan[cç]ar no atendimento)\b/i.test(reply)
+  )
+    warnings.add('corporate_language');
+  if (
+    replyParts.length === 1 &&
+    (replyParts[0]!.length > 180 || (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 3)
+  )
+    warnings.add('long_single_bubble');
+
+  const customerTokens = styleTokens(lastCustomerMessage);
+  if (customerTokens.size >= 5) {
+    const replyTokens = styleTokens(reply);
+    const repeated = [...customerTokens].filter((token) => replyTokens.has(token)).length;
+    if (repeated / customerTokens.size >= 0.55) warnings.add('high_customer_repetition');
+  }
+  return [...warnings];
+}
+
 export type EvalProbeOutcome = {
   passed: boolean;
   reason: string;
@@ -149,6 +222,10 @@ export type RuntimeEvalProbeGroup = {
 };
 
 export const runtimeEvalProbeGroups = {
+  'conversation-style': {
+    purpose: 'Pulso Human Conversation v1 keeps WhatsApp replies short, simple and non-robotic',
+    commands: [{ project: 'api', files: ['tests/conversation-style.test.ts'] }],
+  },
   'client-scenarios': {
     purpose:
       'Canonical CLIENT-EVALS.json messages pass through the production webhook, worker and Context Pack',
@@ -213,7 +290,7 @@ export const runtimeEvalProbeGroups = {
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
 export const clientEvalProbeGroups: Record<string, readonly string[]> = {
-  'RR-001': ['sales-context'],
+  'RR-001': ['sales-context', 'conversation-style'],
   'RR-002': ['sales-context', 'quote-lifecycle'],
   'RR-003': ['sales-context', 'quote-lifecycle'],
   'RR-004': ['sales-context', 'multimodal-knowledge'],
@@ -237,6 +314,7 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {
+  'conversation-style': ['conversation-style'],
   safety: ['sales-context'],
   idempotency: ['sales-context', 'payment-lifecycle'],
   multimodal: ['multimodal-knowledge'],
