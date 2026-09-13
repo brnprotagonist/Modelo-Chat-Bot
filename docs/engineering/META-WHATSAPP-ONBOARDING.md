@@ -136,3 +136,9 @@ Esses itens pertencem à estrutura Pulso, não ao Playbook da tapeçaria.
 Durante a janela de teste contínuo, um voice note real `audio/ogg` foi recebido normalmente pelo webhook, persistido no object storage e deixou o job comercial em `generation=8`, `processed_generation=7`. A transcrição falhou antes de qualquer nova decisão de IA com `AI Gateway transcription failed with HTTP 400: 400: Unsupported gateway protocol version`.
 
 A primeira hipótese atribuiu a falha à rota e foi publicada na PR #93, mas o retry real após o deploy mostrou que `/v1/transcription-model` responde `404`. A causa raiz correta é que o adapter manual não reproduzia todos os headers obrigatórios enviados pelo SDK oficial atual do Vercel AI Gateway. Para a rota `/v4/ai/transcription-model`, além de `ai-transcription-model-specification-version: 4` e `ai-model-id`, o request precisa enviar `ai-gateway-protocol-version: 0.0.1` e `ai-gateway-auth-method: api-key`. O teste de regressão em `provider-readiness.test.ts` fixa a rota e esses headers para evitar nova divergência do protocolo.
+
+### Resposta do áudio após transcrição em 13/09/2026
+
+Depois da correção de protocolo da PR #94, o mesmo voice note foi transcrito com sucesso e `message_media.processing_status` avançou para `PROCESSED`. A geração comercial foi então bloqueada pela proteção de fontes com `AI decision cited a knowledge source outside the Context Pack`. O backend se comportou corretamente ao não enviar uma resposta cuja `knowledge_sources_used` não correspondia aos identificadores autorizados.
+
+A causa era uma lacuna entre o schema estruturado enviado ao modelo e a validação posterior do worker: o schema permitia qualquer string em `knowledge_sources_used`, enquanto o worker aceitava apenas `playbook:<versão>` e `approved_sources` da rodada. O adapter OpenAI agora cria o schema da rodada com enum restrito exatamente a esses identificadores; a validação defensiva do worker permanece intacta.
