@@ -1,5 +1,38 @@
 import { z } from 'zod';
 
+const entryButtonSchema = z
+  .object({
+    id: z.string().trim().min(1).max(256),
+    title: z.string().trim().min(1).max(20),
+  })
+  .strict();
+
+const entryMessageSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('text'),
+      body: z.string().trim().min(1).max(600),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('reply_buttons'),
+      body: z.string().trim().min(1).max(600),
+      buttons: z.array(entryButtonSchema).min(1).max(3),
+    })
+    .strict(),
+]);
+
+export const entryFlowDecisionSchema = z
+  .object({
+    kind: z.literal('ENTRY_FLOW'),
+    playbook_version: z.string().min(1).max(120),
+    messages: z.array(entryMessageSchema).min(1).max(3),
+  })
+  .strict();
+
+export type EntryFlowDecision = z.infer<typeof entryFlowDecisionSchema>;
+
 const keyValueSchema = z
   .object({
     key: z.string().min(1).max(120),

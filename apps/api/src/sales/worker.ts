@@ -1,8 +1,13 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
-import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { salesTurnDecisionSchema } from './contracts.js';
+import type {
+  ContextPack,
+  EntryFlowDecision,
+  SalesExternalAdapters,
+  SalesTurnDecision,
+} from './contracts.js';
+import { entryFlowDecisionSchema, salesTurnDecisionSchema } from './contracts.js';
 import { MetaSendError } from './meta.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -39,6 +44,68 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
   return parsed.data;
 }
 
+async function sendEntryFlowDecision(
+  database: Database,
+  adapters: SalesExternalAdapters,
+  job: ClaimedSalesJob,
+  decision: EntryFlowDecision,
+  sentReplyParts: number,
+  to: string,
+): Promise<void> {
+  for (let partIndex = sentReplyParts; partIndex < decision.messages.length; partIndex += 1) {
+    const message = decision.messages[partIndex]!;
+    if (message.type === 'reply_buttons' && !adapters.sendWhatsAppReplyButtons) {
+      await database.discardSalesGeneration(
+        job,
+        'WhatsApp reply-buttons sender is not configured for entry flow',
+      );
+      return;
+    }
+    if (!(await database.beginSalesSend(job))) return;
+    try {
+      const sent =
+        message.type === 'reply_buttons'
+          ? await adapters.sendWhatsAppReplyButtons!({
+              phoneNumberId: job.phoneNumberId,
+              to,
+              body: message.body,
+              buttons: message.buttons,
+            })
+          : await adapters.sendWhatsAppText({
+              phoneNumberId: job.phoneNumberId,
+              to,
+              body: message.body,
+            });
+      const isLast = partIndex === decision.messages.length - 1;
+      await database.completeSalesReplyPart(
+        job,
+        sent.messageId,
+        message.body,
+        partIndex,
+        isLast,
+        message.type === 'reply_buttons' ? 'interactive' : 'text',
+        isLast,
+      );
+    } catch (error) {
+      if (error instanceof MetaSendError) {
+        if (error.outcome === 'retryable') {
+          await database.retrySalesGeneration(job, error.message);
+          return;
+        }
+        if (error.outcome === 'permanent') {
+          await database.discardSalesGeneration(job, error.message);
+          return;
+        }
+      }
+      await database.markSalesSendUncertain(
+        job,
+        error instanceof Error ? error.message : 'Meta entry-flow send outcome is uncertain',
+      );
+      return;
+    }
+  }
+}
+
 async function processJob(
   database: Database,
   adapters: SalesExternalAdapters,
@@ -69,6 +136,51 @@ async function processJob(
     await database.markSalesSendUncertain(
       job,
       'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    );
+    return;
+  }
+
+  try {
+    const persistedEntry =
+      job.decisionGeneration === job.generation && job.decision
+        ? entryFlowDecisionSchema.safeParse(job.decision)
+        : null;
+    if (persistedEntry?.success) {
+      const data = await database.loadSalesContextData(job);
+      await sendEntryFlowDecision(
+        database,
+        adapters,
+        job,
+        persistedEntry.data,
+        job.sentReplyParts,
+        data.contact.whatsappUserId,
+      );
+      return;
+    }
+    if (job.decisionGeneration !== job.generation) {
+      const data = await database.loadSalesContextData(job);
+      if (data.playbook.entryFlow && !data.entryFlowSent) {
+        const entryDecision = entryFlowDecisionSchema.parse({
+          kind: 'ENTRY_FLOW',
+          playbook_version: data.playbook.version,
+          messages: data.playbook.entryFlow.messages,
+        });
+        if (!(await database.saveSalesDecision(job, entryDecision))) return;
+        await sendEntryFlowDecision(
+          database,
+          adapters,
+          job,
+          entryDecision,
+          0,
+          data.contact.whatsappUserId,
+        );
+        return;
+      }
+    }
+  } catch (error) {
+    await database.retrySalesGeneration(
+      job,
+      error instanceof Error ? error.message : 'Entry flow decision failed',
     );
     return;
   }
@@ -114,6 +226,7 @@ async function processJob(
         approvedSources: data.playbook.sourceRefs,
         opportunitySummary: data.opportunitySummary,
         quoteState: data.quoteState,
+        entryFlow: data.playbook.entryFlow,
         recentMessages: data.recentMessages,
       });
       decision = validateDecision(await adapters.decide(context), context);

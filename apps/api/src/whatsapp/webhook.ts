@@ -22,11 +22,13 @@ const messageSchema = z.object({
   document: mediaSchema.optional(),
   interactive: z
     .object({
-      type: z.literal('button_reply'),
-      button_reply: z.object({
-        id: z.string().min(1),
-        title: z.string().min(1),
-      }),
+      type: z.string().min(1),
+      button_reply: z
+        .object({
+          id: z.string().min(1),
+          title: z.string().min(1),
+        })
+        .optional(),
     })
     .passthrough()
     .optional(),
@@ -123,7 +125,9 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
                 ? { kind: 'DOCUMENT' as const, value: message.document }
                 : null;
         const interaction =
-          message.type === 'interactive' && message.interactive?.type === 'button_reply'
+          message.type === 'interactive' &&
+          message.interactive?.type === 'button_reply' &&
+          message.interactive.button_reply
             ? {
                 id: message.interactive.button_reply.id,
                 title: message.interactive.button_reply.title,

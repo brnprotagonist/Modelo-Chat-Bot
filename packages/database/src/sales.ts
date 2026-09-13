@@ -837,6 +837,8 @@ export function createSalesStore(pool: Pool) {
       body: string,
       partIndex: number,
       isLast: boolean,
+      messageType: 'text' | 'interactive' = 'text',
+      markEntryFlowSent = false,
     ): Promise<void> {
       await withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
@@ -844,15 +846,19 @@ export function createSalesStore(pool: Pool) {
           `INSERT INTO messages (
              tenant_id, conversation_id, external_message_id, direction,
              message_type, text_body, sent_at
-           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ) VALUES ($1, $2, $3, 'OUTBOUND', $4, $5, now())
            ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
-          [job.tenantId, job.conversationId, externalMessageId, body],
+          [job.tenantId, job.conversationId, externalMessageId, messageType, body],
         );
         await client.query(
           `UPDATE conversations
-           SET updated_at = now()
+           SET updated_at = now(),
+               entry_flow_sent_at = CASE
+                 WHEN $3 THEN COALESCE(entry_flow_sent_at, now())
+                 ELSE entry_flow_sent_at
+               END
            WHERE tenant_id = $1 AND id = $2`,
-          [job.tenantId, job.conversationId],
+          [job.tenantId, job.conversationId, markEntryFlowSent],
         );
         const result = await client.query(
           `UPDATE conversation_jobs
