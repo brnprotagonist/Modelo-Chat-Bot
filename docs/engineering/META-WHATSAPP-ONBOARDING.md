@@ -217,3 +217,7 @@ Próxima sequência operacional:
 6. associar o novo `Phone Number ID` ao tenant `pulso-controlled-test` e validar entrada real antes de ligar a IA.
 
 Em 13/09/2026, antes dessa troca de credenciais, `/health` e `/readiness` do backend canônico responderam HTTP 200.
+
+### Sessão de navegador para concluir a integração em 13/09/2026
+
+A sessão de navegador controlada pelo Gatee foi aberta em `developers.facebook.com/apps`, mas a Meta redirecionou para a tela de login do Facebook. O próximo passo exige autenticação interativa do titular da conta. Credenciais, senha, códigos 2FA e tokens não devem ser enviados ao assistente nem versionados. Após o titular concluir o login na sessão, o Gatee pode continuar a navegação para selecionar o app Pulso, coletar apenas os identificadores não secretos necessários, configurar webhook/assinatura `messages` e orientar a geração segura do token de System User.
