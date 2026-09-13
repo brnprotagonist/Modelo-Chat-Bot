@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildContextPack, selectRuntimePlaybook } from '../src/sales/context.js';
 
@@ -33,6 +34,22 @@ describe('generic Playbook context selection', () => {
     expect(selected).toContain('## Tom de voz');
     expect(selected).toContain('## Limites absolutos');
     expect(selected).not.toContain('## Materiais');
+  });
+
+  it('keeps Pulso Demo pre-sales discovery separate from onboarding for a realtor document scenario', async () => {
+    const playbook = await readFile(
+      new URL('../../../docs/clients/pulso-demo/PLAYBOOK.md', import.meta.url),
+      'utf8',
+    );
+    const selected = selectRuntimePlaybook(
+      playbook,
+      'Sou corretor imobiliário, recebo vários contratos por dia e queria organizar isso pelo WhatsApp',
+    );
+
+    expect(selected).toContain('A pré-venda não é onboarding');
+    expect(selected).toContain('segmento e a dor principal');
+    expect(selected).toContain('não faça perguntas de configuração do Playbook');
+    expect(selected).toContain('descontraído profissional');
   });
 
   it('includes a secondary approved source only when its reference is in selected context', () => {
