@@ -200,3 +200,20 @@ Depois de a linha Correios Celular passar a receber SMS e chamadas normalmente, 
 A documentação oficial da Cloud API confirma os métodos `SMS` e `VOICE` para `/PHONE_NUMBER_ID/request_code`, mas não publica, nessa referência, um cooldown exato para esse bloqueio de excesso de solicitações. Para não prolongar o rate limit, não alternar repetidamente entre SMS e ligação e não continuar clicando em reenviar. Procedimento operacional adotado: aguardar pelo menos 24 horas desde a última tentativa antes de solicitar um único novo código. Se ainda houver bloqueio após essa janela, registrar o erro e abrir suporte na Meta em vez de tentar contornar o rate limit.
 
 Não usar outro número, recriar WABA ou tentar chamadas repetidas à API como forma de burlar esse limite. O número já provou capacidade de receber SMS e voz; a prioridade é preservar a vinculação correta e esperar o throttle expirar.
+
+### Novo número adicionado com sucesso em 13/09/2026
+
+O novo número dedicado da Pulso foi adicionado e verificado com sucesso no app da Pulso pela Meta. A partir deste ponto, o onboarding sai da etapa de propriedade do número e entra na ativação técnica da Cloud API.
+
+A documentação oficial atual da Meta, revisada em 13/09/2026, diferencia adicionar/verificar o número de **registrá-lo para uso da Cloud API**. Depois da verificação, ainda é necessário concluir o registro do `Phone Number ID`, usando o endpoint de registro quando aplicável, configurar o token permanente de System User e assinar o webhook `messages`.
+
+Próxima sequência operacional:
+
+1. em `WhatsApp > API Setup`, selecionar o novo número e registrar fora do GitHub o `Phone Number ID` e o `WhatsApp Business Account ID`;
+2. confirmar se o painel já mostra o número como registrado/Cloud API; se não, concluir `POST /PHONE_NUMBER_ID/register` com um PIN de verificação em duas etapas mantido fora do Git;
+3. criar ou reutilizar um System User do Business Portfolio e gerar token permanente com `business_management`, `whatsapp_business_messaging` e `whatsapp_business_management`;
+4. configurar/confirmar o webhook em `https://pulsoapi-production-846f.up.railway.app/webhooks/meta/whatsapp` e assinar `messages`;
+5. substituir no Railway apenas os valores Meta do número antigo pelos valores do novo número, mantendo `SALES_WORKER_ENABLED=false`;
+6. associar o novo `Phone Number ID` ao tenant `pulso-controlled-test` e validar entrada real antes de ligar a IA.
+
+Em 13/09/2026, antes dessa troca de credenciais, `/health` e `/readiness` do backend canônico responderam HTTP 200.
