@@ -249,3 +249,11 @@ A WABA de produção da Pulso é `1640575967533187` e o novo `Phone Number ID` �
 No Railway, `META_WHATSAPP_PHONE_NUMBER_ID` e `META_WHATSAPP_BUSINESS_ACCOUNT_ID` foram atualizados com `--skip-deploys`, portanto nenhuma publicação/restart foi disparado. `SALES_WORKER_ENABLED=false` foi confirmado. O novo Phone Number ID também foi associado ao tenant técnico `pulso-controlled-test` no Neon, mantendo a integração antiga para preservar o histórico de teste.
 
 O token atualmente armazenado no Railway não autentica mais na Graph API: uma consulta segura ao novo Phone Number ID retornou HTTP 401. Um novo token permanente de System User foi gerado na Meta com expiração `Nunca` e as permissões `business_management`, `whatsapp_business_management` e `whatsapp_business_messaging`, mas a camada de segurança da sessão impede transferir automaticamente esse segredo do navegador para o Railway. O titular deve copiar um token permanente diretamente da Meta e colá-lo em `META_WHATSAPP_ACCESS_TOKEN` no Railway sem enviá-lo pelo chat. Depois disso, revalidar Graph API e somente então autorizar o deploy/restart necessário para aplicar as novas variáveis ao runtime.
+
+### Token e assinatura da WABA validados em 13/09/2026
+
+Após o titular atualizar `META_WHATSAPP_ACCESS_TOKEN` no Railway, a Graph API v26 passou a responder HTTP 200 para o novo Phone Number ID. A Meta reportou o número `+55 13 92007-4656`, nome verificado `Pulso`, `code_verification_status=VERIFIED`, `quality_rating=GREEN` e `platform_type=CLOUD_API`.
+
+O deploy automático disparado pela alteração da variável concluiu com o serviço `@pulso/api` online. `/health` e `/readiness` responderam HTTP 200 e `SALES_WORKER_ENABLED=false` permaneceu confirmado.
+
+Uma verificação explícita de `/{WABA_ID}/subscribed_apps` retornou inicialmente zero inscrições. A WABA de produção foi então inscrita no app via `POST /{WABA_ID}/subscribed_apps`, que respondeu HTTP 200 `success=true`; nova consulta retornou uma entrada de `whatsapp_business_api_data`. O novo Phone Number ID permanece associado ao tenant `pulso-controlled-test`, com baseline de zero mensagens inbound antes do primeiro smoke real.
