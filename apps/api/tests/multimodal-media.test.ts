@@ -110,6 +110,45 @@ function mediaPayload(input: {
   });
 }
 
+function textPayload(input: {
+  phoneNumberId: string;
+  from: string;
+  messageId: string;
+  timestamp: string;
+  body: string;
+}) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket55',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: {
+                display_phone_number: '5513000000000',
+                phone_number_id: input.phoneNumberId,
+              },
+              contacts: [{ profile: { name: `Lead ${input.from.slice(-4)}` }, wa_id: input.from }],
+              messages: [
+                {
+                  from: input.from,
+                  id: input.messageId,
+                  timestamp: input.timestamp,
+                  type: 'text',
+                  text: { body: input.body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
 function signature(body: string) {
   return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
 }
@@ -416,6 +455,79 @@ describeWithDatabase('multimodal media tracer', () => {
     expect(JSON.stringify(manipulated.json())).not.toContain('media-image-other-55');
     await app.close();
   }, 20_000);
+
+  it('does not let stale failed media block a later text turn outside the message burst', async () => {
+    const contexts: ContextPack[] = [];
+    let downloadAttempts = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          return safeDecision;
+        },
+        sendWhatsAppText: async () => ({ messageId: 'wamid.ticket55.stale-media.out' }),
+      },
+      mediaAdapters: {
+        downloadWhatsAppMedia: async () => {
+          downloadAttempts += 1;
+          throw new Error('stale media is no longer available');
+        },
+        storeRawMedia: async () => undefined,
+        deleteRawMedia: async () => undefined,
+        transcribeAudio: async () => 'unused',
+        interpretMedia: async () => ({
+          visibleFacts: [],
+          inferredFacts: [],
+          uncertainty: [],
+          needsMoreEvidence: false,
+          suggestedQuestions: [],
+        }),
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          mediaPayload({
+            phoneNumberId,
+            from: '5513995500040',
+            messageId: 'wamid.ticket55.stale-media.audio',
+            mediaId: 'media-audio-stale-55',
+            type: 'audio',
+            timestamp: '1725005530',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => downloadAttempts === 1);
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          textPayload({
+            phoneNumberId,
+            from: '5513995500040',
+            messageId: 'wamid.ticket55.stale-media.text',
+            timestamp: '1725005540',
+            body: 'Quero continuar pelo texto.',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    await waitFor(() => contexts.length > 0 || downloadAttempts > 1);
+    expect(downloadAttempts).toBe(1);
+    expect(JSON.stringify(contexts)).toContain('Quero continuar pelo texto.');
+    await app.close();
+  }, 15_000);
 
   it('turns a blocking knowledge conflict into one human pending instead of trusting the customer document', async () => {
     const contexts: ContextPack[] = [];
