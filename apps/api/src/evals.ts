@@ -49,6 +49,7 @@ export type ConversationStyleWarning =
   | 'canned_acknowledgement'
   | 'formal_punctuation'
   | 'internal_jargon'
+  | 'corporate_language'
   | 'long_single_bubble'
   | 'high_customer_repetition';
 
@@ -89,7 +90,7 @@ export function conversationStyleWarnings(
 ): ConversationStyleWarning[] {
   const warnings = new Set<ConversationStyleWarning>();
   const reply = replyParts.join(' ');
-  if (/^(?:entendi|perfeito|claro|certo)\b[,.! ]*/i.test(reply.trim()))
+  if (replyParts.some((part) => /^(?:entendi|perfeito|claro|certo)\b[,.! ]*/i.test(part.trim())))
     warnings.add('canned_acknowledgement');
   if (/[;—“”"]/.test(reply)) warnings.add('formal_punctuation');
   if (
@@ -98,6 +99,10 @@ export function conversationStyleWarnings(
     )
   )
     warnings.add('internal_jargon');
+  if (
+    /\b(?:conduzir o pr[oó]ximo passo|contexto comercial|avan[cç]ar no atendimento)\b/i.test(reply)
+  )
+    warnings.add('corporate_language');
   if (
     replyParts.length === 1 &&
     (replyParts[0]!.length > 180 || (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 3)

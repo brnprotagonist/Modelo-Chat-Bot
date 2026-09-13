@@ -52,6 +52,13 @@ describe('OpenAI sales decision schema', () => {
         knowledge_sources_used: ['playbook:0.1-demo'],
       }).success,
     ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...baseDecision,
+        reply_parts: ['   '],
+        knowledge_sources_used: ['playbook:0.1-demo'],
+      }).success,
+    ).toBe(false);
   });
 
   it('only accepts knowledge source identifiers present in the current Context Pack', () => {

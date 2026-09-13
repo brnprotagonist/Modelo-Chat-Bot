@@ -304,6 +304,73 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
+  it('stops after an uncertain second reply part instead of risking a duplicate resend', async () => {
+    const from = '5513991313131';
+    const decision: SalesTurnDecision = {
+      ...validDecision,
+      reply_parts: ['Primeira parte confirmada', 'Segunda parte com resultado incerto'],
+    };
+    const attempts: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => decision,
+        sendWhatsAppText: async ({ body }) => {
+          attempts.push(body);
+          if (body === 'Segunda parte com resultado incerto') {
+            throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+          }
+          return { messageId: 'wamid.outbound.ticket49.uncertain.1' };
+        },
+      },
+    });
+
+    const inbound = payload(from, [
+      { id: 'wamid.ticket49.uncertain', body: 'Quero entender melhor' },
+    ]);
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    await waitFor(() => attempts.length === 2);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{
+        send_state: string;
+        sent_reply_parts: number;
+        generation: string;
+        processed_generation: string;
+      }>(
+        `SELECT send_state, sent_reply_parts, generation, processed_generation
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.uncertain'`,
+        [tenantId],
+      );
+      const row = result.rows[0];
+      return (
+        row?.send_state === 'UNCERTAIN' &&
+        row.sent_reply_parts === 1 &&
+        row.generation === row.processed_generation
+      );
+    });
+
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(attempts).toEqual(['Primeira parte confirmada', 'Segunda parte com resultado incerto']);
+
+    const outbound = await pool.query<{ text_body: string }>(
+      `SELECT text_body FROM messages
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.outbound.ticket49.uncertain.1'`,
+      [tenantId],
+    );
+    expect(outbound.rows).toEqual([{ text_body: 'Primeira parte confirmada' }]);
+    await pool.end();
+    await app.close();
+  });
+
   it('does not call the model for a contact outside the controlled test allowlist', async () => {
     let decideCalls = 0;
     let sendCalls = 0;
