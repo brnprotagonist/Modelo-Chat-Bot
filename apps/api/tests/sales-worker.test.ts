@@ -290,6 +290,25 @@ describeWithDatabase('sales worker tracer', () => {
     );
 
     await waitFor(() => attempts.length === 3);
+    await waitFor(async () => {
+      const result = await pool.query<{
+        sent_reply_parts: number;
+        generation: string;
+        processed_generation: string;
+        send_state: string;
+      }>(
+        `SELECT sent_reply_parts, generation, processed_generation, send_state
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.resume'`,
+        [tenantId],
+      );
+      const row = result.rows[0];
+      return (
+        row?.sent_reply_parts === 2 &&
+        row.generation === row.processed_generation &&
+        row.send_state === 'SENT'
+      );
+    });
     expect(attempts).toEqual(['Primeira bolha', 'Segunda bolha', 'Segunda bolha']);
 
     const outbound = await pool.query<{ text_body: string }>(
