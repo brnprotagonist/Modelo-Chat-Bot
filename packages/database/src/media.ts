@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
-import type { ClaimedSalesJob } from './sales.js';
+import { BURST_WINDOW_MS, type ClaimedSalesJob } from './sales.js';
 
 export type MediaObservation = {
   visibleFacts: string[];
@@ -75,6 +75,13 @@ export function createMediaStore(pool: Pool) {
            WHERE media.tenant_id = $1
              AND messages.conversation_id = $2
              AND media.processing_status = 'PENDING'
+             AND messages.received_at >= (
+               SELECT target.received_at - ($4 * interval '1 millisecond')
+               FROM messages AS target
+               WHERE target.tenant_id = $1
+                 AND target.conversation_id = $2
+                 AND target.external_message_id = $3
+             )
              AND messages.received_at <= (
                SELECT target.received_at
                FROM messages AS target
@@ -83,7 +90,7 @@ export function createMediaStore(pool: Pool) {
                  AND target.external_message_id = $3
              )
            ORDER BY messages.sent_at, messages.received_at`,
-          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+          [job.tenantId, job.conversationId, job.latestExternalMessageId, BURST_WINDOW_MS],
         );
         return result.rows.map((row) => ({
           id: row.id,

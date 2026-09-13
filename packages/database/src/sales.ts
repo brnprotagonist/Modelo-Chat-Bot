@@ -3,7 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
-const BURST_WINDOW_MS = 1_200;
+export const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
 
 const paymentEvidencePattern =
