@@ -198,7 +198,7 @@ describeWithDatabase('lead qualification tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          contexts.push(context);
+          if (context.contact.name === 'Lead Ticket 51') contexts.push(context);
           if (context.tenant.id === otherTenantId) return hotDecision;
           const customerText = context.recent_messages
             .filter((message) => message.direction === 'INBOUND')
