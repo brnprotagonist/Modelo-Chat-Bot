@@ -247,3 +247,11 @@ Com autorização explícita para ampliar o teste do Pulso Demo para familiares 
 A alteração de variável não criou deployment automaticamente, então foi executado redeploy explícito do último commit de produção `b7c1e54d8e5e70208c6b5c34a8fa7ed3985cdc0a`. O deployment `e0ae52b4-ee77-4cc1-bb67-a1954f26fcfd` terminou com `SUCCESS`.
 
 A verificação após a mudança confirmou `SALES_WORKER_ENABLED=true`, allowlist ausente, zero jobs pendentes e zero jobs `UNCERTAIN`. `/health` respondeu `200 {"status":"ok"}` e `/readiness` respondeu `200 {"status":"ready","database":"ok"}`. A partir desta liberação, qualquer contato que escrever para o número conectado ao Pulso Demo pode chegar ao worker e, quando aplicável, gerar consumo de IA conforme o fluxo normal da conversa.
+
+## Restrição da allowlist restaurada em 14/09/2026
+
+Após o teste ampliado com familiares, foi autorizado restaurar a restrição do Pulso Demo para somente o contato principal de teste. O contato foi identificado pelo histórico único da própria conversa de teste, sem registrar o número neste documento, e `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` voltou a conter exatamente um WhatsApp User ID.
+
+A variável foi aplicada com `--skip-deploys` e o serviço `@pulso/api` recebeu um redeploy explícito do mesmo commit de produção `b7c1e54d8e5e70208c6b5c34a8fa7ed3985cdc0a`. O deployment `b1cea829-88de-49ca-acd0-f2578e9d8c18` terminou com `SUCCESS`.
+
+A verificação final confirmou `SALES_WORKER_ENABLED=true`, allowlist presente com exatamente um contato, zero jobs pendentes e zero jobs `UNCERTAIN`. `/health` e `/readiness` permaneceram saudáveis. Contatos fora da allowlist voltam a ser descartados antes de mídia e antes de qualquer chamada ao modelo.
