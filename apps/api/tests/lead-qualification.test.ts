@@ -201,6 +201,7 @@ describeWithDatabase('lead qualification tracer', () => {
         decide: async (context) => {
           contexts.push(context);
           if (context.tenant.id === otherTenantId) return hotDecision;
+          if (context.contact.name !== 'Lead Ticket 51') return warmDecision;
           robinsonTurn += 1;
           return robinsonTurn === 1 ? warmDecision : hotDecision;
         },
