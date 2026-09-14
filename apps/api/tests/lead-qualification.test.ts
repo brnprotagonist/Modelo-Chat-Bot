@@ -47,7 +47,7 @@ const warmDecision: SalesTurnDecision = {
 
 const hotDecision: SalesTurnDecision = {
   ...warmDecision,
-  reply_parts: ['Perfeito, com essas medidas já dá para avançar no atendimento.'],
+  reply_parts: ['Com essas medidas já dá pra preparar o orçamento.'],
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
   signals: ['enviou as medidas necessárias', 'quer avançar com o orçamento'],
