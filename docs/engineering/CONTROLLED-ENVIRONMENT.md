@@ -223,3 +223,15 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+## Rollout unificado de produção em 14/09/2026
+
+Com autorização explícita para publicar tudo que já estava validado e versionado, a produção canônica foi alinhada ao commit `66360e3` da `main`, que contém a correção de qualidade das respostas do WhatsApp do PR #112.
+
+- Railway `@pulso/api`: deploy do commit `66360e3` concluído com status `success`; `/health` retornou `status=ok` e `/readiness` retornou `status=ready` com `database=ok`;
+- Cloudflare Pages `pulso`: deployment de produção `5448cd07-5abd-4d6e-ad51-1795a86c5ded`, mantendo `https://pulso-ewb.pages.dev/` como URL canônica;
+- Cloudflare Pages `pulsoadm`: deployment de produção `6a56f941-8b7f-4c95-82e1-125896ba93c2`, mantendo `https://pulsoadm.pages.dev/` como URL canônica.
+
+Antes do deploy, `pnpm preflight` passou, os 20 testes estáticos da landing passaram e o build de produção do painel concluiu com sucesso. Depois do deploy, landing e painel responderam HTTP 200; os metadados Open Graph foram encontrados na landing; `https://pulso-ewb.pages.dev/assets/pulso-share.png` respondeu HTTP 200 como PNG 1200x630.
+
+O GitHub também recebeu um status de deploy vermelho de um serviço Railway separado chamado `Modelo-Chat-Bot`. Esse status não corresponde ao backend canônico `@pulso/api`, cujo deploy e smoke ficaram verdes; nenhum serviço legado foi alterado ou removido nesta janela. O `SALES_WORKER_ENABLED` não foi alterado como parte deste deploy técnico.

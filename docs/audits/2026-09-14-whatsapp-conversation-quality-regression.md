@@ -1,6 +1,6 @@
 # WhatsApp conversation quality regression — 14/09/2026
 
-Status: corrigido em branch, aguardando CI/deploy.
+Status: corrigido e publicado em produção em 14/09/2026.
 
 ## Sintoma real
 
@@ -44,3 +44,14 @@ A resposta observada tinha uma primeira bolha de 164 caracteres, uma segunda de 
 - `git diff --check`: ok.
 
 O teste DB-backed que prova a regeneração antes do envio depende do PostgreSQL 18 do CI e deve ser considerado gate obrigatório antes de produção.
+
+## Publicação em produção
+
+O PR #112 foi mergeado na `main` no commit `66360e3`. Os checks `preflight` e `engineering` ficaram verdes e o Railway publicou o serviço canônico `@pulso/api` com sucesso. Depois da publicação, `GET /health` respondeu `200 {"status":"ok"}` e `GET /readiness` respondeu `200 {"status":"ready","database":"ok"}`.
+
+Na mesma janela autorizada, os frontends canônicos foram republicados a partir do mesmo commit:
+
+- landing `https://pulso-ewb.pages.dev/`: deployment Cloudflare Pages `5448cd07-5abd-4d6e-ad51-1795a86c5ded`;
+- painel `https://pulsoadm.pages.dev/`: deployment Cloudflare Pages `6a56f941-8b7f-4c95-82e1-125896ba93c2`.
+
+O smoke pós-deploy confirmou HTTP 200 na landing e no painel, Open Graph presente, `pulso-share.png` servido como PNG 1200x630 e o painel compilado com `VITE_API_BASE_URL=https://pulsoapi-production-846f.up.railway.app`. O asset social continua sendo o arquivo versionado atual; nenhuma imagem externa ausente foi substituída nesta publicação.
