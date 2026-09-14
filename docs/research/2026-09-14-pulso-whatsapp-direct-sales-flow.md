@@ -192,6 +192,84 @@ Objetivo:
 
 A melhor demonstração é o bot fazendo, não o bot descrevendo o que faria.
 
+## Explicar profundidade sem transformar a pré-venda em onboarding
+
+O novo feedback acrescenta uma preocupação importante: uma conversa curta não pode fazer a Pulso parecer rasa. O interessado precisa perceber que existe profundidade por trás do atendimento, mas sem precisar responder dez perguntas para descobrir isso.
+
+A solução recomendada é separar **demonstração de capacidade** de **configuração da capacidade**. Na pré-venda, o bot explica o que a Pulso pode fazer naquele cenário e cita o Playbook como o lugar onde as regras específicas serão definidas depois da contratação. Ele não coleta essas regras naquele momento.
+
+Modelo de resposta para cenários mais específicos:
+
+```text
+1. dizer se a Pulso consegue ajudar;
+2. dar um exemplo concreto aplicado ao negócio;
+3. explicar em uma frase que regras, fontes e limites ficam definidos no Playbook;
+4. só perguntar algo se a informação bloquear a resposta ou o próximo passo.
+```
+
+Exemplo para uma corretora que já possui os imóveis em um site:
+
+> Dá pra usar seu site como ponto de partida para organizar as informações dos imóveis. Na implantação, a gente revisa isso com você e define no Playbook o que a Pulso pode responder, o que precisa confirmar e quando deve te chamar.
+
+Isso mostra profundidade sem prometer que a Pulso já conhece o site, sem abrir uma entrevista sobre cada campo dos imóveis e sem transformar a demonstração em onboarding.
+
+### Como falar do Playbook para um cliente
+
+O termo pode aparecer, mas sempre com tradução simples. A pessoa não precisa conhecer a arquitetura do produto.
+
+Forma curta recomendada:
+
+> O Playbook é onde a gente deixa definidas as informações, regras e limites do seu atendimento. É isso que faz a Pulso responder como a sua empresa, e não como uma IA genérica.
+
+Quando a pessoa trouxer um caso concreto, é melhor explicar o Playbook dentro do exemplo do que fazer uma apresentação abstrata.
+
+Cliente:
+
+> Tenho os imóveis cadastrados no meu site.
+
+Resposta desejada:
+
+> Isso ajuda bastante. O site pode entrar como material inicial da implantação. A gente valida as informações com você e coloca no Playbook o que a Pulso pode usar no atendimento.
+
+Não afirmar que existe sincronização automática, crawler contínuo ou integração com qualquer sistema sem isso estar aprovado e implementado. O processo oficial atual permite pesquisa pública inicial e uso de materiais do contratante, mas somente informação validada vira conhecimento autorizado do bot.
+
+### Regra de profundidade progressiva
+
+A Pulso deve revelar profundidade conforme a dúvida do interessado, não despejar tudo na primeira resposta.
+
+- dúvida simples: resposta simples;
+- cenário específico: resposta concreta + uma frase sobre como o Playbook define aquele caso;
+- dúvida sobre implantação: explicar fontes, regras e validação com um pouco mais de detalhe;
+- dúvida técnica profunda: responder o que estiver aprovado e encaminhar para humano quando ultrapassar o Playbook da demonstração.
+
+A conversa curta continua sendo a regra. O Playbook entra para provar que a personalização existe, não para iniciar a coleta de configuração antes da venda.
+
+### Resposta de capacidade em três passos
+
+Para perguntas do tipo "a Pulso consegue fazer X?", a forma padrão deve ser:
+
+```text
+SIM / NÃO / DEPENDE
+→ COMO ISSO FUNCIONARIA NO CENÁRIO DELA
+→ O QUE SERÁ DEFINIDO NO PLAYBOOK
+```
+
+Exemplo:
+
+> Sim. A Pulso pode responder dúvidas sobre cada imóvel usando as informações aprovadas da sua empresa. No Playbook a gente define quais dados ela pode usar, quais precisam de confirmação e em quais casos ela chama você.
+
+Esse formato responde a dúvida, mostra que existe uma camada real de configuração e encerra antes de virar interrogatório.
+
+### Playbook como prova de profundidade, não como assunto principal
+
+Na demonstração, o Playbook tem três funções comerciais:
+
+- mostrar que a Pulso não é um chatbot genérico;
+- explicar por que ela consegue se adaptar a negócios diferentes;
+- deixar claro que informações sensíveis e exceções são definidas com a empresa antes de a IA responder sozinha.
+
+O bot não deve listar todos os componentes do Playbook. Basta explicar o pedaço que responde à dúvida atual.
+
 ## Venda mais forte sem virar pressão
 
 O termo “agressivo para venda” deve virar regras observáveis:
