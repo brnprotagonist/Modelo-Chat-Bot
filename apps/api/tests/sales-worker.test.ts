@@ -97,7 +97,7 @@ describe('sales decision guardrails', () => {
     expect(decision.memory_updates[0]?.value).toHaveLength(500);
   });
 
-  it('rejects the overlong reply pattern seen in the real WhatsApp conversation', () => {
+  it('routes the real overlong WhatsApp complaint through the style guardrail', () => {
     expect(() =>
       validateSalesDecision(
         {
@@ -110,7 +110,24 @@ describe('sales decision guardrails', () => {
         },
         guardrailContext,
       ),
-    ).toThrow(/schema|estilo|style|long/i);
+    ).toThrow(/style guardrails.*long_bubble.*long_total_reply/i);
+  });
+
+  it('routes three short bubbles through the style guardrail instead of schema discard', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'Primeira mensagem curta.',
+            'Segunda mensagem curta.',
+            'Terceira mensagem curta.',
+          ],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*too_many_reply_parts/i);
   });
 
   it('rejects a handoff that starts selling the product again', () => {

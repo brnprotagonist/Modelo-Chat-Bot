@@ -136,6 +136,9 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       runtimeBlockingStyleWarnings.has(warning),
     ),
   ];
+  if (parsed.data.reply_parts.length > 2) {
+    styleWarnings.push('too_many_reply_parts');
+  }
   if (handoffAction && parsed.data.reply_parts.length !== 1) {
     styleWarnings.push('handoff_must_be_one_short_message');
   }

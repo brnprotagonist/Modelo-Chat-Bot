@@ -23,12 +23,13 @@ A resposta observada tinha uma primeira bolha de 164 caracteres, uma segunda de 
 
 ## Correção
 
-- `reply_parts`: no máximo 2 bolhas e 160 caracteres por bolha;
+- o schema continua tolerando até 3 bolhas/600 caracteres como fronteira estrutural, para que violações de estilo cheguem ao repair em vez de virarem silêncio;
+- o guardrail de runtime rejeita mais de 2 bolhas, qualquer bolha acima de 160 caracteres e turnos acima de 240 caracteres;
 - alvo normal do Motor/Playbook: aproximadamente 220 caracteres no total, preferindo uma única bolha;
 - detector ganhou `long_bubble` e `long_total_reply` e linguagem corporativa adicional;
 - guardrail de estilo passou a rodar em `validateSalesDecision` antes do envio real;
 - handoff precisa ser uma única mensagem curta e não pode reapresentar capacidades do produto/serviço;
-- se a primeira decisão falhar apenas nos guardrails de estilo, o worker faz exatamente uma nova geração com instrução corretiva explícita; a segunda decisão continua sujeita aos mesmos guardrails;
+- se a primeira decisão falhar apenas nos guardrails de estilo, inclusive excesso de bolhas/tamanho, o worker faz exatamente uma nova geração com instrução corretiva explícita; a segunda decisão continua sujeita aos mesmos guardrails;
 - Playbook Pulso Demo atualizado de `0.5-demo` para `0.6-demo` para remover a regra conflitante de 300 caracteres e a repetição no fechamento;
 - a conversa real reportada virou regressão em `conversation-style.test.ts` e no golden set `PULSO-HUMAN-CONVERSATION-V1.json`.
 
@@ -39,7 +40,7 @@ A resposta observada tinha uma primeira bolha de 164 caracteres, uma segunda de 
 - `pnpm typecheck`: ok;
 - `pnpm lint`: ok;
 - `pnpm format:check`: ok;
-- `pnpm test`: 63 passed / 102 skipped sem PostgreSQL local;
+- `pnpm test`: 64 passed / 102 skipped sem PostgreSQL local;
 - `git diff --check`: ok.
 
 O teste DB-backed que prova a regeneração antes do envio depende do PostgreSQL 18 do CI e deve ser considerado gate obrigatório antes de produção.
