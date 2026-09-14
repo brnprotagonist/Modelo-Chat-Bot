@@ -50,6 +50,8 @@ export type ConversationStyleWarning =
   | 'formal_punctuation'
   | 'internal_jargon'
   | 'corporate_language'
+  | 'long_bubble'
+  | 'long_total_reply'
   | 'long_single_bubble'
   | 'high_customer_repetition';
 
@@ -100,9 +102,13 @@ export function conversationStyleWarnings(
   )
     warnings.add('internal_jargon');
   if (
-    /\b(?:conduzir o pr[oó]ximo passo|contexto comercial|avan[cç]ar no atendimento)\b/i.test(reply)
+    /\b(?:conduzir o pr[oó]ximo passo|contexto comercial|avan[cç]ar no atendimento|equipe comercial|seguir com a proposta|a partir dessa necessidade)\b/i.test(
+      reply,
+    )
   )
     warnings.add('corporate_language');
+  if (replyParts.some((part) => part.length > 160)) warnings.add('long_bubble');
+  if (reply.length > 240) warnings.add('long_total_reply');
   if (
     replyParts.length === 1 &&
     (replyParts[0]!.length > 180 || (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 3)

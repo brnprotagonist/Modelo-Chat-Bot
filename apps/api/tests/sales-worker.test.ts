@@ -97,6 +97,56 @@ describe('sales decision guardrails', () => {
     expect(decision.memory_updates[0]?.value).toHaveLength(500);
   });
 
+  it('routes the real overlong WhatsApp complaint through the style guardrail', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
+            'Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade.',
+          ],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*long_bubble.*long_total_reply/i);
+  });
+
+  it('routes three short bubbles through the style guardrail instead of schema discard', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'Primeira mensagem curta.',
+            'Segunda mensagem curta.',
+            'Terceira mensagem curta.',
+          ],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*too_many_reply_parts/i);
+  });
+
+  it('rejects a handoff that starts selling the product again', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
+          ],
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/handoff_repeated_product_pitch/i);
+  });
+
   it('rejects inconsistent handoff state', () => {
     expect(() =>
       validateSalesDecision(
@@ -662,6 +712,60 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(invalidSends).toHaveLength(0);
+    await app.close();
+  });
+
+  it('regenerates once when the first model reply fails conversation style guardrails', async () => {
+    const sends: string[] = [];
+    let decideCalls = 0;
+    let repairRuleSeen = false;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          decideCalls += 1;
+          if (decideCalls === 1) {
+            return {
+              ...validDecision,
+              reply_parts: [
+                'A Pulso pode cuidar do primeiro atendimento enquanto você está ocupado e entender o que cada pessoa precisa antes de chamar você.',
+                'Como você já atende pelo WhatsApp, esse é um caso direto e a equipe comercial pode seguir com a proposta a partir dessa necessidade.',
+              ],
+            };
+          }
+          repairRuleSeen = context.motor_rules.some((rule) =>
+            rule.includes('A resposta anterior foi rejeitada por estilo'),
+          );
+          return {
+            ...validDecision,
+            reply_parts: [
+              'Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui.',
+            ],
+            proposed_action: 'HANDOFF',
+            handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
+          };
+        },
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: 'wamid.outbound.style-repair' };
+        },
+      },
+    });
+    const body = payload('5513996262001', [
+      { id: 'wamid.ticket62.style-repair', body: 'sim por favor' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await waitFor(() => sends.length === 1);
+    expect(decideCalls).toBe(2);
+    expect(repairRuleSeen).toBe(true);
+    expect(sends).toEqual([
+      'Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui.',
+    ]);
     await app.close();
   });
 

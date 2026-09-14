@@ -21,7 +21,7 @@ const baseDecision = {
 };
 
 describe('OpenAI sales decision schema', () => {
-  it('requires one to three WhatsApp reply parts instead of one long reply', () => {
+  it('keeps a bounded structural reply schema while runtime enforces style', () => {
     const schema = salesDecisionSchemaForContext({
       playbook: { version: '0.1-demo' },
       approved_sources: ['docs/clients/pulso-demo/PLAYBOOK.md'],
@@ -30,17 +30,21 @@ describe('OpenAI sales decision schema', () => {
     expect(
       schema.safeParse({
         ...baseDecision,
-        reply_parts: [
-          'A Pulso pode cuidar desse primeiro contato enquanto você tá ocupado',
-          'Isso acontece mais durante o dia ou à noite?',
-        ],
+        reply_parts: ['um', 'dois', 'três'],
         knowledge_sources_used: ['playbook:0.1-demo'],
       }).success,
     ).toBe(true);
     expect(
       schema.safeParse({
         ...baseDecision,
-        reply_parts: ['um', 'dois', 'três', 'quatro'],
+        reply_parts: ['x'.repeat(161)],
+        knowledge_sources_used: ['playbook:0.1-demo'],
+      }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({
+        ...baseDecision,
+        reply_parts: ['x'.repeat(601)],
         knowledge_sources_used: ['playbook:0.1-demo'],
       }).success,
     ).toBe(false);
