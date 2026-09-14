@@ -112,6 +112,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesAdapters,
         options.mediaAdapters,
         options.salesAllowedWhatsappUserIds,
+        app.log,
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters

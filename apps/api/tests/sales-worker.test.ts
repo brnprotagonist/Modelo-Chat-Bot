@@ -10,6 +10,8 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import { buildContextPack } from '../src/sales/context.js';
+import { validateSalesDecision } from '../src/sales/worker.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -42,6 +44,70 @@ const validDecision: SalesTurnDecision = {
   memory_updates: [{ key: 'item', value: 'sofá' }],
   opportunity_updates: [{ key: 'stage', value: 'DISCOVERY' }],
 };
+
+const guardrailContext = buildContextPack({
+  tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+  contact: { name: 'Cliente' },
+  playbookVersion: '1.0',
+  playbookMarkdown:
+    '# Playbook\n\n## Identidade\nAssistente virtual.\n\n## Limites absolutos\nNunca inventar condição comercial.',
+  approvedSources: ['PLAYBOOK.md'],
+  opportunitySummary: null,
+  recentMessages: [{ direction: 'INBOUND', body: 'Oi', sentAt: new Date(0) }],
+});
+
+describe('sales decision guardrails', () => {
+  it('drops sensitive or stale commercial values from persistent memory', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        memory_updates: [
+          { key: 'preferred_material', value: 'courino cinza' },
+          { key: 'cpf', value: '123.456.789-00' },
+          { key: 'last_quote', value: 'R$ 850' },
+        ],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.memory_updates).toEqual([
+      { key: 'preferred_material', value: 'courino cinza' },
+    ]);
+  });
+
+  it('bounds persistent memory so it stays concise', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        memory_updates: Array.from({ length: 15 }, (_, index) => ({
+          key: ` preference_${index} `,
+          value: ` ${'x'.repeat(700)} `,
+        })),
+      },
+      guardrailContext,
+    );
+
+    expect(decision.memory_updates).toHaveLength(12);
+    expect(decision.memory_updates[0]?.key).toBe('preference_0');
+    expect(decision.memory_updates[0]?.value).toHaveLength(500);
+  });
+
+  it('rejects inconsistent handoff state', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: true, reason: 'Cliente pediu humano.' },
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/handoff/i);
+  });
+});
 
 function payload(from: string, messages: Array<{ id: string; body: string; timestamp?: string }>) {
   return JSON.stringify({

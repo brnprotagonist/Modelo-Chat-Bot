@@ -7,9 +7,62 @@ import { MetaSendError } from './meta.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
+type SalesWorkerLogger = {
+  info(bindings: Record<string, unknown>, message?: string): void;
+  warn(bindings: Record<string, unknown>, message?: string): void;
+  error(bindings: Record<string, unknown>, message?: string): void;
+};
+
+function salesLogBase(job: ClaimedSalesJob) {
+  return {
+    entryPoint: 'sales_worker',
+    correlationId: job.id,
+    salesJobId: job.id,
+    tenantId: job.tenantId,
+    conversationId: job.conversationId,
+    generation: job.generation,
+  };
+}
+
 class RejectedDecisionError extends Error {}
 
-function validateDecision(input: unknown, context: ContextPack): SalesTurnDecision {
+const blockedMemoryKey =
+  /(?:cpf|rg|documento|document|senha|password|token|secret|banco|bank|conta|account|cart[aã]o|card|biometr|sa[uú]de|health|religi|pol[ií]tic|pre[cç]o|price|valor|amount|or[cç]amento|quote|desconto|discount)/i;
+const blockedMemoryValue =
+  /(?:R\$\s*\d|\b\d+(?:[.,]\d+)?\s*%|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{13,19}\b|\b(?:senha|password|token|secret)\b)/i;
+
+const MAX_PERSISTENT_MEMORY_ITEMS = 12;
+const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
+
+function sanitizePersistentMemoryUpdates(
+  updates: SalesTurnDecision['memory_updates'],
+): SalesTurnDecision['memory_updates'] {
+  const seen = new Set<string>();
+  const safe: SalesTurnDecision['memory_updates'] = [];
+  for (const item of updates) {
+    const trimmedKey = item.key.trim();
+    const normalizedKey = trimmedKey.toLowerCase();
+    const trimmedValue = item.value.trim();
+    if (
+      !normalizedKey ||
+      !trimmedValue ||
+      seen.has(normalizedKey) ||
+      blockedMemoryKey.test(normalizedKey) ||
+      blockedMemoryValue.test(trimmedValue)
+    ) {
+      continue;
+    }
+    seen.add(normalizedKey);
+    safe.push({
+      key: trimmedKey,
+      value: trimmedValue.slice(0, MAX_PERSISTENT_MEMORY_VALUE_CHARS),
+    });
+    if (safe.length >= MAX_PERSISTENT_MEMORY_ITEMS) break;
+  }
+  return safe;
+}
+
+export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(input);
   if (!parsed.success)
     throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
@@ -35,7 +88,15 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
       'AI decision cited a knowledge source outside the Context Pack',
     );
   }
-  return parsed.data;
+  const handoffAction = parsed.data.proposed_action === 'HANDOFF';
+  if (handoffAction !== parsed.data.handoff.requested) {
+    throw new RejectedDecisionError('AI decision has inconsistent handoff state');
+  }
+
+  return {
+    ...parsed.data,
+    memory_updates: sanitizePersistentMemoryUpdates(parsed.data.memory_updates),
+  };
 }
 
 async function processJob(
@@ -44,6 +105,7 @@ async function processJob(
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
   allowedWhatsappUserIds?: ReadonlySet<string>,
+  logger?: SalesWorkerLogger,
 ): Promise<void> {
   if (allowedWhatsappUserIds?.size) {
     try {
@@ -110,11 +172,40 @@ async function processJob(
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
         opportunitySummary: data.opportunitySummary,
+        contactMemory: data.contactMemory,
         quoteState: data.quoteState,
         recentMessages: data.recentMessages,
       });
-      decision = validateDecision(await adapters.decide(context), context);
+      logger?.info(
+        {
+          event: 'sales_context_built',
+          ...salesLogBase(job),
+          recentMessageCount: context.recent_messages.length,
+          contactMemoryCount: context.contact_memory.length,
+          approvedSourceCount: context.approved_sources.length,
+          runtimePlaybookChars: context.playbook.runtime_content.length,
+          hasOpportunitySummary: context.opportunity_summary !== null,
+          quoteState: context.quote_state?.status ?? 'NONE',
+        },
+        'sales context built',
+      );
+      decision = validateSalesDecision(await adapters.decide(context), context);
       if (!(await database.saveSalesDecision(job, decision))) return;
+      logger?.info(
+        {
+          event: 'sales_decision_accepted',
+          ...salesLogBase(job),
+          commercialStage: decision.commercial_stage,
+          temperature: decision.temperature,
+          knowledgeStatus: decision.knowledge_status,
+          proposedAction: decision.proposed_action,
+          handoffRequested: decision.handoff.requested,
+          factsLearnedCount: decision.facts_learned.length,
+          memoryUpdateCount: decision.memory_updates.length,
+          missingRequiredFieldCount: decision.missing_required_fields.length,
+        },
+        'sales decision accepted',
+      );
     }
     const opportunityId = await database.upsertOpportunityQualification(job, {
       commercialStage: decision.commercial_stage,
@@ -125,6 +216,7 @@ async function processJob(
       proposedAction: decision.proposed_action,
       objection: decision.objection,
       factsLearned: decision.facts_learned,
+      memoryUpdates: decision.memory_updates,
       opportunityUpdates: decision.opportunity_updates,
     });
     if (!opportunityId) {
@@ -170,6 +262,10 @@ async function processJob(
     }
   } catch (error) {
     if (error instanceof RejectedDecisionError) {
+      logger?.warn(
+        { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
+        'sales decision rejected',
+      );
       await database.discardSalesGeneration(job, error.message);
       return;
     }
@@ -190,6 +286,7 @@ async function processJob(
       body: decision.reply,
     });
     await database.completeSalesSend(job, sent.messageId, decision.reply);
+    logger?.info({ event: 'sales_message_sent', ...salesLogBase(job) }, 'sales message sent');
   } catch (error) {
     if (error instanceof MetaSendError) {
       if (error.outcome === 'retryable') {
@@ -213,6 +310,7 @@ export function startSalesWorker(
   adapters: SalesExternalAdapters,
   mediaAdapters?: MediaExternalAdapters,
   allowedWhatsappUserIds?: ReadonlySet<string>,
+  logger?: SalesWorkerLogger,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -225,24 +323,31 @@ export function startSalesWorker(
 
       const leaseTimer = setInterval(() => {
         void database.renewSalesLease(job).catch((error: unknown) => {
-          console.error(
-            'sales worker lease renewal failed:',
-            error instanceof Error ? error.message : 'unknown error',
-          );
+          const reason = error instanceof Error ? error.message : 'unknown error';
+          if (logger) {
+            logger.error(
+              { event: 'sales_lease_renewal_failed', ...salesLogBase(job), reason },
+              'sales worker lease renewal failed',
+            );
+          } else {
+            console.error('sales worker lease renewal failed:', reason);
+          }
         });
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(database, adapters, mediaAdapters, job, allowedWhatsappUserIds);
+        await processJob(database, adapters, mediaAdapters, job, allowedWhatsappUserIds, logger);
       } finally {
         clearInterval(leaseTimer);
       }
     })()
       .catch((error: unknown) => {
-        console.error(
-          'sales worker tick failed:',
-          error instanceof Error ? error.message : 'unknown error',
-        );
+        const reason = error instanceof Error ? error.message : 'unknown error';
+        if (logger) {
+          logger.error({ event: 'sales_worker_tick_failed', reason }, 'sales worker tick failed');
+        } else {
+          console.error('sales worker tick failed:', reason);
+        }
       })
       .finally(() => {
         activeTick = null;

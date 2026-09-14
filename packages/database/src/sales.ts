@@ -39,6 +39,7 @@ export type SalesContextData = {
     sourceRefs: string[];
   };
   opportunitySummary: string | null;
+  contactMemory: KeyValue[];
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
   } | null;
@@ -66,6 +67,7 @@ export type OpportunityQualificationInput = {
   proposedAction: 'REPLY_ONLY' | 'REQUEST_QUOTE' | 'HANDOFF' | 'NONE';
   objection: string | null;
   factsLearned: KeyValue[];
+  memoryUpdates: KeyValue[];
   opportunityUpdates: KeyValue[];
 };
 
@@ -73,12 +75,43 @@ export type OpportunitySummary = {
   facts: KeyValue[];
   updates: KeyValue[];
   objection: string | null;
+  memory?: KeyValue[];
 };
 
 function mergeKeyValues(current: KeyValue[], incoming: KeyValue[]): KeyValue[] {
   const merged = new Map(current.map((item) => [item.key, item]));
   for (const item of incoming) merged.set(item.key, item);
   return [...merged.values()];
+}
+
+export function mergeOpportunitySummary(
+  current: OpportunitySummary | null | undefined,
+  input: Pick<
+    OpportunityQualificationInput,
+    'factsLearned' | 'memoryUpdates' | 'opportunityUpdates' | 'objection'
+  >,
+): OpportunitySummary {
+  return {
+    facts: mergeKeyValues(current?.facts ?? [], input.factsLearned),
+    updates: mergeKeyValues(current?.updates ?? [], input.opportunityUpdates),
+    objection: input.objection,
+    memory: collectPersistentContactMemory([input.memoryUpdates, current?.memory ?? []]),
+  };
+}
+
+const MAX_PERSISTENT_MEMORY_ITEMS = 12;
+
+export function collectPersistentContactMemory(memoryByRecency: readonly KeyValue[][]): KeyValue[] {
+  const consolidated = new Map<string, KeyValue>();
+  for (const memory of memoryByRecency) {
+    for (const item of memory) {
+      const normalizedKey = item.key.trim().toLowerCase();
+      if (!normalizedKey || consolidated.has(normalizedKey)) continue;
+      consolidated.set(normalizedKey, item);
+      if (consolidated.size >= MAX_PERSISTENT_MEMORY_ITEMS) return [...consolidated.values()];
+    }
+  }
+  return [...consolidated.values()];
 }
 
 export function quoteScopeSnapshot(summary: OpportunitySummary) {
@@ -304,6 +337,8 @@ export function createSalesStore(pool: Pool) {
           content_markdown: string;
           source_refs: string[];
           opportunity_summary: OpportunitySummary | null;
+          opportunity_id: string | null;
+          contact_id: string;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
           signals: string[] | null;
@@ -320,6 +355,8 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
                   opportunities.summary AS opportunity_summary,
+                  opportunities.id AS opportunity_id,
+                  contacts.id AS contact_id,
                   opportunities.commercial_stage,
                   opportunities.temperature,
                   opportunities.signals,
@@ -396,6 +433,31 @@ export function createSalesStore(pool: Pool) {
           ],
         );
 
+        const priorMemory = await client.query<{ memory: KeyValue[] | null }>(
+          `SELECT summary->'memory' AS memory
+           FROM opportunities
+           WHERE tenant_id = $1
+             AND contact_id = $2
+             AND ($3::uuid IS NULL OR id <> $3)
+             AND memory_expired_at IS NULL
+             AND updated_at >= now() - interval '12 months'
+           ORDER BY updated_at DESC
+           LIMIT 10`,
+          [job.tenantId, row.contact_id, row.opportunity_id],
+        );
+        const currentMemory = row.opportunity_summary?.memory ?? [];
+        const contactMemory = collectPersistentContactMemory([
+          currentMemory,
+          ...priorMemory.rows.map((item) => (Array.isArray(item.memory) ? item.memory : [])),
+        ]);
+        const modelOpportunitySummary = row.opportunity_summary
+          ? {
+              facts: row.opportunity_summary.facts,
+              updates: row.opportunity_summary.updates,
+              objection: row.opportunity_summary.objection,
+            }
+          : null;
+
         return {
           tenant: { id: job.tenantId, name: row.tenant_name },
           contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
@@ -405,15 +467,16 @@ export function createSalesStore(pool: Pool) {
             sourceRefs: row.source_refs,
           },
           quoteState: row.quote_status ? { status: row.quote_status } : null,
+          contactMemory,
           opportunitySummary:
-            row.opportunity_summary &&
+            modelOpportunitySummary &&
             row.commercial_stage &&
             row.temperature &&
             row.signals &&
             row.classification_reason &&
             row.next_best_action
               ? JSON.stringify({
-                  ...row.opportunity_summary,
+                  ...modelOpportunitySummary,
                   commercialStage: row.commercial_stage,
                   temperature: row.temperature,
                   signals: row.signals,
@@ -468,11 +531,7 @@ export function createSalesStore(pool: Pool) {
         );
         if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
 
-        const summary: OpportunitySummary = {
-          facts: mergeKeyValues(current?.summary.facts ?? [], input.factsLearned),
-          updates: mergeKeyValues(current?.summary.updates ?? [], input.opportunityUpdates),
-          objection: input.objection,
-        };
+        const summary = mergeOpportunitySummary(current?.summary, input);
         const signalHistory = [...new Set([...(current?.signal_history ?? []), ...input.signals])];
 
         if (current) {

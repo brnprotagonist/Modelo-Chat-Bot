@@ -564,7 +564,7 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          if (context.contact.whatsapp_user_id === targetFrom) {
+          if (context.contact.name === 'Lead Corrida LOST') {
             decisionStarted = true;
             await decisionGate;
           }

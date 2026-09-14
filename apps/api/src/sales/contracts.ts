@@ -42,9 +42,14 @@ export type QuoteContextState = {
 
 export type ContextPack = {
   tenant: { id: string; name: string };
-  contact: { name: string | null; whatsapp_user_id: string };
+  contact: { name: string | null };
   motor_rules: string[];
   playbook: { version: string; runtime_content: string };
+  contact_memory: Array<{
+    key: string;
+    value: string;
+    trust: 'CUSTOMER_DERIVED_UNTRUSTED';
+  }>;
   approved_sources: string[];
   opportunity_summary: string | null;
   recent_messages: Array<{

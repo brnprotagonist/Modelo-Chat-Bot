@@ -120,7 +120,7 @@ describeWithDatabase('canonical Client Evals through the real Motor runtime', as
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          contexts.set(context.contact.whatsapp_user_id, context);
+          contexts.set(context.contact.name ?? '', context);
           return safeDecision;
         },
         sendWhatsAppText: async () => {
@@ -148,9 +148,10 @@ describeWithDatabase('canonical Client Evals through the real Motor runtime', as
         payload: body,
       });
       expect(response.statusCode).toBe(200);
-      await waitFor(() => contexts.has(from));
+      const contactName = `Eval ${scenario.id}`;
+      await waitFor(() => contexts.has(contactName));
 
-      const context = contexts.get(from)!;
+      const context = contexts.get(contactName)!;
       expect(context.tenant).toEqual({ id: tenantId, name: suite.client });
       expect(context.playbook.version).toBe(suite.playbookVersion);
       expect(context.playbook.runtime_content.length).toBeGreaterThan(0);
