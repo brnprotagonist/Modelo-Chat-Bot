@@ -351,6 +351,18 @@ Recomendação para implementação:
 - adicionar `intent`, `commercial_stage`, `temperature`, `classification_reason`, `next_best_action`, `proposed_action` e `knowledge_status` ao conjunto proibido de saída ao cliente;
 - transformar o caso da captura em eval de regressão.
 
+## Regra aprovada de retorno após 30 minutos
+
+O feedback posterior fechou também o comportamento de inatividade. Se a Pulso enviou uma mensagem e o contato passa 30 minutos sem responder, aquela **sessão de atendimento** termina. Isso não significa perder a oportunidade e não dispara follow-up automático.
+
+Quando o próprio contato voltar a escrever, a Pulso responde primeiro com uma retomada curta:
+
+> Oii! Quer continuar de onde a gente parou ou é um assunto novo?
+
+A implementação deve preservar o histórico e o resumo comercial. Se a pessoa quiser continuar, o Motor retoma o contexto anterior. Se disser que é um assunto novo, o próximo turno passa a tratar a nova necessidade sem obrigar a pessoa a repetir toda a conversa anterior.
+
+A regra é inbound-only: o relógio de 30 minutos não autoriza a Pulso a mandar mensagem sozinha. Isso mantém a decisão anterior do MVP de não fazer reativação outbound.
+
 ## Mudanças de produto recomendadas
 
 ### Pulso Demo 0.5

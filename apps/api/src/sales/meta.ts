@@ -64,7 +64,7 @@ export function createMetaWhatsAppSender(input: { accessToken: string; graphApiV
     send(phoneNumberId, {
       to,
       type: 'text',
-      text: { body, preview_url: false },
+      text: { body, preview_url: /https?:\/\/\S+/i.test(body) },
     });
 }
 

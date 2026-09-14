@@ -127,5 +127,33 @@
       "Dá pra deixar essa organização combinada no seu Playbook depois que você fechar com a gente",
       "Por enquanto, o importante é que esse tipo de fluxo faz sentido pra sua rotina"
     ]
+  },
+  {
+    "id": "HC-015",
+    "title": "imobiliaria com catalogo no site recebe resposta direta e Playbook curto",
+    "customer": "sou corretora e já tenho todos os imóveis cadastrados no meu site, a pulso consegue usar isso?",
+    "good_parts": [
+      "Dá pra usar seu site como ponto de partida para organizar as informações dos imóveis",
+      "No Playbook a gente define o que a Pulso pode responder, o que precisa confirmar e quando chama você"
+    ],
+    "bad_parts": [
+      "Quantos imóveis você tem? Quais campos existem no site? Como você atualiza disponibilidade? Quais bairros atende?"
+    ],
+    "bad_warnings": [
+      "long_single_bubble"
+    ]
+  },
+  {
+    "id": "HC-016",
+    "title": "campo interno nunca aparece para o cliente",
+    "customer": "aquele apartamento tem churrasqueira?",
+    "good_parts": [
+      "Se essa informação estiver aprovada no Playbook da imobiliária, a Pulso responde direto. Se não estiver confirmada, ela chama você em vez de inventar"
+    ],
+    "bad_parts": [
+      "intent: nope",
+      "commercial_stage: DISCOVERY",
+      "next_best_action: perguntar mais"
+    ]
   }
 ]

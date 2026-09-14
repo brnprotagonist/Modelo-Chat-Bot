@@ -33,6 +33,24 @@ export const entryFlowDecisionSchema = z
 
 export type EntryFlowDecision = z.infer<typeof entryFlowDecisionSchema>;
 
+export const sessionReentryDecisionSchema = z
+  .object({
+    kind: z.literal('SESSION_REENTRY'),
+    messages: z
+      .array(
+        z
+          .object({
+            type: z.literal('text'),
+            body: z.string().trim().min(1).max(600),
+          })
+          .strict(),
+      )
+      .length(1),
+  })
+  .strict();
+
+export type SessionReentryDecision = z.infer<typeof sessionReentryDecisionSchema>;
+
 const keyValueSchema = z
   .object({
     key: z.string().min(1).max(120),

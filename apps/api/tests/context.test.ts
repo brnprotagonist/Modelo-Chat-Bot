@@ -52,6 +52,36 @@ describe('generic Playbook context selection', () => {
     expect(selected).toContain('descontraído profissional');
   });
 
+  it('keeps Pulso Demo short while explaining Playbook depth for a realtor website scenario', async () => {
+    const playbook = await readFile(
+      new URL('../../../docs/clients/pulso-demo/PLAYBOOK.md', import.meta.url),
+      'utf8',
+    );
+    const selected = selectRuntimePlaybook(
+      playbook,
+      'Sou corretora e já tenho todos os imóveis cadastrados no meu site. A Pulso consegue usar isso?',
+    );
+
+    expect(selected).toContain('responda e venda antes de perguntar');
+    expect(selected).toContain('Playbook');
+    expect(selected).toContain('site');
+    expect(selected).toContain('A pré-venda não deve iniciar onboarding');
+  });
+
+  it('uses a short text-only Pulso Demo entry flow with the site URL and no buttons', async () => {
+    const entryFlow = JSON.parse(
+      await readFile(
+        new URL('../../../docs/clients/pulso-demo/ENTRY-FLOW.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { messages: Array<{ type: string; body: string }> };
+
+    expect(entryFlow.messages).toHaveLength(2);
+    expect(entryFlow.messages.every((message) => message.type === 'text')).toBe(true);
+    expect(entryFlow.messages[0]!.body).toContain('principal dor');
+    expect(entryFlow.messages[1]!.body).toBe('https://pulso-ewb.pages.dev/');
+  });
+
   it('exposes a valid entry button as the explicit route for the current turn', () => {
     const context = buildContextPack({
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

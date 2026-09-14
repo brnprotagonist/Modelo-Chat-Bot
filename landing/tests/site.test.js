@@ -15,6 +15,18 @@ function readIndex() {
   return fs.readFileSync(indexPath, 'utf8');
 }
 
+test('landing exposes complete Open Graph metadata for WhatsApp link previews', () => {
+  const html = readIndex();
+
+  assert.match(html, /<meta property="og:title" content="Pulso \| Atendimento inteligente">/);
+  assert.match(html, /<meta property="og:description" content="[^"]+">/);
+  assert.match(html, /<meta property="og:type" content="website">/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share\.png">/);
+  assert.match(html, /<meta property="og:image:alt" content="[^"]+">/);
+  assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share.png')));
+});
+
 test('landing page follows the Mimu section order without extra top-level sections', () => {
   const html = readIndex();
   const sectionIds = [...html.matchAll(/<section\b[^>]*>/g)]
