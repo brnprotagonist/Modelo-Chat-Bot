@@ -564,7 +564,11 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          if (context.contact.whatsapp_user_id === targetFrom) {
+          if (
+            context.recent_messages.some(
+              (message) => message.body === 'Tenho mais uma informação sobre o serviço.',
+            )
+          ) {
             decisionStarted = true;
             await decisionGate;
           }
