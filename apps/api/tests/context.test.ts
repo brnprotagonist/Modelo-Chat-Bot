@@ -22,6 +22,28 @@ Falar de forma próxima e objetiva.
 Nunca inventar condição comercial.`;
 
 describe('generic Playbook context selection', () => {
+  it('keeps replies warm and concise without exposing internal mechanics by default', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Cliente' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: 'Sou corretora de imóveis e queria usar isso no meu atendimento.',
+          sentAt: new Date(0),
+        },
+      ],
+    });
+
+    expect(context.motor_rules.join(' ')).toContain('acolha em uma frase curta e específica');
+    expect(context.motor_rules.join(' ')).toContain('Não exponha termos internos');
+    expect(context.motor_rules.join(' ')).toContain('Evite repetir bordões');
+  });
+
   it('selects commercial context by meaning without tenant-specific section numbers', () => {
     const selected = selectRuntimePlaybook(
       genericPlaybook,

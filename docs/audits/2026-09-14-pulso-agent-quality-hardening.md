@@ -68,6 +68,8 @@ O prompt-base ganhou somente regras globais que já estavam aprovadas em `docs/p
 - pedir avanço quando existir intenção e contexto;
 - limitar recuperação depois de recusa clara.
 
+Após o smoke no WhatsApp real, houve um ajuste fino de tom: as respostas estavam corretas e curtas, mas secas e repetiam linguagem interna como "Playbook". O Motor agora pede acolhimento curto e específico quando o cliente compartilha contexto, evita expor termos internos sem necessidade e não repete bordões ou a mesma explicação em mensagens seguidas. A regra de concisão continua a mesma.
+
 O Playbook continua responsável pelos detalhes de cada empresa.
 
 ## Observabilidade
