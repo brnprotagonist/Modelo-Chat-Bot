@@ -362,7 +362,7 @@ async function scrubCommercialMemory(client: PoolClient, tenantId: string, conta
          signal_history = '[]'::jsonb,
          classification_reason = 'Memória comercial expirada ou anonimizada.',
          next_best_action = 'Sem memória comercial retida.',
-         summary = '{"facts":[],"updates":[],"objection":null}'::jsonb,
+         summary = '{"facts":[],"updates":[],"objection":null,"memory":[]}'::jsonb,
          lost_note = NULL,
          memory_expired_at = COALESCE(memory_expired_at, now())
      WHERE tenant_id = $1 AND contact_id = $2`,

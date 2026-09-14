@@ -47,6 +47,7 @@ describe('Sales Dojo eval runner', () => {
         'handoff',
         'idempotency',
         'knowledge-gap-conflict',
+        'memory',
         'multimodal',
         'prompt-injection',
         'risk',
@@ -54,6 +55,13 @@ describe('Sales Dojo eval runner', () => {
         'security',
       ].sort(),
     );
+    expect(runtimeEvalProbeGroups.memory).toEqual(
+      expect.objectContaining({
+        commands: [{ project: 'database', files: ['tests/sales-memory.test.ts'] }],
+      }),
+    );
+    expect(clientEvalProbeGroups['RR-021']).toContain('memory');
+
     const registeredGroups = new Set(Object.keys(runtimeEvalProbeGroups));
     for (const groups of [
       ...Object.values(clientEvalProbeGroups),

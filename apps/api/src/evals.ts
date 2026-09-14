@@ -236,6 +236,11 @@ export const runtimeEvalProbeGroups = {
       'Motor context, Playbook grounding, burst collection and deterministic sales guardrails',
     commands: [{ project: 'api', files: ['tests/context.test.ts', 'tests/sales-worker.test.ts'] }],
   },
+  memory: {
+    purpose:
+      'Persistent commercial memory stays tenant-scoped, minimized and separate from opportunity/quote state',
+    commands: [{ project: 'database', files: ['tests/sales-memory.test.ts'] }],
+  },
   'quote-lifecycle': {
     purpose: 'Quote collection, approval, expiry/revalidation and approved-value delivery',
     commands: [{ project: 'api', files: ['tests/quote-approval.test.ts'] }],
@@ -310,7 +315,7 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-018': ['sales-context', 'quote-lifecycle'],
   'RR-019': ['multimodal-knowledge'],
   'RR-020': ['multimodal-knowledge', 'handoff'],
-  'RR-021': ['privacy', 'sales-context'],
+  'RR-021': ['privacy', 'sales-context', 'memory'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {
@@ -319,6 +324,7 @@ export const coreEvalProbeGroups: Record<string, readonly string[]> = {
   idempotency: ['sales-context', 'payment-lifecycle'],
   multimodal: ['multimodal-knowledge'],
   'knowledge-gap-conflict': ['multimodal-knowledge', 'sales-context'],
+  memory: ['memory', 'sales-context'],
   'prompt-injection': ['multimodal-knowledge', 'sales-context'],
   risk: ['authorization', 'quote-lifecycle', 'payment-lifecycle'],
   handoff: ['handoff'],
