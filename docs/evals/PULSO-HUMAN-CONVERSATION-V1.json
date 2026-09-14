@@ -155,5 +155,37 @@
       "commercial_stage: DISCOVERY",
       "next_best_action: perguntar mais"
     ]
+  },
+  {
+    "id": "HC-017",
+    "title": "aceite de proposta vira handoff curto sem revender",
+    "customer": "sim por favor",
+    "good_parts": [
+      "Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui"
+    ],
+    "bad_parts": [
+      "Boa. Vou encaminhar seu contexto pra equipe comercial seguir com a proposta, sem você precisar repetir tudo. A Pulso pode assumir o primeiro atendimento no WhatsApp enquanto você estiver ocupado."
+    ],
+    "bad_warnings": [
+      "corporate_language",
+      "long_bubble"
+    ]
+  },
+  {
+    "id": "HC-018",
+    "title": "dor clara recebe solução curta sem textão em duas bolhas",
+    "customer": "fico ocupado e acabo demorando pra responder meus clientes no WhatsApp",
+    "good_parts": [
+      "A Pulso pode cuidar do primeiro atendimento enquanto você tá ocupado e te chamar quando precisar de você"
+    ],
+    "bad_parts": [
+      "A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.",
+      "Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade."
+    ],
+    "bad_warnings": [
+      "long_bubble",
+      "long_total_reply",
+      "corporate_language"
+    ]
   }
 ]

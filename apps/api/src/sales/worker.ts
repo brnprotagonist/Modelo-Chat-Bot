@@ -1,4 +1,5 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import { conversationStyleWarnings } from '../evals.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
 import type {
@@ -35,6 +36,23 @@ function salesLogBase(job: ClaimedSalesJob) {
 }
 
 class RejectedDecisionError extends Error {}
+
+class StyleRejectedDecisionError extends RejectedDecisionError {
+  constructor(
+    message: string,
+    readonly warnings: readonly string[],
+  ) {
+    super(message);
+  }
+}
+
+const runtimeBlockingStyleWarnings = new Set([
+  'internal_jargon',
+  'corporate_language',
+  'long_bubble',
+  'long_total_reply',
+  'high_customer_repetition',
+]);
 
 const blockedMemoryKey =
   /(?:cpf|rg|documento|document|senha|password|token|secret|banco|bank|conta|account|cart[aã]o|card|biometr|sa[uú]de|health|religi|pol[ií]tic|pre[cç]o|price|valor|amount|or[cç]amento|quote|desconto|discount)/i;
@@ -108,6 +126,32 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const handoffAction = parsed.data.proposed_action === 'HANDOFF';
   if (handoffAction !== parsed.data.handoff.requested) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
+  }
+
+  const lastCustomerMessage =
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '';
+  const styleWarnings: string[] = [
+    ...conversationStyleWarnings(parsed.data.reply_parts, lastCustomerMessage).filter((warning) =>
+      runtimeBlockingStyleWarnings.has(warning),
+    ),
+  ];
+  if (handoffAction && parsed.data.reply_parts.length !== 1) {
+    styleWarnings.push('handoff_must_be_one_short_message');
+  }
+  if (
+    handoffAction &&
+    /\b(?:pode|consegue)\s+(?:assumir|atender|organizar|responder|trabalhar|entender|manter)\b/i.test(
+      replyText,
+    )
+  ) {
+    styleWarnings.push('handoff_repeated_product_pitch');
+  }
+  if (styleWarnings.length > 0) {
+    throw new StyleRejectedDecisionError(
+      `AI reply failed conversation style guardrails: ${styleWarnings.join(', ')}`,
+      styleWarnings,
+    );
   }
 
   return {
@@ -345,7 +389,27 @@ async function processJob(
         },
         'sales context built',
       );
-      decision = validateSalesDecision(await adapters.decide(context), context);
+      try {
+        decision = validateSalesDecision(await adapters.decide(context), context);
+      } catch (error) {
+        if (!(error instanceof StyleRejectedDecisionError)) throw error;
+        logger?.warn(
+          {
+            event: 'sales_decision_style_retry',
+            ...salesLogBase(job),
+            warnings: error.warnings,
+          },
+          'sales decision style retry',
+        );
+        const repairContext: ContextPack = {
+          ...context,
+          motor_rules: [
+            ...context.motor_rules,
+            `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Use 1 mensagem curta, no máximo 160 caracteres. Se for HANDOFF, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
+          ],
+        };
+        decision = validateSalesDecision(await adapters.decide(repairContext), repairContext);
+      }
       if (!(await database.saveSalesDecision(job, decision))) return;
       logger?.info(
         {
