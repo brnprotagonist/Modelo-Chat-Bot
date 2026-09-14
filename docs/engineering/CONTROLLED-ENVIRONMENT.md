@@ -223,3 +223,10 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+## Banner social da landing publicado em 14/09/2026
+
+Com autorização explícita para produção, o merge `5a9a5a5` foi publicado no projeto Cloudflare Pages `pulso`. Como a branch de produção configurada no projeto continua sendo `integration/pulso-release-candidate`, o deploy final de produção é `96918825-167b-46f3-86de-e694d369aac8`, em `https://96918825.pulso-ewb.pages.dev`, e a URL canônica permanece `https://pulso-ewb.pages.dev/`.
+
+A landing agora publica `og:title`, `og:description`, `og:type`, `og:url`, `og:image` e `og:image:alt`. O `og:image` aponta para `https://pulso-ewb.pages.dev/assets/pulso-share.png`, que respondeu HTTP 200 como PNG de 1200x630. Um request com user agent `facebookexternalhit/1.1` também recebeu os metadados Open Graph, deixando o link pronto para preview social. Clientes como WhatsApp ainda podem manter cache de um preview antigo por algum tempo.
+
+A autenticação temporária do Cloudflare foi feita pelo Device Authorization Grant do Wrangler, sem registrar credenciais no repositório. O túnel ngrok usado para a tentativa inicial de login remoto foi encerrado depois da autenticação.
