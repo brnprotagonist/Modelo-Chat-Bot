@@ -70,6 +70,10 @@ O prompt-base ganhou somente regras globais que já estavam aprovadas em `docs/p
 
 O Playbook continua responsável pelos detalhes de cada empresa.
 
+### Ajuste de tom global no WhatsApp
+
+Após teste real do atendimento da Pulso, o padrão de resposta foi refinado para qualquer segmento: acolhimento breve e específico, resposta útil e um único próximo passo quando fizer sentido. A regra existente de uma bolha curta continua valendo. Termos internos como Playbook, Motor, Context Pack e tenant não devem aparecer espontaneamente para o cliente, e bordões como "Legal!" não devem virar prefixo automático.
+
 ## Observabilidade
 
 O Sales Worker agora usa o logger estruturado do Fastify para eventos de contexto, decisão, rejeição, envio e falha operacional.
