@@ -23,6 +23,28 @@ Falar de forma próxima e objetiva.
 Nunca inventar condição comercial.`;
 
 describe('generic Playbook context selection', () => {
+  it('uses the warm concise WhatsApp style as a global rule for every segment', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Cliente' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      recentMessages: [
+        { direction: 'INBOUND', body: 'Quero melhorar meu atendimento.', sentAt: new Date(0) },
+      ],
+    });
+    const rules = context.motor_rules.join(' ');
+
+    expect(rules).toContain('padrão em qualquer segmento e etapa da conversa');
+    expect(rules).toContain('acolhimento breve e específico');
+    expect(rules).toContain('resposta útil');
+    expect(rules).toContain('um único próximo passo');
+    expect(rules).toContain('não cite Playbook');
+    expect(rules).toContain('não repita bordões');
+  });
+
   it('selects commercial context by meaning without tenant-specific section numbers', () => {
     const selected = selectRuntimePlaybook(
       genericPlaybook,
