@@ -40,6 +40,8 @@ describe('generic Playbook context selection', () => {
     });
 
     expect(context.motor_rules.join(' ')).toContain('acolha em uma frase curta e específica');
+    expect(context.motor_rules.join(' ')).toContain('uma única mensagem curta');
+    expect(context.motor_rules.join(' ')).toContain('uma ou duas frases');
     expect(context.motor_rules.join(' ')).toContain('Não exponha termos internos');
     expect(context.motor_rules.join(' ')).toContain('Evite repetir bordões');
   });
