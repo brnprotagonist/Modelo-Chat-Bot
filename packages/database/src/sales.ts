@@ -55,6 +55,7 @@ export type SalesContextData = {
     entryFlow: PlaybookEntryFlow | null;
   };
   entryFlowSent: boolean;
+  reentryAfterIdle: boolean;
   opportunitySummary: string | null;
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
@@ -366,6 +367,7 @@ export function createSalesStore(pool: Pool) {
           source_refs: string[];
           entry_flow: PlaybookEntryFlow | null;
           entry_flow_sent: boolean;
+          reentry_after_idle: boolean;
           opportunity_summary: OpportunitySummary | null;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
@@ -384,6 +386,9 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.source_refs,
                   playbook_versions.entry_flow,
                   conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
+                  previous_outbound.received_at IS NOT NULL
+                    AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
+                    AS reentry_after_idle,
                   opportunities.summary AS opportunity_summary,
                   opportunities.commercial_stage,
                   opportunities.temperature,
@@ -412,6 +417,26 @@ export function createSalesStore(pool: Pool) {
              ON target.tenant_id = conversations.tenant_id
             AND target.conversation_id = conversations.id
             AND target.external_message_id = $3
+           LEFT JOIN LATERAL (
+             SELECT previous.received_at
+             FROM messages AS previous
+             WHERE previous.tenant_id = conversations.tenant_id
+               AND previous.conversation_id = conversations.id
+               AND previous.direction = 'OUTBOUND'
+               AND previous.received_at < target.received_at
+             ORDER BY previous.received_at DESC
+             LIMIT 1
+           ) AS previous_outbound ON true
+           LEFT JOIN LATERAL (
+             SELECT min(inbound.received_at) AS received_at
+             FROM messages AS inbound
+             WHERE inbound.tenant_id = conversations.tenant_id
+               AND inbound.conversation_id = conversations.id
+               AND previous_outbound.received_at IS NOT NULL
+               AND inbound.direction = 'INBOUND'
+               AND inbound.received_at > previous_outbound.received_at
+               AND inbound.received_at <= target.received_at
+           ) AS first_inbound_after_outbound ON true
            LEFT JOIN opportunities
              ON opportunities.tenant_id = conversations.tenant_id
             AND opportunities.conversation_id = conversations.id
@@ -474,6 +499,7 @@ export function createSalesStore(pool: Pool) {
             entryFlow: row.entry_flow,
           },
           entryFlowSent: row.entry_flow_sent,
+          reentryAfterIdle: row.reentry_after_idle,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
           opportunitySummary:
             row.opportunity_summary &&

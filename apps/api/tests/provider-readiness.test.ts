@@ -7,7 +7,10 @@ import {
 import { createProductionMediaAdapters } from '../src/media-providers.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
 import { createResendInvitationEmailAdapter } from '../src/invitations/resend.js';
-import { createMetaWhatsAppReplyButtonsSender } from '../src/sales/meta.js';
+import {
+  createMetaWhatsAppReplyButtonsSender,
+  createMetaWhatsAppSender,
+} from '../src/sales/meta.js';
 
 const baseProviderEnv = {
   AI_GATEWAY_API_KEY: 'test-gateway-key',
@@ -271,6 +274,42 @@ describe('paid-provider readiness', () => {
     expect((error as Error).message).not.toContain('c2Vuc2l0aXZl');
     expect((error as Error).message).not.toContain('secret-provider-token');
     expect((error as Error).message.length).toBeLessThan(240);
+  });
+
+  it('enables link preview only for WhatsApp text messages that contain a URL', async () => {
+    const payloads: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_url: string | URL | Request, request?: RequestInit) => {
+      payloads.push(JSON.parse(String(request?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ messages: [{ id: `wamid.text.${payloads.length}` }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sender = createMetaWhatsAppSender({
+      accessToken: 'secret-token',
+      graphApiVersion: 'v26.0',
+    });
+    await sender({
+      phoneNumberId: '1234567890',
+      to: '5511999999999',
+      body: 'https://pulso-ewb.pages.dev/',
+    });
+    await sender({
+      phoneNumberId: '1234567890',
+      to: '5511999999999',
+      body: 'Me fala a principal dor do seu atendimento.',
+    });
+
+    expect(payloads[0]).toMatchObject({
+      type: 'text',
+      text: { body: 'https://pulso-ewb.pages.dev/', preview_url: true },
+    });
+    expect(payloads[1]).toMatchObject({
+      type: 'text',
+      text: { body: 'Me fala a principal dor do seu atendimento.', preview_url: false },
+    });
   });
 
   it('sends WhatsApp reply buttons with stable ids and visible titles', async () => {

@@ -44,6 +44,10 @@ Relação comercial de um contato com um tenant depois que uma oportunidade cump
 
 Canal/histórico de mensagens entre contato e empresa. O estado de controle da conversa é separado do estágio comercial da oportunidade.
 
+## Sessão de atendimento
+
+Trecho contínuo de interação dentro de uma Conversa. Uma sessão pode terminar por inatividade e ser retomada depois sem encerrar a Conversa, apagar o contexto ou marcar a Oportunidade como perdida.
+
 ## Oportunidade
 
 Necessidade comercial específica de um contato. Possui contexto, temperatura, estágio, orçamento e resultado próprios.

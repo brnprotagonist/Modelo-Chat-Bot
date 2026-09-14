@@ -704,6 +704,111 @@ describeWithDatabase('sales worker tracer', () => {
     expect(sends).toHaveLength(0);
     await app.close();
   });
+
+  it('reopens an idle session after 30 minutes without calling the model again', async () => {
+    const from = '5513996060606';
+    let decideCalls = 0;
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          return {
+            ...validDecision,
+            reply_parts: ['Me fala o que você quer resolver no seu atendimento.'],
+          };
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.reentry.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.reentry.first', body: 'Quero entender a Pulso' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+    expect(decideCalls).toBe(1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(
+      `UPDATE messages
+       SET received_at = CASE
+             WHEN external_message_id = 'wamid.reentry.first' THEN now() - interval '32 minutes'
+             ELSE now() - interval '31 minutes'
+           END,
+           sent_at = CASE
+             WHEN external_message_id = 'wamid.reentry.first' THEN now() - interval '32 minutes'
+             ELSE now() - interval '31 minutes'
+           END
+       WHERE tenant_id = $1
+         AND external_message_id = ANY($2::text[])`,
+      [tenantId, ['wamid.reentry.first', 'wamid.outbound.reentry.1']],
+    );
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.reentry.after-idle', body: 'Oi, voltei' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+
+    expect(decideCalls).toBe(1);
+    expect(sends[1]).toBe('Oii! Quer continuar de onde a gente parou ou é um assunto novo?');
+    await pool.end();
+    await app.close();
+  });
+
+  it('blocks internal SalesTurnDecision field names from leaking to the customer', async () => {
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          reply_parts: ['intent: nope'],
+        }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'should-not-leak-internal-fields' };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('5513996161616', [
+            { id: 'wamid.internal-field-leak', body: 'A Pulso consegue responder isso?' },
+          ]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    expect(sends).toHaveLength(0);
+    await app.close();
+  });
 });
 
 describeWithDatabase('guided first contact entry flow', () => {

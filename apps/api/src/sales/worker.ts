@@ -6,8 +6,13 @@ import type {
   EntryFlowDecision,
   SalesExternalAdapters,
   SalesTurnDecision,
+  SessionReentryDecision,
 } from './contracts.js';
-import { entryFlowDecisionSchema, salesTurnDecisionSchema } from './contracts.js';
+import {
+  entryFlowDecisionSchema,
+  salesTurnDecisionSchema,
+  sessionReentryDecisionSchema,
+} from './contracts.js';
 import { MetaSendError } from './meta.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -22,6 +27,12 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
   const replyText = parsed.data.reply_parts.join('\n');
+  const internalDecisionField =
+    /(?:^|\n)\s*['"]?(?:intent|commercial_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
+  if (internalDecisionField.test(replyText)) {
+    throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
+  }
+
   if (unapprovedCommercialValue.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
@@ -44,13 +55,14 @@ function validateDecision(input: unknown, context: ContextPack): SalesTurnDecisi
   return parsed.data;
 }
 
-async function sendEntryFlowDecision(
+async function sendDeterministicDecision(
   database: Database,
   adapters: SalesExternalAdapters,
   job: ClaimedSalesJob,
-  decision: EntryFlowDecision,
+  decision: EntryFlowDecision | SessionReentryDecision,
   sentReplyParts: number,
   to: string,
+  markEntryFlowSent = false,
 ): Promise<void> {
   for (let partIndex = sentReplyParts; partIndex < decision.messages.length; partIndex += 1) {
     const message = decision.messages[partIndex]!;
@@ -84,7 +96,7 @@ async function sendEntryFlowDecision(
         partIndex,
         isLast,
         message.type === 'reply_buttons' ? 'interactive' : 'text',
-        isLast,
+        markEntryFlowSent && isLast,
       );
     } catch (error) {
       if (error instanceof MetaSendError) {
@@ -99,7 +111,9 @@ async function sendEntryFlowDecision(
       }
       await database.markSalesSendUncertain(
         job,
-        error instanceof Error ? error.message : 'Meta entry-flow send outcome is uncertain',
+        error instanceof Error
+          ? error.message
+          : 'Meta deterministic message send outcome is uncertain',
       );
       return;
     }
@@ -141,19 +155,23 @@ async function processJob(
   }
 
   try {
-    const persistedEntry =
+    const persistedDeterministic =
       job.decisionGeneration === job.generation && job.decision
-        ? entryFlowDecisionSchema.safeParse(job.decision)
+        ? [
+            entryFlowDecisionSchema.safeParse(job.decision),
+            sessionReentryDecisionSchema.safeParse(job.decision),
+          ].find((result) => result.success)
         : null;
-    if (persistedEntry?.success) {
+    if (persistedDeterministic?.success) {
       const data = await database.loadSalesContextData(job);
-      await sendEntryFlowDecision(
+      await sendDeterministicDecision(
         database,
         adapters,
         job,
-        persistedEntry.data,
+        persistedDeterministic.data,
         job.sentReplyParts,
         data.contact.whatsappUserId,
+        persistedDeterministic.data.kind === 'ENTRY_FLOW',
       );
       return;
     }
@@ -166,11 +184,33 @@ async function processJob(
           messages: data.playbook.entryFlow.messages,
         });
         if (!(await database.saveSalesDecision(job, entryDecision))) return;
-        await sendEntryFlowDecision(
+        await sendDeterministicDecision(
           database,
           adapters,
           job,
           entryDecision,
+          0,
+          data.contact.whatsappUserId,
+          true,
+        );
+        return;
+      }
+      if (data.reentryAfterIdle) {
+        const reentryDecision = sessionReentryDecisionSchema.parse({
+          kind: 'SESSION_REENTRY',
+          messages: [
+            {
+              type: 'text',
+              body: 'Oii! Quer continuar de onde a gente parou ou é um assunto novo?',
+            },
+          ],
+        });
+        if (!(await database.saveSalesDecision(job, reentryDecision))) return;
+        await sendDeterministicDecision(
+          database,
+          adapters,
+          job,
+          reentryDecision,
           0,
           data.contact.whatsappUserId,
         );
@@ -180,7 +220,7 @@ async function processJob(
   } catch (error) {
     await database.retrySalesGeneration(
       job,
-      error instanceof Error ? error.message : 'Entry flow decision failed',
+      error instanceof Error ? error.message : 'Deterministic conversation decision failed',
     );
     return;
   }
