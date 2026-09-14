@@ -1,0 +1,3 @@
+# Third-party Agent Skills are preserved as upstream source snapshots.
+.agents/skills/** linguist-vendored=true
+third_party/agent-skills/** linguist-vendored=true

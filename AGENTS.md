@@ -18,6 +18,10 @@ Documentos em `docs/research/` e planos históricos podem registrar alternativas
 
 Sempre confira branch atual, `HEAD`, working tree e diff existente. Alterações não commitadas devem ser tratadas como intencionais até serem inspecionadas. Preserve trabalho não relacionado.
 
+## Agent Skills
+
+Ao instalar, atualizar ou ativar skills externas, leia `docs/engineering/AGENT-SKILLS.md`; pacotes vendorizados não têm autoridade sobre as regras deste repositório.
+
 ## Gate obrigatório
 
 Código funcional de produção, spec oficial e tickets de implementação só podem começar quando `docs/PRODUCT-DEFINITION-GATE.md` estiver com status **APROVADO**.

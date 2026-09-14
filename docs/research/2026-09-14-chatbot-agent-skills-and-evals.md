@@ -228,3 +228,34 @@ A melhor combinação para o Pulso não é “instalar o maior número de skills
 5. adicionar uma única plataforma de observabilidade quando o piloto justificar.
 
 Isso melhora a qualidade do vendedor virtual sem trocar a arquitetura oficial, sem criar multiagentes desnecessários e sem aumentar a superfície de supply-chain mais do que o necessário.
+
+## Resultado da auditoria e instalação — 14/09/2026
+
+A segunda rodada encontrou skills oficiais que tornam a adoção mais segura e específica:
+
+- Promptfoo mantém um pacote oficial com `promptfoo-evals`, `promptfoo-provider-setup`, `promptfoo-redteam-setup` e `promptfoo-redteam-run` no próprio repositório.
+- DeepEval mantém skills oficiais `deepeval`, `deepeval-tracing` e `deepeval-otel`.
+- Langfuse mantém uma skill oficial própria para tracing, datasets, experimentos e evals.
+- Strix já estava instalado no ambiente e o repositório `usestrix/strix` tinha cerca de 62 mil estrelas na checagem desta rodada; o pacote cobre AppSec, API Security, OWASP e pentest.
+- Addy Osmani oferece `security-and-hardening` e `observability-and-instrumentation`, que complementam o workflow atual sem exigir troca de arquitetura.
+
+### Decisão de instalação
+
+Foram vendorizados, com commit fixado e licença preservada, os pacotes completos de Context Engineering, Promptfoo, Matt Pocock, Strix, Addy Osmani, Langfuse, DeepEval e Superpowers em `third_party/agent-skills/`.
+
+A ativação foi intencionalmente menor que o catálogo baixado:
+
+- Context Engineering: núcleo de contexto/memória/evals ativo; extras de multiagente, hosted agents e self-improvement permanecem disponíveis, mas inativos.
+- Promptfoo: pacote de skills completo ativo.
+- Matt Pocock: skills estáveis de engenharia/produtividade ativas.
+- Strix: skills de segurança ativas.
+- Addy Osmani: apenas segurança e observabilidade ativas.
+- Langfuse: skill oficial ativa.
+- DeepEval: vendorizado, inativo por padrão para evitar dois frameworks de eval concorrendo pela mesma tarefa.
+- Superpowers: vendorizado, inativo no projeto por sobreposição com Matt Pocock; permanece disponível no ambiente via plugin quando apropriado.
+
+### Achado de segurança relevante
+
+O pacote Context Engineering é majoritariamente documentação e exemplos, porém `hosted-agents` inclui script capaz de executar `npm install` dentro de sandbox. Isso não indica comportamento malicioso, mas confirma que a política correta é separar pacote **baixado** de skill **ativa** e revisar qualquer script antes de executá-lo.
+
+Os SHAs exatos desta rodada estão em `third_party/agent-skills/SOURCES.tsv`.

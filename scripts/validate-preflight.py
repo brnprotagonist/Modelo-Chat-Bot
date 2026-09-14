@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_PARTS = {'.git', 'node_modules', 'dist', 'coverage', 'playwright-report', 'test-results'}
+SKIP_PARTS = {'.git', '.agents', 'third_party', 'node_modules', 'dist', 'coverage', 'playwright-report', 'test-results'}
 
 
 def fail(message: str) -> None:

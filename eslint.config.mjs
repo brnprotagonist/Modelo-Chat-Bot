@@ -3,7 +3,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '.worktrees/**', 'landing/**'],
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/coverage/**',
+      '.worktrees/**',
+      'landing/**',
+      '.agents/**',
+      'third_party/**',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,

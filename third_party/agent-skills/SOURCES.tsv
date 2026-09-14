@@ -1,0 +1,9 @@
+priority	slug	repository	commit	license	activation
+1	context-engineering	muratcankoylan/Agent-Skills-for-Context-Engineering	6dbe1a1d868eab51a3bc9011b0f55e2891513e40	MIT	core-10
+2	promptfoo	promptfoo/promptfoo	ad3bee3299e3a9864ef6d47482298b2e7f1ceb37	MIT	full
+3	matt-pocock	mattpocock/skills	3cca18b368ae95cdbdebbff572ccafa662551015	MIT	stable engineering+productivity
+4	strix	usestrix/strix	84f4108195fb516d48745aa912ba8862c7360ebb	Apache-2.0	full
+5	addy-osmani	addyosmani/agent-skills	be4e44a9fbc5e8df0beaefadbb28bd22ee61cc39	MIT	security-and-hardening,observability-and-instrumentation
+6	langfuse	langfuse/skills	e04f3ea7d0695cd903cf158db3c72916111f0978	MIT	langfuse
+7	deepeval	confident-ai/deepeval	1e4f9e6e9f0bdf01a88f9e4d69d0eb5d0de634c1	Apache-2.0	vendored-only
+8	superpowers	obra/superpowers	b36e0829c6d0140e93cfef2ca599b1b07d4a7797	MIT	vendored-only (already available as product plugin)
