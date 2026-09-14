@@ -239,3 +239,11 @@ A abertura guiada envia duas mensagens de texto e uma mensagem interativa. A ter
 Contatos que já possuíam histórico antes desta ativação podem receber a abertura uma vez na próxima mensagem recebida. Depois que `entry_flow_sent_at` é preenchido, a conversa segue normalmente e o menu não é reenviado. Playbooks de outros tenants sem `entry_flow` mantêm o comportamento anterior.
 
 A validação final confirmou `SALES_WORKER_ENABLED=true`, allowlist controlada com exatamente um contato, zero jobs pendentes e zero jobs com envio `UNCERTAIN`. O modelo efetivo de conversa continua `openai/gpt-5.6-luna` e a transcrição continua `google/gemini-3.5-transcribe`. Nenhum contato fora da allowlist foi liberado neste rollout.
+
+## Liberação da allowlist do Pulso Demo em 14/09/2026
+
+Com autorização explícita para ampliar o teste do Pulso Demo para familiares e outros contatos, a variável `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` foi removida do serviço Railway `@pulso/api` no ambiente `production`. No runtime atual, ausência dessa variável significa que o worker não filtra contatos por WhatsApp User ID antes de processar a conversa.
+
+A alteração de variável não criou deployment automaticamente, então foi executado redeploy explícito do último commit de produção `b7c1e54d8e5e70208c6b5c34a8fa7ed3985cdc0a`. O deployment `e0ae52b4-ee77-4cc1-bb67-a1954f26fcfd` terminou com `SUCCESS`.
+
+A verificação após a mudança confirmou `SALES_WORKER_ENABLED=true`, allowlist ausente, zero jobs pendentes e zero jobs `UNCERTAIN`. `/health` respondeu `200 {"status":"ok"}` e `/readiness` respondeu `200 {"status":"ready","database":"ok"}`. A partir desta liberação, qualquer contato que escrever para o número conectado ao Pulso Demo pode chegar ao worker e, quando aplicável, gerar consumo de IA conforme o fluxo normal da conversa.
