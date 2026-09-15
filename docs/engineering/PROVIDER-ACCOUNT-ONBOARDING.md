@@ -2,6 +2,8 @@
 
 Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O bucket privado Backblaze B2 `pulso-controlled-media` está configurado no Railway e passou por autenticação real e smoke S3 de upload, HEAD e exclusão. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
+Atualização em 15/09/2026: o painel deixou de depender de cookie cross-site no navegador. `pulsoadm.pages.dev` usa um Pages Worker para encaminhar `/api/*` ao Railway, e o bundle do painel usa `VITE_API_BASE_URL=https://pulsoadm.pages.dev`. Não voltar a compilar o painel apontando o navegador diretamente para `up.railway.app`.
+
 ## Objetivo
 
 Criar as contas e projetos dos provedores sem misturar o ambiente de teste com o piloto da Robinson & Robinson. O primeiro WhatsApp conectado deve ser um número de teste separado. Daniel entra apenas depois do smoke test controlado.
@@ -47,7 +49,7 @@ Criar a conta/workspace e um projeto vazio para o backend. Ainda não publicar.
 
 Depois do Neon existir, Railway receberá as variáveis de backend e usará `railway.json` do repositório. O health gate é `/readiness`.
 
-Definir `AUTH_COOKIE_SAME_SITE` explicitamente no Railway. Enquanto o painel usar `pages.dev` e a API usar `up.railway.app`, usar `none`. O proxy do Neon Auth força `Secure` nesse modo e o backend rejeita mutações `/api/*` sem o `Origin` exato de `WEB_ORIGIN`. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
+Definir `AUTH_COOKIE_SAME_SITE` explicitamente no Railway. O modo cross-site antigo usava `none`, mas desde 15/09/2026 o navegador fala somente com `pulsoadm.pages.dev` e o Pages Worker encaminha `/api/*` ao Railway. O backend continua rejeitando mutações `/api/*` sem o `Origin` exato de `WEB_ORIGIN`. Depois do smoke de login same-origin em produção, `AUTH_COOKIE_SAME_SITE` pode ser endurecido para `strict` em uma mudança operacional separada.
 
 ### 2. Neon
 
@@ -64,13 +66,13 @@ Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de bac
 
 ### 3. Cloudflare
 
-O projeto Pages canônico do painel é `pulsoadm`, publicado por deploy direto em `https://pulsoadm.pages.dev` e apontando para a API Railway controlada. O projeto histórico `pulso-panel-controlled` permanece apenas como redirecionamento HTTP 301 para a URL canônica. O login real Pages -> Railway foi validado em Chromium.
+O projeto Pages canônico do painel é `pulsoadm`, publicado por deploy direto em `https://pulsoadm.pages.dev`. O arquivo `apps/web/public/_worker.js` encaminha `/api/*` para a API Railway controlada e serve os demais caminhos pelos assets do Pages. O projeto histórico `pulso-panel-controlled` permanece apenas como redirecionamento HTTP 301 para a URL canônica.
 
 Os domínios `https://pulsoadm.pages.dev` e `https://pulso-panel-controlled.pages.dev` estão cadastrados como domínios confiáveis no Neon Auth durante a transição. `WEB_ORIGIN` usa somente `https://pulsoadm.pages.dev`. A API key temporária usada no onboarding inicial do Neon foi revogada.
 
 O Pages recebe somente a configuração pública necessária ao frontend:
 
-- `VITE_API_BASE_URL`, apontando para o backend Railway controlado.
+- `VITE_API_BASE_URL=https://pulsoadm.pages.dev`, para que autenticação e chamadas do painel sejam same-origin no navegador; o Pages Worker faz o salto server-side até o Railway.
 
 ### 3.1 Backblaze B2 / object storage
 
