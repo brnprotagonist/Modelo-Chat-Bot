@@ -49,6 +49,7 @@ class StyleRejectedDecisionError extends RejectedDecisionError {
 const runtimeBlockingStyleWarnings = new Set([
   'internal_jargon',
   'corporate_language',
+  'cold_technical_language',
   'long_bubble',
   'long_total_reply',
   'high_customer_repetition',
@@ -63,6 +64,17 @@ const MAX_PERSISTENT_MEMORY_ITEMS = 12;
 const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
 const MAX_REPLY_PART_CHARS = 160;
 const MAX_REPLY_TOTAL_CHARS = 240;
+
+function softenColdTechnicalLanguage(value: string): string {
+  return value
+    .replace(/\buma triagem inicial\b/gi, 'um primeiro atendimento')
+    .replace(/\btriagem inicial\b/gi, 'primeiro atendimento')
+    .replace(/\borienta(?:r)? o pr[oó]ximo passo\b/gi, 'continua a conversa')
+    .replace(/\bencaminha(?:r)? o atendimento\b/gi, 'leva o cliente adiante')
+    .replace(/\bcom o contexto do cliente\b/gi, 'com o que ele já contou')
+    .replace(/\bcontexto do cliente\b/gi, 'o que ele já contou')
+    .replace(/\bsem inventar diagn[oó]stico\b/gi, 'sem chutar o que é');
+}
 
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   const replyText = decision.reply_parts.join(' ').trim();
@@ -135,7 +147,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (!parsed.success)
     throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = rebalanceReplyParts(parsed.data);
+  const decision = rebalanceReplyParts({
+    ...parsed.data,
+    reply_parts: parsed.data.reply_parts.map(softenColdTechnicalLanguage),
+  });
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
   const replyText = decision.reply_parts.join('\n');

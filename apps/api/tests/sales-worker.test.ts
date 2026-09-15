@@ -146,6 +146,23 @@ describe('sales decision guardrails', () => {
     ).toThrow(/style guardrails.*internal_jargon/i);
   });
 
+  it('softens cold technical wording from the real WhatsApp complaint before send', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Não. Mesmo sem sinal de risco, a Pulso orienta o próximo passo e encaminha o atendimento com o contexto do cliente, sem inventar diagnóstico.',
+        ],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts).toEqual([
+      'Não. Mesmo sem sinal de risco, a Pulso continua a conversa e leva o cliente adiante com o que ele já contou, sem chutar o que é.',
+    ]);
+  });
+
   it('routes three short bubbles through the style guardrail instead of schema discard', () => {
     expect(() =>
       validateSalesDecision(
