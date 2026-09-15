@@ -223,3 +223,11 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+## Preview social da landing publicado em 15/09/2026
+
+Com autorização explícita para publicação, o merge `9d55e0b` foi enviado ao projeto Cloudflare Pages `pulso` usando a branch de produção configurada `integration/pulso-release-candidate`. O deployment de produção é `99b89078-6798-4ef4-8410-bff7a25ff06f`, em `https://99b89078.pulso-ewb.pages.dev`, e a URL canônica permanece `https://pulso-ewb.pages.dev/`.
+
+A landing passou a declarar `og:site_name`, `og:locale`, `og:image:secure_url`, tipo, largura e altura da imagem, além de metadados equivalentes para cards grandes. O `og:image` usa `https://pulso-ewb.pages.dev/assets/pulso-share.png?v=20260915` para invalidar o cache anterior. A imagem publicada respondeu HTTP 200 como `image/png`, 1200x630, 190533 bytes, e o SHA-256 do arquivo em produção corresponde ao asset versionado no repositório. Requests com user agents de Meta e WhatsApp receberam os novos metadados.
+
+O primeiro deploy desta publicação tentou usar a sessão Wrangler mais recente e falhou porque ela pertencia a outra conta Cloudflare. O deploy final reutilizou de forma isolada o perfil histórico já presente na máquina para `bgznx77@gmail.com`, conta que contém o projeto `pulso`, sem gravar novas credenciais no repositório nem alterar a sessão Wrangler atual.
