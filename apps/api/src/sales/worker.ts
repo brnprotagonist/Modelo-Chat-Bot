@@ -61,6 +61,46 @@ const blockedMemoryValue =
 
 const MAX_PERSISTENT_MEMORY_ITEMS = 12;
 const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
+const MAX_REPLY_PART_CHARS = 160;
+const MAX_REPLY_TOTAL_CHARS = 240;
+
+function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
+  const replyText = decision.reply_parts.join(' ').trim();
+  if (
+    decision.reply_parts.length > 2 ||
+    replyText.length > MAX_REPLY_TOTAL_CHARS ||
+    !decision.reply_parts.some((part) => part.length > MAX_REPLY_PART_CHARS)
+  ) {
+    return decision;
+  }
+
+  const minSplitAt = Math.max(1, replyText.length - MAX_REPLY_PART_CHARS);
+  const maxSplitAt = Math.min(MAX_REPLY_PART_CHARS, replyText.length - 1);
+  let splitAt = -1;
+  for (const boundary of ['. ', '? ', '! ']) {
+    const index = replyText.lastIndexOf(boundary, maxSplitAt - 1);
+    const candidate = index >= 0 ? index + 1 : -1;
+    if (candidate >= minSplitAt) splitAt = Math.max(splitAt, candidate);
+  }
+  if (splitAt < 0) {
+    const whitespace = replyText.lastIndexOf(' ', maxSplitAt);
+    if (whitespace >= minSplitAt) splitAt = whitespace;
+  }
+  if (splitAt < minSplitAt || splitAt > maxSplitAt) return decision;
+
+  const first = replyText.slice(0, splitAt).trim();
+  const second = replyText.slice(splitAt).trim();
+  if (
+    !first ||
+    !second ||
+    first.length > MAX_REPLY_PART_CHARS ||
+    second.length > MAX_REPLY_PART_CHARS
+  ) {
+    return decision;
+  }
+
+  return { ...decision, reply_parts: [first, second] };
+}
 
 function sanitizePersistentMemoryUpdates(
   updates: SalesTurnDecision['memory_updates'],
@@ -95,9 +135,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (!parsed.success)
     throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
 
+  const decision = rebalanceReplyParts(parsed.data);
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
-  const replyText = parsed.data.reply_parts.join('\n');
+  const replyText = decision.reply_parts.join('\n');
   const internalDecisionField =
     /(?:^|\n)\s*['"]?(?:intent|commercial_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
   if (internalDecisionField.test(replyText)) {
@@ -118,13 +159,13 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     `playbook:${context.playbook.version}`,
     ...context.approved_sources,
   ]);
-  if (parsed.data.knowledge_sources_used.some((source) => !allowedSources.has(source))) {
+  if (decision.knowledge_sources_used.some((source) => !allowedSources.has(source))) {
     throw new RejectedDecisionError(
       'AI decision cited a knowledge source outside the Context Pack',
     );
   }
-  const handoffAction = parsed.data.proposed_action === 'HANDOFF';
-  if (handoffAction !== parsed.data.handoff.requested) {
+  const handoffAction = decision.proposed_action === 'HANDOFF';
+  if (handoffAction !== decision.handoff.requested) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
 
@@ -132,14 +173,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
   const styleWarnings: string[] = [
-    ...conversationStyleWarnings(parsed.data.reply_parts, lastCustomerMessage).filter((warning) =>
+    ...conversationStyleWarnings(decision.reply_parts, lastCustomerMessage).filter((warning) =>
       runtimeBlockingStyleWarnings.has(warning),
     ),
   ];
-  if (parsed.data.reply_parts.length > 2) {
+  if (decision.reply_parts.length > 2) {
     styleWarnings.push('too_many_reply_parts');
   }
-  if (handoffAction && parsed.data.reply_parts.length !== 1) {
+  if (handoffAction && decision.reply_parts.length !== 1) {
     styleWarnings.push('handoff_must_be_one_short_message');
   }
   if (
@@ -158,8 +199,8 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   }
 
   return {
-    ...parsed.data,
-    memory_updates: sanitizePersistentMemoryUpdates(parsed.data.memory_updates),
+    ...decision,
+    memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
   };
 }
 

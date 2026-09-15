@@ -113,6 +113,39 @@ describe('sales decision guardrails', () => {
     ).toThrow(/style guardrails.*long_bubble.*long_total_reply/i);
   });
 
+  it('rebalances one safe overlong bubble instead of dropping the customer turn', () => {
+    const reply =
+      'Na sua oficina, a Pulso pode responder clientes, organizar pedidos e separar o que precisa de atenção enquanto você trabalha. Assim você entra só quando realmente precisa.';
+
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [reply],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts).toHaveLength(2);
+    expect(decision.reply_parts.every((part) => part.length <= 160)).toBe(true);
+    expect(decision.reply_parts.join(' ')).toBe(reply);
+  });
+
+  it('keeps non-length style guardrails active after rebalancing', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'Posso organizar o atendimento e deixar tudo registrado para você acompanhar sem se perder no dia a dia da oficina. Depois o context pack segue com o restante do atendimento de forma organizada.',
+          ],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*internal_jargon/i);
+  });
+
   it('routes three short bubbles through the style guardrail instead of schema discard', () => {
     expect(() =>
       validateSalesDecision(
@@ -766,6 +799,54 @@ describeWithDatabase('sales worker tracer', () => {
     expect(sends).toEqual([
       'Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui.',
     ]);
+    await app.close();
+  });
+
+  it('sends a safe repaired reply when the second model attempt only exceeds one bubble', async () => {
+    const sends: string[] = [];
+    let decideCalls = 0;
+    const repairedReply =
+      'Na sua oficina, a Pulso pode responder clientes, organizar pedidos e separar o que precisa de atenção enquanto você trabalha. Assim você entra só quando realmente precisa.';
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          if (decideCalls === 1) {
+            return {
+              ...validDecision,
+              reply_parts: [
+                'A Pulso pode cuidar do atendimento enquanto você está ocupado, organizar o que cada cliente precisa e manter o histórico para você não perder contexto durante o dia.',
+                'Na oficina isso ajuda a separar dúvidas, pedidos e atendimentos que realmente precisam da sua atenção, sem você ter que parar o serviço toda hora para olhar o WhatsApp.',
+              ],
+            };
+          }
+          return { ...validDecision, reply_parts: [repairedReply] };
+        },
+        sendWhatsAppText: async ({ body: reply }) => {
+          sends.push(reply);
+          return { messageId: `wamid.outbound.style-rebalance.${sends.length}` };
+        },
+      },
+    });
+
+    const body = payload('5513996262002', [
+      {
+        id: 'wamid.ticket62.style-rebalance',
+        body: 'gostaria de entender como a pulso funciona para otimizar meu atendimento na minha oficina mecanica',
+      },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await waitFor(() => sends.length === 2);
+
+    expect(decideCalls).toBe(2);
+    expect(sends.every((part) => part.length <= 160)).toBe(true);
+    expect(sends.join(' ')).toBe(repairedReply);
     await app.close();
   });
 
