@@ -59,7 +59,8 @@ Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automa�
 - [x] salvar uma `AI_GATEWAY_API_KEY` exclusiva no Railway sem expor o valor no repositório;
 - [x] preparar `openai/gpt-5.6-luna` como modelo padrão e `google/gemini-3.5-transcribe` para áudio OGG/Opus do WhatsApp;
 - [x] publicar o adapter do Vercel AI Gateway no Railway controlado com o worker pausado e validar health/readiness;
-- [x] publicar e ativar o Playbook `0.1-demo` da Pulso no tenant controlado, separado do Playbook real da Robinson & Robinson;
+- [x] publicar e ativar o Playbook da Pulso no tenant controlado, separado do Playbook real da Robinson & Robinson;
+- [x] em cada rollout que alterar `docs/clients/pulso-demo/PLAYBOOK.md`, confirmar que a versão ativa no tenant `pulso-controlled-test` é a mesma versão canônica do repositório;
 - [ ] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;
 - [ ] executar o primeiro `SalesTurnDecision` real somente depois de mensagem explícita do contato autorizado;
 - [ ] medir custo e qualidade antes de qualquer decisão de modelo mais caro.
