@@ -1,6 +1,6 @@
 # WhatsApp missing reply — style guardrail incident — 15/09/2026
 
-Status: causa raiz confirmada; correção preparada em branch, sem deploy nesta etapa.
+Status: corrigido e publicado no backend canônico da Pulso em 15/09/2026.
 
 ## Sintoma
 
@@ -53,6 +53,18 @@ Depois da correção, o mesmo teste passa e confirma:
 
 Também foi adicionada cobertura DB-backed para o caminho real: primeira geração `long_total_reply`, segunda geração apenas `long_bubble`, seguida de envio das duas partes reequilibradas sem terceira chamada ao modelo.
 
-## Operação
+## Publicação em produção
 
-Nenhum merge ou deploy foi executado durante este diagnóstico. A publicação em produção continua dependendo de autorização explícita e dos checks obrigatórios do repositório.
+A correção funcional entrou pela PR `#116`, commit `14208fb82e1efa7e6b632f33fa02af6dc51d5dd8`, e foi mergeada em `main` no commit `61a4d84a532dfd2af1018ebd42afecf669135028`.
+
+O Railway publicou automaticamente o merge no serviço canônico `truthful-gentleness - @pulso/api`. O deployment `357e8b93-5623-4b2f-9e9d-08000c2e2129` terminou com status `SUCCESS` e aponta para o commit `61a4d84a532dfd2af1018ebd42afecf669135028`. O deployment anterior foi removido depois da promoção.
+
+No smoke pós-deploy:
+
+- `GET /health` retornou `200` com `{"status":"ok"}`;
+- `GET /readiness` retornou `200` com `{"status":"ready","database":"ok"}`;
+- o serviço permaneceu `Online` no Railway.
+
+Os checks pós-merge da `main`, workflow `Repository checks` run `34991652498`, também concluíram com sucesso, incluindo testes, Core/Client Evals, release check, backup/restore, build e Playwright E2E.
+
+Nenhuma mensagem sintética foi enviada a um contato real durante a validação pós-deploy. O próximo teste funcional deve acontecer pela conversa normal no WhatsApp, usando o fluxo real já autorizado.
