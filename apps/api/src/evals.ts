@@ -50,6 +50,7 @@ export type ConversationStyleWarning =
   | 'formal_punctuation'
   | 'internal_jargon'
   | 'corporate_language'
+  | 'cold_technical_language'
   | 'long_bubble'
   | 'long_total_reply'
   | 'long_single_bubble'
@@ -107,6 +108,12 @@ export function conversationStyleWarnings(
     )
   )
     warnings.add('corporate_language');
+  if (
+    /\b(?:triagem inicial|orienta(?:r)? o pr[oó]ximo passo|encaminha(?:r)? o atendimento|contexto do cliente|sem inventar diagn[oó]stico)\b/i.test(
+      reply,
+    )
+  )
+    warnings.add('cold_technical_language');
   if (replyParts.some((part) => part.length > 160)) warnings.add('long_bubble');
   if (reply.length > 240) warnings.add('long_total_reply');
   if (

@@ -43,6 +43,8 @@ describe('generic Playbook context selection', () => {
     expect(rules).toContain('um único próximo passo');
     expect(rules).toContain('não cite Playbook');
     expect(rules).toContain('não repita bordões');
+    expect(rules).toContain('calor humano');
+    expect(rules).toContain('não como manual técnico');
   });
 
   it('selects commercial context by meaning without tenant-specific section numbers', () => {
