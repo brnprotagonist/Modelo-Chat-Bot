@@ -1921,7 +1921,14 @@ export function App() {
       return;
     }
     try {
-      setSession(await loadSession());
+      const nextSession = await loadSession();
+      if (!nextSession) {
+        setError(
+          'Login realizado, mas a sessão não foi mantida. Atualize a página e tente novamente.',
+        );
+        return;
+      }
+      setSession(nextSession);
     } catch {
       setError('Login realizado, mas não foi possível carregar sua empresa.');
     } finally {
