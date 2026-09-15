@@ -1,6 +1,6 @@
 # Panel login session cookie incident — 15/09/2026
 
-Status: causa raiz confirmada; correção preparada em branch, ainda sem deploy.
+Status: corrigido e publicado em produção em 15/09/2026.
 
 ## Sintoma
 
@@ -34,3 +34,19 @@ A correção adiciona um Pages Worker no próprio domínio do painel. Em desenvo
 - o login agora mostra um erro explícito se o `sign-in` retornar sucesso mas a sessão ainda não puder ser carregada.
 
 O webhook da Meta, healthchecks externos e outros endpoints do Railway continuam usando a URL Railway diretamente. O proxy existe apenas para o painel web.
+
+## Publicação em produção
+
+A PR `#120` passou por preflight, testes, evals, backup/restore e Playwright E2E antes do merge. O merge em `main` é `1d954a68689bbccc5ee738e4f3c24e67b1d3457c`.
+
+O Cloudflare Pages `pulsoadm` recebeu o deployment `53d3376e-34e5-4688-b58e-405a781a75d8`, em `https://53d3376e.pulsoadm.pages.dev`. A URL canônica continua `https://pulsoadm.pages.dev`.
+
+A validação pós-deploy confirmou:
+
+- `https://pulsoadm.pages.dev/` responde `200`;
+- `GET /api/me` pelo próprio domínio do painel responde o JSON real do backend, `401 {"error":"unauthenticated"}` quando não há sessão, em vez de retornar a SPA;
+- o bundle publicado é `assets/index-CWrq0HBv.js`;
+- `/health` do Railway responde `{"status":"ok"}`;
+- `/readiness` responde `{"status":"ready","database":"ok"}`.
+
+O smoke final autenticado depende apenas de uma nova tentativa de login do administrador com a senha definida por ele.
