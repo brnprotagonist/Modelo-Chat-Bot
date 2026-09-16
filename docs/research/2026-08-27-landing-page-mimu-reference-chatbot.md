@@ -1,7 +1,7 @@
 # Relatório de referência da landing page para o Modelo Chat Bot
 
 Data: 27/08/2026
-Fonte analisada: https://mimu.up.railway.app/
+Fonte analisada: landing externa usada apenas como referência visual em 27/08/2026.
 
 ## Objetivo
 
