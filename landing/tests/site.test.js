@@ -21,7 +21,7 @@ test('landing exposes complete Open Graph metadata for WhatsApp link previews', 
   assert.match(html, /<meta property="og:title" content="Pulso \| Atendimento inteligente">/);
   assert.match(html, /<meta property="og:description" content="[^"]+">/);
   assert.match(html, /<meta property="og:type" content="website">/);
-  assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/">/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/\?wa=20260916-jpg2">/);
   assert.match(html, /<meta property="og:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share-whatsapp-20260916\.jpg">/);
   assert.match(html, /<meta property="og:image:secure_url" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share-whatsapp-20260916\.jpg">/);
   assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
