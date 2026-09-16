@@ -1,10 +1,10 @@
 # Checklist para colocar o Pulso em funcionamento
 
-Data da fotografia: **31/08/2026**
+Data da fotografia: **16/09/2026**
 
-Status: **implementação do MVP pronta para validação final; ativações pagas e smoke real adiados para o último gate**.
+Status: **MVP integrado; smoke controlado de texto e áudio já executado; último gate humano consolidado na issue #80; piloto real ainda não autorizado**.
 
-O Product Definition Gate está aprovado, o Playbook v0.4 da Robinson & Robinson foi validado, a spec oficial existe e os tickets verticais #51 a #61 foram implementados em PRs empilhadas com CI verde. O ticket #62 concentra a preparação do ambiente controlado e permanece sem autorizar piloto ou conexão do número real da Robinson & Robinson.
+O Product Definition Gate está aprovado, o Playbook v0.4 da Robinson & Robinson foi validado e a implementação do MVP já está integrada na linha canônica. A limpeza de 16/09/2026 fechou tickets e PRs históricos concluídos. A issue #80 concentra agora o único gate humano restante e continua sem autorizar piloto ou conexão do número real da Robinson & Robinson.
 
 ## Regra desta fase
 
@@ -42,7 +42,7 @@ O último gate deve reunir somente o que exige conta faturada, credencial real o
 
 ## Último gate: provedores e smoke real
 
-Não executar estes itens enquanto a decisão atual de adiar custos estiver vigente.
+Os itens abaixo registram o que ainda falta depois dos smokes controlados já executados. A issue #80 é a fonte operacional para a autorização humana final.
 
 ### Convites de acesso
 
@@ -60,8 +60,8 @@ Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automa�
 - [x] preparar `openai/gpt-5.6-luna` como modelo padrão e `google/gemini-3.5-transcribe` para áudio OGG/Opus do WhatsApp;
 - [x] publicar o adapter do Vercel AI Gateway no Railway controlado com o worker pausado e validar health/readiness;
 - [x] publicar e ativar o Playbook `0.1-demo` da Pulso no tenant controlado, separado do Playbook real da Robinson & Robinson;
-- [ ] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;
-- [ ] executar o primeiro `SalesTurnDecision` real somente depois de mensagem explícita do contato autorizado;
+- [x] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;
+- [x] executar o primeiro `SalesTurnDecision` real somente depois de mensagem explícita do contato autorizado;
 - [ ] medir custo e qualidade antes de qualquer decisão de modelo mais caro.
 
 O smoke de conversa usa `pnpm onboarding:check conversation`, exige a allowlist de teste e não exige o template de notificação externa. O `smoke` completo continua exigindo `META_NOTIFICATION_TEMPLATE_NAME` e `META_NOTIFICATION_RECIPIENTS_JSON` antes do piloto. A allowlist é proteção temporária do ambiente controlado e deve ficar ausente no runtime normal de produção.
@@ -79,7 +79,7 @@ Em 01/09/2026, o ambiente controlado passou por autenticação B2 e smoke S3 rea
 
 - [ ] usar uma entidade comercial legítima para a WABA real; não inventar dados empresariais;
 - [ ] resolver verificação, método de pagamento e saúde da conta quando a ativação real começar;
-- [ ] gerar token válido e associar número/Phone Number ID controlados;
+- [x] gerar token válido e associar número/Phone Number ID controlados;
 - [ ] criar e aprovar um template de utilidade para alertas internos, sem dados do cliente;
 - [ ] cadastrar `META_NOTIFICATION_RECIPIENTS_JSON` no ambiente seguro para os usuários que devem receber alerta externo;
 - [ ] provar entrega real para um número brasileiro antes do piloto;
