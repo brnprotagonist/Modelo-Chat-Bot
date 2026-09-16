@@ -22,11 +22,11 @@ test('landing exposes complete Open Graph metadata for WhatsApp link previews', 
   assert.match(html, /<meta property="og:description" content="[^"]+">/);
   assert.match(html, /<meta property="og:type" content="website">/);
   assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/">/);
-  assert.match(html, /<meta property="og:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share\.png\?v=20260915">/);
-  assert.match(html, /<meta property="og:image:secure_url" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share\.png\?v=20260915">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share\.png\?v=20260916-2bedef80">/);
+  assert.match(html, /<meta property="og:image:secure_url" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share\.png\?v=20260916-2bedef80">/);
   assert.match(html, /<meta property="og:image:type" content="image\/png">/);
-  assert.match(html, /<meta property="og:image:width" content="1200">/);
-  assert.match(html, /<meta property="og:image:height" content="630">/);
+  assert.match(html, /<meta property="og:image:width" content="1733">/);
+  assert.match(html, /<meta property="og:image:height" content="907">/);
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
   assert.match(html, /<meta property="og:image:alt" content="[^"]+">/);
   assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share.png')));
