@@ -126,6 +126,14 @@ O `onboarding:check base` passou ao receber `VITE_API_BASE_URL=https://pulsoapi-
 
 A landing comercial foi publicada por deploy direto no projeto Cloudflare Pages `pulso`, em `https://pulso-ewb.pages.dev/`. A página respondeu HTTP 200, os 19 testes estáticos passaram e o smoke em Chromium confirmou renderização das seções e CTAs em desktop e viewport mobile. O endereço antigo de GitHub Pages respondeu 404 e deixou de ser referência canônica.
 
+## Banner social oficial da landing em 16/09/2026
+
+A PR #126 substituiu `landing/assets/pulso-share.png` pelos bytes exatos do PNG fornecido pelo proprietário, sem redimensionamento ou recompressão. O asset oficial tem 1733x907, `image/png`, 2.439.197 bytes e SHA-256 `2bedef80ab85fa21101e779e9aac6f672d447b9219c43e7b47013f23269c87e7`. O merge entrou em `main` pelo commit `2b35477`.
+
+A landing passou a publicar `og:image` e `og:image:secure_url` em `https://pulso-ewb.pages.dev/assets/pulso-share.png?v=20260916-2bedef80`, com largura `1733`, altura `907` e tipo `image/png`. O parâmetro de versão força uma URL nova para o cache de preview do WhatsApp/Meta.
+
+O conteúdo foi publicado no projeto Cloudflare Pages `pulso` pelo deployment `https://f5dfd911.pulso-ewb.pages.dev`. A URL canônica `https://pulso-ewb.pages.dev/` respondeu HTTP 200. Requisições com user agents `facebookexternalhit` e WhatsApp receberam os novos metadados, e a imagem versionada respondeu HTTP 200 como `image/png` com 2.439.197 bytes e o mesmo SHA-256 do arquivo versionado.
+
 ## Rechecagem do número de teste Meta em 03/09/2026
 
 A Graph API foi consultada novamente usando as credenciais já armazenadas no Railway. O bloqueio imediato atual é o access token temporário: a Meta respondeu OAuth `190`, subcode `463`, informando que a sessão expirou em 31/08/2026. Por isso, enquanto esse token não for renovado, não é possível consultar o estado atual do Phone Number ID/WABA nem executar um novo envio real.
