@@ -174,6 +174,62 @@ describe('paid-provider readiness', () => {
     ).toThrow();
   });
 
+  it('stops a chunked WhatsApp media download as soon as the MIME limit is exceeded', async () => {
+    let fetchCount = 0;
+    let chunkReads = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(3 * 1024 * 1024);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          return new Response(
+            JSON.stringify({
+              url: 'https://media.example.test/oversized',
+              mime_type: 'image/jpeg',
+              sha256: 'sha-test',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              chunkReads += 1;
+              if (chunkReads <= 3) controller.enqueue(chunk);
+              else controller.close();
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const adapters = createProductionMediaAdapters({
+      metaAccessToken: 'test-meta-token',
+      metaGraphApiVersion: 'v26.0',
+      aiGatewayApiKey: 'test-gateway-key',
+      aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
+      aiGatewayModel: 'openai/gpt-5.6-luna',
+      transcriptionModel: 'google/gemini-3.5-transcribe',
+      objectStorageAccessKeyId: 'b2-access',
+      objectStorageSecretAccessKey: 'b2-secret',
+      objectStorageBucket: 'pulso-controlled-media',
+      objectStorageRegion: 'us-west-004',
+      objectStorageEndpoint: 'https://s3.us-west-004.backblazeb2.com',
+    });
+
+    await expect(
+      adapters.downloadWhatsAppMedia({ mediaId: 'media-oversized', phoneNumberId: 'phone-1' }),
+    ).rejects.toThrow('WhatsApp media exceeds the supported size limit');
+    expect(chunkReads).toBeLessThan(4);
+    expect(cancelled).toBe(true);
+  });
+
   it('transcribes audio through the Vercel AI Gateway endpoint without the OpenAI audio route', async () => {
     let requestedUrl: string | URL | Request | null = null;
     let requestedInit: RequestInit | undefined;

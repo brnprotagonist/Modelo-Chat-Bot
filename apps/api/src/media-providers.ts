@@ -75,9 +75,22 @@ async function checkedBody(response: Response, mimeType: string): Promise<Buffer
   const length = Number(response.headers.get('content-length') ?? 0);
   if (Number.isFinite(length) && length > limit)
     throw new Error('WhatsApp media exceeds the supported size limit');
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.byteLength > limit) throw new Error('WhatsApp media exceeds the supported size limit');
-  return body;
+  if (!response.body) return Buffer.alloc(0);
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error('WhatsApp media exceeds the supported size limit');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export function createProductionMediaAdapters(input: {
