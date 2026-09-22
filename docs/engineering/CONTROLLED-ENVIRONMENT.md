@@ -6,7 +6,7 @@ Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER
 
 ## Configuração versionada
 
-- `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:migrate-and-check` antes de iniciar a aplicação.
+- `.railway/railway.ts` define os serviços do Railway. Para `@pulso/api`, ele executa `release:migrate-and-check` antes do start e usa `/readiness` como health gate.
 - `wrangler.toml` aponta o Cloudflare Pages para `apps/web/dist`.
 - `.env.example` lista nomes de variáveis sem valores reais. O painel recebe apenas `VITE_API_BASE_URL`.
 - O login cross-site do ambiente temporário usa `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável está aplicada no Railway controlado. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
@@ -102,7 +102,7 @@ O commit candidato `4301f75` foi publicado no ambiente controlado com autorizaç
 - migration `0013_platform_admin_invites.sql` aplicada no Neon controlado, elevando o ledger para 13 migrations;
 - tabela `platform_admins` existe; o único `PLATFORM_ADMIN` do MVP foi ativado em 01/09/2026 a partir de uma identidade Neon Auth real, sem registrar dados pessoais neste documento.
 
-O serviço Railway ainda usa configurações antigas salvas no próprio serviço. O deployment manifest mostrou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`, mesmo com `railway.json` versionado. Por isso, nesta publicação o `pnpm release:migrate-and-check` precisou ser executado manualmente depois do deploy. Não assumir que o `railway.json` será aplicado nesse serviço até alinhar a configuração do Railway.
+Em 01/09/2026, o serviço Railway ainda usava configurações antigas salvas no próprio serviço. Esse estado histórico deixou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`. Em 22/09/2026, a configuração foi migrada para `.railway/railway.ts`; o serviço passou a executar `pnpm release:migrate-and-check` antes do start, usar `pnpm --filter @pulso/api start` e validar `/readiness` antes de concluir o deploy.
 
 O frontend pode ser aberto pela URL pública do Pages. O bootstrap do único `PLATFORM_ADMIN` foi concluído em 01/09/2026 usando a identidade Neon Auth escolhida pelo administrador da Pulso. Como essa identidade foi criada manualmente no Neon sem senha, o login passou a oferecer o fluxo nativo de definição/recuperação de senha do Managed Better Auth. Resend continua sem credencial/domínio real e não foi usado nesta publicação.
 

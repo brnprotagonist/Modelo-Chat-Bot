@@ -94,21 +94,14 @@ describe('controlled environment release contract', () => {
 
   it('versions backend and panel deployment configuration without embedding secrets', async () => {
     const root = new URL('../../../', import.meta.url);
-    const railway = JSON.parse(await readFile(new URL('railway.json', root), 'utf8')) as {
-      deploy?: Record<string, unknown>;
-    };
+    const railway = await readFile(new URL('.railway/railway.ts', root), 'utf8');
     const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
 
-    expect(railway.deploy).toEqual(
-      expect.objectContaining({
-        preDeployCommand: ['pnpm release:migrate-and-check'],
-        startCommand: 'pnpm --filter @pulso/api start',
-        healthcheckPath: '/readiness',
-      }),
-    );
+    expect(railway).toContain("preDeploy: 'pnpm release:migrate-and-check'");
+    expect(railway).toContain("start: 'pnpm --filter @pulso/api start'");
+    expect(railway).toContain("healthcheck: '/readiness'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
-    expect(`${JSON.stringify(railway)}
-${wrangler}`).not.toMatch(
+    expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
     );
   });
