@@ -330,6 +330,71 @@ describeWithDatabase('human takeover tracer', () => {
     await app.close();
   });
 
+  it('blocks retrying a failed key while another key for the same message is uncertain', async () => {
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async () => {
+        sendCalls += 1;
+        if (sendCalls === 1) throw new MetaSendError('Meta rate limited the request', 'retryable');
+        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+      },
+    });
+    const inbound = payload(
+      'wamid.ticket136.failed-then-uncertain',
+      '5513995000014',
+      'Quero falar com alguém',
+    );
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000014',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const body = 'Vou seguir com você por aqui.';
+    const firstKey = '50000000-0000-4000-8000-000000000015';
+    const secondKey = '50000000-0000-4000-8000-000000000016';
+    const send = (idempotencyKey: string) =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/conversations/${conversation.id}/messages`,
+        headers: { 'content-type': 'application/json' },
+        payload: { body, idempotencyKey },
+      });
+
+    const failed = await send(firstKey);
+    expect(failed.statusCode).toBe(503);
+    expect(failed.json()).toEqual({ error: 'message_send_failed' });
+
+    const uncertain = await send(secondKey);
+    expect(uncertain.statusCode).toBe(502);
+    expect(uncertain.json()).toEqual({ error: 'message_send_uncertain' });
+
+    const retryOldKey = await send(firstKey);
+    expect(retryOldKey.statusCode).toBe(409);
+    expect(retryOldKey.json()).toEqual({ error: 'message_send_uncertain' });
+    expect(sendCalls).toBe(2);
+
+    await app.close();
+  });
+
   it('blocks a member without ASSUMIR_CHAT even when the request is manipulated', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
