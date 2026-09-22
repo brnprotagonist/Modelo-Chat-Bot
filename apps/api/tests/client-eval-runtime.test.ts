@@ -75,7 +75,12 @@ function signature(body: string) {
   return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 7_000) {
+const runtimeWaitTimeoutMs = process.env.EVAL_DATABASE_URL ? 20_000 : 7_000;
+
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = runtimeWaitTimeoutMs,
+) {
   const deadline = Date.now() + timeoutMs;
   while (!(await predicate())) {
     if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
