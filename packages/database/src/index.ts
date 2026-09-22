@@ -1578,6 +1578,16 @@ export function createDatabase(connectionString: string) {
             [tenantId, conversationId, idempotencyKey],
           );
         } else {
+          const unresolved = await client.query(
+            `SELECT 1
+             FROM human_message_attempts
+             WHERE tenant_id = $1 AND conversation_id = $2
+               AND actor_auth_subject = $3 AND body_sha256 = $4
+               AND status IN ('SENDING', 'UNCERTAIN')
+             LIMIT 1`,
+            [tenantId, conversationId, authSubject, bodySha256],
+          );
+          if (unresolved.rowCount === 1) return { status: 'uncertain' as const };
           await client.query(
             `INSERT INTO human_message_attempts (
                tenant_id, conversation_id, idempotency_key, actor_auth_subject, body_sha256

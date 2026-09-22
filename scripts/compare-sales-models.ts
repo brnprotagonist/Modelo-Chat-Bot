@@ -36,15 +36,21 @@ const scenarios = JSON.parse(
 ) as Scenario[];
 const playbookMarkdown = await readFile(join(root, playbookPath), 'utf8');
 
-type UsageTotal = { inputTokens: number; outputTokens: number; totalTokens: number };
+type UsageTotal = {
+  capturedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+};
 function sumUsage(items: readonly SalesModelUsage[]): UsageTotal {
   return items.reduce<UsageTotal>(
     (total, item) => ({
+      capturedCalls: total.capturedCalls + 1,
       inputTokens: total.inputTokens + (item.inputTokens ?? 0),
       outputTokens: total.outputTokens + (item.outputTokens ?? 0),
       totalTokens: total.totalTokens + (item.totalTokens ?? 0),
     }),
-    { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    { capturedCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 },
   );
 }
 
@@ -77,10 +83,43 @@ for (const scenario of scenarios) {
     });
 
     const rawStartedAt = performance.now();
-    const raw = await decide(context);
+    let raw: unknown = null;
+    let rawError: string | null = null;
+    try {
+      raw = await decide(context);
+    } catch (error) {
+      rawError = error instanceof Error ? error.message : 'initial model call failed';
+    }
     const rawDurationMs = Math.round(performance.now() - rawStartedAt);
-    const rawParsed = salesDecisionSchemaForContext(context).safeParse(raw);
+    const rawParsed = rawError
+      ? { success: false as const }
+      : salesDecisionSchemaForContext(context).safeParse(raw);
     const rawReplyParts = rawParsed.success ? rawParsed.data.reply_parts : [];
+
+    if (rawError) {
+      results.push({
+        scenarioId: scenario.id,
+        title: scenario.title,
+        customer: scenario.customer,
+        configId: config.id,
+        config: config.label,
+        model: config.model,
+        raw: {
+          schemaValid: false,
+          replyParts: [],
+          styleWarnings: [],
+          proposedAction: null,
+          handoff: null,
+          durationMs: rawDurationMs,
+          error: rawError,
+        },
+        accepted: null,
+        acceptedError: rawError,
+        acceptanceDurationMs: 0,
+        usage: sumUsage(usage),
+      });
+      continue;
+    }
 
     let firstCall = true;
     const acceptedStartedAt = performance.now();
@@ -115,6 +154,7 @@ for (const scenario of scenarios) {
         proposedAction: rawParsed.success ? rawParsed.data.proposed_action : null,
         handoff: rawParsed.success ? rawParsed.data.handoff.requested : null,
         durationMs: rawDurationMs,
+        error: null,
       },
       accepted: accepted
         ? {

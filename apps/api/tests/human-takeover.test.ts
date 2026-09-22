@@ -309,7 +309,13 @@ describeWithDatabase('human takeover tracer', () => {
     expect(first.statusCode).toBe(502);
     expect(first.json()).toEqual({ error: 'message_send_uncertain' });
 
-    const repeated = await daniel.inject(app, request);
+    const repeated = await daniel.inject(app, {
+      ...request,
+      payload: {
+        ...request.payload,
+        idempotencyKey: '50000000-0000-4000-8000-000000000014',
+      },
+    });
     expect(repeated.statusCode).toBe(409);
     expect(repeated.json()).toEqual({ error: 'message_send_uncertain' });
     expect(sendCalls).toBe(1);
