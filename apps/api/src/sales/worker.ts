@@ -157,6 +157,7 @@ async function processJob(
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
         reentryAfterIdle: data.reentryAfterIdle,
+        playbookChangedSinceOpportunityStarted: data.playbookChangedSinceOpportunityStarted,
         entryFlow: data.playbook.entryFlow,
         recentMessages: data.recentMessages,
       });
@@ -170,6 +171,8 @@ async function processJob(
           runtimePlaybookChars: context.playbook.runtime_content.length,
           hasOpportunitySummary: context.opportunity_summary !== null,
           quoteState: context.quote_state?.status ?? 'NONE',
+          playbookChangedSinceOpportunityStarted:
+            context.session.playbook_changed_since_opportunity_started,
         },
         'sales context built',
       );

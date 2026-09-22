@@ -61,6 +61,7 @@ export type SalesContextData = {
   };
   entryFlowSent: boolean;
   reentryAfterIdle: boolean;
+  playbookChangedSinceOpportunityStarted: boolean;
   opportunitySummary: string | null;
   contactMemory: KeyValue[];
   quoteState: {
@@ -407,6 +408,7 @@ export function createSalesStore(pool: Pool) {
           entry_flow: PlaybookEntryFlow | null;
           entry_flow_sent: boolean;
           reentry_after_idle: boolean;
+          playbook_changed_since_opportunity_started: boolean;
           has_opportunity_history: boolean;
           has_won_opportunity: boolean;
           opportunity_summary: OpportunitySummary | null;
@@ -432,6 +434,9 @@ export function createSalesStore(pool: Pool) {
                   previous_outbound.received_at IS NOT NULL
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
                     AS reentry_after_idle,
+                  opportunities.started_at IS NOT NULL
+                    AND active_playbooks.activated_at > opportunities.started_at
+                    AS playbook_changed_since_opportunity_started,
                   EXISTS (
                     SELECT 1
                     FROM opportunities AS contact_opportunity
@@ -591,6 +596,7 @@ export function createSalesStore(pool: Pool) {
           },
           entryFlowSent: row.entry_flow_sent,
           reentryAfterIdle: row.reentry_after_idle,
+          playbookChangedSinceOpportunityStarted: row.playbook_changed_since_opportunity_started,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
           contactMemory,
           opportunitySummary:

@@ -105,7 +105,10 @@ export type ContextPack = {
   }>;
   approved_sources: string[];
   opportunity_summary: string | null;
-  session: { reentry_after_idle: boolean };
+  session: {
+    reentry_after_idle: boolean;
+    playbook_changed_since_opportunity_started: boolean;
+  };
   entry_route: { id: string; title: string } | null;
   recent_messages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';

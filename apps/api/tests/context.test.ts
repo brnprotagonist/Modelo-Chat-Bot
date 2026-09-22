@@ -60,9 +60,36 @@ describe('generic Playbook context selection', () => {
     });
 
     expect(context.contact).toEqual({ name: 'Bryan', relationship: 'CLIENT' });
-    expect(context.session).toEqual({ reentry_after_idle: true });
+    expect(context.session).toEqual({
+      reentry_after_idle: true,
+      playbook_changed_since_opportunity_started: false,
+    });
     expect(context.motor_rules.join(' ')).toContain('somente uma nova sessão técnica');
     expect(context.motor_rules.join(' ')).toContain('sem forçar uma escolha');
+  });
+
+  it('marks historical opportunity context as subordinate after a Playbook change', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Bryan', relationship: 'KNOWN_CONTACT' },
+      playbookVersion: 'robinson-0.4',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: JSON.stringify({
+        facts: [{ key: 'business_segment', value: 'Oficina mecânica' }],
+        nextBestAction: 'Vender a Pulso para a oficina',
+      }),
+      playbookChangedSinceOpportunityStarted: true,
+      reentryAfterIdle: true,
+      recentMessages: [{ direction: 'INBOUND', body: 'Oi', sentAt: new Date(0) }],
+    });
+
+    expect(context.session).toEqual({
+      reentry_after_idle: true,
+      playbook_changed_since_opportunity_started: true,
+    });
+    expect(context.motor_rules.join(' ')).toContain('Playbook atual substitui');
+    expect(context.motor_rules.join(' ')).toContain('não retome automaticamente');
   });
 
   it('selects commercial context by meaning without tenant-specific section numbers', () => {
