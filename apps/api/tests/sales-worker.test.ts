@@ -1153,6 +1153,25 @@ describeWithDatabase('sales worker tracer', () => {
       [tenantId, ['wamid.reentry.first', 'wamid.outbound.reentry.1']],
     );
 
+    await pool.query(
+      `UPDATE opportunities
+       SET started_at = now() - interval '40 minutes'
+       WHERE tenant_id = $1
+         AND conversation_id = (
+           SELECT conversation_id
+           FROM messages
+           WHERE tenant_id = $1 AND external_message_id = 'wamid.reentry.first'
+         )
+         AND result IS NULL`,
+      [tenantId],
+    );
+    await pool.query(
+      `UPDATE active_playbooks
+       SET activated_at = now() - interval '5 minutes'
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
+
     expect(
       (
         await postWebhook(
@@ -1167,6 +1186,7 @@ describeWithDatabase('sales worker tracer', () => {
 
     expect(contexts).toHaveLength(2);
     expect(contexts[1]?.session.reentry_after_idle).toBe(true);
+    expect(contexts[1]?.session.playbook_changed_since_opportunity_started).toBe(true);
     expect(contexts[1]?.contact.relationship).toBe('KNOWN_CONTACT');
     expect(sends[1]).toBe(
       'Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.',

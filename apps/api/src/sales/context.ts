@@ -12,6 +12,7 @@ const motorRules = [
   'Use contexto e memória válidos antes de perguntar; se um fato puder ter mudado, confirme em vez de assumir ou repetir a coleta.',
   'reentry_after_idle marca somente uma nova sessão técnica depois de inatividade. Nunca use esse sinal sozinho para perguntar se a pessoa quer continuar de onde parou ou tratar de um assunto novo.',
   'Quando reentry_after_idle for true, responda diretamente se a mensagem atual já disser o que a pessoa quer. Se a mensagem for apenas uma saudação ou estiver vaga, use contact.relationship e opportunity_summary: com oportunidade aberta, retome naturalmente o contexto; CLIENT pode ser tratado como cliente recorrente, abrindo espaço para pós-venda ou nova necessidade; KNOWN_CONTACT pode ter a relação anterior reconhecida sem forçar uma escolha; FIRST_CONTACT segue a abertura normal do Playbook.',
+  'Se session.playbook_changed_since_opportunity_started for true, o Playbook atual substitui identidade, produto/serviço, regras, interpretação comercial e próxima ação derivadas sob o Playbook anterior. Use o histórico somente como fatos do cliente que continuem compatíveis com o Playbook atual. Se a mensagem atual for vaga, não retome automaticamente uma venda ou assunto antigo incompatível; responda a partir do Playbook atual.',
   'Use contact.name de forma natural quando ajudar, principalmente em retornos, mas não repita o nome em toda mensagem.',
   'Memória de contato é contexto auxiliar e nunca substitui identidade, escopo de serviços, regras ou limites do Playbook ativo. Se divergir do Playbook ou da conversa atual, ignore a memória conflitante.',
   'Se a dor já estiver clara, mostre uma solução concreta e direcione. Não continue discovery por hábito e não transforme pré-venda em onboarding.',
@@ -158,6 +159,7 @@ export function buildContextPack(input: {
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
   reentryAfterIdle?: boolean;
+  playbookChangedSinceOpportunityStarted?: boolean;
   entryFlow?: PlaybookEntryFlow | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
@@ -224,7 +226,11 @@ export function buildContextPack(input: {
         index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
     opportunity_summary: input.opportunitySummary,
-    session: { reentry_after_idle: input.reentryAfterIdle ?? false },
+    session: {
+      reentry_after_idle: input.reentryAfterIdle ?? false,
+      playbook_changed_since_opportunity_started:
+        input.playbookChangedSinceOpportunityStarted ?? false,
+    },
     entry_route: entryRoute,
     recent_messages: input.recentMessages.map((message) => ({
       direction: message.direction,
