@@ -44,7 +44,7 @@ export function createOpenAISalesDecider(input: {
   baseURL: string;
   model: string;
 }) {
-  const client = new OpenAI({ apiKey: input.apiKey, baseURL: input.baseURL });
+  const client = new OpenAI({ apiKey: input.apiKey, baseURL: input.baseURL, timeout: 30_000 });
 
   return async (context: ContextPack): Promise<unknown> => {
     const response = await client.responses.parse({

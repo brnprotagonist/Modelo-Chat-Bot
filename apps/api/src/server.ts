@@ -23,6 +23,7 @@ const invitationEmailAdapter = inviteEmailEnv
   : null;
 const salesAdapters = providerEnv
   ? {
+      model: providerEnv.AI_GATEWAY_MODEL,
       decide: createOpenAISalesDecider({
         apiKey: providerEnv.AI_GATEWAY_API_KEY,
         baseURL: providerEnv.AI_GATEWAY_BASE_URL,

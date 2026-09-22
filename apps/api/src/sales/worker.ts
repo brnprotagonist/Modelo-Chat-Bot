@@ -2,10 +2,8 @@ import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
 import type {
-  EntryFlowDecision,
   SalesExternalAdapters,
   SalesTurnDecision,
-  SessionReentryDecision,
 } from './contracts.js';
 import {
   entryFlowDecisionSchema,
@@ -13,7 +11,7 @@ import {
   sessionReentryDecisionSchema,
 } from './contracts.js';
 import { acceptSalesDecision, RejectedDecisionError } from './decision.js';
-import { MetaSendError } from './meta.js';
+import { deliverSalesMessages } from './delivery.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -32,71 +30,6 @@ function salesLogBase(job: ClaimedSalesJob) {
     conversationId: job.conversationId,
     generation: job.generation,
   };
-}
-
-async function sendDeterministicDecision(
-  database: Database,
-  adapters: SalesExternalAdapters,
-  job: ClaimedSalesJob,
-  decision: EntryFlowDecision | SessionReentryDecision,
-  sentReplyParts: number,
-  to: string,
-  markEntryFlowSent = false,
-): Promise<void> {
-  for (let partIndex = sentReplyParts; partIndex < decision.messages.length; partIndex += 1) {
-    const message = decision.messages[partIndex]!;
-    if (message.type === 'reply_buttons' && !adapters.sendWhatsAppReplyButtons) {
-      await database.discardSalesGeneration(
-        job,
-        'WhatsApp reply-buttons sender is not configured for entry flow',
-      );
-      return;
-    }
-    if (!(await database.beginSalesSend(job))) return;
-    try {
-      const sent =
-        message.type === 'reply_buttons'
-          ? await adapters.sendWhatsAppReplyButtons!({
-              phoneNumberId: job.phoneNumberId,
-              to,
-              body: message.body,
-              buttons: message.buttons,
-            })
-          : await adapters.sendWhatsAppText({
-              phoneNumberId: job.phoneNumberId,
-              to,
-              body: message.body,
-            });
-      const isLast = partIndex === decision.messages.length - 1;
-      await database.completeSalesReplyPart(
-        job,
-        sent.messageId,
-        message.body,
-        partIndex,
-        isLast,
-        message.type === 'reply_buttons' ? 'interactive' : 'text',
-        markEntryFlowSent && isLast,
-      );
-    } catch (error) {
-      if (error instanceof MetaSendError) {
-        if (error.outcome === 'retryable') {
-          await database.retrySalesGeneration(job, error.message);
-          return;
-        }
-        if (error.outcome === 'permanent') {
-          await database.discardSalesGeneration(job, error.message);
-          return;
-        }
-      }
-      await database.markSalesSendUncertain(
-        job,
-        error instanceof Error
-          ? error.message
-          : 'Meta deterministic message send outcome is uncertain',
-      );
-      return;
-    }
-  }
 }
 
 async function processJob(
@@ -144,15 +77,15 @@ async function processJob(
         : null;
     if (persistedDeterministic?.success) {
       const data = await database.loadSalesContextData(job);
-      await sendDeterministicDecision(
+      await deliverSalesMessages({
         database,
         adapters,
         job,
-        persistedDeterministic.data,
-        job.sentReplyParts,
-        data.contact.whatsappUserId,
-        persistedDeterministic.data.kind === 'ENTRY_FLOW',
-      );
+        messages: persistedDeterministic.data.messages,
+        sentReplyParts: job.sentReplyParts,
+        to: data.contact.whatsappUserId,
+        markEntryFlowSent: persistedDeterministic.data.kind === 'ENTRY_FLOW',
+      });
       return;
     }
     if (job.decisionGeneration !== job.generation) {
@@ -164,15 +97,15 @@ async function processJob(
           messages: data.playbook.entryFlow.messages,
         });
         if (!(await database.saveSalesDecision(job, entryDecision))) return;
-        await sendDeterministicDecision(
+        await deliverSalesMessages({
           database,
           adapters,
           job,
-          entryDecision,
-          0,
-          data.contact.whatsappUserId,
-          true,
-        );
+          messages: entryDecision.messages,
+          sentReplyParts: 0,
+          to: data.contact.whatsappUserId,
+          markEntryFlowSent: true,
+        });
         return;
       }
       if (data.reentryAfterIdle) {
@@ -186,14 +119,14 @@ async function processJob(
           ],
         });
         if (!(await database.saveSalesDecision(job, reentryDecision))) return;
-        await sendDeterministicDecision(
+        await deliverSalesMessages({
           database,
           adapters,
           job,
-          reentryDecision,
-          0,
-          data.contact.whatsappUserId,
-        );
+          messages: reentryDecision.messages,
+          sentReplyParts: 0,
+          to: data.contact.whatsappUserId,
+        });
         return;
       }
     }
@@ -263,7 +196,9 @@ async function processJob(
         },
         'sales context built',
       );
+      const decisionStartedAt = performance.now();
       const accepted = await acceptSalesDecision(adapters.decide, context);
+      const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
       if (accepted.styleRepairWarnings) {
         logger?.warn(
@@ -288,6 +223,9 @@ async function processJob(
           factsLearnedCount: decision.facts_learned.length,
           memoryUpdateCount: decision.memory_updates.length,
           missingRequiredFieldCount: decision.missing_required_fields.length,
+          model: adapters.model ?? null,
+          generationAttempts: accepted.styleRepairWarnings ? 2 : 1,
+          durationMs: decisionDurationMs,
         },
         'sales decision accepted',
       );
@@ -362,44 +300,23 @@ async function processJob(
   }
 
   const context = await database.loadSalesContextData(job);
-  for (let partIndex = sentReplyParts; partIndex < decision.reply_parts.length; partIndex += 1) {
-    if (!(await database.beginSalesSend(job))) return;
-    const body = decision.reply_parts[partIndex]!;
-    try {
-      const sent = await adapters.sendWhatsAppText({
-        phoneNumberId: job.phoneNumberId,
-        to: context.contact.whatsappUserId,
-        body,
-      });
-      const isLast = partIndex === decision.reply_parts.length - 1;
-      await database.completeSalesReplyPart(job, sent.messageId, body, partIndex, isLast);
-      if (isLast) {
-        logger?.info(
-          {
-            event: 'sales_message_sent',
-            ...salesLogBase(job),
-            replyPartCount: decision.reply_parts.length,
-          },
-          'sales message sent',
-        );
-      }
-    } catch (error) {
-      if (error instanceof MetaSendError) {
-        if (error.outcome === 'retryable') {
-          await database.retrySalesGeneration(job, error.message);
-          return;
-        }
-        if (error.outcome === 'permanent') {
-          await database.discardSalesGeneration(job, error.message);
-          return;
-        }
-      }
-      await database.markSalesSendUncertain(
-        job,
-        error instanceof Error ? error.message : 'Meta send outcome is uncertain',
-      );
-      return;
-    }
+  const delivered = await deliverSalesMessages({
+    database,
+    adapters,
+    job,
+    messages: decision.reply_parts.map((body) => ({ type: 'text' as const, body })),
+    sentReplyParts,
+    to: context.contact.whatsappUserId,
+  });
+  if (delivered) {
+    logger?.info(
+      {
+        event: 'sales_message_sent',
+        ...salesLogBase(job),
+        replyPartCount: decision.reply_parts.length,
+      },
+      'sales message sent',
+    );
   }
 }
 
@@ -420,17 +337,30 @@ export function startSalesWorker(
       if (!job) return;
 
       const leaseTimer = setInterval(() => {
-        void database.renewSalesLease(job).catch((error: unknown) => {
-          const reason = error instanceof Error ? error.message : 'unknown error';
-          if (logger) {
-            logger.error(
-              { event: 'sales_lease_renewal_failed', ...salesLogBase(job), reason },
-              'sales worker lease renewal failed',
-            );
-          } else {
-            console.error('sales worker lease renewal failed:', reason);
-          }
-        });
+        void database
+          .renewSalesLease(job)
+          .then((renewed) => {
+            if (renewed) return;
+            if (logger) {
+              logger.error(
+                { event: 'sales_lease_lost', ...salesLogBase(job) },
+                'sales worker lease lost',
+              );
+            } else {
+              console.error('sales worker lease lost');
+            }
+          })
+          .catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : 'unknown error';
+            if (logger) {
+              logger.error(
+                { event: 'sales_lease_renewal_failed', ...salesLogBase(job), reason },
+                'sales worker lease renewal failed',
+              );
+            } else {
+              console.error('sales worker lease renewal failed:', reason);
+            }
+          });
       }, 30_000);
       leaseTimer.unref();
       try {

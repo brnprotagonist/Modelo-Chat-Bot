@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const META_SEND_TIMEOUT_MS = 15_000;
+
 const metaResponseSchema = z.object({
   messages: z.array(z.object({ id: z.string().min(1) })).min(1),
 });
@@ -25,6 +27,7 @@ function createMetaMessageSender(input: { accessToken: string; graphApiVersion: 
             authorization: `Bearer ${input.accessToken}`,
             'content-type': 'application/json',
           },
+          signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
           body: JSON.stringify({
             messaging_product: 'whatsapp',
             recipient_type: 'individual',

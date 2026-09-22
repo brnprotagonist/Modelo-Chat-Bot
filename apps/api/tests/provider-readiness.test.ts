@@ -280,6 +280,8 @@ describe('paid-provider readiness', () => {
       audio: Buffer.from('voice-note').toString('base64'),
       mediaType: 'audio/ogg',
     });
+    expect(requestedInit?.signal).toBeInstanceOf(AbortSignal);
+    expect(requestedInit?.signal?.aborted).toBe(false);
   });
 
   it('keeps transcription errors useful without persisting provider payloads or credentials', async () => {
@@ -366,6 +368,9 @@ describe('paid-provider readiness', () => {
       type: 'text',
       text: { body: 'Me fala a principal dor do seu atendimento.', preview_url: false },
     });
+    const metaSignal = fetchMock.mock.calls[0]?.[1]?.signal;
+    expect(metaSignal).toBeInstanceOf(AbortSignal);
+    expect(metaSignal?.aborted).toBe(false);
   });
 
   it('sends WhatsApp reply buttons with stable ids and visible titles', async () => {
