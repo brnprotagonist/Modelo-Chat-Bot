@@ -12,7 +12,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
-import { validateSalesDecision } from '../src/sales/worker.js';
+import { acceptSalesDecision, validateSalesDecision } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
 
@@ -195,6 +195,30 @@ describe('sales decision guardrails', () => {
         guardrailContext,
       ),
     ).toThrow(/handoff_repeated_product_pitch/i);
+  });
+
+  it('accepts one bounded style repair through the same decision seam used by the worker', async () => {
+    let calls = 0;
+    const result = await acceptSalesDecision(async () => {
+      calls += 1;
+      return calls === 1
+        ? {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+            reply_parts: ['Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.'],
+          }
+        : {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+            reply_parts: ['Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.'],
+          };
+    }, guardrailContext);
+
+    expect(calls).toBe(2);
+    expect(result.styleRepairWarnings).toContain('internal_jargon');
+    expect(result.decision.reply_parts).toEqual([
+      'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
+    ]);
   });
 
   it('rejects inconsistent handoff state', () => {
