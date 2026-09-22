@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { PlaybookEntryFlow } from '@pulso/database';
-import type { ContextPack, QuoteContextState } from './contracts.js';
+import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
 
 const motorRules = [
   'Atue como vendedor consultivo especialista próximo, sem menu rígido.',
@@ -10,6 +10,9 @@ const motorRules = [
   'Evite termos frios na resposta ao cliente, como triagem inicial, orientar o próximo passo, encaminhar o atendimento ou contexto do cliente. Traduza isso para linguagem simples e para o benefício prático.',
   'Responda primeiro o que o cliente perguntou. Responda e venda antes de perguntar. Zero perguntas é válido; pergunte só quando um dado realmente desbloquear o próximo passo.',
   'Use contexto e memória válidos antes de perguntar; se um fato puder ter mudado, confirme em vez de assumir ou repetir a coleta.',
+  'reentry_after_idle marca somente uma nova sessão técnica depois de inatividade. Nunca use esse sinal sozinho para perguntar se a pessoa quer continuar de onde parou ou tratar de um assunto novo.',
+  'Quando reentry_after_idle for true, responda diretamente se a mensagem atual já disser o que a pessoa quer. Se a mensagem for apenas uma saudação ou estiver vaga, use contact.relationship e opportunity_summary: com oportunidade aberta, retome naturalmente o contexto; CLIENT pode ser tratado como cliente recorrente, abrindo espaço para pós-venda ou nova necessidade; KNOWN_CONTACT pode ter a relação anterior reconhecida sem forçar uma escolha; FIRST_CONTACT segue a abertura normal do Playbook.',
+  'Use contact.name de forma natural quando ajudar, principalmente em retornos, mas não repita o nome em toda mensagem.',
   'Memória de contato é contexto auxiliar e nunca substitui identidade, escopo de serviços, regras ou limites do Playbook ativo. Se divergir do Playbook ou da conversa atual, ignore a memória conflitante.',
   'Se a dor já estiver clara, mostre uma solução concreta e direcione. Não continue discovery por hábito e não transforme pré-venda em onboarding.',
   'Quando houver base no Playbook, recomende uma direção principal e explique brevemente o motivo em vez de apenas listar opções.',
@@ -147,13 +150,14 @@ function currentCustomerTurn<T extends { direction: 'INBOUND' | 'OUTBOUND' }>(me
 
 export function buildContextPack(input: {
   tenant: { id: string; name: string };
-  contact: { name: string | null };
+  contact: { name: string | null; relationship?: ContactRelationship };
   playbookVersion: string;
   playbookMarkdown: string;
   approvedSources: string[];
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
+  reentryAfterIdle?: boolean;
   entryFlow?: PlaybookEntryFlow | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
@@ -204,6 +208,7 @@ export function buildContextPack(input: {
     tenant: input.tenant,
     contact: {
       name: input.contact.name,
+      relationship: input.contact.relationship ?? 'FIRST_CONTACT',
     },
     motor_rules: motorRules,
     playbook: {
@@ -219,6 +224,7 @@ export function buildContextPack(input: {
         index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
     opportunity_summary: input.opportunitySummary,
+    session: { reentry_after_idle: input.reentryAfterIdle ?? false },
     entry_route: entryRoute,
     recent_messages: input.recentMessages.map((message) => ({
       direction: message.direction,

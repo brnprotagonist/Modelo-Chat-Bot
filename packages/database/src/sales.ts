@@ -48,7 +48,11 @@ export type ClaimedSalesJob = {
 
 export type SalesContextData = {
   tenant: { id: string; name: string };
-  contact: { name: string | null; whatsappUserId: string };
+  contact: {
+    name: string | null;
+    whatsappUserId: string;
+    relationship: 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
+  };
   playbook: {
     version: string;
     contentMarkdown: string;
@@ -403,6 +407,8 @@ export function createSalesStore(pool: Pool) {
           entry_flow: PlaybookEntryFlow | null;
           entry_flow_sent: boolean;
           reentry_after_idle: boolean;
+          has_opportunity_history: boolean;
+          has_won_opportunity: boolean;
           opportunity_summary: OpportunitySummary | null;
           opportunity_id: string | null;
           contact_id: string;
@@ -426,6 +432,19 @@ export function createSalesStore(pool: Pool) {
                   previous_outbound.received_at IS NOT NULL
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
                     AS reentry_after_idle,
+                  EXISTS (
+                    SELECT 1
+                    FROM opportunities AS contact_opportunity
+                    WHERE contact_opportunity.tenant_id = conversations.tenant_id
+                      AND contact_opportunity.contact_id = contacts.id
+                  ) AS has_opportunity_history,
+                  EXISTS (
+                    SELECT 1
+                    FROM opportunities AS won_opportunity
+                    WHERE won_opportunity.tenant_id = conversations.tenant_id
+                      AND won_opportunity.contact_id = contacts.id
+                      AND won_opportunity.result = 'WON'
+                  ) AS has_won_opportunity,
                   opportunities.summary AS opportunity_summary,
                   opportunities.id AS opportunity_id,
                   contacts.id AS contact_id,
@@ -555,7 +574,15 @@ export function createSalesStore(pool: Pool) {
 
         return {
           tenant: { id: job.tenantId, name: row.tenant_name },
-          contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+          contact: {
+            name: row.display_name,
+            whatsappUserId: row.whatsapp_user_id,
+            relationship: row.has_won_opportunity
+              ? 'CLIENT'
+              : row.has_opportunity_history
+                ? 'KNOWN_CONTACT'
+                : 'FIRST_CONTACT',
+          },
           playbook: {
             version: row.version,
             contentMarkdown: row.content_markdown,

@@ -1097,9 +1097,9 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
-  it('reopens an idle session after 30 minutes without calling the model again', async () => {
+  it('treats 30 minutes as a technical session boundary and lets the Sales Brain answer the return', async () => {
     const from = '5513996060606';
-    let decideCalls = 0;
+    const contexts: ContextPack[] = [];
     const sends: string[] = [];
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -1109,11 +1109,14 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => {
-          decideCalls += 1;
+        decide: async (context) => {
+          contexts.push(context);
           return {
             ...validDecision,
-            reply_parts: ['Me fala o que você quer resolver no seu atendimento.'],
+            reply_parts:
+              contexts.length === 1
+                ? ['Me fala o que você quer resolver no seu atendimento.']
+                : ['Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.'],
           };
         },
         sendWhatsAppText: async ({ body }) => {
@@ -1132,7 +1135,7 @@ describeWithDatabase('sales worker tracer', () => {
       ).statusCode,
     ).toBe(200);
     await waitFor(() => sends.length === 1);
-    expect(decideCalls).toBe(1);
+    expect(contexts).toHaveLength(1);
 
     const pool = new Pool({ connectionString: databaseUrl! });
     await pool.query(
@@ -1154,14 +1157,108 @@ describeWithDatabase('sales worker tracer', () => {
       (
         await postWebhook(
           app,
-          payload(from, [{ id: 'wamid.reentry.after-idle', body: 'Oi, voltei' }]),
+          payload(from, [
+            { id: 'wamid.reentry.after-idle', body: 'Quero reformar agora as cadeiras da sala' },
+          ]),
         )
       ).statusCode,
     ).toBe(200);
     await waitFor(() => sends.length === 2);
 
-    expect(decideCalls).toBe(1);
-    expect(sends[1]).toBe('Oii! Quer continuar de onde a gente parou ou é um assunto novo?');
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]?.session.reentry_after_idle).toBe(true);
+    expect(contexts[1]?.contact.relationship).toBe('KNOWN_CONTACT');
+    expect(sends[1]).toBe(
+      'Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.',
+    );
+    expect(sends[1]).not.toContain('continuar de onde');
+    await pool.end();
+    await app.close();
+  });
+
+  it('marks a returning contact with a prior WON opportunity as a client', async () => {
+    const from = '5513996060607';
+    const contexts: ContextPack[] = [];
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          return {
+            ...validDecision,
+            reply_parts:
+              contexts.length === 1
+                ? ['Pode deixar. Vou organizar isso com você por aqui.']
+                : ['Oi! Tudo bem? É sobre o último serviço ou tem algo novo que você quer ver?'],
+          };
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.client-reentry.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.client-reentry.first', body: 'Quero reformar meu sofá' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(
+      `UPDATE opportunities
+       SET result = 'WON', commercial_stage = 'WON', updated_at = now() - interval '31 minutes'
+       WHERE tenant_id = $1
+         AND conversation_id = (
+           SELECT conversation_id
+           FROM messages
+           WHERE tenant_id = $1 AND external_message_id = 'wamid.client-reentry.first'
+         )
+         AND result IS NULL`,
+      [tenantId],
+    );
+    await pool.query(
+      `UPDATE messages
+       SET received_at = CASE
+             WHEN external_message_id = 'wamid.client-reentry.first' THEN now() - interval '32 minutes'
+             ELSE now() - interval '31 minutes'
+           END,
+           sent_at = CASE
+             WHEN external_message_id = 'wamid.client-reentry.first' THEN now() - interval '32 minutes'
+             ELSE now() - interval '31 minutes'
+           END
+       WHERE tenant_id = $1
+         AND external_message_id = ANY($2::text[])`,
+      [tenantId, ['wamid.client-reentry.first', 'wamid.outbound.client-reentry.1']],
+    );
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.client-reentry.after-idle', body: 'Oi' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]?.session.reentry_after_idle).toBe(true);
+    expect(contexts[1]?.contact.relationship).toBe('CLIENT');
+    expect(sends[1]).toBe(
+      'Oi! Tudo bem? É sobre o último serviço ou tem algo novo que você quer ver?',
+    );
     await pool.end();
     await app.close();
   });

@@ -87,13 +87,15 @@ export const salesTurnDecisionSchema = z
 
 export type SalesTurnDecision = z.infer<typeof salesTurnDecisionSchema>;
 
+export type ContactRelationship = 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
+
 export type QuoteContextState = {
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
 };
 
 export type ContextPack = {
   tenant: { id: string; name: string };
-  contact: { name: string | null };
+  contact: { name: string | null; relationship: ContactRelationship };
   motor_rules: string[];
   playbook: { version: string; runtime_content: string };
   contact_memory: Array<{
@@ -103,6 +105,7 @@ export type ContextPack = {
   }>;
   approved_sources: string[];
   opportunity_summary: string | null;
+  session: { reentry_after_idle: boolean };
   entry_route: { id: string; title: string } | null;
   recent_messages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';

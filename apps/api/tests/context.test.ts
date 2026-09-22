@@ -47,6 +47,24 @@ describe('generic Playbook context selection', () => {
     expect(rules).toContain('não como manual técnico');
   });
 
+  it('carries the commercial relationship and technical reentry state into the Context Pack', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Bryan', relationship: 'CLIENT' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      reentryAfterIdle: true,
+      recentMessages: [{ direction: 'INBOUND', body: 'Oi', sentAt: new Date(0) }],
+    });
+
+    expect(context.contact).toEqual({ name: 'Bryan', relationship: 'CLIENT' });
+    expect(context.session).toEqual({ reentry_after_idle: true });
+    expect(context.motor_rules.join(' ')).toContain('somente uma nova sessão técnica');
+    expect(context.motor_rules.join(' ')).toContain('sem forçar uma escolha');
+  });
+
   it('selects commercial context by meaning without tenant-specific section numbers', () => {
     const selected = selectRuntimePlaybook(
       genericPlaybook,
@@ -332,7 +350,7 @@ Nunca inventar condição comercial.`,
       recentMessages: [{ direction: 'INBOUND', body: 'Oi, voltei.', sentAt: new Date(0) }],
     });
 
-    expect(context.contact).toEqual({ name: 'Cliente' });
+    expect(context.contact).toEqual({ name: 'Cliente', relationship: 'FIRST_CONTACT' });
     expect(context.contact).not.toHaveProperty('whatsapp_user_id');
     expect(context.contact_memory).toEqual([
       {

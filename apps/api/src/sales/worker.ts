@@ -105,27 +105,6 @@ async function processJob(
         });
         return;
       }
-      if (data.reentryAfterIdle) {
-        const reentryDecision = sessionReentryDecisionSchema.parse({
-          kind: 'SESSION_REENTRY',
-          messages: [
-            {
-              type: 'text',
-              body: 'Oii! Quer continuar de onde a gente parou ou é um assunto novo?',
-            },
-          ],
-        });
-        if (!(await database.saveSalesDecision(job, reentryDecision))) return;
-        await deliverSalesMessages({
-          database,
-          adapters,
-          job,
-          messages: reentryDecision.messages,
-          sentReplyParts: 0,
-          to: data.contact.whatsappUserId,
-        });
-        return;
-      }
     }
   } catch (error) {
     await database.retrySalesGeneration(
@@ -170,13 +149,14 @@ async function processJob(
       const data = await database.loadSalesContextData(job);
       const context = buildContextPack({
         tenant: data.tenant,
-        contact: data.contact,
+        contact: { name: data.contact.name, relationship: data.contact.relationship },
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
         opportunitySummary: data.opportunitySummary,
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
+        reentryAfterIdle: data.reentryAfterIdle,
         entryFlow: data.playbook.entryFlow,
         recentMessages: data.recentMessages,
       });
