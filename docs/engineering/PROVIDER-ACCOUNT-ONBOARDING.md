@@ -47,7 +47,7 @@ Os nomes podem variar se o provedor exigir unicidade. O importante é manter `co
 
 Criar a conta/workspace e um projeto vazio para o backend. Ainda não publicar.
 
-Depois do Neon existir, Railway receberá as variáveis de backend e usará `railway.json` do repositório. O health gate é `/readiness`.
+Depois do Neon existir, Railway receberá as variáveis de backend e usará `.railway/railway.ts` do repositório. O serviço `@pulso/api` executa migrations no pre-deploy e usa `/readiness` como health gate.
 
 Definir `AUTH_COOKIE_SAME_SITE` explicitamente no Railway. O modo cross-site antigo usava `none`, mas desde 15/09/2026 o navegador fala somente com `pulsoadm.pages.dev` e o Pages Worker encaminha `/api/*` ao Railway. O backend continua rejeitando mutações `/api/*` sem o `Origin` exato de `WEB_ORIGIN`. Depois do smoke de login same-origin em produção, `AUTH_COOKIE_SAME_SITE` pode ser endurecido para `strict` em uma mudança operacional separada.
 
