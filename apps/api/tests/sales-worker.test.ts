@@ -225,6 +225,26 @@ describe('sales decision guardrails', () => {
     ]);
   });
 
+  it('retries once when the model adds fields outside the SalesTurnDecision schema', async () => {
+    let calls = 0;
+    const result = await acceptSalesDecision(async () => {
+      calls += 1;
+      return calls === 1
+        ? {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+            handoff_reason: 'campo extra não permitido',
+          }
+        : {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+          };
+    }, guardrailContext);
+
+    expect(calls).toBe(2);
+    expect(result.decision.intent).toBe(validDecision.intent);
+  });
+
   it('rejects inconsistent handoff state', () => {
     expect(() =>
       validateSalesDecision(

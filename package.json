@@ -16,7 +16,8 @@
     "compare:models": "tsx scripts/compare-sales-models.ts",
     "release:migrate-and-check": "tsx scripts/release-migrate-and-check.ts",
     "backup:restore:drill": "tsx scripts/backup-restore-drill.ts",
-    "onboarding:check": "tsx scripts/provider-onboarding-check.ts"
+    "onboarding:check": "tsx scripts/provider-onboarding-check.ts",
+    "evals:robinson:model": "tsx scripts/run-robinson-model-evals.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

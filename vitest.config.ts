@@ -1,5 +1,9 @@
 import { defineConfig } from 'vitest/config';
 
+const isRemoteEval = Boolean(process.env.EVAL_DATABASE_URL);
+const hookTimeout = isRemoteEval ? 60_000 : 10_000;
+const testTimeout = isRemoteEval ? 30_000 : 5_000;
+
 export default defineConfig({
   test: {
     projects: [
@@ -9,9 +13,19 @@ export default defineConfig({
           root: './apps/api',
           include: ['tests/**/*.test.ts'],
           fileParallelism: false,
+          hookTimeout,
+          testTimeout,
         },
       },
-      { test: { name: 'database', root: './packages/database', include: ['tests/**/*.test.ts'] } },
+      {
+        test: {
+          name: 'database',
+          root: './packages/database',
+          include: ['tests/**/*.test.ts'],
+          hookTimeout,
+          testTimeout,
+        },
+      },
     ],
   },
 });
