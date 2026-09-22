@@ -21,7 +21,9 @@ try {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(`migration mismatch: expected ${expected.length}, found ${actual.length}`);
   }
-  console.log(`release-migrate-and-check: database migrated and ready; ${actual.length} migrations applied`);
+  console.log(
+    `release-migrate-and-check: database migrated and ready; ${actual.length} migrations applied`,
+  );
 } finally {
   await pool.end();
 }

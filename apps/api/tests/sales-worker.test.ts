@@ -205,12 +205,16 @@ describe('sales decision guardrails', () => {
         ? {
             ...validDecision,
             knowledge_sources_used: ['playbook:1.0'],
-            reply_parts: ['Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.'],
+            reply_parts: [
+              'Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.',
+            ],
           }
         : {
             ...validDecision,
             knowledge_sources_used: ['playbook:1.0'],
-            reply_parts: ['Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.'],
+            reply_parts: [
+              'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
+            ],
           };
     }, guardrailContext);
 

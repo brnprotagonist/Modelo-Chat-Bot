@@ -1027,13 +1027,7 @@ export function createSalesStore(pool: Pool) {
                END,
                updated_at = now()
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [
-            job.id,
-            job.generation,
-            error.slice(0, 2_000),
-            job.claimToken,
-            MAX_SALES_RETRY_COUNT,
-          ],
+          [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
         );
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         await ensureActionablePendency(client, {

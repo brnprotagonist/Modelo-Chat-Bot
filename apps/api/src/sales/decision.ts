@@ -191,7 +191,10 @@ export async function acceptSalesDecision(
   context: ContextPack,
 ): Promise<{ decision: SalesTurnDecision; styleRepairWarnings: readonly string[] | null }> {
   try {
-    return { decision: validateSalesDecision(await decide(context), context), styleRepairWarnings: null };
+    return {
+      decision: validateSalesDecision(await decide(context), context),
+      styleRepairWarnings: null,
+    };
   } catch (error) {
     if (!(error instanceof StyleRejectedDecisionError)) throw error;
     const repairContext: ContextPack = {
