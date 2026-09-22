@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, setSupportTenantId } from './api.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
@@ -241,7 +241,9 @@ const loadClients = () =>
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
 const loadConversation = (id: string, signal?: AbortSignal) =>
-  getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', { signal });
+  getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', {
+    signal,
+  });
 
 function metricPeriodBounds(period: MetricPeriod) {
   const now = new Date();
@@ -258,7 +260,9 @@ async function loadMetrics(period: MetricPeriod, signal?: AbortSignal): Promise<
     from: bounds.from.toISOString(),
     to: bounds.to.toISOString(),
   });
-  return getJson<PilotMetrics>(`/api/metrics?${query}`, 'Não foi possível carregar as métricas.', { signal });
+  return getJson<PilotMetrics>(`/api/metrics?${query}`, 'Não foi possível carregar as métricas.', {
+    signal,
+  });
 }
 
 function formatDuration(seconds: number | null) {
@@ -1662,6 +1666,11 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
+  const humanMessageAttemptRef = useRef<{
+    conversationId: string;
+    body: string;
+    key: string;
+  } | null>(null);
   const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
   const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
   const [metricsError, setMetricsError] = useState('');
@@ -1756,12 +1765,26 @@ export function App() {
           if (!disposed) setPanelLoading(false);
         });
       const auxiliaryTasks = [
-        loadActionCenter().then((value) => { if (!disposed) setActionCenter(value); }).catch(markFailed),
-        loadOpportunities()
-          .then((board) => { if (!disposed) setOpportunities(board.items); })
+        loadActionCenter()
+          .then((value) => {
+            if (!disposed) setActionCenter(value);
+          })
           .catch(markFailed),
-        loadClients().then((value) => { if (!disposed) setClients(value); }).catch(markFailed),
-        loadSettingsSummary().then((value) => { if (!disposed) setSettingsSummary(value); }).catch(markFailed),
+        loadOpportunities()
+          .then((board) => {
+            if (!disposed) setOpportunities(board.items);
+          })
+          .catch(markFailed),
+        loadClients()
+          .then((value) => {
+            if (!disposed) setClients(value);
+          })
+          .catch(markFailed),
+        loadSettingsSummary()
+          .then((value) => {
+            if (!disposed) setSettingsSummary(value);
+          })
+          .catch(markFailed),
       ];
       try {
         await Promise.all([conversationsTask, ...auxiliaryTasks]);
@@ -2040,18 +2063,28 @@ export function App() {
     const body = String(form.get('body') ?? '').trim();
     if (!body) return;
     setConversationError('');
+    const previous = humanMessageAttemptRef.current;
+    const attempt =
+      previous && previous.conversationId === detail.id && previous.body === body
+        ? previous
+        : { conversationId: detail.id, body, key: crypto.randomUUID() };
+    humanMessageAttemptRef.current = attempt;
     const response = await apiFetch(`/api/conversations/${detail.id}/messages`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, idempotencyKey: attempt.key }),
     });
     if (!response.ok) {
+      const result = (await response.json().catch(() => null)) as { error?: string } | null;
       setConversationError(
-        'A mensagem não foi enviada. Confira o controle da conversa e tente de novo.',
+        result?.error === 'message_send_uncertain'
+          ? 'O envio ficou incerto. A Pulso bloqueou uma nova tentativa para evitar mensagem duplicada. Confira a conversa antes de agir.'
+          : 'A mensagem não foi enviada. Você pode tentar novamente.',
       );
       return;
     }
+    humanMessageAttemptRef.current = null;
     formElement.reset();
     setDetail(await loadConversation(detail.id));
     await refreshCollections();

@@ -11,6 +11,7 @@ import {
   type NotificationExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
+import { MetaSendError } from './sales/meta.js';
 import { startSalesWorker } from './sales/worker.js';
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
@@ -1066,36 +1067,101 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return result;
   });
 
-  const humanMessageSchema = z.object({ body: z.string().trim().min(1).max(4096) });
+  const humanMessageSchema = z
+    .object({
+      body: z.string().trim().min(1).max(4096),
+      idempotencyKey: z.string().uuid(),
+    })
+    .strict();
   app.post('/api/conversations/:conversationId/messages', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);
     if (!actor) return;
     const { user, tenant, scope } = actor;
     const parsed = humanMessageSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_message' });
+    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const prepared = await database.prepareHumanMessage(user.id, tenant.id, conversationId, scope);
+    const prepared = await database.prepareHumanMessage(
+      user.id,
+      tenant.id,
+      conversationId,
+      parsed.data.idempotencyKey,
+      parsed.data.body,
+      scope,
+    );
     if (prepared.status === 'forbidden')
       return reply.code(403).send({ error: 'missing_permission' });
     if (prepared.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
     if (prepared.status === 'conflict')
       return reply.code(409).send({ error: 'conversation_not_human_owned' });
-    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
-    if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
-    const sent = await sender({
-      phoneNumberId: prepared.phoneNumberId,
-      to: prepared.to,
-      body: parsed.data.body,
-    });
-    await database.recordHumanMessage(
-      user.id,
-      tenant.id,
-      conversationId,
-      sent.messageId,
-      parsed.data.body,
-      scope,
-    );
+    if (prepared.status === 'idempotency_conflict')
+      return reply.code(409).send({ error: 'message_idempotency_conflict' });
+    if (prepared.status === 'uncertain')
+      return reply.code(409).send({ error: 'message_send_uncertain' });
+    if (prepared.status === 'sent') {
+      return reply.code(200).send({ messageId: prepared.messageId, duplicate: true });
+    }
+
+    let sent: { messageId: string };
+    try {
+      sent = await sender({
+        phoneNumberId: prepared.phoneNumberId,
+        to: prepared.to,
+        body: parsed.data.body,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'WhatsApp send failed';
+      if (error instanceof MetaSendError && error.outcome !== 'uncertain') {
+        await database.markHumanMessageAttemptFailed(
+          user.id,
+          tenant.id,
+          conversationId,
+          parsed.data.idempotencyKey,
+          reason,
+          scope,
+        );
+        return reply
+          .code(error.outcome === 'retryable' ? 503 : 502)
+          .send({ error: 'message_send_failed' });
+      }
+      await database
+        .markHumanMessageAttemptUncertain(
+          user.id,
+          tenant.id,
+          conversationId,
+          parsed.data.idempotencyKey,
+          reason,
+          scope,
+        )
+        .catch(() => undefined);
+      return reply.code(502).send({ error: 'message_send_uncertain' });
+    }
+
+    try {
+      await database.recordHumanMessage(
+        user.id,
+        tenant.id,
+        conversationId,
+        parsed.data.idempotencyKey,
+        sent.messageId,
+        parsed.data.body,
+        scope,
+      );
+    } catch (error) {
+      await database
+        .markHumanMessageAttemptUncertain(
+          user.id,
+          tenant.id,
+          conversationId,
+          parsed.data.idempotencyKey,
+          error instanceof Error ? error.message : 'Human message persistence failed',
+          scope,
+        )
+        .catch(() => undefined);
+      return reply.code(502).send({ error: 'message_send_uncertain' });
+    }
     return reply.code(201).send({ messageId: sent.messageId });
   });
 
