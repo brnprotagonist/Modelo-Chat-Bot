@@ -4,6 +4,8 @@ import { salesTurnDecisionSchema } from './contracts.js';
 
 export class RejectedDecisionError extends Error {}
 
+export class SchemaRejectedDecisionError extends RejectedDecisionError {}
+
 export class StyleRejectedDecisionError extends RejectedDecisionError {
   constructor(
     message: string,
@@ -112,7 +114,7 @@ function sanitizePersistentMemoryUpdates(
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(input);
   if (!parsed.success)
-    throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
+    throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
   const decision = rebalanceReplyParts({
     ...parsed.data,
@@ -196,6 +198,19 @@ export async function acceptSalesDecision(
       styleRepairWarnings: null,
     };
   } catch (error) {
+    if (error instanceof SchemaRejectedDecisionError) {
+      const repairContext: ContextPack = {
+        ...context,
+        motor_rules: [
+          ...context.motor_rules,
+          'A decisão anterior não respeitou o schema. Gere novamente usando somente os campos definidos. Não adicione campos extras; use handoff.reason para o motivo do handoff.',
+        ],
+      };
+      return {
+        decision: validateSalesDecision(await decide(repairContext), repairContext),
+        styleRepairWarnings: null,
+      };
+    }
     if (!(error instanceof StyleRejectedDecisionError)) throw error;
     const repairContext: ContextPack = {
       ...context,

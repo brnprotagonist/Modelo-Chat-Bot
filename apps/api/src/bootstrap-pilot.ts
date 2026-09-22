@@ -1,12 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, publishPlaybookVersion } from '@pulso/database';
+import { loadRobinsonPlaybookSnapshot } from './pilot-playbook.js';
 
 const ROBINSON_TENANT_ID = '11111111-1111-4111-8111-111111111111';
-const PLAYBOOK_PATH = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
-const CATALOG_PATH = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
-
 const env = z
   .object({
     DATABASE_URL: z.string().min(1),
@@ -24,15 +21,12 @@ await bootstrapRobinsonOwner(env.DATABASE_URL, {
   displayName: env.PILOT_OWNER_DISPLAY_NAME,
 });
 
-const playbookMarkdown = await readFile(
-  new URL(`../../../${PLAYBOOK_PATH}`, import.meta.url),
-  'utf8',
-);
+const playbook = await loadRobinsonPlaybookSnapshot();
 await publishPlaybookVersion(env.DATABASE_URL, {
   tenantId: ROBINSON_TENANT_ID,
-  version: '0.4',
-  contentMarkdown: playbookMarkdown,
-  sourceRefs: [PLAYBOOK_PATH, CATALOG_PATH],
+  version: playbook.version,
+  contentMarkdown: playbook.contentMarkdown,
+  sourceRefs: playbook.sourceRefs,
   publishedBy: env.PILOT_PLAYBOOK_PUBLISHED_BY,
 });
 
