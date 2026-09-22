@@ -13,7 +13,7 @@
     "preflight": "python3 scripts/validate-preflight.py",
     "test:e2e": "playwright test",
     "evals": "tsx scripts/run-evals.ts",
-    "release:check": "tsx scripts/release-check.ts",
+    "release:migrate-and-check": "tsx scripts/release-migrate-and-check.ts",
     "backup:restore:drill": "tsx scripts/backup-restore-drill.ts",
     "onboarding:check": "tsx scripts/provider-onboarding-check.ts"
   },

@@ -62,7 +62,7 @@ Guardar fora do GitHub:
 
 Gerar `NEON_AUTH_COOKIE_SECRET` com pelo menos 32 caracteres. Esse valor é um segredo da aplicação, não deve ser copiado para Cloudflare ou GitHub.
 
-Antes de qualquer smoke, rodar migrations, `pnpm release:check` e o drill de backup/restore em destino descartável.
+Antes de qualquer smoke, rodar migrations, `pnpm release:migrate-and-check` e o drill de backup/restore em destino descartável.
 
 ### 3. Cloudflare
 
@@ -244,7 +244,7 @@ Todos os itens abaixo precisam estar concluídos:
 - [ ] Railway, Neon, Cloudflare, OpenAI e Meta com proprietário e recuperação registrados fora do GitHub;
 - [x] backend Railway publicado no ambiente controlado;
 - [x] `/health` e `/readiness` verdes;
-- [x] migrations e `release:check` verdes no Neon controlado;
+- [x] migrations e `release:migrate-and-check` verdes no Neon controlado;
 - [x] backup/restore em banco Neon descartável registrado;
 - [x] painel Cloudflare publicado e apontando apenas para o backend controlado;
 - [x] bucket B2 controlado configurado, privado e validado com smoke S3 real;

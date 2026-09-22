@@ -6,7 +6,7 @@ Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER
 
 ## Configuração versionada
 
-- `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:check` antes de iniciar a aplicação.
+- `railway.json` define o backend, usa `/readiness` como gate do deploy e executa o `release:migrate-and-check` antes de iniciar a aplicação.
 - `wrangler.toml` aponta o Cloudflare Pages para `apps/web/dist`.
 - `.env.example` lista nomes de variáveis sem valores reais. O painel recebe apenas `VITE_API_BASE_URL`.
 - O login cross-site do ambiente temporário usa `AUTH_COOKIE_SAME_SITE=none`, cookie `Secure` e validação de `Origin` para mutações. A variável está aplicada no Railway controlado. Quando painel e API compartilharem o mesmo site por domínio próprio, voltar para `strict`.
@@ -16,9 +16,9 @@ Segredos ficam nos gerenciadores dos provedores. Não colocar connection strings
 
 ## Checks antes de publicar
 
-O job `engineering` executa, nesta ordem, os testes do repositório, Core Evals e Client Evals, `release:check`, drill de backup/restore, build do painel e Playwright.
+O job `engineering` executa, nesta ordem, os testes do repositório, Core Evals e Client Evals, `release:migrate-and-check`, drill de backup/restore, build do painel e Playwright.
 
-`pnpm release:check` usa `DATABASE_URL` ou `TEST_DATABASE_URL`, aplica migrations idempotentes, testa a conexão e compara `schema_migrations` com os arquivos versionados em `packages/database/migrations`.
+`pnpm release:migrate-and-check` usa `DATABASE_URL` ou `TEST_DATABASE_URL`, aplica migrations idempotentes, testa a conexão e compara `schema_migrations` com os arquivos versionados em `packages/database/migrations`.
 
 O backend expõe dois endpoints sem ação comercial:
 
@@ -46,7 +46,7 @@ O ambiente controlado usa um projeto Neon separado do projeto histórico, Postgr
 
 A validação operacional executada em 31/08/2026 registrou:
 
-- `pnpm release:check` verde com 12 migrations aplicadas;
+- `pnpm release:migrate-and-check` verde com 12 migrations aplicadas;
 - conexão TLS com `sslmode=verify-full`;
 - `pnpm backup:restore:drill` verde contra o banco descartável `pulso_restore_drill`;
 - 21 tabelas verificadas e 12 migrations conferidas após a restauração.
@@ -102,7 +102,7 @@ O commit candidato `4301f75` foi publicado no ambiente controlado com autorizaç
 - migration `0013_platform_admin_invites.sql` aplicada no Neon controlado, elevando o ledger para 13 migrations;
 - tabela `platform_admins` existe; o único `PLATFORM_ADMIN` do MVP foi ativado em 01/09/2026 a partir de uma identidade Neon Auth real, sem registrar dados pessoais neste documento.
 
-O serviço Railway ainda usa configurações antigas salvas no próprio serviço. O deployment manifest mostrou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`, mesmo com `railway.json` versionado. Por isso, nesta publicação o `pnpm release:check` precisou ser executado manualmente depois do deploy. Não assumir que o `railway.json` será aplicado nesse serviço até alinhar a configuração do Railway.
+O serviço Railway ainda usa configurações antigas salvas no próprio serviço. O deployment manifest mostrou `preDeployCommand=null`, `healthcheckPath=null` e `startCommand="pnpm --filter @pulso/api dev"`, mesmo com `railway.json` versionado. Por isso, nesta publicação o `pnpm release:migrate-and-check` precisou ser executado manualmente depois do deploy. Não assumir que o `railway.json` será aplicado nesse serviço até alinhar a configuração do Railway.
 
 O frontend pode ser aberto pela URL pública do Pages. O bootstrap do único `PLATFORM_ADMIN` foi concluído em 01/09/2026 usando a identidade Neon Auth escolhida pelo administrador da Pulso. Como essa identidade foi criada manualmente no Neon sem senha, o login passou a oferecer o fluxo nativo de definição/recuperação de senha do Managed Better Auth. Resend continua sem credencial/domínio real e não foi usado nesta publicação.
 
