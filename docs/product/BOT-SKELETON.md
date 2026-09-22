@@ -203,7 +203,9 @@ Cada Playbook decide qual modo vale para cada serviço.
 
 No MVP, o agente **não inicia reativação comercial**. Não existe follow-up automático nem campanha manual dentro do produto.
 
-Quando o próprio contato retorna, o motor usa a memória comercial permitida para continuar do contexto correto ou criar uma nova oportunidade. Se o contato passou 30 minutos sem responder depois de uma mensagem do bot, a sessão anterior é considerada encerrada. Na próxima mensagem recebida, o bot pergunta de forma curta se a pessoa quer continuar de onde parou ou tratar de um assunto novo.
+Quando o próprio contato retorna, o motor usa a memória comercial permitida para continuar do contexto correto ou criar uma nova oportunidade. Se o contato passou 30 minutos sem responder depois de uma mensagem do bot, a sessão anterior é considerada encerrada apenas como limite técnico. Esse timeout, sozinho, não gera uma mensagem especial nem obriga o cliente a escolher entre continuar ou tratar de um assunto novo.
+
+Na nova mensagem, o Motor primeiro considera o que a pessoa acabou de dizer. Se a intenção já estiver clara, responde diretamente. Se a mensagem for vaga, usa o contexto comercial existente: oportunidade aberta, contato conhecido ou cliente com venda `WON`. Assim, um cliente recorrente pode ser reconhecido como tal e uma oportunidade em andamento pode ser retomada sem reiniciar o atendimento.
 
 Encerrar a sessão por inatividade não marca a oportunidade como `LOST`, não apaga memória válida e não envia mensagem por conta própria durante o período de silêncio. Um módulo outbound de reativação fica para uma fase futura, depois da validação da estrutura principal.
 

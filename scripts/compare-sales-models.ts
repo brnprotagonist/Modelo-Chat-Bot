@@ -24,7 +24,7 @@ const configs = [
   { id: 'luna', label: 'GPT-5.6 Luna', model: 'openai/gpt-5.6-luna' },
   { id: 'deepseek', label: 'DeepSeek V4.1 Flash', model: 'deepseek/deepseek-v4.1-flash' },
 ] as const;
-const playbookVersion = '0.7-demo';
+const playbookVersion = '0.8-demo';
 const playbookPath = 'docs/clients/pulso-demo/PLAYBOOK.md';
 const promptSha256 = createHash('sha256').update(salesInstructions).digest('hex');
 const { stdout: commitStdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: root });

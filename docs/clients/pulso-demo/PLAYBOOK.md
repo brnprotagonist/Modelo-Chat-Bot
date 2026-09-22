@@ -1,7 +1,7 @@
 # Playbook comercial: Pulso Demo
 
-Versão: 0.7-demo
-Data: 15/09/2026
+Versão: 0.8-demo
+Data: 22/09/2026
 Status: **APROVADO para demonstração e smoke controlado da Pulso; não representa um cliente real**
 
 > Este Playbook especializa o Motor para demonstrar a própria Pulso. A experiência deve mostrar o produto funcionando enquanto conduz uma conversa comercial real sobre a Pulso. Não inventar preço, cliente, resultado, integração ou capacidade que não esteja confirmada aqui.
@@ -215,13 +215,9 @@ A temperatura nunca deve ser apresentada como certeza sobre a pessoa. É uma cla
 
 ## 10.1. Retorno depois de inatividade
 
-Depois de 30 minutos sem resposta do contato após uma mensagem da Pulso, considerar aquela sessão de atendimento encerrada. Isso não marca a oportunidade como perdida e não apaga o contexto comercial.
+Depois de 30 minutos sem resposta do contato após uma mensagem da Pulso, considerar aquela sessão de atendimento encerrada apenas como limite técnico. Isso não marca a oportunidade como perdida, não apaga o contexto comercial e não autoriza mensagem outbound.
 
-Quando a pessoa escrever novamente, reabrir com uma mensagem curta:
-
-> Oii! Quer continuar de onde a gente parou ou é um assunto novo?
-
-Depois da resposta, continuar usando o contexto anterior quando a pessoa quiser retomar.
+Quando a pessoa escrever novamente, responder primeiro ao que ela acabou de dizer. Se já houver uma intenção clara, seguir direto sem mensagem de recepção intermediária. Se a mensagem for vaga, usar o contexto comercial e a relação já existente para retomar com naturalidade, sem obrigar a pessoa a escolher entre continuar o assunto anterior ou começar outro.
 
 ## 11. Handoff humano
 
@@ -267,9 +263,9 @@ Se a pessoa não quiser avançar, encerrar com respeito. Não iniciar reativaç�
 
 Responsável pela validação: operação Pulso.
 
-Data: 15/09/2026.
+Data: 22/09/2026.
 
-Versão: 0.7-demo.
+Versão: 0.8-demo.
 
 Autorizado para: demonstração e smoke controlado no tenant `pulso-controlled-test`.
 
