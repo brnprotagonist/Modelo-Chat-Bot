@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
@@ -1515,8 +1516,11 @@ export function createDatabase(connectionString: string) {
       authSubject: string,
       tenantId: string,
       conversationId: string,
+      idempotencyKey: string,
+      body: string,
       scope: ActorScope = 'TENANT',
     ) {
+      const bodySha256 = createHash('sha256').update(body).digest('hex');
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
           return { status: 'forbidden' as const };
@@ -1533,7 +1537,8 @@ export function createDatabase(connectionString: string) {
            JOIN contacts
              ON contacts.tenant_id = conversations.tenant_id
             AND contacts.id = conversations.contact_id
-           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           FOR UPDATE OF conversations`,
           [tenantId, conversationId],
         );
         const row = conversation.rows[0];
@@ -1542,6 +1547,55 @@ export function createDatabase(connectionString: string) {
           return { status: 'conflict' as const };
         }
         if (!row.phone_number_id) return { status: 'conflict' as const };
+
+        const attempt = await client.query<{
+          actor_auth_subject: string;
+          body_sha256: string;
+          status: 'SENDING' | 'SENT' | 'UNCERTAIN' | 'FAILED';
+          external_message_id: string | null;
+        }>(
+          `SELECT actor_auth_subject, body_sha256, status, external_message_id
+           FROM human_message_attempts
+           WHERE tenant_id = $1 AND conversation_id = $2 AND idempotency_key = $3
+           FOR UPDATE`,
+          [tenantId, conversationId, idempotencyKey],
+        );
+        const existing = attempt.rows[0];
+        if (existing) {
+          if (existing.actor_auth_subject !== authSubject || existing.body_sha256 !== bodySha256) {
+            return { status: 'idempotency_conflict' as const };
+          }
+          if (existing.status === 'SENT' && existing.external_message_id) {
+            return { status: 'sent' as const, messageId: existing.external_message_id };
+          }
+        }
+
+        const unresolved = await client.query(
+          `SELECT 1
+           FROM human_message_attempts
+           WHERE tenant_id = $1 AND conversation_id = $2
+             AND actor_auth_subject = $3 AND body_sha256 = $4
+             AND status IN ('SENDING', 'UNCERTAIN')
+           LIMIT 1`,
+          [tenantId, conversationId, authSubject, bodySha256],
+        );
+        if (unresolved.rowCount === 1) return { status: 'uncertain' as const };
+
+        if (existing) {
+          await client.query(
+            `UPDATE human_message_attempts
+             SET status = 'SENDING', error = NULL, updated_at = now()
+             WHERE tenant_id = $1 AND conversation_id = $2 AND idempotency_key = $3`,
+            [tenantId, conversationId, idempotencyKey],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO human_message_attempts (
+               tenant_id, conversation_id, idempotency_key, actor_auth_subject, body_sha256
+             ) VALUES ($1, $2, $3, $4, $5)`,
+            [tenantId, conversationId, idempotencyKey, authSubject, bodySha256],
+          );
+        }
         return {
           status: 'ok' as const,
           phoneNumberId: row.phone_number_id,
@@ -1549,15 +1603,61 @@ export function createDatabase(connectionString: string) {
         };
       });
     },
+    async markHumanMessageAttemptFailed(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      idempotencyKey: string,
+      error: string,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        await client.query(
+          `UPDATE human_message_attempts
+           SET status = 'FAILED', error = $5, updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND idempotency_key = $3
+             AND actor_auth_subject = $4 AND status = 'SENDING'`,
+          [tenantId, conversationId, idempotencyKey, authSubject, error.slice(0, 2_000)],
+        );
+      });
+    },
+    async markHumanMessageAttemptUncertain(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      idempotencyKey: string,
+      error: string,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        await client.query(
+          `UPDATE human_message_attempts
+           SET status = 'UNCERTAIN', error = $5, updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND idempotency_key = $3
+             AND actor_auth_subject = $4 AND status = 'SENDING'`,
+          [tenantId, conversationId, idempotencyKey, authSubject, error.slice(0, 2_000)],
+        );
+      });
+    },
     async recordHumanMessage(
       authSubject: string,
       tenantId: string,
       conversationId: string,
+      idempotencyKey: string,
       externalMessageId: string,
       body: string,
       scope: ActorScope = 'TENANT',
     ) {
+      const bodySha256 = createHash('sha256').update(body).digest('hex');
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        const completed = await client.query(
+          `UPDATE human_message_attempts
+           SET status = 'SENT', external_message_id = $5, error = NULL, updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND idempotency_key = $3
+             AND actor_auth_subject = $4 AND body_sha256 = $6 AND status = 'SENDING'`,
+          [tenantId, conversationId, idempotencyKey, authSubject, externalMessageId, bodySha256],
+        );
+        if (completed.rowCount !== 1) throw new Error('human message attempt is not sendable');
         const inserted = await client.query(
           `INSERT INTO messages (
              tenant_id, conversation_id, external_message_id, direction,

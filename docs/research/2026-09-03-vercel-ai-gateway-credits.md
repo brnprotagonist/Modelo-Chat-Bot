@@ -95,7 +95,6 @@ Preço listado no catálogo no momento da pesquisa:
 
 O modelo suporta reasoning, file input, vision e tool use.
 
-`openai/gpt-5.6-sol` também está disponível, mas custa mais e não é necessário para o primeiro smoke comercial.
 
 ### Transcrição
 

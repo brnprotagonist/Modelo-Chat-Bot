@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, setSupportTenantId } from './api.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
@@ -214,8 +214,8 @@ const lostReasonLabels: Record<string, string> = {
   OTHER: 'Outro',
 };
 
-async function getJson<T>(path: string, message: string): Promise<T> {
-  const response = await apiFetch(path);
+async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiFetch(path, init);
   if (!response.ok) throw new Error(message);
   return response.json() as Promise<T>;
 }
@@ -240,8 +240,10 @@ const loadClients = () =>
   getJson<ClientHistoryItem[]>('/api/clients', 'Não foi possível carregar os clientes.');
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
-const loadConversation = (id: string) =>
-  getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.');
+const loadConversation = (id: string, signal?: AbortSignal) =>
+  getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', {
+    signal,
+  });
 
 function metricPeriodBounds(period: MetricPeriod) {
   const now = new Date();
@@ -252,13 +254,15 @@ function metricPeriodBounds(period: MetricPeriod) {
   };
 }
 
-async function loadMetrics(period: MetricPeriod): Promise<PilotMetrics> {
+async function loadMetrics(period: MetricPeriod, signal?: AbortSignal): Promise<PilotMetrics> {
   const bounds = metricPeriodBounds(period);
   const query = new URLSearchParams({
     from: bounds.from.toISOString(),
     to: bounds.to.toISOString(),
   });
-  return getJson<PilotMetrics>(`/api/metrics?${query}`, 'Não foi possível carregar as métricas.');
+  return getJson<PilotMetrics>(`/api/metrics?${query}`, 'Não foi possível carregar as métricas.', {
+    signal,
+  });
 }
 
 function formatDuration(seconds: number | null) {
@@ -1662,6 +1666,11 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
+  const humanMessageAttemptRef = useRef<{
+    conversationId: string;
+    body: string;
+    key: string;
+  } | null>(null);
   const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
   const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
   const [metricsError, setMetricsError] = useState('');
@@ -1747,21 +1756,39 @@ export function App() {
       };
       const conversationsTask = loadConversations()
         .then((conversationItems) => {
+          if (disposed) return;
           setConversations(conversationItems);
           setSelectedId((current) => current ?? conversationItems[0]?.id ?? null);
         })
         .catch(markFailed)
-        .finally(() => setPanelLoading(false));
+        .finally(() => {
+          if (!disposed) setPanelLoading(false);
+        });
       const auxiliaryTasks = [
-        loadActionCenter().then(setActionCenter).catch(markFailed),
-        loadOpportunities()
-          .then((board) => setOpportunities(board.items))
+        loadActionCenter()
+          .then((value) => {
+            if (!disposed) setActionCenter(value);
+          })
           .catch(markFailed),
-        loadClients().then(setClients).catch(markFailed),
-        loadSettingsSummary().then(setSettingsSummary).catch(markFailed),
+        loadOpportunities()
+          .then((board) => {
+            if (!disposed) setOpportunities(board.items);
+          })
+          .catch(markFailed),
+        loadClients()
+          .then((value) => {
+            if (!disposed) setClients(value);
+          })
+          .catch(markFailed),
+        loadSettingsSummary()
+          .then((value) => {
+            if (!disposed) setSettingsSummary(value);
+          })
+          .catch(markFailed),
       ];
       try {
         await Promise.all([conversationsTask, ...auxiliaryTasks]);
+        if (disposed) return;
         setPanelError(
           failed
             ? 'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.'
@@ -1797,19 +1824,23 @@ export function App() {
       setDetail(null);
       return;
     }
+    const controller = new AbortController();
     const refresh = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || controller.signal.aborted) return;
       try {
-        setDetail(await loadConversation(selectedId));
+        const conversation = await loadConversation(selectedId, controller.signal);
+        if (controller.signal.aborted) return;
+        setDetail(conversation);
         setConversationError('');
       } catch {
-        setConversationError('Não foi possível abrir a conversa.');
+        if (!controller.signal.aborted) setConversationError('Não foi possível abrir a conversa.');
       }
     };
     void refresh();
     const interval = window.setInterval(() => void refresh(), 3_000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      controller.abort();
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
@@ -1829,20 +1860,25 @@ export function App() {
       page !== 'metricas'
     )
       return;
+    const controller = new AbortController();
     const refresh = () => {
-      if (document.visibilityState !== 'visible') return;
-      void loadMetrics(metricPeriod)
+      if (document.visibilityState !== 'visible' || controller.signal.aborted) return;
+      void loadMetrics(metricPeriod, controller.signal)
         .then((result) => {
+          if (controller.signal.aborted) return;
           setMetrics(result);
           setMetricsError('');
         })
-        .catch(() => setMetricsError('Não foi possível carregar as métricas.'));
+        .catch(() => {
+          if (!controller.signal.aborted) setMetricsError('Não foi possível carregar as métricas.');
+        });
     };
     setMetrics(null);
     refresh();
     const interval = window.setInterval(refresh, 3_000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      controller.abort();
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
@@ -2027,18 +2063,28 @@ export function App() {
     const body = String(form.get('body') ?? '').trim();
     if (!body) return;
     setConversationError('');
+    const previous = humanMessageAttemptRef.current;
+    const attempt =
+      previous && previous.conversationId === detail.id && previous.body === body
+        ? previous
+        : { conversationId: detail.id, body, key: crypto.randomUUID() };
+    humanMessageAttemptRef.current = attempt;
     const response = await apiFetch(`/api/conversations/${detail.id}/messages`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, idempotencyKey: attempt.key }),
     });
     if (!response.ok) {
+      const result = (await response.json().catch(() => null)) as { error?: string } | null;
       setConversationError(
-        'A mensagem não foi enviada. Confira o controle da conversa e tente de novo.',
+        result?.error === 'message_send_uncertain'
+          ? 'O envio ficou incerto. A Pulso bloqueou uma nova tentativa para evitar mensagem duplicada. Confira a conversa antes de agir.'
+          : 'A mensagem não foi enviada. Você pode tentar novamente.',
       );
       return;
     }
+    humanMessageAttemptRef.current = null;
     formElement.reset();
     setDetail(await loadConversation(detail.id));
     await refreshCollections();

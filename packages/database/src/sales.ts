@@ -5,6 +5,7 @@ import { closeActionablePendencies, ensureActionablePendency } from './notificat
 
 export const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
+const MAX_SALES_RETRY_COUNT = 3;
 
 const paymentEvidencePattern =
   /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
@@ -224,6 +225,7 @@ export async function enqueueConversationJob(
      SET phone_number_id = EXCLUDED.phone_number_id,
          latest_external_message_id = EXCLUDED.latest_external_message_id,
          generation = conversation_jobs.generation + 1,
+         retry_count = 0,
          available_at = EXCLUDED.available_at,
          updated_at = now()`,
     [
@@ -1006,15 +1008,26 @@ export function createSalesStore(pool: Pool) {
       await withWorker(pool, async (client) => {
         await client.query(
           `UPDATE conversation_jobs
-           SET processing_generation = NULL,
+           SET retry_count = retry_count + 1,
+               processed_generation = CASE
+                 WHEN retry_count + 1 >= $5 THEN GREATEST(processed_generation, $2)
+                 ELSE processed_generation
+               END,
+               processing_generation = NULL,
                claim_token = NULL,
                lease_until = NULL,
                send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
-               available_at = GREATEST(available_at, now() + interval '30 seconds'),
-               last_error = $3,
+               available_at = CASE
+                 WHEN retry_count + 1 >= $5 THEN available_at
+                 ELSE GREATEST(available_at, now() + interval '30 seconds')
+               END,
+               last_error = CASE
+                 WHEN retry_count + 1 >= $5 THEN LEFT('Retry limit reached: ' || $3, 2000)
+                 ELSE $3
+               END,
                updated_at = now()
            WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+          [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
         );
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         await ensureActionablePendency(client, {

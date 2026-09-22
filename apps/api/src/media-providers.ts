@@ -6,6 +6,8 @@ import { zodTextFormat } from 'openai/helpers/zod';
 import type { MediaObservation } from '@pulso/database';
 import type { MediaExternalAdapters } from './media.js';
 
+const MEDIA_PROVIDER_TIMEOUT_MS = 30_000;
+
 const mediaUrlSchema = z.object({
   url: z
     .string()
@@ -75,9 +77,22 @@ async function checkedBody(response: Response, mimeType: string): Promise<Buffer
   const length = Number(response.headers.get('content-length') ?? 0);
   if (Number.isFinite(length) && length > limit)
     throw new Error('WhatsApp media exceeds the supported size limit');
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.byteLength > limit) throw new Error('WhatsApp media exceeds the supported size limit');
-  return body;
+  if (!response.body) return Buffer.alloc(0);
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error('WhatsApp media exceeds the supported size limit');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export function createProductionMediaAdapters(input: {
@@ -96,6 +111,7 @@ export function createProductionMediaAdapters(input: {
   const openai = new OpenAI({
     apiKey: input.aiGatewayApiKey,
     baseURL: input.aiGatewayBaseUrl,
+    timeout: MEDIA_PROVIDER_TIMEOUT_MS,
   });
   const objectStorage = new S3Client({
     region: input.objectStorageRegion,
@@ -110,7 +126,10 @@ export function createProductionMediaAdapters(input: {
     async downloadWhatsAppMedia({ mediaId, phoneNumberId }) {
       const metadataResponse = await fetch(
         `https://graph.facebook.com/${input.metaGraphApiVersion}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(phoneNumberId)}`,
-        { headers: { Authorization: `Bearer ${input.metaAccessToken}` } },
+        {
+          headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+          signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
+        },
       );
       if (!metadataResponse.ok) {
         throw new Error(`Meta media URL lookup failed with HTTP ${metadataResponse.status}`);
@@ -118,6 +137,7 @@ export function createProductionMediaAdapters(input: {
       const metadata = mediaUrlSchema.parse(await metadataResponse.json());
       const downloadResponse = await fetch(metadata.url, {
         headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+        signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
       });
       if (!downloadResponse.ok) {
         throw new Error(`Meta media download failed with HTTP ${downloadResponse.status}`);
@@ -161,6 +181,7 @@ export function createProductionMediaAdapters(input: {
           'ai-transcription-model-specification-version': '4',
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
         body: JSON.stringify({ audio: bytes.toString('base64'), mediaType: mimeType }),
       });
       if (!response.ok) {

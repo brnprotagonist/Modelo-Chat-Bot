@@ -1289,7 +1289,7 @@ pnpm lint
 pnpm format:check
 TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm test
 TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm evals
-TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm release:check
+TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm release:migrate-and-check
 TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm backup:restore:drill
 TEST_DATABASE_URL="$TEST_DATABASE_URL" pnpm test:e2e
 pnpm audit --audit-level=high

@@ -12,7 +12,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
-import { validateSalesDecision } from '../src/sales/worker.js';
+import { acceptSalesDecision, validateSalesDecision } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
 
@@ -195,6 +195,34 @@ describe('sales decision guardrails', () => {
         guardrailContext,
       ),
     ).toThrow(/handoff_repeated_product_pitch/i);
+  });
+
+  it('accepts one bounded style repair through the same decision seam used by the worker', async () => {
+    let calls = 0;
+    const result = await acceptSalesDecision(async () => {
+      calls += 1;
+      return calls === 1
+        ? {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+            reply_parts: [
+              'Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.',
+            ],
+          }
+        : {
+            ...validDecision,
+            knowledge_sources_used: ['playbook:1.0'],
+            reply_parts: [
+              'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
+            ],
+          };
+    }, guardrailContext);
+
+    expect(calls).toBe(2);
+    expect(result.styleRepairWarnings).toContain('internal_jargon');
+    expect(result.decision.reply_parts).toEqual([
+      'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
+    ]);
   });
 
   it('rejects inconsistent handoff state', () => {
@@ -398,6 +426,82 @@ describeWithDatabase('sales worker tracer', () => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(sends).toHaveLength(2);
     await Promise.all([app1.close(), app2.close()]);
+  });
+
+  it('stops automatically retrying a failing generation after three retry records', async () => {
+    const from = '5513993434343';
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          throw new Error('temporary model outage');
+        },
+        sendWhatsAppText: async () => ({ messageId: 'should-not-send' }),
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.ticket134.retry-limit', body: 'Quero reformar meu sofá' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    for (let expected = 1; expected <= 3; expected += 1) {
+      await waitFor(() => decideCalls === expected);
+      await waitFor(async () => {
+        const result = await pool.query<{ retry_count: number }>(
+          `SELECT retry_count FROM conversation_jobs
+           WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket134.retry-limit'`,
+          [tenantId],
+        );
+        return result.rows[0]?.retry_count === expected;
+      });
+      if (expected < 3) {
+        await pool.query(
+          `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+           WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket134.retry-limit'`,
+          [tenantId],
+        );
+      }
+    }
+
+    const stopped = await pool.query<{
+      generation: string;
+      processed_generation: string;
+      retry_count: number;
+      last_error: string | null;
+    }>(
+      `SELECT generation, processed_generation, retry_count, last_error
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket134.retry-limit'`,
+      [tenantId],
+    );
+    expect(stopped.rows[0]).toMatchObject({
+      retry_count: 3,
+      last_error: expect.stringMatching(/^Retry limit reached:/),
+    });
+    expect(stopped.rows[0]!.processed_generation).toBe(stopped.rows[0]!.generation);
+
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second'
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket134.retry-limit'`,
+      [tenantId],
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(decideCalls).toBe(3);
+    await pool.end();
+    await app.close();
   });
 
   it('resumes from the next reply part after a retryable Meta failure', async () => {

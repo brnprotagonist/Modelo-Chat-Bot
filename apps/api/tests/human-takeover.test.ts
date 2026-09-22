@@ -7,6 +7,7 @@ import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { MetaSendError } from '../src/sales/meta.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -195,7 +196,10 @@ describeWithDatabase('human takeover tracer', () => {
       method: 'POST',
       url: `/api/conversations/${conversation.id}/messages`,
       headers: { 'content-type': 'application/json' },
-      payload: { body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.' },
+      payload: {
+        body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.',
+        idempotencyKey: '50000000-0000-4000-8000-000000000001',
+      },
     });
     expect(send.statusCode).toBe(201);
     expect(sends).toEqual([
@@ -205,6 +209,19 @@ describeWithDatabase('human takeover tracer', () => {
         body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.',
       },
     ]);
+
+    const duplicate = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        body: 'Oi! Aqui é o Daniel, posso te ajudar por aqui.',
+        idempotencyKey: '50000000-0000-4000-8000-000000000001',
+      },
+    });
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json()).toMatchObject({ messageId: 'wamid.human.ticket50', duplicate: true });
+    expect(sends).toHaveLength(1);
 
     const detail = await daniel.inject(app, {
       method: 'GET',
@@ -239,6 +256,142 @@ describeWithDatabase('human takeover tracer', () => {
     });
     expect(returned.statusCode).toBe(200);
     expect(returned.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
+    await app.close();
+  });
+
+  it('blocks a duplicate human send when the first Meta outcome is uncertain', async () => {
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async () => {
+        sendCalls += 1;
+        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+      },
+    });
+    const inbound = payload(
+      'wamid.ticket136.uncertain',
+      '5513995000013',
+      'Preciso de ajuda humana',
+    );
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000013',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const request = {
+      method: 'POST' as const,
+      url: `/api/conversations/${conversation.id}/messages`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        body: 'Vou seguir com você por aqui.',
+        idempotencyKey: '50000000-0000-4000-8000-000000000013',
+      },
+    };
+    const first = await daniel.inject(app, request);
+    expect(first.statusCode).toBe(502);
+    expect(first.json()).toEqual({ error: 'message_send_uncertain' });
+
+    const repeated = await daniel.inject(app, {
+      ...request,
+      payload: {
+        ...request.payload,
+        idempotencyKey: '50000000-0000-4000-8000-000000000014',
+      },
+    });
+    expect(repeated.statusCode).toBe(409);
+    expect(repeated.json()).toEqual({ error: 'message_send_uncertain' });
+    expect(sendCalls).toBe(1);
+
+    const attempt = await pool.query<{ status: string }>(
+      `SELECT status FROM human_message_attempts
+       WHERE tenant_id = $1 AND conversation_id = $2
+         AND idempotency_key = '50000000-0000-4000-8000-000000000013'`,
+      [tenantId, conversation.id],
+    );
+    expect(attempt.rows[0]?.status).toBe('UNCERTAIN');
+    await app.close();
+  });
+
+  it('blocks retrying a failed key while another key for the same message is uncertain', async () => {
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async () => {
+        sendCalls += 1;
+        if (sendCalls === 1) throw new MetaSendError('Meta rate limited the request', 'retryable');
+        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+      },
+    });
+    const inbound = payload(
+      'wamid.ticket136.failed-then-uncertain',
+      '5513995000014',
+      'Quero falar com alguém',
+    );
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000014',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const body = 'Vou seguir com você por aqui.';
+    const firstKey = '50000000-0000-4000-8000-000000000015';
+    const secondKey = '50000000-0000-4000-8000-000000000016';
+    const send = (idempotencyKey: string) =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/conversations/${conversation.id}/messages`,
+        headers: { 'content-type': 'application/json' },
+        payload: { body, idempotencyKey },
+      });
+
+    const failed = await send(firstKey);
+    expect(failed.statusCode).toBe(503);
+    expect(failed.json()).toEqual({ error: 'message_send_failed' });
+
+    const uncertain = await send(secondKey);
+    expect(uncertain.statusCode).toBe(502);
+    expect(uncertain.json()).toEqual({ error: 'message_send_uncertain' });
+
+    const retryOldKey = await send(firstKey);
+    expect(retryOldKey.statusCode).toBe(409);
+    expect(retryOldKey.json()).toEqual({ error: 'message_send_uncertain' });
+    expect(sendCalls).toBe(2);
+
     await app.close();
   });
 
