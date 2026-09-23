@@ -1,6 +1,6 @@
 # Pesquisa: como deixar o Pulso mais humano no WhatsApp
 
-> **Histórico recuperado em 23/09/2026:** este documento veio da branch `research/human-chatbot-conversation-2026-09-13` durante a auditoria #156. As fontes e conclusões preservam a pesquisa da época; runtime/modelo atuais estão em `docs/CURRENT-STATE.md`.
+> **Histórico recuperado em 22/09/2026:** este documento veio da branch `research/human-chatbot-conversation-2026-09-13` durante a auditoria #156. As fontes e conclusões preservam a pesquisa da época; runtime/modelo atuais estão em `docs/CURRENT-STATE.md`.
 
 
 Data: 13/09/2026

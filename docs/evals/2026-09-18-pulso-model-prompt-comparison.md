@@ -1,6 +1,6 @@
 # Comparação de modelo e prompt da Pulso
 
-> **Histórico recuperado em 23/09/2026:** este benchmark anterior ao Eve mostrou que simplesmente acrescentar mais instruções de "humanização" podia piorar respostas. Foi recuperado da branch `test/pulso-model-prompt-comparison-20260918`; configuração atual em `docs/CURRENT-STATE.md`.
+> **Histórico recuperado em 22/09/2026:** este benchmark anterior ao Eve mostrou que simplesmente acrescentar mais instruções de "humanização" podia piorar respostas. Foi recuperado da branch `test/pulso-model-prompt-comparison-20260918`; configuração atual em `docs/CURRENT-STATE.md`.
 
 
 Data: 18/09/2026

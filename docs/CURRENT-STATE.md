@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **23/09/2026**.
+Atualizado em: **22/09/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 

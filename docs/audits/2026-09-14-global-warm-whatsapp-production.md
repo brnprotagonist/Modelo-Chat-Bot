@@ -1,6 +1,6 @@
 # Tom global curto e simpático no WhatsApp — produção
 
-> **Histórico recuperado em 23/09/2026:** registro de uma tentativa anterior de tom global simpático. Foi recuperado durante a auditoria #156 para não perder evidência de decisões já tomadas. Estado atual em `docs/CURRENT-STATE.md`.
+> **Histórico recuperado em 22/09/2026:** registro de uma tentativa anterior de tom global simpático. Foi recuperado durante a auditoria #156 para não perder evidência de decisões já tomadas. Estado atual em `docs/CURRENT-STATE.md`.
 
 
 Data: 14/09/2026

@@ -1,6 +1,6 @@
 # Pesquisa — skills para vendedor WhatsApp humanizado
 
-Data: 23/09/2026.
+Data: 22/09/2026.
 
 Objetivo: encontrar skills/referências confiáveis que ajudem a Pulso a vender de forma humana no WhatsApp sem importar código desconhecido ou transformar o produto em outro framework.
 
@@ -16,7 +16,7 @@ Por isso, a recomendação é **não instalar um pacote de vendas de terceiros**
 
 Repositório oficial: https://github.com/anthropics/skills
 
-Na consulta de 23/09/2026, o repositório tinha cerca de 177 mil estrelas e atividade no mesmo dia. Ele é uma referência forte para estrutura de Agent Skills. Há skills de comunicação e criação de skills, mas não um vendedor/customer-support pronto que possa ser instalado como solução do nosso problema.
+Na consulta de 22/09/2026, o repositório tinha cerca de 177 mil estrelas e atividade no mesmo dia. Ele é uma referência forte para estrutura de Agent Skills. Há skills de comunicação e criação de skills, mas não um vendedor/customer-support pronto que possa ser instalado como solução do nosso problema.
 
 Uso para a Pulso: adotar o padrão de skill pequena, com gatilho claro e instruções específicas. Não copiar um skill genérico de marketing para o runtime de atendimento.
 
@@ -24,7 +24,7 @@ Uso para a Pulso: adotar o padrão de skill pequena, com gatilho claro e instru�
 
 Repositório oficial: https://github.com/openai/skills
 
-Na consulta de 23/09/2026, o repositório tinha cerca de 27 mil estrelas e atividade no mesmo dia. A busca encontrou materiais de prompting, speech e criação de skills, mas não um skill oficial específico para venda consultiva por WhatsApp.
+Na consulta de 22/09/2026, o repositório tinha cerca de 27 mil estrelas e atividade no mesmo dia. A busca encontrou materiais de prompting, speech e criação de skills, mas não um skill oficial específico para venda consultiva por WhatsApp.
 
 Uso para a Pulso: usar boas práticas de prompting e avaliação, mantendo o conhecimento comercial da empresa fora do skill global.
 
