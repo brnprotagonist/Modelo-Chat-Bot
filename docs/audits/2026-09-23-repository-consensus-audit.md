@@ -86,6 +86,18 @@ Mantidas:
 
 A issue #132 é um tracker antigo originado de revisão Astra. Ela não vira prioridade automática. As subtarefas ainda válidas continuam independentes; Astra só volta a ser usado mediante pedido explícito.
 
+### Pesquisas e evidências que estavam fora da main
+
+A auditoria também abriu as branches não incorporadas e verificou o conteúdo único, em vez de assumir que tudo antigo era lixo.
+
+Três registros diretamente relevantes para a qualidade de conversa foram recuperados para a árvore atual:
+
+- `docs/research/2026-09-13-human-chatbot-conversation-design.md`: pesquisa com Google Conversation Design, Intercom, Zendesk, OpenAI, Meta, literatura acadêmica e NN/g. Ela já diagnosticava "Entendi + paráfrase + pitch + pergunta" como padrão robótico e propunha o contrato Human Conversation v1;
+- `docs/audits/2026-09-14-global-warm-whatsapp-production.md`: evidência de que um tom global mais curto/simpático já havia sido publicado anteriormente;
+- `docs/evals/2026-09-18-pulso-model-prompt-comparison.md` e o JSON correspondente: benchmark que mostrou que simplesmente adicionar mais uma instrução de humanização ao prompt podia gerar regressões. Essa evidência reforça a decisão atual de combinar instruções menores com evals observáveis e guardrails de estilo.
+
+Outras branches não incorporadas foram inventariadas (landing, object storage, áudio, Meta onboarding, rollouts Demo/DeepSeek/Robinson, branding e audits). Elas permanecem no histórico porque misturam snapshots datados e mudanças já absorvidas por outras linhas de trabalho. Nenhuma foi mergeada em bloco durante #156.
+
 ### Worktrees/branches locais
 
 Inventário encontrado:
