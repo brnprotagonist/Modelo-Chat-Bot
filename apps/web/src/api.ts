@@ -1,5 +1,21 @@
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '';
 const supportKey = 'pulso-support-tenant';
+export const sessionExpiredEvent = 'pulso:session-expired';
+
+let sessionGeneration = 0;
+
+export function getSessionGeneration() {
+  return sessionGeneration;
+}
+
+export function advanceSessionGeneration() {
+  sessionGeneration += 1;
+  return sessionGeneration;
+}
+
+type ApiRequestContext = {
+  supportTenantId?: string | null;
+};
 
 function getSupportTenantId() {
   return window.sessionStorage.getItem(supportKey);
@@ -19,15 +35,37 @@ function carriesTenantContext(path: string) {
   );
 }
 
-export function apiFetch(path: string, init: RequestInit = {}) {
+function requiresAuthenticatedSession(path: string) {
+  return (
+    path.startsWith('/api/') &&
+    !path.startsWith('/api/auth/') &&
+    !path.startsWith('/api/invitations/')
+  );
+}
+
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  context: ApiRequestContext = {},
+) {
+  const requestGeneration = getSessionGeneration();
   const headers = new Headers(init.headers);
-  const supportTenantId = getSupportTenantId();
+  const supportTenantId =
+    context.supportTenantId === undefined ? getSupportTenantId() : context.supportTenantId;
   if (supportTenantId && carriesTenantContext(path)) {
     headers.set('x-pulso-support-tenant', supportTenantId);
+  } else if (context.supportTenantId === null) {
+    headers.delete('x-pulso-support-tenant');
   }
-  return fetch(`${apiBase}${path}`, {
+  const response = await fetch(`${apiBase}${path}`, {
     ...init,
     headers,
     credentials: 'include',
   });
+  if (response.status === 401 && requiresAuthenticatedSession(path)) {
+    window.dispatchEvent(
+      new CustomEvent(sessionExpiredEvent, { detail: { generation: requestGeneration } }),
+    );
+  }
+  return response;
 }

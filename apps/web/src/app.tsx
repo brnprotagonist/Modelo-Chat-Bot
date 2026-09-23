@@ -1,5 +1,11 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch, setSupportTenantId } from './api.js';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  advanceSessionGeneration,
+  apiFetch,
+  getSessionGeneration,
+  sessionExpiredEvent,
+  setSupportTenantId,
+} from './api.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
@@ -220,11 +226,17 @@ async function getJson<T>(path: string, message: string, init: RequestInit = {})
   return response.json() as Promise<T>;
 }
 
-async function loadSession(): Promise<SessionView | null> {
-  const response = await apiFetch('/api/me');
+async function loadSession(supportTenantId?: string | null): Promise<SessionView | null> {
+  const response = await apiFetch('/api/me', {}, { supportTenantId });
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error('Não foi possível carregar sua conta.');
   return response.json() as Promise<SessionView>;
+}
+
+function sessionContextKey(session: SessionView | null) {
+  if (!session) return 'ANONYMOUS';
+  if (session.scope === 'PLATFORM') return 'PLATFORM';
+  return `${session.scope}:${session.tenant.id}`;
 }
 
 const loadConversations = () =>
@@ -504,7 +516,7 @@ function ConversationChat({
           ) : null}
           {detail.controlState === 'HUMAN_ACTIVE' &&
           detail.humanOwnerAuthSubject === session.user.id ? (
-            <form className="message-composer" onSubmit={onSend}>
+            <form key={detail.id} className="message-composer" onSubmit={onSend}>
               <button className="icon-button secondary" type="button" aria-label="Anexar arquivo">
                 +
               </button>
@@ -765,26 +777,32 @@ function TodayPage({
     }
     setOperationFeedback('');
     const conditions = String(form.get('conditions') ?? '').trim();
-    const response = await apiFetch(`/api/quote-requests/${quote.id}/approve`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        valueType: form.get('valueType'),
-        amountCents,
-        conditions: conditions || null,
-      }),
-    });
-    if (!response.ok) {
-      setOperationFeedback(
-        response.status === 409
-          ? 'O orçamento precisa ser revalidado antes de enviar.'
-          : 'Não foi possível aprovar e enviar o orçamento.',
-      );
-      return;
+    try {
+      const response = await apiFetch(`/api/quote-requests/${quote.id}/approve`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          valueType: form.get('valueType'),
+          amountCents,
+          conditions: conditions || null,
+        }),
+      });
+      if (!response.ok) {
+        setOperationFeedback(
+          response.status === 409
+            ? 'O orçamento precisa ser revalidado antes de enviar.'
+            : 'Não foi possível aprovar e enviar o orçamento.',
+        );
+        return;
+      }
+      setOperationFeedback('Orçamento aprovado e enviado ao cliente.');
+      await onRefresh().catch(() => {
+        setOperationFeedback('Orçamento enviado, mas o painel não conseguiu atualizar tudo.');
+      });
+    } catch {
+      setOperationFeedback('Não foi possível conectar para aprovar o orçamento. Tente novamente.');
     }
-    setOperationFeedback('Orçamento aprovado e enviado ao cliente.');
-    await onRefresh();
   }
 
   async function decidePayment(event: FormEvent<HTMLFormElement>) {
@@ -801,35 +819,41 @@ function TodayPage({
     }
     const note = String(form.get('note') ?? '').trim();
     setOperationFeedback('');
-    const response = await apiFetch(`/api/payment-verifications/${payment.id}/decision`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        result,
-        amountCents:
-          result === 'NOT_FOUND' || !Number.isFinite(amountCents) || amountCents <= 0
-            ? null
-            : amountCents,
-        note: note || null,
-      }),
-    });
-    if (!response.ok) {
+    try {
+      const response = await apiFetch(`/api/payment-verifications/${payment.id}/decision`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          result,
+          amountCents:
+            result === 'NOT_FOUND' || !Number.isFinite(amountCents) || amountCents <= 0
+              ? null
+              : amountCents,
+          note: note || null,
+        }),
+      });
+      if (!response.ok) {
+        setOperationFeedback(
+          response.status === 409
+            ? 'O pagamento mudou de estado. Atualize antes de decidir novamente.'
+            : 'Não foi possível registrar a decisão do pagamento.',
+        );
+        return;
+      }
       setOperationFeedback(
-        response.status === 409
-          ? 'O pagamento mudou de estado. Atualize antes de decidir novamente.'
-          : 'Não foi possível registrar a decisão do pagamento.',
+        result === 'CONFIRMED'
+          ? 'Pagamento confirmado e venda atualizada.'
+          : result === 'AMOUNT_MISMATCH'
+            ? 'Divergência registrada para o pagamento.'
+            : 'Pagamento marcado como não localizado.',
       );
-      return;
+      await onRefresh().catch(() => {
+        setOperationFeedback('Decisão registrada, mas o painel não conseguiu atualizar tudo.');
+      });
+    } catch {
+      setOperationFeedback('Não foi possível conectar para registrar a decisão do pagamento.');
     }
-    setOperationFeedback(
-      result === 'CONFIRMED'
-        ? 'Pagamento confirmado e venda atualizada.'
-        : result === 'AMOUNT_MISMATCH'
-          ? 'Divergência registrada para o pagamento.'
-          : 'Pagamento marcado como não localizado.',
-    );
-    await onRefresh();
   }
 
   return (
@@ -930,7 +954,11 @@ function TodayPage({
                   </div>
                 )}
               </dl>
-              <form className="operation-form" onSubmit={(event) => void approveQuote(event)}>
+              <form
+                key={quote.id}
+                className="operation-form"
+                onSubmit={(event) => void approveQuote(event)}
+              >
                 <label>
                   Tipo de valor
                   <select name="valueType" defaultValue="ESTIMATE">
@@ -1001,7 +1029,11 @@ function TodayPage({
                   </dd>
                 </div>
               </dl>
-              <form className="operation-form" onSubmit={(event) => void decidePayment(event)}>
+              <form
+                key={payment.id}
+                className="operation-form"
+                onSubmit={(event) => void decidePayment(event)}
+              >
                 <label>
                   Valor recebido
                   <input
@@ -1121,19 +1153,25 @@ function OpportunitiesPage({
     const reason = String(form.get('reason') ?? 'OTHER');
     const note = String(form.get('note') ?? '').trim();
     setFeedback('');
-    const response = await apiFetch(`/api/opportunities/${opportunityId}/lost`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ reason, note: note || null }),
-    });
-    if (!response.ok) {
-      setFeedback('Não foi possível marcar a oportunidade como perdida.');
-      return;
+    try {
+      const response = await apiFetch(`/api/opportunities/${opportunityId}/lost`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reason, note: note || null }),
+      });
+      if (!response.ok) {
+        setFeedback('Não foi possível marcar a oportunidade como perdida.');
+        return;
+      }
+      setLostTarget(null);
+      setFeedback('Oportunidade marcada como perdida.');
+      await onRefresh().catch(() => {
+        setFeedback('Oportunidade atualizada, mas o painel não conseguiu recarregar tudo.');
+      });
+    } catch {
+      setFeedback('Não foi possível conectar para atualizar a oportunidade.');
     }
-    setLostTarget(null);
-    setFeedback('Oportunidade marcada como perdida.');
-    await onRefresh();
   }
 
   return (
@@ -1319,28 +1357,35 @@ function ClientsPage({
   async function createOpportunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
+    const selectedClientId = selected.id;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const interest = String(form.get('interest') ?? '').trim();
     if (!interest) return;
     setFeedback('');
-    const response = await apiFetch(`/api/clients/${selected.id}/opportunities`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ interest }),
-    });
-    if (!response.ok) {
-      setFeedback(
-        response.status === 409
-          ? 'Este cliente já possui uma oportunidade ativa.'
-          : 'Não foi possível iniciar a nova oportunidade.',
-      );
-      return;
+    try {
+      const response = await apiFetch(`/api/clients/${selectedClientId}/opportunities`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ interest }),
+      });
+      if (!response.ok) {
+        setFeedback(
+          response.status === 409
+            ? 'Este cliente já possui uma oportunidade ativa.'
+            : 'Não foi possível iniciar a nova oportunidade.',
+        );
+        return;
+      }
+      formElement.reset();
+      setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
+      await onRefresh().catch(() => {
+        setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
+      });
+    } catch {
+      setFeedback('Não foi possível conectar para criar a nova oportunidade.');
     }
-    formElement.reset();
-    setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
-    await onRefresh();
   }
 
   return (
@@ -1454,6 +1499,7 @@ function ClientsPage({
               </div>
               {isOwner ? (
                 <form
+                  key={selected.id}
                   className="new-opportunity-form"
                   onSubmit={(event) => void createOpportunity(event)}
                 >
@@ -1666,12 +1712,18 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
+  const sessionContextRef = useRef(sessionContextKey(null));
+  const selectedIdRef = useRef<string | null>(null);
+  const supportTransitionRef = useRef(false);
+  const [supportTransitioning, setSupportTransitioning] = useState(false);
+  const [supportError, setSupportError] = useState('');
   const humanMessageAttemptRef = useRef<{
     conversationId: string;
     body: string;
     key: string;
   } | null>(null);
   const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
+  const metricPeriodRef = useRef<MetricPeriod>('this-month');
   const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
   const [metricsError, setMetricsError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1680,6 +1732,40 @@ export function App() {
     const saved = window.localStorage.getItem('pulso-theme');
     return saved === 'light' || saved === 'dark' ? saved : 'system';
   });
+
+  const commitSession = useCallback((nextSession: SessionView | null) => {
+    advanceSessionGeneration();
+    sessionContextRef.current = sessionContextKey(nextSession);
+    setSession(nextSession);
+  }, []);
+
+  const selectConversation = useCallback((id: string | null) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+  }, []);
+
+  const selectMetricPeriod = useCallback((period: MetricPeriod) => {
+    metricPeriodRef.current = period;
+    setMetricPeriod(period);
+  }, []);
+
+  const clearPanelData = useCallback(() => {
+    selectedIdRef.current = null;
+    humanMessageAttemptRef.current = null;
+    setConversations([]);
+    setActionCenter(null);
+    setOpportunities([]);
+    setClients([]);
+    setSettingsSummary(null);
+    setPanelLoading(true);
+    setPanelError('');
+    setSupportError('');
+    setSelectedId(null);
+    setDetail(null);
+    setConversationError('');
+    setMetrics(null);
+    setMetricsError('');
+  }, []);
 
   useEffect(() => {
     const consumeInvite = () => {
@@ -1724,11 +1810,27 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
+    const expireSession = (event: Event) => {
+      const expiredGeneration = (event as CustomEvent<{ generation?: number }>).detail?.generation;
+      if (expiredGeneration !== getSessionGeneration()) return;
+      if (sessionContextRef.current === 'ANONYMOUS') return;
+      setSupportTenantId(null);
+      clearPanelData();
+      commitSession(null);
+      setChecking(false);
+      setSubmitting(false);
+      setError('Sua sessão expirou. Entre novamente.');
+    };
+    window.addEventListener(sessionExpiredEvent, expireSession);
+    return () => window.removeEventListener(sessionExpiredEvent, expireSession);
+  }, [clearPanelData, commitSession]);
+
+  useEffect(() => {
     loadSession()
-      .then(setSession)
+      .then(commitSession)
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
-  }, []);
+  }, [commitSession]);
 
   useEffect(() => {
     if (
@@ -1737,18 +1839,26 @@ export function App() {
       (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED')
     )
       return;
+    const contextKey = sessionContextKey(session);
+    const isCurrentContext = () => sessionContextRef.current === contextKey;
     let timer: number | null = null;
     let running = false;
     let disposed = false;
     const schedule = () => {
-      if (disposed || timer !== null) return;
+      if (disposed || !isCurrentContext() || timer !== null) return;
       timer = window.setTimeout(() => {
         timer = null;
         void refresh();
       }, 3_000);
     };
     const refresh = async (force = false) => {
-      if (disposed || running || (!force && document.visibilityState !== 'visible')) return;
+      if (
+        disposed ||
+        !isCurrentContext() ||
+        running ||
+        (!force && document.visibilityState !== 'visible')
+      )
+        return;
       running = true;
       let failed = false;
       const markFailed = () => {
@@ -1756,39 +1866,43 @@ export function App() {
       };
       const conversationsTask = loadConversations()
         .then((conversationItems) => {
-          if (disposed) return;
+          if (disposed || !isCurrentContext()) return;
           setConversations(conversationItems);
-          setSelectedId((current) => current ?? conversationItems[0]?.id ?? null);
+          setSelectedId((current) => {
+            const next = current ?? conversationItems[0]?.id ?? null;
+            selectedIdRef.current = next;
+            return next;
+          });
         })
         .catch(markFailed)
         .finally(() => {
-          if (!disposed) setPanelLoading(false);
+          if (!disposed && isCurrentContext()) setPanelLoading(false);
         });
       const auxiliaryTasks = [
         loadActionCenter()
           .then((value) => {
-            if (!disposed) setActionCenter(value);
+            if (!disposed && isCurrentContext()) setActionCenter(value);
           })
           .catch(markFailed),
         loadOpportunities()
           .then((board) => {
-            if (!disposed) setOpportunities(board.items);
+            if (!disposed && isCurrentContext()) setOpportunities(board.items);
           })
           .catch(markFailed),
         loadClients()
           .then((value) => {
-            if (!disposed) setClients(value);
+            if (!disposed && isCurrentContext()) setClients(value);
           })
           .catch(markFailed),
         loadSettingsSummary()
           .then((value) => {
-            if (!disposed) setSettingsSummary(value);
+            if (!disposed && isCurrentContext()) setSettingsSummary(value);
           })
           .catch(markFailed),
       ];
       try {
         await Promise.all([conversationsTask, ...auxiliaryTasks]);
-        if (disposed) return;
+        if (disposed || !isCurrentContext()) return;
         setPanelError(
           failed
             ? 'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.'
@@ -1800,7 +1914,7 @@ export function App() {
       }
     };
     const wake = () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || !isCurrentContext()) return;
       if (timer !== null) window.clearTimeout(timer);
       timer = null;
       void refresh();
@@ -1824,16 +1938,26 @@ export function App() {
       setDetail(null);
       return;
     }
+    const contextKey = sessionContextKey(session);
+    const conversationId = selectedId;
+    const isCurrentConversation = () =>
+      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
     const controller = new AbortController();
     const refresh = async () => {
-      if (document.visibilityState !== 'visible' || controller.signal.aborted) return;
+      if (
+        document.visibilityState !== 'visible' ||
+        controller.signal.aborted ||
+        !isCurrentConversation()
+      )
+        return;
       try {
-        const conversation = await loadConversation(selectedId, controller.signal);
-        if (controller.signal.aborted) return;
+        const conversation = await loadConversation(conversationId, controller.signal);
+        if (controller.signal.aborted || !isCurrentConversation()) return;
         setDetail(conversation);
         setConversationError('');
       } catch {
-        if (!controller.signal.aborted) setConversationError('Não foi possível abrir a conversa.');
+        if (!controller.signal.aborted && isCurrentConversation())
+          setConversationError('Não foi possível abrir a conversa.');
       }
     };
     void refresh();
@@ -1860,17 +1984,27 @@ export function App() {
       page !== 'metricas'
     )
       return;
+    const contextKey = sessionContextKey(session);
+    const period = metricPeriod;
+    const isCurrentMetrics = () =>
+      sessionContextRef.current === contextKey && period === metricPeriodRef.current;
     const controller = new AbortController();
     const refresh = () => {
-      if (document.visibilityState !== 'visible' || controller.signal.aborted) return;
-      void loadMetrics(metricPeriod, controller.signal)
+      if (
+        document.visibilityState !== 'visible' ||
+        controller.signal.aborted ||
+        !isCurrentMetrics()
+      )
+        return;
+      void loadMetrics(period, controller.signal)
         .then((result) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || !isCurrentMetrics()) return;
           setMetrics(result);
           setMetricsError('');
         })
         .catch(() => {
-          if (!controller.signal.aborted) setMetricsError('Não foi possível carregar as métricas.');
+          if (!controller.signal.aborted && isCurrentMetrics())
+            setMetricsError('Não foi possível carregar as métricas.');
         });
     };
     setMetrics(null);
@@ -1891,22 +2025,27 @@ export function App() {
     setAuthNotice('');
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '').trim();
-    const response = await apiFetch('/api/auth/request-password-reset', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        email,
-        redirectTo: `${window.location.origin}/?reset=1`,
-      }),
-    });
-    setSubmitting(false);
-    if (!response.ok) {
-      setError('Não foi possível enviar o link para definir sua senha.');
-      return;
+    try {
+      const response = await apiFetch('/api/auth/request-password-reset', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          redirectTo: `${window.location.origin}/?reset=1`,
+        }),
+      });
+      if (!response.ok) {
+        setError('Não foi possível enviar o link para definir sua senha.');
+        return;
+      }
+      setAuthNotice(
+        'Se esse e-mail existir, você receberá um link para definir ou redefinir sua senha.',
+      );
+    } catch {
+      setError('Não foi possível conectar para enviar o link. Tente novamente.');
+    } finally {
+      setSubmitting(false);
     }
-    setAuthNotice(
-      'Se esse e-mail existir, você receberá um link para definir ou redefinir sua senha.',
-    );
   }
 
   async function resetPassword(event: FormEvent<HTMLFormElement>) {
@@ -1925,19 +2064,24 @@ export function App() {
     setSubmitting(true);
     setError('');
     setAuthNotice('');
-    const response = await apiFetch('/api/auth/reset-password', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ newPassword, token: resetToken }),
-    });
-    setSubmitting(false);
-    if (!response.ok) {
-      setError('Este link expirou ou não é mais válido. Solicite um novo link.');
-      return;
+    try {
+      const response = await apiFetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ newPassword, token: resetToken }),
+      });
+      if (!response.ok) {
+        setError('Este link expirou ou não é mais válido. Solicite um novo link.');
+        return;
+      }
+      setResetToken(null);
+      setAuthMode('login');
+      setAuthNotice('Senha definida. Agora você já pode entrar no painel.');
+    } catch {
+      setError('Não foi possível conectar para salvar a nova senha. Tente novamente.');
+    } finally {
+      setSubmitting(false);
     }
-    setResetToken(null);
-    setAuthMode('login');
-    setAuthNotice('Senha definida. Agora você já pode entrar no painel.');
   }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -1945,18 +2089,17 @@ export function App() {
     setSubmitting(true);
     setError('');
     const form = new FormData(event.currentTarget);
-    const response = await apiFetch('/api/auth/sign-in/email', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
-    });
-    if (!response.ok) {
-      setError('E-mail ou senha inválidos.');
-      setSubmitting(false);
-      return;
-    }
     try {
+      const response = await apiFetch('/api/auth/sign-in/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      });
+      if (!response.ok) {
+        setError('E-mail ou senha inválidos.');
+        return;
+      }
       const nextSession = await loadSession();
       if (!nextSession) {
         setError(
@@ -1964,72 +2107,105 @@ export function App() {
         );
         return;
       }
-      setSession(nextSession);
+      commitSession(nextSession);
     } catch {
-      setError('Login realizado, mas não foi possível carregar sua empresa.');
+      setError('Não foi possível conectar ao painel. Tente novamente.');
     } finally {
       setSubmitting(false);
     }
   }
 
   async function enterSupport(tenantId: string) {
-    const response = await apiFetch(`/api/platform/support/${tenantId}/enter`, { method: 'POST' });
-    if (!response.ok) throw new Error('support_enter_failed');
-    setSupportTenantId(tenantId);
-    const nextSession = await loadSession();
-    if (!nextSession || nextSession.scope !== 'PLATFORM_SUPPORT') {
-      setSupportTenantId(null);
-      throw new Error('support_session_failed');
+    if (supportTransitionRef.current) throw new Error('support_transition_in_progress');
+    const transitionGeneration = getSessionGeneration();
+    supportTransitionRef.current = true;
+    setSupportTransitioning(true);
+    try {
+      const response = await apiFetch(`/api/platform/support/${tenantId}/enter`, {
+        method: 'POST',
+      });
+      if (getSessionGeneration() !== transitionGeneration) {
+        throw new Error('support_transition_stale');
+      }
+      if (!response.ok) throw new Error('support_enter_failed');
+      const nextSession = await loadSession(tenantId);
+      if (getSessionGeneration() !== transitionGeneration) {
+        throw new Error('support_transition_stale');
+      }
+      if (
+        !nextSession ||
+        nextSession.scope !== 'PLATFORM_SUPPORT' ||
+        nextSession.tenant.id !== tenantId
+      ) {
+        throw new Error('support_session_failed');
+      }
+      setSupportTenantId(tenantId);
+      clearPanelData();
+      setPage('hoje');
+      commitSession(nextSession);
+    } finally {
+      supportTransitionRef.current = false;
+      setSupportTransitioning(false);
     }
-    setPage('hoje');
-    setSelectedId(null);
-    setDetail(null);
-    setPanelLoading(true);
-    setSession(nextSession);
   }
 
   async function exitSupport() {
-    if (!session || session.scope !== 'PLATFORM_SUPPORT') return;
+    if (!session || session.scope !== 'PLATFORM_SUPPORT' || supportTransitionRef.current) return;
     const tenantId = session.tenant.id;
-    const response = await apiFetch(`/api/platform/support/${tenantId}/exit`, { method: 'POST' });
-    if (!response.ok) throw new Error('support_exit_failed');
-    setSupportTenantId(null);
-    setConversations([]);
-    setActionCenter(null);
-    setOpportunities([]);
-    setClients([]);
-    setSettingsSummary(null);
-    setSelectedId(null);
-    setDetail(null);
-    const nextSession = await loadSession();
-    if (!nextSession || nextSession.scope !== 'PLATFORM')
-      throw new Error('platform_session_failed');
-    setSession(nextSession);
+    const contextKey = sessionContextKey(session);
+    const transitionGeneration = getSessionGeneration();
+    supportTransitionRef.current = true;
+    setSupportTransitioning(true);
+    setSupportError('');
+    try {
+      const response = await apiFetch(`/api/platform/support/${tenantId}/exit`, {
+        method: 'POST',
+      });
+      if (getSessionGeneration() !== transitionGeneration) {
+        throw new Error('support_transition_stale');
+      }
+      if (!response.ok) throw new Error('support_exit_failed');
+      const nextSession = await loadSession(null);
+      if (getSessionGeneration() !== transitionGeneration) {
+        throw new Error('support_transition_stale');
+      }
+      if (!nextSession || nextSession.scope !== 'PLATFORM') {
+        throw new Error('platform_session_failed');
+      }
+      setSupportTenantId(null);
+      clearPanelData();
+      commitSession(nextSession);
+    } catch {
+      if (sessionContextRef.current === contextKey) {
+        setSupportError('Não foi possível sair do modo suporte. Tente novamente.');
+      }
+    } finally {
+      supportTransitionRef.current = false;
+      setSupportTransitioning(false);
+    }
   }
 
-  async function openConversation(id: string) {
-    setSelectedId(id);
+  function openConversation(id: string) {
+    if (selectedIdRef.current !== id) setDetail(null);
+    selectConversation(id);
     setConversationError('');
-    try {
-      setDetail(await loadConversation(id));
-    } catch {
-      setConversationError('Não foi possível abrir a conversa.');
-    }
   }
 
   function openPendingConversation(id: string) {
     setConversationEntryView('chat');
-    void openConversation(id);
+    openConversation(id);
     setPage('conversas');
   }
 
   async function refreshCollections() {
+    const contextKey = sessionContextRef.current;
     const [conversationItems, center, board, customerItems] = await Promise.all([
       loadConversations(),
       loadActionCenter(),
       loadOpportunities(),
       loadClients(),
     ]);
+    if (sessionContextRef.current !== contextKey) return;
     setConversations(conversationItems);
     setActionCenter(center);
     setOpportunities(board.items);
@@ -2038,26 +2214,54 @@ export function App() {
 
   async function controlConversation(action: 'takeover' | 'return-to-ai') {
     if (!detail) return;
+    const conversationId = detail.id;
+    const contextKey = sessionContextRef.current;
+    const isCurrentConversation = () =>
+      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
     setConversationError('');
-    const response = await apiFetch(`/api/conversations/${detail.id}/${action}`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setConversationError(
-        response.status === 409
-          ? 'A conversa mudou de estado. Atualize e tente de novo.'
-          : 'Você não pode fazer essa ação agora.',
-      );
-      return;
+    try {
+      const response = await apiFetch(`/api/conversations/${conversationId}/${action}`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!isCurrentConversation()) return;
+      if (!response.ok) {
+        setConversationError(
+          response.status === 409
+            ? 'A conversa mudou de estado. Atualize e tente de novo.'
+            : 'Você não pode fazer essa ação agora.',
+        );
+        return;
+      }
+      try {
+        const conversation = await loadConversation(conversationId);
+        if (isCurrentConversation()) setDetail(conversation);
+      } catch {
+        if (isCurrentConversation()) {
+          setConversationError('A ação foi aplicada, mas não foi possível atualizar a conversa.');
+        }
+      }
+      await refreshCollections().catch(() => {
+        if (isCurrentConversation()) {
+          setConversationError('A ação foi aplicada, mas o painel não conseguiu atualizar tudo.');
+        }
+      });
+    } catch {
+      if (isCurrentConversation()) {
+        setConversationError(
+          'Não foi possível concluir a ação. Verifique sua conexão e tente novamente.',
+        );
+      }
     }
-    setDetail(await loadConversation(detail.id));
-    await refreshCollections();
   }
 
   async function sendHumanMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!detail) return;
+    const conversationId = detail.id;
+    const contextKey = sessionContextRef.current;
+    const isCurrentConversation = () =>
+      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const body = String(form.get('body') ?? '').trim();
@@ -2065,29 +2269,50 @@ export function App() {
     setConversationError('');
     const previous = humanMessageAttemptRef.current;
     const attempt =
-      previous && previous.conversationId === detail.id && previous.body === body
+      previous && previous.conversationId === conversationId && previous.body === body
         ? previous
-        : { conversationId: detail.id, body, key: crypto.randomUUID() };
+        : { conversationId, body, key: crypto.randomUUID() };
     humanMessageAttemptRef.current = attempt;
-    const response = await apiFetch(`/api/conversations/${detail.id}/messages`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ body, idempotencyKey: attempt.key }),
-    });
-    if (!response.ok) {
-      const result = (await response.json().catch(() => null)) as { error?: string } | null;
-      setConversationError(
-        result?.error === 'message_send_uncertain'
-          ? 'O envio ficou incerto. A Pulso bloqueou uma nova tentativa para evitar mensagem duplicada. Confira a conversa antes de agir.'
-          : 'A mensagem não foi enviada. Você pode tentar novamente.',
-      );
-      return;
+    try {
+      const response = await apiFetch(`/api/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body, idempotencyKey: attempt.key }),
+      });
+      if (!response.ok) {
+        const result = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (isCurrentConversation()) {
+          setConversationError(
+            result?.error === 'message_send_uncertain'
+              ? 'O envio ficou incerto. A Pulso bloqueou uma nova tentativa para evitar mensagem duplicada. Confira a conversa antes de agir.'
+              : 'A mensagem não foi enviada. Você pode tentar novamente.',
+          );
+        }
+        return;
+      }
+      if (humanMessageAttemptRef.current === attempt) humanMessageAttemptRef.current = null;
+      if (isCurrentConversation()) formElement.reset();
+      try {
+        const conversation = await loadConversation(conversationId);
+        if (isCurrentConversation()) setDetail(conversation);
+      } catch {
+        if (isCurrentConversation()) {
+          setConversationError('Mensagem enviada, mas não foi possível atualizar a conversa.');
+        }
+      }
+      await refreshCollections().catch(() => {
+        if (isCurrentConversation()) {
+          setConversationError('Mensagem enviada, mas o painel não conseguiu atualizar tudo.');
+        }
+      });
+    } catch {
+      if (isCurrentConversation()) {
+        setConversationError(
+          'O resultado do envio ficou incerto. Confira a conversa antes de tentar novamente.',
+        );
+      }
     }
-    humanMessageAttemptRef.current = null;
-    formElement.reset();
-    setDetail(await loadConversation(detail.id));
-    await refreshCollections();
   }
 
   if (inviteToken) {
@@ -2098,7 +2323,7 @@ export function App() {
           setSupportTenantId(null);
           const nextSession = await loadSession();
           if (!nextSession) throw new Error('accepted_session_missing');
-          setSession(nextSession);
+          commitSession(nextSession);
           setInviteToken(null);
           setChecking(false);
         }}
@@ -2296,10 +2521,20 @@ export function App() {
               <strong>Admin Pulso</strong>
               <span>{session.tenant.name}</span>
             </div>
-            <button className="secondary" type="button" onClick={() => void exitSupport()}>
-              Sair do modo suporte
+            <button
+              className="secondary"
+              type="button"
+              disabled={supportTransitioning}
+              onClick={() => void exitSupport()}
+            >
+              {supportTransitioning ? 'Saindo…' : 'Sair do modo suporte'}
             </button>
           </div>
+        ) : null}
+        {session.scope === 'PLATFORM_SUPPORT' && supportError ? (
+          <p className="page-feedback error" role="alert">
+            {supportError}
+          </p>
         ) : null}
         <header className="app-header">
           <div className="title-stack">
@@ -2410,7 +2645,7 @@ export function App() {
         ) : page === 'metricas' ? (
           <MetricsPage
             metricPeriod={metricPeriod}
-            setMetricPeriod={setMetricPeriod}
+            setMetricPeriod={selectMetricPeriod}
             metrics={metrics}
             metricsError={metricsError}
           />

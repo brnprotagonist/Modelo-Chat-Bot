@@ -411,3 +411,194 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   );
   expect(hasHorizontalOverflow).toBe(false);
 });
+
+test('late conversation detail cannot overwrite a newer selection', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Conversas' }).click();
+
+  const conversations = (await page.evaluate(async () => {
+    const response = await fetch('/api/conversations', { credentials: 'include' });
+    return response.json();
+  })) as Array<{ id: string; contact: { name: string | null; whatsappUserId: string } }>;
+  expect(conversations.length).toBeGreaterThanOrEqual(2);
+  const first = conversations[0]!;
+  const second = conversations[1]!;
+  const firstLabel = first.contact.name ?? first.contact.whatsappUserId;
+  const secondLabel = second.contact.name ?? second.contact.whatsappUserId;
+
+  let releaseSecond!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let intercepted!: () => void;
+  const interceptedRequest = new Promise<void>((resolve) => {
+    intercepted = resolve;
+  });
+  let held = false;
+
+  await page.route('**/api/conversations/' + second.id, async (route) => {
+    if (route.request().method() === 'GET' && !held) {
+      held = true;
+      intercepted();
+      await release;
+    }
+    await route.continue();
+  });
+
+  await page
+    .getByLabel('Lista de conversas')
+    .locator('.conversation-card')
+    .filter({ hasText: secondLabel })
+    .click();
+  await interceptedRequest;
+
+  await page
+    .getByLabel('Lista de conversas')
+    .locator('.conversation-card')
+    .filter({ hasText: firstLabel })
+    .click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText(firstLabel);
+
+  releaseSecond();
+  await page.waitForTimeout(250);
+  await expect(page.getByLabel('Conversa aberta')).toContainText(firstLabel);
+  await expect(page.getByLabel('Conversa aberta')).not.toContainText(secondLabel);
+});
+
+test('quote and payment drafts stay with the pending item identity', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+
+  const quoteValue = page.getByLabel('Valor do orçamento');
+  const paymentValue = page.getByLabel('Valor recebido');
+  await quoteValue.fill('321.45');
+  await paymentValue.fill('654.32');
+
+  await page.waitForTimeout(3_300);
+  await expect(quoteValue).toHaveValue('321.45');
+  await expect(paymentValue).toHaveValue('654.32');
+
+  const currentCenter = (await page.evaluate(async () => {
+    const response = await fetch('/api/action-center', { credentials: 'include' });
+    return response.json();
+  })) as {
+    quotesAwaitingValue: { items: Array<{ id: string }> };
+    paymentsAwaitingVerification: { items: Array<{ id: string }> };
+  };
+
+  expect(currentCenter.quotesAwaitingValue.items[0]).toBeTruthy();
+  expect(currentCenter.paymentsAwaitingVerification.items[0]).toBeTruthy();
+  currentCenter.quotesAwaitingValue.items[0]!.id = 'f1000000-0000-4000-8000-000000000001';
+  currentCenter.paymentsAwaitingVerification.items[0]!.id = 'f2000000-0000-4000-8000-000000000001';
+
+  await page.route('**/api/action-center', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(currentCenter),
+    });
+  });
+
+  await expect(quoteValue).toHaveValue('', { timeout: 7_000 });
+  await expect(paymentValue).not.toHaveValue('654.32', { timeout: 7_000 });
+});
+
+test('protected 401 clears loaded panel state and returns to login', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+
+  await page.route('**/api/action-center', async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: '{"error":"session_expired"}',
+    });
+  });
+
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+    timeout: 7_000,
+  });
+  await expect(page.getByRole('alert')).toContainText('Sua sessão expirou. Entre novamente.');
+  await expect(page.getByTestId('pending-card')).toHaveCount(0);
+  await expect(page.getByText('Robinson & Robinson Tapeçaria', { exact: true })).toHaveCount(0);
+});
+
+test('protected 403 keeps the authenticated panel and loaded data visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const pendingCards = page.getByTestId('pending-card');
+  await expect(pendingCards).toHaveCount(4);
+
+  await page.route('**/api/action-center', async (route) => {
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: '{"error":"forbidden"}',
+    });
+  });
+
+  await expect(page.getByRole('alert')).toContainText('Não foi possível atualizar o painel', {
+    timeout: 7_000,
+  });
+  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(pendingCards).toHaveCount(4);
+});
+
+test('late 401 from an older session cannot expire a new login', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+
+  let releaseOldMetrics!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseOldMetrics = resolve;
+  });
+  let oldMetricsIntercepted!: () => void;
+  const intercepted = new Promise<void>((resolve) => {
+    oldMetricsIntercepted = resolve;
+  });
+  let holdFirstMetrics = true;
+
+  await page.route('**/api/metrics**', async (route) => {
+    if (holdFirstMetrics) {
+      holdFirstMetrics = false;
+      oldMetricsIntercepted();
+      await release;
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: '{"error":"session_expired"}',
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('link', { name: 'Métricas' }).click();
+  await intercepted;
+
+  await page.route('**/api/action-center', async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: '{"error":"session_expired"}',
+    });
+  });
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+    timeout: 7_000,
+  });
+  await page.unroute('**/api/action-center');
+
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+
+  releaseOldMetrics();
+  await page.waitForTimeout(400);
+
+  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toHaveCount(0);
+  await expect(page.getByText('Sua sessão expirou. Entre novamente.')).toHaveCount(0);
+});

@@ -332,3 +332,21 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
     ).toBe(false);
   }
 });
+
+test('aborted login request restores the submit control with a recoverable error', async ({
+  page,
+}) => {
+  await page.route('**/api/auth/sign-in/email', async (route) => {
+    await route.abort('failed');
+  });
+
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível conectar ao painel. Tente novamente.',
+  );
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeEnabled();
+});

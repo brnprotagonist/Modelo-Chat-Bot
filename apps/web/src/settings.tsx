@@ -113,65 +113,77 @@ export function SettingsPage({
     setError('');
     setNotice('');
     setManualInviteUrl('');
-    const response = await apiFetch('/api/settings/invitations', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, permissions: selected }),
-    });
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      setError(
-        body?.error === 'invitation_already_pending'
-          ? 'Já existe um convite pendente para esse e-mail.'
-          : 'Não foi possível gerar o convite.',
-      );
-      return;
+    try {
+      const response = await apiFetch('/api/settings/invitations', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, permissions: selected }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        setError(
+          body?.error === 'invitation_already_pending'
+            ? 'Já existe um convite pendente para esse e-mail.'
+            : 'Não foi possível gerar o convite.',
+        );
+        return;
+      }
+      const created = (await response.json()) as { delivery: InvitationDelivery };
+      formElement.reset();
+      if (created.delivery.mode === 'manual') {
+        setManualInviteUrl(created.delivery.url);
+        setNotice(`Convite criado para ${email}. Copie o link e envie manualmente.`);
+      } else {
+        setNotice('Convite enviado.');
+      }
+      await refresh();
+    } catch {
+      setError('Não foi possível gerar o convite. Verifique sua conexão e tente novamente.');
     }
-    const created = (await response.json()) as { delivery: InvitationDelivery };
-    formElement.reset();
-    if (created.delivery.mode === 'manual') {
-      setManualInviteUrl(created.delivery.url);
-      setNotice(`Convite criado para ${email}. Copie o link e envie manualmente.`);
-    } else {
-      setNotice('Convite enviado.');
-    }
-    await refresh();
   }
 
   async function resendInvitation(invitation: PendingInvitation) {
     setError('');
     setNotice('');
-    const response = await apiFetch(`/api/settings/invitations/${invitation.id}/resend`, {
-      method: 'POST',
-    });
-    if (!response.ok) {
-      setError('Não foi possível renovar o convite.');
-      return;
+    try {
+      const response = await apiFetch(`/api/settings/invitations/${invitation.id}/resend`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        setError('Não foi possível renovar o convite.');
+        return;
+      }
+      const renewed = (await response.json()) as { delivery: InvitationDelivery };
+      if (renewed.delivery.mode === 'manual') {
+        setManualInviteUrl(renewed.delivery.url);
+        setNotice(`Novo link gerado para ${invitation.email}. O anterior não é mais válido.`);
+      } else {
+        setManualInviteUrl('');
+        setNotice(`Convite para ${invitation.email} reenviado.`);
+      }
+      await refresh();
+    } catch {
+      setError('Não foi possível renovar o convite. Verifique sua conexão e tente novamente.');
     }
-    const renewed = (await response.json()) as { delivery: InvitationDelivery };
-    if (renewed.delivery.mode === 'manual') {
-      setManualInviteUrl(renewed.delivery.url);
-      setNotice(`Novo link gerado para ${invitation.email}. O anterior não é mais válido.`);
-    } else {
-      setManualInviteUrl('');
-      setNotice(`Convite para ${invitation.email} reenviado.`);
-    }
-    await refresh();
   }
 
   async function revokeInvitation(invitation: PendingInvitation) {
     setError('');
     setNotice('');
     setManualInviteUrl('');
-    const response = await apiFetch(`/api/settings/invitations/${invitation.id}`, {
-      method: 'DELETE',
-    });
-    if (!response.ok) {
-      setError('Não foi possível revogar o convite.');
-      return;
+    try {
+      const response = await apiFetch(`/api/settings/invitations/${invitation.id}`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) {
+        setError('Não foi possível revogar o convite.');
+        return;
+      }
+      setNotice(`Convite para ${invitation.email} revogado.`);
+      await refresh();
+    } catch {
+      setError('Não foi possível revogar o convite. Verifique sua conexão e tente novamente.');
     }
-    setNotice(`Convite para ${invitation.email} revogado.`);
-    await refresh();
   }
 
   async function savePermissions(member: TeamMember, form: HTMLFormElement) {
@@ -179,51 +191,63 @@ export function SettingsPage({
     const selected = permissions.filter((permission) => data.get(permission) === 'on');
     setError('');
     setNotice('');
-    const response = await apiFetch(
-      `/api/settings/team/${encodeURIComponent(member.authSubject)}/permissions`,
-      {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ permissions: selected }),
-      },
-    );
-    if (!response.ok) {
-      setError('Não foi possível salvar as permissões.');
-      return;
+    try {
+      const response = await apiFetch(
+        `/api/settings/team/${encodeURIComponent(member.authSubject)}/permissions`,
+        {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ permissions: selected }),
+        },
+      );
+      if (!response.ok) {
+        setError('Não foi possível salvar as permissões.');
+        return;
+      }
+      setNotice(`Permissões de ${member.displayName ?? member.email} atualizadas.`);
+      await refresh();
+    } catch {
+      setError('Não foi possível salvar as permissões. Verifique sua conexão e tente novamente.');
     }
-    setNotice(`Permissões de ${member.displayName ?? member.email} atualizadas.`);
-    await refresh();
   }
 
   async function revokeMember(member: TeamMember) {
     setError('');
     setNotice('');
-    const response = await apiFetch(
-      `/api/settings/team/${encodeURIComponent(member.authSubject)}`,
-      { method: 'DELETE', credentials: 'include' },
-    );
-    if (!response.ok) {
-      setError('Não foi possível revogar o acesso.');
-      return;
+    try {
+      const response = await apiFetch(
+        `/api/settings/team/${encodeURIComponent(member.authSubject)}`,
+        { method: 'DELETE', credentials: 'include' },
+      );
+      if (!response.ok) {
+        setError('Não foi possível revogar o acesso.');
+        return;
+      }
+      setNotice(`Acesso de ${member.displayName ?? member.email} revogado.`);
+      await refresh();
+    } catch {
+      setError('Não foi possível revogar o acesso. Verifique sua conexão e tente novamente.');
     }
-    setNotice(`Acesso de ${member.displayName ?? member.email} revogado.`);
-    await refresh();
   }
 
   async function requestPlaybookChange() {
     setError('');
     setNotice('');
-    const response = await apiFetch('/api/settings/playbook/change-request', {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Não foi possível registrar o pedido de alteração.');
-      return;
+    try {
+      const response = await apiFetch('/api/settings/playbook/change-request', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        setError('Não foi possível registrar o pedido de alteração.');
+        return;
+      }
+      setNotice('Pedido de alteração do Playbook registrado.');
+      await refresh();
+    } catch {
+      setError('Não foi possível registrar o pedido. Verifique sua conexão e tente novamente.');
     }
-    setNotice('Pedido de alteração do Playbook registrado.');
-    await refresh();
   }
 
   return (
