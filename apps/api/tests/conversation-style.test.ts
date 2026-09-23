@@ -97,6 +97,31 @@ describe('Pulso Human Conversation v1', () => {
     ).toContain('premature_checklist');
   });
 
+  it('flags dash punctuation that makes WhatsApp copy feel written', () => {
+    expect(
+      conversationStyleWarnings([
+        'Dá pra recuperar bem — o primeiro passo é entender o que mais te incomoda',
+      ]),
+    ).toContain('dash_punctuation');
+  });
+
+  it('flags multiple full stops packed into one bubble', () => {
+    expect(
+      conversationStyleWarnings([
+        'Poxa, entendo a chateação. O serviço tem garantia. Me manda uma foto do assento?',
+      ]),
+    ).toContain('period_heavy_bubble');
+  });
+
+  it('accepts the same thought split into short WhatsApp bubbles', () => {
+    expect(
+      conversationStyleWarnings([
+        'Poxa, entendo a chateação',
+        'Me manda uma foto do assento que eu já vejo isso pra você?',
+      ]),
+    ).toEqual([]);
+  });
+
   it('keeps a warm greeting with one light emoji free of warnings', () => {
     expect(
       conversationStyleWarnings(

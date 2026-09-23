@@ -57,7 +57,9 @@ export type ConversationStyleWarning =
   | 'high_customer_repetition'
   | 'service_dump_on_greeting'
   | 'premature_checklist'
-  | 'institutional_greeting';
+  | 'institutional_greeting'
+  | 'dash_punctuation'
+  | 'period_heavy_bubble';
 
 function styleTokens(value: string) {
   const stopWords = new Set([
@@ -99,6 +101,9 @@ export function conversationStyleWarnings(
   if (replyParts.some((part) => /^(?:entendi|perfeito|claro|certo)\b[,.! ]*/i.test(part.trim())))
     warnings.add('canned_acknowledgement');
   if (/[;—“”"]/.test(reply)) warnings.add('formal_punctuation');
+  if (/[—–]/.test(reply)) warnings.add('dash_punctuation');
+  if (replyParts.some((part) => (part.match(/\.(?=\s|$)/g) ?? []).length >= 2))
+    warnings.add('period_heavy_bubble');
   if (
     /\b(?:lead|handoff|context pack|pr[oó]xima a[cç][aã]o|oportunidade|qualifica[cç][aã]o)\b/i.test(
       reply,
@@ -117,7 +122,7 @@ export function conversationStyleWarnings(
     )
   )
     warnings.add('cold_technical_language');
-  if (replyParts.some((part) => part.length > 160)) warnings.add('long_bubble');
+  if (replyParts.some((part) => part.length > 140)) warnings.add('long_bubble');
   if (reply.length > 240) warnings.add('long_total_reply');
   if (
     replyParts.length === 1 &&

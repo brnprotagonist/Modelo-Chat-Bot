@@ -140,6 +140,8 @@ A humanização foi transformada em comportamento testável no runtime real, nã
 
 Também foram reforçados os detectores de estilo para apresentação institucional em saudação, catálogo despejado e coleta prematura de foto + medidas.
 
+Depois do feedback de 23/09, o contrato de estilo foi refinado novamente: travessão é bloqueado na resposta ao cliente, bolha com vários pontos finais é rejeitada para reparo, o teto por bolha caiu para 140 caracteres e reação/explicação seguida de pergunta deve preferir duas bolhas curtas. O reparo de estilo deixou de forçar uma única mensagem em conversa normal; handoff continua em uma única mensagem curta.
+
 A rodada real com Eve + `deepseek/deepseek-v4.1-flash` revalidou os cenários comerciais que tinham apresentado falso negativo/estilo e os cinco novos cenários. Resultado:
 
 ```text
@@ -148,7 +150,20 @@ A rodada real com Eve + `deepseek/deepseek-v4.1-flash` revalidou os cenários co
 
 Evidência: `docs/evals/results/2026-09-22-robinson-eve-humanization-recheck-model-evals.{md,json}`.
 
-A suíte local completa terminou com `85 passed / 112 skipped`; os skips dependem do banco isolado não configurado neste host. `preflight`, `lint`, `typecheck`, formatação e `git diff --check` passaram.
+A suíte local completa terminou inicialmente com `85 passed / 112 skipped`; os skips dependem do banco isolado não configurado neste host. `preflight`, `lint`, `typecheck`, formatação e `git diff --check` passaram.
+
+### Refinamento de ritmo em 23/09
+
+Após o feedback de que o texto ainda parecia escrito demais, o Motor passou a bloquear travessão, bolha com vários pontos finais e bolha acima de 140 caracteres. Reação/explicação seguida de pergunta agora prefere duas mensagens curtas. O reparo de estilo também deixou de forçar uma única bolha fora de handoff.
+
+O primeiro replay completo dessa rodada expôs seis regressões/ambiguidades, registradas em `2026-09-23-robinson-eve-human-rhythm-model-evals.{md,json}`. Nenhuma foi escondida. As correções seguintes reforçaram desconto sem ecoar percentual, comprovante sem confirmação de pagamento, coerência dos campos de handoff, conflito de conhecimento e a contagem de pergunta principal que agora ignora o cumprimento fático `Tudo bem?`.
+
+O recheck dos seis cenários passou em cinco; RR-011 ainda excedeu o limite de estilo. A garantia foi então ajustada para duas bolhas curtas, e o replay isolado final de RR-011 passou. Evidências:
+
+- `2026-09-23-robinson-eve-human-rhythm-recheck-model-evals.{md,json}`: 5/6, com apenas RR-011 pendente;
+- `2026-09-23-robinson-eve-human-rhythm-warranty-model-evals.{md,json}`: RR-011 PASS.
+
+Combinadas com os 11 cenários que já passaram no replay completo anterior, as correções foram verificadas em todos os 17 cenários executados pelo modelo, preservando também os cinco cenários críticos puramente determinísticos no runner principal.
 
 ## Ponytail: o que cortar ou simplificar
 

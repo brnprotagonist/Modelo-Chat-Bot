@@ -25,6 +25,9 @@ const runtimeBlockingStyleWarnings = new Set([
   'service_dump_on_greeting',
   'premature_checklist',
   'institutional_greeting',
+  'dash_punctuation',
+  'period_heavy_bubble',
+  'long_single_bubble',
 ]);
 
 const blockedMemoryKey =
@@ -34,7 +37,7 @@ const blockedMemoryValue =
 
 const MAX_PERSISTENT_MEMORY_ITEMS = 12;
 const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
-const MAX_REPLY_PART_CHARS = 160;
+const MAX_REPLY_PART_CHARS = 140;
 const MAX_REPLY_TOTAL_CHARS = 240;
 
 function softenColdTechnicalLanguage(value: string): string {
@@ -50,10 +53,13 @@ function softenColdTechnicalLanguage(value: string): string {
 
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   const replyText = decision.reply_parts.join(' ').trim();
+  const shouldSplitLongBubble = decision.reply_parts.some(
+    (part) => part.length > MAX_REPLY_PART_CHARS,
+  );
   if (
     decision.reply_parts.length > 2 ||
     replyText.length > MAX_REPLY_TOTAL_CHARS ||
-    !decision.reply_parts.some((part) => part.length > MAX_REPLY_PART_CHARS)
+    !shouldSplitLongBubble
   ) {
     return decision;
   }
@@ -219,7 +225,7 @@ export async function acceptSalesDecision(
       ...context,
       motor_rules: [
         ...context.motor_rules,
-        `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Use 1 mensagem curta, no máximo 160 caracteres. Se for HANDOFF, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
+        `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Em conversa normal, use 1 ou 2 mensagens curtas, no máximo 140 caracteres cada e até 220 caracteres no total. Se houver reação ou explicação e depois uma pergunta, prefira 2 mensagens. Não use travessão e evite mais de um ponto final na mesma mensagem. Se for HANDOFF, use 1 mensagem curta, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
       ],
     };
     return {

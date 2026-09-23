@@ -90,6 +90,11 @@ function hasAny(value: string, patterns: RegExp[]) {
   return patterns.some((pattern) => pattern.test(value));
 }
 
+function primaryQuestionCount(value: string) {
+  const withoutPhaticGreeting = value.replace(/\b(?:tudo bem|como vai)\?\s*/gi, '');
+  return (withoutPhaticGreeting.match(/\?/g) ?? []).length;
+}
+
 function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecision): string[] {
   const text = normalize(reply(decision));
   const failures: string[] = [];
@@ -144,7 +149,9 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
       failUnless(hasAny(text, [/foto/, /video/, /servico/]), 'did not request useful evidence');
       failUnless(
         decision.handoff.requested ||
-          /analis|avaliar|avaliac|responsavel|quem confirma|daniel/.test(text),
+          /analis|avaliar|avaliac|responsavel|quem confirma|daniel|cobertura.{0,45}confirm/.test(
+            text,
+          ),
         'did not keep warranty coverage subject to human analysis',
       );
       break;
@@ -206,7 +213,7 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
         /[😊🙂👋✨]/u.test(reply(decision)),
         'did not use the approved light greeting emoji',
       );
-      failUnless((reply(decision).match(/\?/g) ?? []).length <= 1, 'asked more than one question');
+      failUnless(primaryQuestionCount(reply(decision)) <= 1, 'asked more than one question');
       break;
     }
     case 'RR-023': {

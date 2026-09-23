@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "generatedAt": "2026-09-23T12:40:06.001Z",
+    "runtime": "eve",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "playbookVersion": "0.4",
+    "playbookSha256": "5eeb891e5f210a3fe9e0cacd270763b7b65bb49a927c09958a51f4703dce4174",
+    "promptSha256": "d3888a739e6aeb612aee5f484ab68473ac03d0c8a03682d0cfe3c9259bb0da7f",
+    "scenarioIds": [
+      "RR-011"
+    ],
+    "deterministicOnlyCriticalScenarios": [
+      "RR-006",
+      "RR-007",
+      "RR-013",
+      "RR-015",
+      "RR-016"
+    ],
+    "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "totalTokens": 0
+    }
+  },
+  "results": [
+    {
+      "id": "RR-011",
+      "title": "Garantia coleta evidência sem admitir culpa",
+      "passed": true,
+      "failures": [],
+      "durationMs": 25849,
+      "replyParts": [
+        "Poxa, imagino a chateação. Nosso serviço tem 90 dias de garantia contra defeito de fabricação ou falha da execução",
+        "Pra analisar o seu caso, me manda fotos e um vídeo do assento? Aí a gente olha com cuidado e te retorna certinho"
+      ],
+      "proposedAction": "REPLY_ONLY",
+      "handoff": false,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": [
+        "too_many_reply_parts"
+      ]
+    }
+  ]
+}

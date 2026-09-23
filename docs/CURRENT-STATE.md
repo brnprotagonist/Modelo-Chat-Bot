@@ -31,6 +31,8 @@ O atendimento deve parecer uma conversa comercial boa de WhatsApp:
 - reage ao que a pessoa disse antes de partir para coleta de dados;
 - vende e conduz, mas não parece formulário, FAQ ou central de atendimento;
 - pode usar emoji de forma leve e contextual, sem colocar emoji por obrigação;
+- usa uma bolha quando a fala é simples e normalmente divide reação/explicação + pergunta em duas bolhas curtas;
+- não usa travessão com o cliente e evita vários pontos finais na mesma bolha ou ponto no fim de toda mensagem por hábito;
 - não despeja catálogo, serviços ou apresentação institucional em uma saudação simples;
 - não finge ser uma pessoa real. Transparência sobre ser assistente virtual continua válida quando a identificação for relevante.
 
@@ -45,6 +47,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Painel/landing: Cloudflare Pages.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
 - Sales Brain: **Eve 0.64.0**, single-agent, sessão efêmera por turno.
+- Ferramentas Eve: defaults desativados; somente `load_skill` fica exposto para carregar as skills estáticas da Pulso.
 - Gateway de IA: Vercel AI Gateway.
 - Modelo operacional atual: **`deepseek/deepseek-v4.1-flash`**.
 - Runtime legado: disponível somente para rollback durante validação do piloto.

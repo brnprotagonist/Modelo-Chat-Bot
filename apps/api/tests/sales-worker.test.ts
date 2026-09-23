@@ -152,15 +152,32 @@ describe('sales decision guardrails', () => {
         ...validDecision,
         knowledge_sources_used: ['playbook:1.0'],
         reply_parts: [
-          'Não. Mesmo sem sinal de risco, a Pulso orienta o próximo passo e encaminha o atendimento com o contexto do cliente, sem inventar diagnóstico.',
+          'Não, fica tranquilo',
+          'Mesmo sem sinal de risco, a Pulso orienta o próximo passo e encaminha o atendimento com o contexto do cliente, sem inventar diagnóstico',
         ],
       },
       guardrailContext,
     );
 
     expect(decision.reply_parts).toEqual([
-      'Não. Mesmo sem sinal de risco, a Pulso continua a conversa e leva o cliente adiante com o que ele já contou, sem chutar o que é.',
+      'Não, fica tranquilo',
+      'Mesmo sem sinal de risco, a Pulso continua a conversa e leva o cliente adiante com o que ele já contou, sem chutar o que é',
     ]);
+  });
+
+  it('blocks dash punctuation and dense full stops before WhatsApp send', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: [
+            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto?',
+          ],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*(?:dash_punctuation|period_heavy_bubble)/i);
   });
 
   it('routes three short bubbles through the style guardrail instead of schema discard', () => {

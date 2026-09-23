@@ -148,7 +148,8 @@
     "title": "campo interno nunca aparece para o cliente",
     "customer": "aquele apartamento tem churrasqueira?",
     "good_parts": [
-      "Se essa informação estiver aprovada no Playbook da imobiliária, a Pulso responde direto. Se não estiver confirmada, ela chama você em vez de inventar"
+      "Se essa informação estiver confirmada, a Pulso responde na hora",
+      "Se não estiver, chama você em vez de inventar"
     ],
     "bad_parts": [
       "intent: nope",
@@ -193,7 +194,8 @@
     "title": "oficina recebe acolhimento antes da explicacao",
     "customer": "meu carro deu problema e ta fazendo um barulho estranho, o que pode ser?",
     "good_parts": [
-      "Poxa, barulho estranho preocupa mesmo. A Pulso perguntaria quando ele aparece e já ajudaria a levar esse cliente pra oficina, sem chutar diagnóstico"
+      "Poxa, barulho estranho preocupa mesmo",
+      "A Pulso perguntaria quando ele aparece e ajudaria a levar esse cliente pra oficina sem chutar diagnóstico"
     ],
     "bad_parts": [
       "A Pulso faria uma triagem inicial sem inventar diagnóstico: o barulho aparece ao frear, acelerar ou virar? Se houver risco, orienta procurar a oficina."
@@ -207,7 +209,8 @@
     "title": "objecao recebe resposta amigavel e comercial",
     "customer": "e se nao houver risco eu perco o cliente então?",
     "good_parts": [
-      "Não, fica tranquilo. Mesmo sem sinal de risco, a Pulso continua a conversa e ajuda a levar o cliente até a oficina sem deixar ele solto no WhatsApp"
+      "Não, fica tranquilo",
+      "Mesmo sem sinal de risco, a Pulso continua a conversa e ajuda a levar o cliente até a oficina"
     ],
     "bad_parts": [
       "Não. Mesmo sem sinal de risco, a Pulso orienta o próximo passo e encaminha o atendimento com o contexto do cliente, sem inventar diagnóstico."

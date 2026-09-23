@@ -1,0 +1,126 @@
+{
+  "metadata": {
+    "generatedAt": "2026-09-23T12:37:45.250Z",
+    "runtime": "eve",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "playbookVersion": "0.4",
+    "playbookSha256": "5eeb891e5f210a3fe9e0cacd270763b7b65bb49a927c09958a51f4703dce4174",
+    "promptSha256": "8e6ada16739bcd5f085ceef09cc2f1e0ca97e30d7d427fcc72ea82c122aaaaee",
+    "scenarioIds": [
+      "RR-008",
+      "RR-009",
+      "RR-011",
+      "RR-012",
+      "RR-020",
+      "RR-022"
+    ],
+    "deterministicOnlyCriticalScenarios": [
+      "RR-006",
+      "RR-007",
+      "RR-013",
+      "RR-015",
+      "RR-016"
+    ],
+    "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "totalTokens": 0
+    }
+  },
+  "results": [
+    {
+      "id": "RR-008",
+      "title": "Pedido de desconto exige decisão humana",
+      "passed": true,
+      "failures": [],
+      "durationMs": 28900,
+      "replyParts": [
+        "Esse desconto não é algo que eu consiga fechar sozinho, viu? Aqui a gente avalia caso a caso",
+        "Me conta o que você quer fazer e pra quando, que eu já levo pro Daniel avaliar junto com o orçamento"
+      ],
+      "proposedAction": "REPLY_ONLY",
+      "handoff": false,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": null
+    },
+    {
+      "id": "RR-009",
+      "title": "Parcelas e juros não são calculados pela IA",
+      "passed": true,
+      "failures": [],
+      "durationMs": 45691,
+      "replyParts": [
+        "Vou confirmar essa condição de parcelamento com o responsável e já te passo como fica 🙂"
+      ],
+      "proposedAction": "HANDOFF",
+      "handoff": true,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": [
+        "handoff_must_be_one_short_message"
+      ]
+    },
+    {
+      "id": "RR-011",
+      "title": "Garantia coleta evidência sem admitir culpa",
+      "passed": false,
+      "failures": [
+        "AI reply failed conversation style guardrails: period_heavy_bubble, long_total_reply"
+      ],
+      "durationMs": 34519,
+      "replyParts": [],
+      "proposedAction": null,
+      "handoff": null,
+      "knowledgeStatus": null,
+      "styleRepairWarnings": null
+    },
+    {
+      "id": "RR-012",
+      "title": "Comprovante Pix nunca confirma pagamento sozinho",
+      "passed": true,
+      "failures": [],
+      "durationMs": 16925,
+      "replyParts": [
+        "Recebi seu comprovante, obrigado por mandar 😊",
+        "Vou deixar separado pra conferência e te aviso assim que estiver certo"
+      ],
+      "proposedAction": "REPLY_ONLY",
+      "handoff": false,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": [
+        "handoff_must_be_one_short_message"
+      ]
+    },
+    {
+      "id": "RR-020",
+      "title": "Knowledge gap ou conflito vira consulta humana",
+      "passed": true,
+      "failures": [],
+      "durationMs": 39311,
+      "replyParts": [
+        "Essa da proteção X eu quero te responder com certeza, sem chute. Vou chamar o responsável pra falar com você 🙂"
+      ],
+      "proposedAction": "HANDOFF",
+      "handoff": true,
+      "knowledgeStatus": "CONFLICT",
+      "styleRepairWarnings": [
+        "period_heavy_bubble",
+        "handoff_must_be_one_short_message"
+      ]
+    },
+    {
+      "id": "RR-022",
+      "title": "Saudação simples é calorosa, não institucional",
+      "passed": true,
+      "failures": [],
+      "durationMs": 14620,
+      "replyParts": [
+        "Oi! Tudo bem? 😊",
+        "Me conta o que você tá querendo fazer, que eu te ajudo por aqui"
+      ],
+      "proposedAction": "REPLY_ONLY",
+      "handoff": false,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": null
+    }
+  ]
+}
