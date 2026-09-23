@@ -456,6 +456,86 @@ describeWithDatabase('multimodal media tracer', () => {
     await app.close();
   }, 20_000);
 
+  it('does not send an in-flight stale reply after a newer image arrives', async () => {
+    const contexts: ContextPack[] = [];
+    const sends: string[] = [];
+    const stored: StoredMedia[] = [];
+    const deleted: string[] = [];
+    const interpreted: Array<{ kind: MediaKind; filename: string | null }> = [];
+    let releaseFirstDecision!: () => void;
+    let markFirstDecisionStarted!: () => void;
+    const firstDecisionStarted = new Promise<void>((resolve) => {
+      markFirstDecisionStarted = resolve;
+    });
+    const holdFirstDecision = new Promise<void>((resolve) => {
+      releaseFirstDecision = resolve;
+    });
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          if (contexts.length === 1) {
+            markFirstDecisionStarted();
+            await holdFirstDecision;
+            return { ...safeDecision, reply_parts: ['Essa foto ainda não chegou aqui.'] };
+          }
+          return { ...safeDecision, reply_parts: ['Vi a foto e vou usar esses detalhes.'] };
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.ticket55.inflight-image.out.${sends.length}` };
+        },
+      },
+      mediaAdapters: mediaAdapters({ stored, deleted, interpreted }),
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          textPayload({
+            phoneNumberId,
+            from: '5513995500041',
+            messageId: 'wamid.ticket55.inflight-image.text',
+            timestamp: '1725005550',
+            body: 'Posso mandar uma foto?',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await firstDecisionStarted;
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          mediaPayload({
+            phoneNumberId,
+            from: '5513995500041',
+            messageId: 'wamid.ticket55.inflight-image.image',
+            mediaId: 'media-image-inflight-55',
+            type: 'image',
+            timestamp: '1725005552',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    releaseFirstDecision();
+    await waitFor(() => contexts.length >= 2 && sends.length >= 1, 15_000);
+
+    expect(sends).toEqual(['Vi a foto e vou usar esses detalhes.']);
+    expect(JSON.stringify(contexts.at(-1))).toContain('Há um rasgo visível no assento.');
+    expect(interpreted).toContainEqual({ kind: 'IMAGE', filename: null });
+    await app.close();
+  }, 20_000);
+
   it('does not let stale failed media block a later text turn outside the message burst', async () => {
     const contexts: ContextPack[] = [];
     let downloadAttempts = 0;
