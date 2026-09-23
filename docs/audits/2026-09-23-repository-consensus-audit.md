@@ -1,0 +1,119 @@
+# Auditoria de consenso do repositório — 23/09/2026
+
+Issue: #156.
+
+## Resumo
+
+O repositório não está com uma dependência principal "sobrando" que explique a qualidade ruim do bot. O problema mais grave é **drift de documentação e contexto**: snapshots de fases diferentes permaneciam fáceis de encontrar e alguns afirmavam exatamente o oposto do estado atual.
+
+Exemplos encontrados:
+
+- README dizia que Luna/OpenAI era a arquitetura atual;
+- `WORKFLOW.md` ainda dizia que provedores pagos estavam adiados e worker deveria permanecer desligado;
+- PR #130 dizia que a Pulso não usava Eve, mesmo depois do deploy do Eve;
+- documentos de pesquisa e audits datados não tinham um índice deixando claro que eram históricos;
+- o arquivo `DECISOES-PENDENTES.md` já era, na prática, um documento de decisões vigentes.
+
+Isso aumenta a chance de uma tarefa nova reaproveitar uma decisão velha e "corrigir" o produto para trás.
+
+## Inventário
+
+### Código
+
+A árvore principal tem cerca de 31,5 mil linhas em TypeScript/JavaScript/CSS/HTML fora de dependências e artefatos gerados.
+
+Arquivos grandes que merecem refatoração futura, mas não devem ser quebrados só por tamanho:
+
+- `apps/web/src/app.tsx`: ~2,5 mil linhas;
+- `packages/database/src/index.ts`: ~1,8 mil linhas;
+- `packages/database/src/sales.ts`: ~1,2 mil linhas;
+- `apps/api/src/app.ts`: ~1,2 mil linhas.
+
+Nenhum deles foi refatorado nesta issue porque a reclamação atual é qualidade/consenso, e uma divisão estrutural agora aumentaria o escopo sem melhorar o atendimento.
+
+### Dependências
+
+Foram conferidas as dependências principais de root, API, web, Eve e database. Não apareceu uma remoção segura e relevante:
+
+- `eve` é usado pelo agent e pelo client da API;
+- `openai` ainda é usado por mídia/transcrição e pelo runtime legado de rollback;
+- `zod`, Fastify, Neon Auth, AWS S3 client, React/Vite e `pg` têm imports reais;
+- `ai` é dependência do runtime Eve.
+
+Decisão: não remover dependência apenas para "parecer mais limpo".
+
+### Scripts
+
+Os scripts de lint, typecheck, testes, evals, release, backup e onboarding têm uso documentado. `compare:models` e os runners Robinson são ferramentas de avaliação sob demanda; não ficam no caminho da produção e continuam úteis.
+
+Decisão: manter.
+
+### Documentação
+
+Foram encontrados 70+ arquivos em `docs/`, incluindo pesquisas, audits, planos, specs antigas e documentos atuais. Apagar tudo tiraria rastreabilidade. A correção escolhida é estrutural:
+
+- criar `docs/CURRENT-STATE.md` como snapshot canônico;
+- marcar `research/`, `audits/`, `plans/` e `superpowers/` como histórico/evidência;
+- encurtar o README e apontar uma ordem única de leitura;
+- renomear `DECISOES-PENDENTES.md` para `PRODUCT-DECISIONS.md`;
+- remover afirmações operacionais antigas do Workflow.
+
+### Artefatos mortos
+
+`docs/Landing page para chatbot WhatsApp.zip` era um arquivo binário versionado sem referência no código/docs. A landing atual já existe em fonte dentro de `landing/`.
+
+Ação: remover o ZIP.
+
+### Pull requests abertos
+
+Quatro PRs de documentação estavam abertos apesar de terem sido superados:
+
+- #130 — dizia que Pulso não usava Eve;
+- #140 — snapshot antigo do rollout DeepSeek;
+- #144 — plano Robinson anterior à implementação;
+- #146 — registro controlado anterior a rollouts/audits posteriores.
+
+Ação: fechados como `superseded`, mantendo todo o histórico no GitHub.
+
+### Issues abertas
+
+Mantidas:
+
+- #156 — reset/humanização atual;
+- #143 — ativação do tenant/número real da Robinson;
+- #80 — gate humano para piloto real;
+- #134–#138 — dívidas de engenharia ainda válidas.
+
+A issue #132 é um tracker antigo originado de revisão Astra. Ela não vira prioridade automática. As subtarefas ainda válidas continuam independentes; Astra só volta a ser usado mediante pedido explícito.
+
+### Worktrees/branches locais
+
+Inventário encontrado:
+
+- 58 worktrees;
+- 41 apontam para commits já incorporados em `origin/main`;
+- 17 possuem HEAD que não está contido em `origin/main`.
+
+Isso é lixo operacional significativo, mas a remoção de worktrees/branches é destrutiva e pode apagar trabalho não relacionado. Nesta issue eles foram **inventariados, não removidos**. Uma limpeza posterior pode apagar primeiro os 41 já incorporados depois de autorização explícita e checagem de working tree.
+
+## Falha de qualidade do bot
+
+Os 12/12 evals Robinson executados com Eve antes do deploy validavam principalmente regras comerciais críticas: preço, desconto, parcelamento, garantia, pagamento, conhecimento e handoff.
+
+Ao mesmo tempo, `PULSO-HUMAN-CONVERSATION-V1.json` já continha bons exemplos de calor humano, emoji leve e linguagem cotidiana, mas esse conjunto era validado apenas de forma estática por `conversationStyleWarnings`. Ele **não chamava o Eve/modelo de produção**.
+
+Resultado: era possível passar em todos os gates e ainda mandar no WhatsApp uma resposta correta, porém fria e robótica.
+
+Correção da issue #156: humanização passa a ser avaliada no runtime real da Robinson, com cenários específicos que falham por serviço despejado, coleta precoce, frieza, tom institucional ou ausência de acolhimento quando ele é necessário.
+
+## Ponytail: o que cortar ou simplificar
+
+- `delete:` ZIP antigo da landing. Reposição: fonte versionada em `landing/`.
+- `delete:` PRs de documentação já superados como trabalho aberto. Reposição: histórico fechado + `CURRENT-STATE.md`.
+- `shrink:` README deixou de ser catálogo de toda pesquisa e virou mapa curto para as fontes atuais.
+- `shrink:` Workflow deixou de duplicar estado de produção e passou a apontar para `CURRENT-STATE.md`.
+- `yagni:` nenhuma nova camada de memória, RAG, multiagente ou CRM é necessária para humanizar o bot.
+- `keep:` runtime legado por enquanto. Ele é rollback operacional real, não abstração especulativa.
+- `keep:` documentos históricos. A solução é reduzir sua autoridade, não destruir evidência.
+
+Net seguro nesta rodada: 1 binário morto removido, 4 PRs obsoletos fechados e uma única fonte de estado atual criada. Nenhuma dependência foi removida sem prova de desuso.

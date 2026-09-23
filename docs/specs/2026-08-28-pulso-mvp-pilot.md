@@ -1,5 +1,7 @@
 # Spec oficial — Pulso MVP / piloto Robinson & Robinson
 
+> **Baseline aprovada em 28/08/2026:** esta spec preserva a arquitetura aprovada naquele gate. Evoluções posteriores de runtime/modelo, incluindo Eve, são registradas em `docs/PRODUCT-DECISIONS.md` e `docs/CURRENT-STATE.md`; elas não reabrem as regras de produto desta spec.
+
 Data: 28/08/2026
 Status: **APROVADA PARA VIRAR TICKETS — Product Definition Gate aprovado**
 

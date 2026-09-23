@@ -1,5 +1,7 @@
 # Próxima comparação de modelo da Pulso
 
+> **Histórico:** este plano de comparação foi executado/superado. A configuração atual está em `docs/CURRENT-STATE.md`; novos benchmarks devem usar o runtime vigente e uma Issue atual.
+
 Data: 22/09/2026
 Status: aguardando conclusão e validação do hardening recomendado pelo GPT-6-Astra.
 

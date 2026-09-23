@@ -1,5 +1,8 @@
 # Checklist para colocar o Pulso em funcionamento
 
+> **Escopo deste checklist:** go-live do piloto real. Ele preserva etapas de segurança em que o worker deve ficar desligado durante configuração. Isso não descreve o estado do ambiente controlado de teste de hoje. Veja `docs/CURRENT-STATE.md`.
+
+
 Data da fotografia: **16/09/2026**
 
 Status: **MVP integrado; smoke controlado de texto e áudio já executado; último gate humano consolidado na issue #80; piloto real ainda não autorizado**.
@@ -57,7 +60,7 @@ Resend fica adiado e não bloqueia o go-live. Quando o volume justificar automa�
 
 - [x] usar os créditos já disponíveis no Vercel AI Gateway no ambiente controlado, sem compra adicional para o primeiro teste;
 - [x] salvar uma `AI_GATEWAY_API_KEY` exclusiva no Railway sem expor o valor no repositório;
-- [x] preparar `openai/gpt-5.6-luna` como modelo padrão e `google/gemini-3.5-transcribe` para áudio OGG/Opus do WhatsApp;
+- [x] preparar o modelo de vendas vigente em `docs/CURRENT-STATE.md` e `google/gemini-3.5-transcribe` para áudio OGG/Opus do WhatsApp;
 - [x] publicar o adapter do Vercel AI Gateway no Railway controlado com o worker pausado e validar health/readiness;
 - [x] publicar e ativar o Playbook `0.1-demo` da Pulso no tenant controlado, separado do Playbook real da Robinson & Robinson;
 - [x] configurar `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente com o contato autorizado para o smoke de conversa;

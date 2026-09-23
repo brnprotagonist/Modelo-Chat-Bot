@@ -1,5 +1,7 @@
 # Ambiente controlado
 
+> **Registro histórico do ambiente controlado:** este arquivo acumula etapas e estados datados desde 01/09/2026. Não use `SALES_WORKER_ENABLED=false`, modelo ou deployment citados abaixo como estado atual. O snapshot vigente está em `docs/CURRENT-STATE.md`.
+
 Status em 01/09/2026: configuração e checks versionados, Neon controlado validado, backend Railway publicado e painel controlado publicado no Cloudflare Pages. O login real Pages -> Railway passou em Chromium com o tenant de teste. O object storage privado compatível com S3 usa Backblaze B2 no ambiente controlado; o bucket `pulso-controlled-media` e as credenciais restritas já estão configurados no Railway e passaram por smoke real de autenticação, upload, HEAD e exclusão. Nenhum ativo Meta real da Robinson & Robinson ou go-live foi executado por este ticket.
 
 Para criar as contas e vincular os provedores na ordem correta, seguir `PROVIDER-ACCOUNT-ONBOARDING.md`.
