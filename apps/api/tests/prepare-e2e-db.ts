@@ -154,6 +154,22 @@ for (let index = 0; index < metricContacts.length; index += 1) {
   );
   const startedAt = at(index * 60);
   const result = index === 0 ? 'WON' : index === 3 ? 'LOST' : null;
+  const summary =
+    index === 2
+      ? {
+          facts: [
+            { key: 'peca_reforma', value: 'Sofá de 3 lugares' },
+            { key: 'objetivo_do_cliente', value: 'Trocar tecido e espuma' },
+            { key: 'dor_principal', value: 'Assento afundado e tecido gasto' },
+            { key: 'medida', value: '2,10 m' },
+            { key: 'localizacao', value: 'Maitinga, Bertioga' },
+            { key: 'visita_tecnica', value: 'Aceitou visita sem custo' },
+            { key: 'evidencia_enviada', value: 'Fotos do sofá enviadas pelo WhatsApp' },
+          ],
+          updates: [],
+          objection: null,
+        }
+      : { facts: [], updates: [], objection: null };
   await pool.query(
     `INSERT INTO opportunities (
        id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
@@ -163,7 +179,7 @@ for (let index = 0; index < metricContacts.length; index += 1) {
      ) VALUES (
        $1, $2, $3, $4, $5, $14, '[]'::jsonb, '[]'::jsonb,
        'Fixture E2E de métricas.', 'Continuar conforme o estado real.', 'NONE',
-       '{"facts":[],"updates":[],"objection":null}'::jsonb,
+       $15::jsonb,
        $6, $7, $8, $9, $10, $11, $12, $12, $13
      )
      ON CONFLICT (id) DO UPDATE SET
@@ -175,6 +191,7 @@ for (let index = 0; index < metricContacts.length; index += 1) {
        lost_reason = EXCLUDED.lost_reason,
        lost_at = EXCLUDED.lost_at,
        lost_by_auth_subject = EXCLUDED.lost_by_auth_subject,
+       summary = EXCLUDED.summary,
        started_at = EXCLUDED.started_at,
        created_at = EXCLUDED.created_at,
        updated_at = EXCLUDED.updated_at`,
@@ -193,6 +210,7 @@ for (let index = 0; index < metricContacts.length; index += 1) {
       startedAt,
       result === 'LOST' ? at(210) : result === 'WON' ? at(45) : startedAt,
       index === 2 ? 'QUENTE' : 'MORNO',
+      JSON.stringify(summary),
     ],
   );
   await pool.query(

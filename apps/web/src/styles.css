@@ -952,6 +952,16 @@ select {
   margin: 10px;
 }
 
+.composer-locked {
+  display: grid;
+  gap: 9px;
+}
+
+.composer-locked button {
+  width: 100%;
+  min-height: 44px;
+}
+
 .commercial-context {
   padding: 15px;
   overflow-y: auto;
@@ -1001,6 +1011,42 @@ select {
   border-bottom: 1px solid var(--border);
 }
 
+.context-list > .context-summary,
+.context-list > .context-reason,
+.context-list > .context-next-action {
+  margin: 5px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.context-list > .context-summary {
+  border-color: color-mix(in srgb, var(--blue) 25%, var(--border));
+  background: var(--blue-soft);
+}
+
+.context-list > .context-reason {
+  border-color: color-mix(in srgb, var(--yellow) 25%, var(--border));
+  background: var(--yellow-soft);
+}
+
+.context-list > .context-next-action {
+  border-color: color-mix(in srgb, var(--green) 25%, var(--border));
+  background: var(--green-soft);
+}
+
+.context-list > .context-summary dt {
+  color: var(--blue);
+}
+
+.context-list > .context-reason dt {
+  color: var(--yellow);
+}
+
+.context-list > .context-next-action dt {
+  color: var(--green-strong);
+}
+
 .context-list dt,
 .compact-data dt {
   color: var(--muted);
@@ -1014,6 +1060,45 @@ select {
   font-size: 0.73rem;
   line-height: 1.42;
   overflow-wrap: anywhere;
+}
+
+.summary-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary-facts li {
+  display: grid;
+  gap: 2px;
+}
+
+.summary-facts span {
+  color: var(--muted-strong);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.summary-facts p {
+  margin: 0;
+}
+
+.summary-more {
+  margin-top: 9px;
+}
+
+.summary-more summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.summary-more[open] summary {
+  margin-bottom: 8px;
 }
 
 .context-actions {

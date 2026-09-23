@@ -146,6 +146,31 @@ test('mobile pending card opens the target conversation directly', async ({ page
   expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
+test('commercial context presents AI facts as a readable summary', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Conversas' }).click();
+
+  await page
+    .getByLabel('Lista de conversas')
+    .locator('.conversation-card')
+    .filter({ hasText: 'Métrica Cliente 3' })
+    .click();
+
+  const summary = page.getByLabel('Contexto comercial').locator('.context-summary');
+  await expect(summary).toContainText('Resumo do atendimento');
+  await expect(summary).toContainText('Peça / serviço');
+  await expect(summary).toContainText('Sofá de 3 lugares');
+  await expect(summary).toContainText('Objetivo');
+  await expect(summary).toContainText('Trocar tecido e espuma');
+  await expect(summary).toContainText('Problema relatado');
+  await expect(summary).toContainText('Assento afundado e tecido gasto');
+  await expect(summary).not.toContainText('peca_reforma');
+  await expect(summary).not.toContainText('objetivo_do_cliente');
+  await expect(summary).not.toContainText('dor_principal');
+  await expect(summary.getByText('Ver mais 2 detalhes')).toBeVisible();
+});
+
 test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
