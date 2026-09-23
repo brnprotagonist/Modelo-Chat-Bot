@@ -10,6 +10,7 @@ class StyleRejectedDecisionError extends RejectedDecisionError {
   constructor(
     message: string,
     readonly warnings: readonly string[],
+    readonly decision: SalesTurnDecision,
   ) {
     super(message);
   }
@@ -49,21 +50,48 @@ function softenColdTechnicalLanguage(value: string): string {
     .replace(/\bencaminha(?:r)? o atendimento\b/gi, 'leva o cliente adiante')
     .replace(/\bcom o contexto do cliente\b/gi, 'com o que ele já contou')
     .replace(/\bcontexto do cliente\b/gi, 'o que ele já contou')
-    .replace(/\bsem inventar diagn[oó]stico\b/gi, 'sem chutar o que é');
+    .replace(/\bsem inventar diagn[oó]stico\b/gi, 'sem chutar o que é')
+    .replace(/\b(?:esse|este) context pack\b/gi, 'isso')
+    .replace(/\bcontext pack\b/gi, 'o que você já contou')
+    .replace(/\ba equipe comercial\b/gi, 'a equipe')
+    .replace(/\bequipe comercial\b/gi, 'equipe')
+    .replace(/\bavan[cç]ar no atendimento\b/gi, 'continuar por aqui')
+    .replace(/\bseguir com a proposta\b/gi, 'seguir com isso')
+    .replace(/\ba partir dessa necessidade\b/gi, 'com base nisso')
+    .replace(/\bconduzir o pr[oó]ximo passo\b/gi, 'seguir daqui')
+    .replace(/\bcontexto comercial\b/gi, 'o que você já contou')
+    .replace(/\bhandoff\b/gi, 'atendimento humano')
+    .replace(/\blead\b/gi, 'cliente')
+    .replace(/\bpr[oó]xima a[cç][aã]o\b/gi, 'próximo passo')
+    .replace(/\bqualifica[cç][aã]o\b/gi, 'atendimento')
+    .replace(/[—–]/g, ',')
+    .replace(/:(?=[^?]*\?)/g, ',')
+    .replace(/^./, (char) => char.toUpperCase());
 }
 
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
-  const replyText = decision.reply_parts.join(' ').trim();
-  const shouldSplitLongBubble = decision.reply_parts.some(
-    (part) => part.length > MAX_REPLY_PART_CHARS,
-  );
-  if (
-    decision.reply_parts.length > 2 ||
-    replyText.length > MAX_REPLY_TOTAL_CHARS ||
-    !shouldSplitLongBubble
-  ) {
+  const cleanedParts = decision.reply_parts.map((part) => part.trim()).filter(Boolean);
+  const replyText = cleanedParts.join(' ').trim();
+  if (!replyText || replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
+
+  if (decision.proposed_action === 'HANDOFF') {
+    if (replyText.length <= MAX_REPLY_PART_CHARS) {
+      return { ...decision, reply_parts: [replyText] };
+    }
     return decision;
   }
+
+  if (cleanedParts.length === 3) {
+    const first = cleanedParts[0]!.replace(/\.$/, '');
+    const second = cleanedParts.slice(1).join(' ').replace(/\.$/, '');
+    if (first.length <= MAX_REPLY_PART_CHARS && second.length <= MAX_REPLY_PART_CHARS) {
+      return { ...decision, reply_parts: [first, second] };
+    }
+  }
+
+  const needsRebalance =
+    cleanedParts.length > 2 || cleanedParts.some((part) => part.length > MAX_REPLY_PART_CHARS);
+  if (!needsRebalance) return { ...decision, reply_parts: cleanedParts };
 
   const minSplitAt = Math.max(1, replyText.length - MAX_REPLY_PART_CHARS);
   const maxSplitAt = Math.min(MAX_REPLY_PART_CHARS, replyText.length - 1);
@@ -91,6 +119,27 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   }
 
   return { ...decision, reply_parts: [first, second] };
+}
+
+function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDecision {
+  const softened = {
+    ...decision,
+    reply_parts: decision.reply_parts.map(softenColdTechnicalLanguage),
+  };
+  if (softened.proposed_action === 'HANDOFF') {
+    const text = softened.reply_parts.join(' ').trim();
+    const repeatedPitch =
+      /\b(?:pode|consegue)\s+(?:assumir|atender|organizar|responder|trabalhar|entender|manter)\b/i.test(
+        text,
+      );
+    if (repeatedPitch || text.length > MAX_REPLY_PART_CHARS || softened.reply_parts.length > 1) {
+      return {
+        ...softened,
+        reply_parts: ['Vou chamar o responsável pra continuar com você por aqui.'],
+      };
+    }
+  }
+  return rebalanceReplyParts(softened);
 }
 
 function sanitizePersistentMemoryUpdates(
@@ -126,10 +175,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = rebalanceReplyParts({
-    ...parsed.data,
-    reply_parts: parsed.data.reply_parts.map(softenColdTechnicalLanguage),
-  });
+  const decision = repairStyleDeterministically(parsed.data);
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
   const replyText = decision.reply_parts.join('\n');
@@ -189,6 +235,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new StyleRejectedDecisionError(
       `AI reply failed conversation style guardrails: ${styleWarnings.join(', ')}`,
       styleWarnings,
+      {
+        ...decision,
+        memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
+      },
     );
   }
 
@@ -201,37 +251,19 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
 export async function acceptSalesDecision(
   decide: SalesExternalAdapters['decide'],
   context: ContextPack,
-): Promise<{ decision: SalesTurnDecision; styleRepairWarnings: readonly string[] | null }> {
+): Promise<{ decision: SalesTurnDecision; styleWarnings: readonly string[] | null }> {
+  const rawDecision = await decide(context);
   try {
     return {
-      decision: validateSalesDecision(await decide(context), context),
-      styleRepairWarnings: null,
+      decision: validateSalesDecision(rawDecision, context),
+      styleWarnings: null,
     };
   } catch (error) {
-    if (error instanceof SchemaRejectedDecisionError) {
-      const repairContext: ContextPack = {
-        ...context,
-        motor_rules: [
-          ...context.motor_rules,
-          'A decisão anterior não respeitou o schema. Gere novamente usando somente os campos definidos. Não adicione campos extras; use handoff.reason para o motivo do handoff.',
-        ],
-      };
-      return {
-        decision: validateSalesDecision(await decide(repairContext), repairContext),
-        styleRepairWarnings: null,
-      };
-    }
     if (!(error instanceof StyleRejectedDecisionError)) throw error;
-    const repairContext: ContextPack = {
-      ...context,
-      motor_rules: [
-        ...context.motor_rules,
-        `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Em conversa normal, use 1 ou 2 mensagens curtas, no máximo 140 caracteres cada e até 220 caracteres no total. Se houver reação ou explicação e depois uma pergunta, prefira 2 mensagens. Não use travessão, não use dois-pontos para introduzir opções dentro de uma pergunta e evite mais de um ponto final na mesma mensagem. Se for HANDOFF, use 1 mensagem curta, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
-      ],
-    };
-    return {
-      decision: validateSalesDecision(await decide(repairContext), repairContext),
-      styleRepairWarnings: error.warnings,
-    };
+    throw new StyleRejectedDecisionError(
+      `AI reply still failed style guardrails after deterministic repair: ${error.warnings.join(', ')}`,
+      error.warnings,
+      error.decision,
+    );
   }
 }

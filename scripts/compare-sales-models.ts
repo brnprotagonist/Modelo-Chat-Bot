@@ -16,6 +16,11 @@ import {
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('..', import.meta.url));
+if (process.env.ALLOW_BILLABLE_EVALS !== '1') {
+  throw new Error(
+    'Billable model evals are disabled by default. Set ALLOW_BILLABLE_EVALS=1 explicitly to spend AI Gateway credits.',
+  );
+}
 const apiKey = process.env.AI_GATEWAY_API_KEY;
 if (!apiKey) throw new Error('AI_GATEWAY_API_KEY is required');
 const baseURL = process.env.AI_GATEWAY_BASE_URL ?? 'https://ai-gateway.vercel.sh/v1';
@@ -121,18 +126,11 @@ for (const scenario of scenarios) {
       continue;
     }
 
-    let firstCall = true;
     const acceptedStartedAt = performance.now();
     let accepted: Awaited<ReturnType<typeof acceptSalesDecision>> | null = null;
     let acceptedError: string | null = null;
     try {
-      accepted = await acceptSalesDecision(async (repairContext) => {
-        if (firstCall) {
-          firstCall = false;
-          return raw;
-        }
-        return decide(repairContext);
-      }, context);
+      accepted = await acceptSalesDecision(async () => raw, context);
     } catch (error) {
       acceptedError = error instanceof Error ? error.message : 'decision acceptance failed';
     }
@@ -159,7 +157,7 @@ for (const scenario of scenarios) {
       accepted: accepted
         ? {
             replyParts: accepted.decision.reply_parts,
-            styleRepairWarnings: accepted.styleRepairWarnings,
+            styleWarnings: accepted.styleWarnings,
             proposedAction: accepted.decision.proposed_action,
             handoff: accepted.decision.handoff.requested,
           }
@@ -205,7 +203,7 @@ for (const result of results) {
     result.accepted?.replyParts.join(' / ').replaceAll('|', '\\|').replaceAll('\n', ' ') ??
     `ERRO: ${result.acceptedError ?? 'desconhecido'}`;
   lines.push(
-    `| ${result.scenarioId} | ${result.config} | ${raw || '(schema inválido)'} | ${accepted} | ${result.accepted?.styleRepairWarnings?.join(', ') || 'não'} | ${result.usage.inputTokens} | ${result.usage.outputTokens} |`,
+    `| ${result.scenarioId} | ${result.config} | ${raw || '(schema inválido)'} | ${accepted} | ${result.accepted?.styleWarnings?.join(', ') || 'não'} | ${result.usage.inputTokens} | ${result.usage.outputTokens} |`,
   );
 }
 const mdPath = join(outDir, `pulso-model-comparison-${timestamp}.md`);

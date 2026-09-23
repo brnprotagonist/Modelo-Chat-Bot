@@ -4,6 +4,7 @@ import {
   parseInviteEmailEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
+  useAgenticSalesRuntime,
 } from './config/env.js';
 import { createProductionMediaAdapters } from './media-providers.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
@@ -16,6 +17,9 @@ const env = parseEnv();
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
+const agenticSalesRuntime = providerEnv
+  ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
+  : false;
 const invitationEmailAdapter = inviteEmailEnv
   ? createResendInvitationEmailAdapter({
       apiKey: inviteEmailEnv.RESEND_API_KEY,
@@ -24,19 +28,18 @@ const invitationEmailAdapter = inviteEmailEnv
   : null;
 const salesAdapters = providerEnv
   ? {
-      model: `${providerEnv.SALES_AGENT_RUNTIME}:${providerEnv.AI_GATEWAY_MODEL}`,
-      decide:
-        providerEnv.SALES_AGENT_RUNTIME === 'eve'
-          ? createEveSalesDecider({
-              host: providerEnv.EVE_AGENT_URL,
-              username: providerEnv.EVE_AGENT_BASIC_USERNAME,
-              password: providerEnv.EVE_AGENT_BASIC_PASSWORD!,
-            })
-          : createOpenAISalesDecider({
-              apiKey: providerEnv.AI_GATEWAY_API_KEY,
-              baseURL: providerEnv.AI_GATEWAY_BASE_URL,
-              model: providerEnv.AI_GATEWAY_MODEL,
-            }),
+      model: `${agenticSalesRuntime ? 'eve' : 'direct'}:${providerEnv.AI_GATEWAY_MODEL}`,
+      decide: agenticSalesRuntime
+        ? createEveSalesDecider({
+            host: providerEnv.EVE_AGENT_URL,
+            username: providerEnv.EVE_AGENT_BASIC_USERNAME,
+            password: providerEnv.EVE_AGENT_BASIC_PASSWORD!,
+          })
+        : createOpenAISalesDecider({
+            apiKey: providerEnv.AI_GATEWAY_API_KEY,
+            baseURL: providerEnv.AI_GATEWAY_BASE_URL,
+            model: providerEnv.AI_GATEWAY_MODEL,
+          }),
       sendWhatsAppText: createMetaWhatsAppSender({
         accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
         graphApiVersion: providerEnv.META_GRAPH_API_VERSION,

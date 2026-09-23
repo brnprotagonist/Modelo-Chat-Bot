@@ -45,6 +45,10 @@ describe('generic Playbook context selection', () => {
     expect(rules).toContain('não repita bordões');
     expect(rules).toContain('calor humano');
     expect(rules).toContain('não como manual técnico');
+    expect(rules).toContain('prefira pergunta aberta');
+    expect(rules).toContain('Não ofereça menu de diagnósticos');
+    expect(rules).toContain('0 ou 1 emoji');
+    expect(rules).toContain('saudação simples e calorosa');
   });
 
   it('carries the commercial relationship and technical reentry state into the Context Pack', () => {
