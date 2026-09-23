@@ -130,7 +130,7 @@ Mostrar, nesta ordem visual:
 - nome do contato;
 - temperatura, como `Lead quente`;
 - interesse;
-- resumo do atendimento em linguagem humana, sem expor chaves técnicas da memória comercial;
+- resumo curto em um único parágrafo, com no máximo três fatos essenciais e sem expor chaves técnicas da memória comercial;
 - motivo da classificação;
 - próxima ação;
 - oportunidade atual;

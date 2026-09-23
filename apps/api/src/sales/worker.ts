@@ -18,6 +18,13 @@ type SalesWorkerLogger = {
   error(bindings: Record<string, unknown>, message?: string): void;
 };
 
+export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
+  // commercial_stage is descriptive model output; the structured action and completeness are stable.
+  return (
+    decision.proposed_action === 'REQUEST_QUOTE' && decision.missing_required_fields.length === 0
+  );
+}
+
 function salesLogBase(job: ClaimedSalesJob) {
   return {
     entryPoint: 'sales_worker',
@@ -258,11 +265,7 @@ async function processJob(
         reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
       });
     }
-    if (
-      decision.proposed_action === 'REQUEST_QUOTE' &&
-      decision.commercial_stage === 'QUOTE_READY' &&
-      decision.missing_required_fields.length === 0
-    ) {
+    if (shouldCreateQuoteRequest(decision)) {
       await database.ensureQuoteRequest(job, opportunityId);
     }
   } catch (error) {

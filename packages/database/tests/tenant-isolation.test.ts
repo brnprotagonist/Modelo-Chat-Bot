@@ -177,6 +177,51 @@ describeWithDatabase('tenant membership resolution', () => {
     await db.close();
   });
 
+  it('returns the latest 100 messages in conversation detail, matching the list preview', async () => {
+    const contactId = '44444444-4444-4444-8444-444444444449';
+    const conversationId = '33333333-3333-4333-8333-333333333339';
+    await admin.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, $2, '5513000000099', 'Contato Janela Recente')
+       ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+      [contactId, robinsonTenantId],
+    );
+    await admin.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+       VALUES ($1, $2, $3, 'phone-rls-robinson', 'AI_ACTIVE')
+       ON CONFLICT (id) DO UPDATE SET control_state = 'AI_ACTIVE'`,
+      [conversationId, robinsonTenantId, contactId],
+    );
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, direction, message_type,
+         text_body, sent_at, received_at
+       )
+       SELECT $1, $2, 'wamid.latest-window.' || sequence, 'INBOUND', 'text',
+              'Mensagem ' || lpad(sequence::text, 3, '0'),
+              timestamptz '2026-09-23 10:00:00+00' + sequence * interval '1 minute',
+              timestamptz '2026-09-23 10:00:00+00' + sequence * interval '1 minute'
+       FROM generate_series(1, 105) AS sequence
+       ON CONFLICT (tenant_id, external_message_id) DO UPDATE
+       SET text_body = EXCLUDED.text_body,
+           sent_at = EXCLUDED.sent_at,
+           received_at = EXCLUDED.received_at`,
+      [robinsonTenantId, conversationId],
+    );
+
+    const db = createDatabase(databaseUrl!);
+    const list = await db.listConversations('auth-daniel', robinsonTenantId);
+    const listed = list.find((conversation) => conversation.id === conversationId);
+    expect(listed?.lastMessage?.body).toBe('Mensagem 105');
+
+    const detail = await db.getConversation('auth-daniel', robinsonTenantId, conversationId);
+    expect(detail?.messages).toHaveLength(100);
+    expect(detail?.messages.at(0)?.body).toBe('Mensagem 006');
+    expect(detail?.messages.at(-1)?.body).toBe('Mensagem 105');
+    expect(detail?.messages.at(-1)?.id).toBe(listed?.lastMessage?.id);
+    await db.close();
+  });
+
   it('does not treat app.tenant_id alone as tenant authorization', async () => {
     await expect(visibleSeedConversationIds({ tenantId: robinsonTenantId })).resolves.toEqual([]);
   });

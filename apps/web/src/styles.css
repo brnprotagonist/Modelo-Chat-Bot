@@ -1039,6 +1039,10 @@ select {
   color: var(--blue);
 }
 
+.context-summary p {
+  margin: 0;
+}
+
 .context-list > .context-reason dt {
   color: var(--yellow);
 }
@@ -1060,45 +1064,6 @@ select {
   font-size: 0.73rem;
   line-height: 1.42;
   overflow-wrap: anywhere;
-}
-
-.summary-facts {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.summary-facts li {
-  display: grid;
-  gap: 2px;
-}
-
-.summary-facts span {
-  color: var(--muted-strong);
-  font-size: 0.65rem;
-  font-weight: 800;
-}
-
-.summary-facts p {
-  margin: 0;
-}
-
-.summary-more {
-  margin-top: 9px;
-}
-
-.summary-more summary {
-  width: fit-content;
-  cursor: pointer;
-  color: var(--blue);
-  font-size: 0.68rem;
-  font-weight: 800;
-}
-
-.summary-more[open] summary {
-  margin-bottom: 8px;
 }
 
 .context-actions {
