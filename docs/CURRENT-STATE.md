@@ -47,7 +47,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Painel/landing: Cloudflare Pages.
-- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `2db2e8d5-59f6-4d01-89e9-dc208601a8a7` no commit `8210a6f8491ead12efb725e467af1805a24967f9`; inclui takeover junto ao composer bloqueado e resumo comercial legível da issue #171.
+- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `ba92ea80-6040-46f5-9ea5-e67890dacb4d` no commit `02fac6518d08306088d8b9995168f2311efa9390`; inclui takeover junto ao composer, resumo curto de até três fatos, histórico com as 100 mensagens mais recentes e atualização contínua de conversas/pendências da issue #174.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
 - Sales Brain: **runtime direto de uma geração estruturada por turno normal**, usando `responses.parse` com `SalesTurnDecision`.
 - Gateway de IA: Vercel AI Gateway.
@@ -68,8 +68,9 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - allowlist controlada permanece obrigatória para os testes;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; remover a variável restaura o retorno normal sem apagar dados;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- deployment backend validado em produção: `5396ee15-023b-43db-a6c6-c7b7b7edcb12` no commit `8819fe5ad8bbf44ee7ce79b896ebece668715980`; status `SUCCESS`, `/health` e `/readiness` em HTTP 200, sem HTTP 5xx observado no smoke pós-deploy.
+- deployment backend validado em produção: `ac13a056-5e3e-4f00-b25f-6790f249d894` no commit `02fac6518d08306088d8b9995168f2311efa9390`; status `SUCCESS`, `/health` e `/readiness` em HTTP 200, sem HTTP 5xx observado no smoke pós-deploy. A issue #174 removeu a dependência de `commercial_stage === QUOTE_READY`: `REQUEST_QUOTE` completo agora cria Solicitação de Orçamento pendente.
 - o ambiente ainda carrega `SALES_AGENT_RUNTIME=eve` historicamente, mas `ALLOW_AGENTIC_SALES_RUNTIME` não está habilitado; o log de startup confirma fallback para `direct one-call sales runtime`.
+- a Solicitação de Orçamento perdida antes da correção da issue #174 foi recuperada de forma idempotente a partir da decisão persistida, sem nova chamada de IA; quote request `eb5cb2a8-df3e-45a2-af3c-8757de235fe1` está `PENDING` com pendência acionável aberta.
 
 Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.
 
