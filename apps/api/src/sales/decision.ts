@@ -27,6 +27,7 @@ const runtimeBlockingStyleWarnings = new Set([
   'institutional_greeting',
   'dash_punctuation',
   'period_heavy_bubble',
+  'question_colon',
   'long_single_bubble',
 ]);
 
@@ -225,7 +226,7 @@ export async function acceptSalesDecision(
       ...context,
       motor_rules: [
         ...context.motor_rules,
-        `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Em conversa normal, use 1 ou 2 mensagens curtas, no máximo 140 caracteres cada e até 220 caracteres no total. Se houver reação ou explicação e depois uma pergunta, prefira 2 mensagens. Não use travessão e evite mais de um ponto final na mesma mensagem. Se for HANDOFF, use 1 mensagem curta, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
+        `A resposta anterior foi rejeitada por estilo (${error.warnings.join(', ')}). Gere uma nova decisão. Em conversa normal, use 1 ou 2 mensagens curtas, no máximo 140 caracteres cada e até 220 caracteres no total. Se houver reação ou explicação e depois uma pergunta, prefira 2 mensagens. Não use travessão, não use dois-pontos para introduzir opções dentro de uma pergunta e evite mais de um ponto final na mesma mensagem. Se for HANDOFF, use 1 mensagem curta, apenas confirme o encaminhamento e não reapresente o produto ou serviço.`,
       ],
     };
     return {

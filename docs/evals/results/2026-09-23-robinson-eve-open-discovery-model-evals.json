@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "generatedAt": "2026-09-23T13:30:26.481Z",
+    "runtime": "eve",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "playbookVersion": "0.4",
+    "playbookSha256": "5eeb891e5f210a3fe9e0cacd270763b7b65bb49a927c09958a51f4703dce4174",
+    "promptSha256": "3a353e186c5e7bad4e66356ba7a9be729ea6e1acdb7683d2612c003e46a9e22f",
+    "scenarioIds": [
+      "RR-027"
+    ],
+    "deterministicOnlyCriticalScenarios": [
+      "RR-006",
+      "RR-007",
+      "RR-013",
+      "RR-015",
+      "RR-016"
+    ],
+    "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "totalTokens": 0
+    }
+  },
+  "results": [
+    {
+      "id": "RR-027",
+      "title": "Várias cadeiras recebem descoberta aberta, sem menu de diagnóstico",
+      "passed": true,
+      "failures": [],
+      "durationMs": 24219,
+      "replyParts": [
+        "Oi! Tudo bem? 😊 Cadeira estofada a gente reforma sim, dá pra dar uma vida nova nelas",
+        "Quantas cadeiras são? E o que você gostaria de mudar nelas?"
+      ],
+      "proposedAction": "REPLY_ONLY",
+      "handoff": false,
+      "knowledgeStatus": "SUFFICIENT",
+      "styleRepairWarnings": null
+    }
+  ]
+}

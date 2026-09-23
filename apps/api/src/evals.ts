@@ -59,7 +59,8 @@ export type ConversationStyleWarning =
   | 'premature_checklist'
   | 'institutional_greeting'
   | 'dash_punctuation'
-  | 'period_heavy_bubble';
+  | 'period_heavy_bubble'
+  | 'question_colon';
 
 function styleTokens(value: string) {
   const stopWords = new Set([
@@ -102,6 +103,8 @@ export function conversationStyleWarnings(
     warnings.add('canned_acknowledgement');
   if (/[;—“”"]/.test(reply)) warnings.add('formal_punctuation');
   if (/[—–]/.test(reply)) warnings.add('dash_punctuation');
+  if (replyParts.some((part) => part.includes(':') && part.includes('?')))
+    warnings.add('question_colon');
   if (replyParts.some((part) => (part.match(/\.(?=\s|$)/g) ?? []).length >= 2))
     warnings.add('period_heavy_bubble');
   if (
@@ -373,6 +376,7 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-024': ['conversation-style', 'sales-context'],
   'RR-025': ['conversation-style', 'sales-context', 'handoff'],
   'RR-026': ['conversation-style', 'sales-context', 'memory'],
+  'RR-027': ['conversation-style', 'sales-context'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {
