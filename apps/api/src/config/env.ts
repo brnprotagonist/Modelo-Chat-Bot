@@ -69,6 +69,10 @@ const salesProviderEnvSchema = z
     AI_GATEWAY_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
     AI_GATEWAY_MODEL: z.string().min(1).default('openai/gpt-5.6-luna'),
     AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('google/gemini-3.5-transcribe'),
+    SALES_AGENT_RUNTIME: z.enum(['legacy', 'eve']).default('legacy'),
+    EVE_AGENT_URL: z.string().url().default('http://127.0.0.1:3002'),
+    EVE_AGENT_BASIC_USERNAME: z.string().min(1).default('pulso-api'),
+    EVE_AGENT_BASIC_PASSWORD: z.string().min(16).optional(),
     SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: testAllowedWhatsappUserIdsSchema.optional(),
     META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     META_GRAPH_API_VERSION: z
@@ -83,6 +87,13 @@ const salesProviderEnvSchema = z
     OBJECT_STORAGE_ENDPOINT: z.string().url(),
   })
   .superRefine((value, context) => {
+    if (value.SALES_AGENT_RUNTIME === 'eve' && !value.EVE_AGENT_BASIC_PASSWORD) {
+      context.addIssue({
+        code: 'custom',
+        path: ['EVE_AGENT_BASIC_PASSWORD'],
+        message: 'EVE_AGENT_BASIC_PASSWORD is required when SALES_AGENT_RUNTIME=eve',
+      });
+    }
     if (new URL(value.OBJECT_STORAGE_ENDPOINT).protocol !== 'https:') {
       context.addIssue({
         code: 'custom',

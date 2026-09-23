@@ -131,6 +131,30 @@ describe('paid-provider readiness', () => {
     });
   });
 
+  it('keeps legacy as the default sales runtime and requires Eve credentials when enabled', () => {
+    expect(parseSalesProviderEnv(baseProviderEnv).SALES_AGENT_RUNTIME).toBe('legacy');
+
+    expect(() =>
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_AGENT_RUNTIME: 'eve',
+      }),
+    ).toThrow();
+
+    expect(
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_AGENT_RUNTIME: 'eve',
+        EVE_AGENT_BASIC_PASSWORD: 'controlled-eve-secret',
+      }),
+    ).toMatchObject({
+      SALES_AGENT_RUNTIME: 'eve',
+      EVE_AGENT_URL: 'http://127.0.0.1:3002',
+      EVE_AGENT_BASIC_USERNAME: 'pulso-api',
+      EVE_AGENT_BASIC_PASSWORD: 'controlled-eve-secret',
+    });
+  });
+
   it('accepts private S3-compatible object storage configuration before smoke', () => {
     const parsed = parseSalesProviderEnv(baseProviderEnv);
 

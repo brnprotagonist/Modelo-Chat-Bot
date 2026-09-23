@@ -293,6 +293,14 @@ Princípio:
 
 > O agente não melhora porque se autoaltera em produção. Ele melhora porque conversas reais geram evidência, falhas viram testes e somente mudanças aprovadas que melhoram os evals entram no esqueleto.
 
+### 5.0 Runtime do Sales Brain — EVE
+
+A partir da validação de 22/09/2026, o núcleo de raciocínio conversacional passa a usar **Eve** como harness single-agent do Sales Brain, sem substituir o Motor Pulso. O backend continua sendo a fonte de verdade para WhatsApp, tenant, conversa, memória comercial, oportunidade, multimodal, aprovações, pagamento, handoff e guardrails determinísticos.
+
+Cada turno cria uma sessão isolada do Eve, entrega o `Context Pack` atual como contexto efêmero e exige uma `SalesTurnDecision` estruturada. A sessão Eve é descartada ao final do turno; memória e estado duráveis continuam somente na Pulso. Skills de venda do Eve podem ser carregadas sob demanda, mas não ganham autoridade sobre o Playbook ativo nem sobre os guardrails do Motor.
+
+O runtime legado permanece como rollback operacional por configuração. Trocar Eve por outro harness ou modelo não pode exigir reescrever Meta, banco, painel ou Playbooks.
+
 ### 5.1 Sales Dojo
 
 Antes de promover mudanças relevantes no vendedor, o motor deve poder ser testado em cenários multi-turno simulados, incluindo objeções, preço, urgência, concorrência, indecisão, confiança, desconto, mudança de escopo, handoff e retorno de cliente.

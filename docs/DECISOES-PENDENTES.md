@@ -101,6 +101,8 @@ A estratégia oficial será **Sales Brain Eval-Driven**. O produto utilizará Co
 
 Também foram aprovados como comportamentos do vendedor: **Value Mirror, Friction Killer, Trust Stack, Buyer Control Check, Curiosity Signal e No Price Dodging**. Context Pack é a direção de design para fornecer somente conhecimento relevante a cada resposta.
 
+Em 22/09/2026 foi aprovado o uso do **Eve** como runtime single-agent do Sales Brain. A decisão não transforma a Pulso em uma arquitetura multiagente e não desloca a autoridade do Motor: cada turno Eve recebe somente o Context Pack atual, devolve uma `SalesTurnDecision` estruturada e é descartado. Estado, memória, aprovações e ações continuam no backend Pulso. O runtime anterior fica disponível apenas como rollback operacional.
+
 Fine-tuning fica fora do MVP e só será reconsiderado com volume real, falha recorrente e eval que prove ganho. A otimização deve buscar **vendas boas e cumpríveis**, não conversão bruta a qualquer custo.
 
 Ver `docs/product/BOT-SKELETON.md` e `docs/research/2026-08-22-sales-ai-training-and-conversion.md`.

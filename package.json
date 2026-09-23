@@ -17,7 +17,9 @@
     "release:migrate-and-check": "tsx scripts/release-migrate-and-check.ts",
     "backup:restore:drill": "tsx scripts/backup-restore-drill.ts",
     "onboarding:check": "tsx scripts/provider-onboarding-check.ts",
-    "evals:robinson:model": "tsx scripts/run-robinson-model-evals.ts"
+    "evals:robinson:model": "tsx scripts/run-robinson-model-evals.ts",
+    "start:production": "tsx scripts/start-production.ts",
+    "evals:robinson:eve": "SALES_AGENT_RUNTIME=eve tsx scripts/run-robinson-model-evals.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

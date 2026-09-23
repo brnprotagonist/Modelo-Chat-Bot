@@ -1,0 +1,21 @@
+{
+  "name": "@pulso/eve-agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "eve dev",
+    "build": "eve build --skip-sandbox-prewarm",
+    "start": "eve start --host 127.0.0.1 --port 3002",
+    "info": "eve info",
+    "typecheck": "eve build --skip-sandbox-prewarm && tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "ai": "7.0.111",
+    "eve": "0.64.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "6.0.3"
+  }
+}

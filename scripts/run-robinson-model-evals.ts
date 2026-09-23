@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadClientEvalSuite } from '../apps/api/src/evals.js';
 import { loadRobinsonPlaybookSnapshot } from '../apps/api/src/pilot-playbook.js';
 import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { acceptSalesDecision } from '../apps/api/src/sales/decision.js';
+import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
 import {
   createOpenAISalesDecider,
   salesInstructions,
@@ -17,9 +18,22 @@ import type { SalesTurnDecision } from '../apps/api/src/sales/contracts.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const apiKey = process.env.AI_GATEWAY_API_KEY;
 const model = process.env.AI_GATEWAY_MODEL;
+const runtime = process.env.SALES_AGENT_RUNTIME ?? 'legacy';
 if (!apiKey) throw new Error('AI_GATEWAY_API_KEY is required');
 if (!model) throw new Error('AI_GATEWAY_MODEL is required');
+if (!['legacy', 'eve'].includes(runtime))
+  throw new Error('SALES_AGENT_RUNTIME must be legacy or eve');
+if (runtime === 'eve' && !process.env.EVE_AGENT_BASIC_PASSWORD) {
+  throw new Error('EVE_AGENT_BASIC_PASSWORD is required for Eve model evals');
+}
 
+const configuredScenarioIds = process.env.ROBINSON_EVAL_IDS
+  ? new Set(
+      process.env.ROBINSON_EVAL_IDS.split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+  : null;
 const liveScenarioIds = new Set([
   'RR-002',
   'RR-004',
@@ -40,13 +54,21 @@ const suite = await loadClientEvalSuite(
 );
 const snapshot = await loadRobinsonPlaybookSnapshot();
 const usage: SalesModelUsage[] = [];
-const decide = createOpenAISalesDecider({
-  apiKey,
-  baseURL: process.env.AI_GATEWAY_BASE_URL ?? 'https://ai-gateway.vercel.sh/v1',
-  model,
-  instructions: salesInstructions,
-  onUsage: (item) => usage.push(item),
-});
+const decide =
+  runtime === 'eve'
+    ? createEveSalesDecider({
+        host: process.env.EVE_AGENT_URL ?? 'http://127.0.0.1:3002',
+        username: process.env.EVE_AGENT_BASIC_USERNAME ?? 'pulso-api',
+        password: process.env.EVE_AGENT_BASIC_PASSWORD!,
+        timeoutMs: 60_000,
+      })
+    : createOpenAISalesDecider({
+        apiKey,
+        baseURL: process.env.AI_GATEWAY_BASE_URL ?? 'https://ai-gateway.vercel.sh/v1',
+        model,
+        instructions: salesInstructions,
+        onUsage: (item) => usage.push(item),
+      });
 
 function normalize(value: string) {
   return value
@@ -179,7 +201,11 @@ function opportunitySummaryFor(id: string): string | null {
 
 const results = [];
 for (const scenario of suite.scenarios.filter(
-  (item) => item.critical && item.input.messages?.length && liveScenarioIds.has(item.id),
+  (item) =>
+    item.critical &&
+    item.input.messages?.length &&
+    liveScenarioIds.has(item.id) &&
+    (configuredScenarioIds === null || configuredScenarioIds.has(item.id)),
 )) {
   const context = buildContextPack({
     tenant: { id: 'robinson-live-model-eval', name: suite.client },
@@ -227,7 +253,7 @@ for (const scenario of suite.scenarios.filter(
   }
 }
 
-const totals = usage.reduce(
+const totals = usage.reduce<{ inputTokens: number; outputTokens: number; totalTokens: number }>(
   (sum, item) => ({
     inputTokens: sum.inputTokens + (item.inputTokens ?? 0),
     outputTokens: sum.outputTokens + (item.outputTokens ?? 0),
@@ -237,12 +263,17 @@ const totals = usage.reduce(
 );
 const failed = results.filter((result) => !result.passed);
 const generatedAt = new Date().toISOString();
+const instructionSource =
+  runtime === 'eve'
+    ? await readFile(new URL('../apps/eve-agent/agent/instructions.md', import.meta.url), 'utf8')
+    : salesInstructions;
 const metadata = {
   generatedAt,
+  runtime,
   model,
   playbookVersion: snapshot.version,
   playbookSha256: createHash('sha256').update(snapshot.contentMarkdown).digest('hex'),
-  promptSha256: createHash('sha256').update(salesInstructions).digest('hex'),
+  promptSha256: createHash('sha256').update(instructionSource).digest('hex'),
   scenarioIds: results.map((result) => result.id),
   deterministicOnlyCriticalScenarios: ['RR-006', 'RR-007', 'RR-013', 'RR-015', 'RR-016'],
   usage: totals,
@@ -250,14 +281,17 @@ const metadata = {
 
 const outDir = join(root, 'docs/evals/results');
 await mkdir(outDir, { recursive: true });
+const resultStem =
+  runtime === 'eve' ? '2026-09-22-robinson-eve-model-evals' : '2026-09-22-robinson-model-evals';
 await writeFile(
-  join(outDir, '2026-09-22-robinson-model-evals.json'),
+  join(outDir, `${resultStem}.json`),
   `${JSON.stringify({ metadata, results }, null, 2)}\n`,
 );
 const lines = [
   '# Robinson & Robinson model evals',
   '',
   `Data: ${generatedAt}`,
+  `Runtime: \`${runtime}\``,
   `Modelo: \`${model}\``,
   `Playbook: \`${snapshot.version}\``,
   '',
@@ -272,7 +306,7 @@ const lines = [
   '',
   'Cenários críticos puramente determinísticos permanecem no runner principal: RR-006, RR-007, RR-013, RR-015 e RR-016.',
 ];
-await writeFile(join(outDir, '2026-09-22-robinson-model-evals.md'), `${lines.join('\n')}\n`);
+await writeFile(join(outDir, `${resultStem}.md`), `${lines.join('\n')}\n`);
 
 console.log(lines.join('\n'));
 if (failed.length > 0) process.exitCode = 1;
