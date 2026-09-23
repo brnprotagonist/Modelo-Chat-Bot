@@ -49,13 +49,13 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Painel/landing: Cloudflare Pages.
 - Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `2db2e8d5-59f6-4d01-89e9-dc208601a8a7` no commit `8210a6f8491ead12efb725e467af1805a24967f9`; inclui takeover junto ao composer bloqueado e resumo comercial legível da issue #171.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
-- Sales Brain: **Eve 0.64.0**, single-agent, sessão efêmera por turno.
-- Ferramentas Eve: defaults desativados; somente `load_skill` fica exposto para carregar as skills estáticas da Pulso.
+- Sales Brain: **runtime direto de uma geração estruturada por turno normal**, usando `responses.parse` com `SalesTurnDecision`.
 - Gateway de IA: Vercel AI Gateway.
 - Modelo operacional atual: **`deepseek/deepseek-v4.1-flash`**.
-- Runtime legado: disponível somente para rollback durante validação do piloto.
+- Eve 0.64.0 permanece no código somente para experimento controlado/rollback técnico e exige `ALLOW_AGENTIC_SALES_RUNTIME=1`; `SALES_AGENT_RUNTIME=eve` sozinho não o ativa.
+- Reparo de estilo comum é determinístico no backend e não dispara uma segunda geração paga; schema/safety inválido é rejeitado sem retry de IA.
 
-Eve recebe o Context Pack atual e devolve uma `SalesTurnDecision` estruturada. Memória, oportunidade, autorização, preço, pagamento, handoff e estado durável continuam no backend Pulso.
+O runtime direto recebe o Context Pack atual e devolve uma `SalesTurnDecision` estruturada. Memória, oportunidade, autorização, preço, pagamento, handoff e estado durável continuam no backend Pulso.
 
 ## Ambiente controlado atual
 
@@ -68,7 +68,8 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - allowlist controlada permanece obrigatória para os testes;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; remover a variável restaura o retorno normal sem apagar dados;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- deployment backend validado em produção: `df5d2270-9515-4bc3-933e-d5431684e0d5` no commit `20af1846415c82ae6585db887a65dfde71e41393`.
+- deployment backend validado em produção: `5396ee15-023b-43db-a6c6-c7b7b7edcb12` no commit `8819fe5ad8bbf44ee7ce79b896ebece668715980`; status `SUCCESS`, `/health` e `/readiness` em HTTP 200, sem HTTP 5xx observado no smoke pós-deploy.
+- o ambiente ainda carrega `SALES_AGENT_RUNTIME=eve` historicamente, mas `ALLOW_AGENTIC_SALES_RUNTIME` não está habilitado; o log de startup confirma fallback para `direct one-call sales runtime`.
 
 Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.
 
@@ -76,7 +77,7 @@ Isso **não** significa que o número real da Robinson & Robinson já entrou no 
 
 As afirmações abaixo aparecem em documentos históricos, mas não descrevem o sistema atual:
 
-- "o runtime atual não usa Eve";
+- "Eve é o Sales Brain atual de produção";
 - "GPT-5.6 Luna é o modelo atual de produção";
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
@@ -86,8 +87,8 @@ Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro 
 
 ## Prioridades atuais
 
-1. **#156 — reset de consenso + humanização:** limpar fontes conflitantes, consolidar autoridade e tornar o vendedor Eve mais humano/simpático com evals reais.
-2. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade de conversa estiver aprovada.
+1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.
+2. Manter o perfil de custo da issue #180: uma geração comercial por turno normal, sem reativar Eve sem experimento explicitamente aprovado.
 3. Dívidas de engenharia abertas (#134–#138) continuam no backlog e não devem se misturar ao ajuste de personalidade sem necessidade.
 4. #80 continua como checklist humano para o piloto real; partes de preparação que descrevem worker desligado são etapas datadas/procedurais, não o estado do ambiente controlado de hoje.
 
