@@ -243,6 +243,25 @@ export async function enqueueConversationJob(
   );
 }
 
+async function releaseSupersededSalesClaim(
+  client: PoolClient,
+  job: ClaimedSalesJob,
+): Promise<void> {
+  await client.query(
+    `UPDATE conversation_jobs
+     SET processing_generation = NULL,
+         claim_token = NULL,
+         lease_until = NULL,
+         send_state = 'NONE',
+         updated_at = now()
+     WHERE id = $1
+       AND generation > $2
+       AND processing_generation = $2
+       AND claim_token = $3`,
+    [job.id, job.generation, job.claimToken],
+  );
+}
+
 export function createSalesStore(pool: Pool) {
   return {
     async claimSalesJob(): Promise<ClaimedSalesJob | null> {
@@ -879,10 +898,15 @@ export function createSalesStore(pool: Pool) {
                sent_reply_parts = 0,
                last_error = NULL,
                updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+           WHERE id = $1
+             AND generation = $2
+             AND processing_generation = $2
+             AND claim_token = $4`,
           [job.id, job.generation, JSON.stringify(decision), job.claimToken],
         );
-        return result.rowCount === 1;
+        if (result.rowCount === 1) return true;
+        await releaseSupersededSalesClaim(client, job);
+        return false;
       });
     },
 
@@ -941,13 +965,16 @@ export function createSalesStore(pool: Pool) {
           `UPDATE conversation_jobs
            SET send_state = 'SENDING', updated_at = now()
            WHERE id = $1
+             AND generation = $2
              AND processing_generation = $2
              AND decision_generation = $2
              AND send_state = 'NONE'
              AND claim_token = $3`,
           [job.id, job.generation, job.claimToken],
         );
-        return result.rowCount === 1;
+        if (result.rowCount === 1) return true;
+        await releaseSupersededSalesClaim(client, job);
+        return false;
       });
     },
 
