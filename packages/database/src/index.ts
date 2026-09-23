@@ -1318,7 +1318,7 @@ export function createDatabase(connectionString: string) {
              ON media.tenant_id = messages.tenant_id
             AND media.message_id = messages.id
            WHERE messages.tenant_id = $1 AND messages.conversation_id = $2
-           ORDER BY messages.sent_at, messages.received_at
+           ORDER BY messages.sent_at DESC, messages.received_at DESC
            LIMIT 100`,
           [tenantId, conversationId],
         );
@@ -1327,7 +1327,7 @@ export function createDatabase(connectionString: string) {
           controlState: row.control_state,
           humanOwnerAuthSubject: row.human_owner_auth_subject,
           contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-          messages: messages.rows.map((message) => ({
+          messages: [...messages.rows].reverse().map((message) => ({
             id: message.id,
             direction: message.direction,
             type: message.message_type,

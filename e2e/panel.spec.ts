@@ -158,17 +158,19 @@ test('commercial context presents AI facts as a readable summary', async ({ page
     .click();
 
   const summary = page.getByLabel('Contexto comercial').locator('.context-summary');
-  await expect(summary).toContainText('Resumo do atendimento');
-  await expect(summary).toContainText('Peça / serviço');
+  await expect(summary).toContainText('Resumo');
+  await expect(summary.locator('p')).toHaveCount(1);
+  await expect(summary.locator('li')).toHaveCount(0);
   await expect(summary).toContainText('Sofá de 3 lugares');
-  await expect(summary).toContainText('Objetivo');
   await expect(summary).toContainText('Trocar tecido e espuma');
-  await expect(summary).toContainText('Problema relatado');
   await expect(summary).toContainText('Assento afundado e tecido gasto');
+  await expect(summary).not.toContainText('Maitinga, Bertioga');
+  await expect(summary).not.toContainText('Aceitou visita sem custo');
+  await expect(summary).not.toContainText('Fotos do sofá enviadas pelo WhatsApp');
+  await expect(summary).not.toContainText('Ver mais');
   await expect(summary).not.toContainText('peca_reforma');
   await expect(summary).not.toContainText('objetivo_do_cliente');
   await expect(summary).not.toContainText('dor_principal');
-  await expect(summary.getByText('Ver mais 2 detalhes')).toBeVisible();
 });
 
 test('mobile conversation list uses touch-sized controls', async ({ page }) => {

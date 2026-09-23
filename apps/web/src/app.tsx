@@ -629,9 +629,10 @@ function CommercialContext({
 }) {
   const opportunity = conversation?.opportunity ?? null;
   const interest = interestFromOpportunity(opportunity);
-  const summaryFacts = readableSummaryFacts(opportunity?.summary.facts ?? []);
-  const primarySummaryFacts = summaryFacts.slice(0, 5);
-  const extraSummaryFacts = summaryFacts.slice(5);
+  const summaryText = readableSummaryFacts(opportunity?.summary.facts ?? [])
+    .slice(0, 3)
+    .map((fact) => `${fact.label}: ${fact.value}`)
+    .join(' · ');
   const controlState = detail?.controlState ?? conversation?.controlState;
   return (
     <aside className="commercial-context" aria-label="Contexto comercial">
@@ -658,38 +659,9 @@ function CommercialContext({
               <dd>{interest ?? 'Ainda não identificado'}</dd>
             </div>
             <div className="context-summary">
-              <dt>Resumo do atendimento</dt>
+              <dt>Resumo</dt>
               <dd>
-                {primarySummaryFacts.length ? (
-                  <>
-                    <ul className="summary-facts">
-                      {primarySummaryFacts.map((fact) => (
-                        <li key={fact.label}>
-                          <span>{fact.label}</span>
-                          <p>{fact.value}</p>
-                        </li>
-                      ))}
-                    </ul>
-                    {extraSummaryFacts.length ? (
-                      <details className="summary-more">
-                        <summary>
-                          Ver mais {extraSummaryFacts.length}{' '}
-                          {extraSummaryFacts.length === 1 ? 'detalhe' : 'detalhes'}
-                        </summary>
-                        <ul className="summary-facts">
-                          {extraSummaryFacts.map((fact) => (
-                            <li key={fact.label}>
-                              <span>{fact.label}</span>
-                              <p>{fact.value}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    ) : null}
-                  </>
-                ) : (
-                  'Sem resumo comercial suficiente.'
-                )}
+                <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
               </dd>
             </div>
             <div className="context-reason">
