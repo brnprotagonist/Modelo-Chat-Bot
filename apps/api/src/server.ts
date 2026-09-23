@@ -90,6 +90,9 @@ const app = await buildApp({
         salesAllowedWhatsappUserIds: new Set(providerEnv.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON),
       }
     : {}),
+  ...(providerEnv?.SALES_TEST_FIRST_CONTACT_SINCE
+    ? { salesFirstContactSince: providerEnv.SALES_TEST_FIRST_CONTACT_SINCE }
+    : {}),
   ...(mediaAdapters ? { mediaAdapters } : {}),
   ...(notificationAdapter ? { notificationAdapter } : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),

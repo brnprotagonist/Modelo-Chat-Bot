@@ -131,6 +131,25 @@ describe('paid-provider readiness', () => {
     });
   });
 
+  it('limits fresh first-contact test mode to the controlled WhatsApp allowlist', () => {
+    const since = '2026-09-23T13:00:00.000Z';
+
+    expect(() =>
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_TEST_FIRST_CONTACT_SINCE: since,
+      }),
+    ).toThrow(/first-contact test mode requires/i);
+
+    expect(
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: JSON.stringify(['+5513991111111']),
+        SALES_TEST_FIRST_CONTACT_SINCE: since,
+      }).SALES_TEST_FIRST_CONTACT_SINCE,
+    ).toEqual(new Date(since));
+  });
+
   it('keeps legacy as the default sales runtime and requires Eve credentials when enabled', () => {
     expect(parseSalesProviderEnv(baseProviderEnv).SALES_AGENT_RUNTIME).toBe('legacy');
 

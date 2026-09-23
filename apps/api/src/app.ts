@@ -49,6 +49,7 @@ export type BuildAppOptions = {
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
   salesAllowedWhatsappUserIds?: ReadonlySet<string>;
+  salesFirstContactSince?: Date;
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
@@ -113,6 +114,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesAdapters,
         options.mediaAdapters,
         options.salesAllowedWhatsappUserIds,
+        options.salesFirstContactSince,
         app.log,
       )
     : null;

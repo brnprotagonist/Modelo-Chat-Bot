@@ -68,6 +68,51 @@ describe('generic Playbook context selection', () => {
     expect(context.motor_rules.join(' ')).toContain('sem forçar uma escolha');
   });
 
+  it('can simulate a fresh first contact without deleting stored history', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: 'Bryan', relationship: 'CLIENT' },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: 'old opportunity',
+      contactMemory: [{ key: 'old_need', value: 'sofá antigo' }],
+      quoteState: { status: 'PENDING' },
+      reentryAfterIdle: true,
+      playbookChangedSinceOpportunityStarted: true,
+      firstContactSince: new Date('2026-09-23T10:30:00Z'),
+      recentMessages: [
+        { direction: 'INBOUND', body: 'mensagem antiga', sentAt: new Date('2026-09-23T10:00:00Z') },
+        {
+          direction: 'OUTBOUND',
+          body: 'resposta antiga',
+          sentAt: new Date('2026-09-23T10:01:00Z'),
+        },
+        { direction: 'INBOUND', body: 'Oi', sentAt: new Date('2026-09-23T11:00:00Z') },
+        { direction: 'OUTBOUND', body: 'Oi! Tudo bem?', sentAt: new Date('2026-09-23T11:00:10Z') },
+        {
+          direction: 'INBOUND',
+          body: 'Quero reformar um sofá',
+          sentAt: new Date('2026-09-23T11:01:00Z'),
+        },
+      ],
+    });
+
+    expect(context.contact).toEqual({ name: null, relationship: 'FIRST_CONTACT' });
+    expect(context.contact_memory).toEqual([]);
+    expect(context.opportunity_summary).toBeNull();
+    expect(context.quote_state).toBeNull();
+    expect(context.session).toEqual({
+      reentry_after_idle: false,
+      playbook_changed_since_opportunity_started: false,
+    });
+    expect(context.recent_messages.map((message) => message.body)).toEqual([
+      'Oi',
+      'Oi! Tudo bem?',
+      'Quero reformar um sofá',
+    ]);
+  });
+
   it('marks historical opportunity context as subordinate after a Playbook change', () => {
     const context = buildContextPack({
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

@@ -50,6 +50,7 @@ export default defineRailway(() => {
       OPENAI_TRANSCRIPTION_MODEL: preserve(),
       Pin_N_Whatsapp: preserve(),
       SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: preserve(),
+      SALES_TEST_FIRST_CONTACT_SINCE: preserve(),
       SALES_WORKER_ENABLED: preserve(),
       WEB_ORIGIN: preserve(),
     },
