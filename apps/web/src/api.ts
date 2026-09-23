@@ -1,7 +1,7 @@
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '';
 const supportKey = 'pulso-support-tenant';
 
-export function getSupportTenantId() {
+function getSupportTenantId() {
   return window.sessionStorage.getItem(supportKey);
 }
 

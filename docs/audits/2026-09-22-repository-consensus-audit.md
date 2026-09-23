@@ -118,6 +118,38 @@ Resultado: era possível passar em todos os gates e ainda mandar no WhatsApp uma
 
 Correção da issue #156: humanização passa a ser avaliada no runtime real da Robinson, com cenários específicos que falham por serviço despejado, coleta precoce, frieza, tom institucional ou ausência de acolhimento quando ele é necessário.
 
+## Verificação estática adicional
+
+Foi executado `knip` como segunda opinião depois da limpeza. Os únicos itens restantes são falsos positivos conhecidos do entrypoint/configuração do projeto:
+
+- `.railway/railway.ts` é o entrypoint de IaC usado por `railway config plan/apply`;
+- `apps/api/tests/fake-neon-auth-server.ts` é iniciado pelo `playwright.config.ts`;
+- a devDependency `railway` fornece `railway/iac`, importado pelo arquivo de IaC.
+
+Os exports internos apontados pelo primeiro passe foram reduzidos: helpers, constantes e aliases sem consumidores deixaram de fazer parte da API pública dos módulos. Nenhuma dependência funcional foi removida.
+
+## Validação do comportamento humano
+
+A humanização foi transformada em comportamento testável no runtime real, não apenas em exemplos estáticos. Foram adicionados cinco Client Evals críticos da Robinson:
+
+- RR-022: saudação simples, curta e calorosa;
+- RR-023: interesse em reforma sem checklist precoce;
+- RR-024: apego à peça com acolhimento leve;
+- RR-025: frustração com empatia antes do processo;
+- RR-026: retorno de cliente conhecido sem reiniciar atendimento.
+
+Também foram reforçados os detectores de estilo para apresentação institucional em saudação, catálogo despejado e coleta prematura de foto + medidas.
+
+A rodada real com Eve + `deepseek/deepseek-v4.1-flash` revalidou os cenários comerciais que tinham apresentado falso negativo/estilo e os cinco novos cenários. Resultado:
+
+```text
+8 passaram, 0 falharam, 8 avaliados
+```
+
+Evidência: `docs/evals/results/2026-09-22-robinson-eve-humanization-recheck-model-evals.{md,json}`.
+
+A suíte local completa terminou com `85 passed / 112 skipped`; os skips dependem do banco isolado não configurado neste host. `preflight`, `lint`, `typecheck`, formatação e `git diff --check` passaram.
+
 ## Ponytail: o que cortar ou simplificar
 
 - `delete:` ZIP antigo da landing. Reposição: fonte versionada em `landing/`.

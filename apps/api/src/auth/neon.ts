@@ -30,7 +30,7 @@ function requestHeaders(request: FastifyRequest): Headers {
   return headers;
 }
 
-export function toFetchRequest(
+function toFetchRequest(
   request: FastifyRequest,
   body?: Buffer,
   method: string = request.method,

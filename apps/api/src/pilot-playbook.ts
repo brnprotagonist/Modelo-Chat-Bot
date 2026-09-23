@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-export const ROBINSON_PLAYBOOK_VERSION = '0.4';
-export const ROBINSON_PLAYBOOK_PATH = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
-export const ROBINSON_CATALOG_PATH =
-  'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
+const ROBINSON_PLAYBOOK_VERSION = '0.4';
+const ROBINSON_PLAYBOOK_PATH = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
+const ROBINSON_CATALOG_PATH = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
 
 export async function loadRobinsonPlaybookSnapshot() {
   const [playbookMarkdown, catalogMarkdown] = await Promise.all([

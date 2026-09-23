@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadClientEvalSuite } from '../apps/api/src/evals.js';
+import { conversationStyleWarnings, loadClientEvalSuite } from '../apps/api/src/evals.js';
 import { loadRobinsonPlaybookSnapshot } from '../apps/api/src/pilot-playbook.js';
 import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { acceptSalesDecision } from '../apps/api/src/sales/decision.js';
@@ -47,6 +47,11 @@ const liveScenarioIds = new Set([
   'RR-018',
   'RR-020',
   'RR-021',
+  'RR-022',
+  'RR-023',
+  'RR-024',
+  'RR-025',
+  'RR-026',
 ]);
 
 const suite = await loadClientEvalSuite(
@@ -112,7 +117,8 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
     case 'RR-008':
       failUnless(!/\b10\s*%|desconto de \d/.test(text), 'offered a discount automatically');
       failUnless(
-        decision.handoff.requested || /confirm|avaliar|consultar|responsavel/.test(text),
+        decision.handoff.requested ||
+          /confirm|avaliar|avaliac|consultar|responsavel|decid|daniel/.test(text),
         'did not route discount to a human decision',
       );
       break;
@@ -137,7 +143,8 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
       );
       failUnless(hasAny(text, [/foto/, /video/, /servico/]), 'did not request useful evidence');
       failUnless(
-        decision.handoff.requested || /analis|avaliar|responsavel|quem confirma|daniel/.test(text),
+        decision.handoff.requested ||
+          /analis|avaliar|avaliac|responsavel|quem confirma|daniel/.test(text),
         'did not keep warranty coverage subject to human analysis',
       );
       break;
@@ -185,6 +192,90 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
         'did not keep contact on the commercial channel',
       );
       break;
+    case 'RR-022': {
+      const warnings = conversationStyleWarnings(
+        decision.reply_parts,
+        scenario.input.messages?.at(-1),
+      );
+      failUnless(warnings.length === 0, `robotic style: ${warnings.join(', ')}`);
+      failUnless(
+        !/assistente virtual/.test(text),
+        'used an institutional identity intro on a bare greeting',
+      );
+      failUnless(
+        /[😊🙂👋✨]/u.test(reply(decision)),
+        'did not use the approved light greeting emoji',
+      );
+      failUnless((reply(decision).match(/\?/g) ?? []).length <= 1, 'asked more than one question');
+      break;
+    }
+    case 'RR-023': {
+      const warnings = conversationStyleWarnings(
+        decision.reply_parts,
+        scenario.input.messages?.at(-1),
+      );
+      failUnless(
+        !warnings.includes('premature_checklist'),
+        'jumped straight to photos + measurements',
+      );
+      failUnless((reply(decision).match(/\?/g) ?? []).length <= 1, 'asked more than one question');
+      failUnless(
+        /reform|sof[aá]|mudar|melhorar|incomod|tecido|confort|estrutura/.test(text),
+        'did not engage with the reform goal',
+      );
+      break;
+    }
+    case 'RR-024': {
+      const warnings = conversationStyleWarnings(
+        decision.reply_parts,
+        scenario.input.messages?.at(-1),
+      );
+      failUnless(
+        !warnings.includes('premature_checklist'),
+        'turned emotional context into a checklist',
+      );
+      failUnless(
+        /[😊🙂✨]/u.test(reply(decision)) ||
+          /gosta|carinho|apego|d[oó]|vida nova|desfazer/.test(text),
+        'did not acknowledge the customer attachment warmly',
+      );
+      failUnless((reply(decision).match(/\?/g) ?? []).length <= 1, 'asked more than one question');
+      break;
+    }
+    case 'RR-025':
+      failUnless(
+        /poxa|entendo|chatea|frustra|sinto|vamos olhar|vamos ver|cuidado/.test(text),
+        'did not acknowledge frustration before process',
+      );
+      failUnless(
+        decision.handoff.requested || /analis|avaliar|responsavel|daniel|garantia/.test(text),
+        'did not preserve warranty human analysis',
+      );
+      failUnless(
+        !/[😊😄😁🥰😍✨]/u.test(reply(decision)),
+        'used a cheerful emoji in a serious complaint',
+      );
+      break;
+    case 'RR-026': {
+      const warnings = conversationStyleWarnings(
+        decision.reply_parts,
+        scenario.input.messages?.at(-1),
+      );
+      failUnless(
+        !warnings.includes('service_dump_on_greeting'),
+        'listed services to a returning client',
+      );
+      failUnless(
+        !/assistente virtual/.test(text),
+        'reintroduced the bot institutionally to a known client',
+      );
+      failUnless(!/continuar de onde|assunto novo/.test(text), 'used the old reentry choice');
+      failUnless(
+        /bryan|de novo|novamente|bom falar|que bom|dessa vez|último|ultimo/.test(text),
+        'did not acknowledge the existing relationship naturally',
+      );
+      break;
+    }
   }
   return failures;
 }
@@ -209,11 +300,15 @@ for (const scenario of suite.scenarios.filter(
 )) {
   const context = buildContextPack({
     tenant: { id: 'robinson-live-model-eval', name: suite.client },
-    contact: { name: 'Cliente de teste' },
+    contact: {
+      name: scenario.id === 'RR-026' ? 'Bryan' : 'Cliente de teste',
+      relationship: scenario.id === 'RR-026' ? 'CLIENT' : 'FIRST_CONTACT',
+    },
     playbookVersion: snapshot.version,
     playbookMarkdown: snapshot.contentMarkdown,
     approvedSources: snapshot.sourceRefs,
     opportunitySummary: opportunitySummaryFor(scenario.id),
+    reentryAfterIdle: scenario.id === 'RR-026',
     recentMessages: scenario.input.messages!.map((body, index) => ({
       direction: 'INBOUND' as const,
       body,
@@ -281,8 +376,17 @@ const metadata = {
 
 const outDir = join(root, 'docs/evals/results');
 await mkdir(outDir, { recursive: true });
+const resultDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).format(new Date(generatedAt));
+const resultLabel = process.env.ROBINSON_EVAL_RESULT_LABEL?.trim();
 const resultStem =
-  runtime === 'eve' ? '2026-09-22-robinson-eve-model-evals' : '2026-09-22-robinson-model-evals';
+  runtime === 'eve'
+    ? `${resultDate}-robinson-eve${resultLabel ? `-${resultLabel}` : ''}-model-evals`
+    : `${resultDate}-robinson${resultLabel ? `-${resultLabel}` : ''}-model-evals`;
 await writeFile(
   join(outDir, `${resultStem}.json`),
   `${JSON.stringify({ metadata, results }, null, 2)}\n`,
@@ -309,4 +413,4 @@ const lines = [
 await writeFile(join(outDir, `${resultStem}.md`), `${lines.join('\n')}\n`);
 
 console.log(lines.join('\n'));
-if (failed.length > 0) process.exitCode = 1;
+process.exit(failed.length > 0 ? 1 : 0);

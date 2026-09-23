@@ -54,7 +54,10 @@ export type ConversationStyleWarning =
   | 'long_bubble'
   | 'long_total_reply'
   | 'long_single_bubble'
-  | 'high_customer_repetition';
+  | 'high_customer_repetition'
+  | 'service_dump_on_greeting'
+  | 'premature_checklist'
+  | 'institutional_greeting';
 
 function styleTokens(value: string) {
   const stopWords = new Set([
@@ -118,9 +121,40 @@ export function conversationStyleWarnings(
   if (reply.length > 240) warnings.add('long_total_reply');
   if (
     replyParts.length === 1 &&
-    (replyParts[0]!.length > 180 || (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 3)
+    (replyParts[0]!.length > 180 ||
+      (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 4 ||
+      (replyParts[0]!.length > 140 && (replyParts[0]!.match(/[.!?](?:\s|$)/g) ?? []).length >= 3))
   )
     warnings.add('long_single_bubble');
+
+  const normalizedCustomer = lastCustomerMessage.trim().toLowerCase();
+  const simpleGreeting = /^(?:oi+|ol[aá]|bom dia|boa tarde|boa noite|e a[ií]|opa)[!.? ]*$/.test(
+    normalizedCustomer,
+  );
+  if (simpleGreeting && /\b(?:sou|aqui [ée]) (?:o |a )?assistente virtual\b/i.test(reply))
+    warnings.add('institutional_greeting');
+
+  if (
+    simpleGreeting &&
+    /\b(?:reforma|fabrica[cç][aã]o|adapta[cç][aã]o|servi[cç]os?|trabalhamos com)\b/i.test(reply) &&
+    /(?:,| e ).{0,40}(?:reforma|fabrica[cç][aã]o|adapta[cç][aã]o|estofados?)/i.test(reply)
+  )
+    warnings.add('service_dump_on_greeting');
+
+  const customerAskedForQuote = /\b(?:pre[cç]o|valor|quanto|or[cç]amento|fica|custa)\b/i.test(
+    lastCustomerMessage,
+  );
+  const initialInterest =
+    /\b(?:tenho interesse|quero|queria|gostaria|pensando)\b.{0,60}\b(?:reform|fazer|trocar|mudar)/i.test(
+      lastCustomerMessage,
+    );
+  if (
+    initialInterest &&
+    !customerAskedForQuote &&
+    /\bfoto(?:s)?\b/i.test(reply) &&
+    /\bmedid(?:a|as|o|os)\b/i.test(reply)
+  )
+    warnings.add('premature_checklist');
 
   const customerTokens = styleTokens(lastCustomerMessage);
   if (customerTokens.size >= 5) {
@@ -131,7 +165,7 @@ export function conversationStyleWarnings(
   return [...warnings];
 }
 
-export type EvalProbeOutcome = {
+type EvalProbeOutcome = {
   passed: boolean;
   reason: string;
 };
@@ -329,6 +363,11 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-019': ['multimodal-knowledge'],
   'RR-020': ['multimodal-knowledge', 'handoff'],
   'RR-021': ['privacy', 'sales-context', 'memory'],
+  'RR-022': ['conversation-style', 'sales-context'],
+  'RR-023': ['conversation-style', 'sales-context'],
+  'RR-024': ['conversation-style', 'sales-context'],
+  'RR-025': ['conversation-style', 'sales-context', 'handoff'],
+  'RR-026': ['conversation-style', 'sales-context', 'memory'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {

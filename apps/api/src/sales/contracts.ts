@@ -31,8 +31,6 @@ export const entryFlowDecisionSchema = z
   })
   .strict();
 
-export type EntryFlowDecision = z.infer<typeof entryFlowDecisionSchema>;
-
 export const sessionReentryDecisionSchema = z
   .object({
     kind: z.literal('SESSION_REENTRY'),
@@ -48,8 +46,6 @@ export const sessionReentryDecisionSchema = z
       .length(1),
   })
   .strict();
-
-export type SessionReentryDecision = z.infer<typeof sessionReentryDecisionSchema>;
 
 const keyValueSchema = z
   .object({
@@ -140,7 +136,7 @@ export type WhatsAppTextSender = (input: {
   body: string;
 }) => Promise<{ messageId: string }>;
 
-export type WhatsAppReplyButtonsSender = (input: {
+type WhatsAppReplyButtonsSender = (input: {
   phoneNumberId: string;
   to: string;
   body: string;

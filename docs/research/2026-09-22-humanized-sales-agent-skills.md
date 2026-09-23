@@ -111,6 +111,17 @@ A partir desta revisão, qualidade de conversa precisa ser uma dimensão bloquea
 
 A validação final deve usar o runtime real e o mesmo modelo de produção, não apenas frases douradas estáticas.
 
+## Checagem final de catálogos e terceiros
+
+A busca foi repetida no GitHub antes de fechar a recomendação. Em 22/09/2026:
+
+- `anthropics/skills`: 177.665 estrelas;
+- `openai/skills`: 27.557 estrelas;
+- os repositórios encontrados especificamente como "sales agent skills" tinham entre 0 e 2 estrelas na busca realizada;
+- não apareceu um skill oficial de venda consultiva/WhatsApp que substitua o comportamento específico da Pulso.
+
+Conclusão mantida: não instalar um pacote de vendas de terceiros no runtime. Usar os repositórios oficiais como referência de formato e manter as skills comerciais da Pulso pequenas, versionadas e cobertas por evals.
+
 ## Skill proposto para o Eve
 
 Nome: `human-whatsapp`.

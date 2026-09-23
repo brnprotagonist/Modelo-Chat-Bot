@@ -63,6 +63,49 @@ describe('Pulso Human Conversation v1', () => {
     ).toContain('corporate_language');
   });
 
+  it('flags an institutional virtual-assistant introduction after a bare greeting', () => {
+    expect(
+      conversationStyleWarnings(
+        [
+          'Oi! Sou o assistente virtual da Robinson & Robinson Tapeçaria. Me conta como posso te ajudar.',
+        ],
+        'oi',
+      ),
+    ).toContain('institutional_greeting');
+  });
+
+  it('flags a service dump after a simple greeting', () => {
+    expect(
+      conversationStyleWarnings(
+        [
+          'Oi! Sou o assistente virtual da Robinson & Robinson Tapeçaria.',
+          'A gente faz reforma, fabricação e adaptação de estofados. Me conta o que você precisa que eu te ajudo.',
+        ],
+        'oi',
+      ),
+    ).toContain('service_dump_on_greeting');
+  });
+
+  it('flags asking for photos and measurements immediately when the customer only expressed interest', () => {
+    expect(
+      conversationStyleWarnings(
+        [
+          'Boa! Reforma de sofá a gente faz, com revisão de espuma e madeiramento. Me manda fotos de vários ângulos e as medidas aproximadas?',
+        ],
+        'tenho interesse em fazer uma reforma de um sofá velho',
+      ),
+    ).toContain('premature_checklist');
+  });
+
+  it('keeps a warm greeting with one light emoji free of warnings', () => {
+    expect(
+      conversationStyleWarnings(
+        ['Oi! Tudo bem? 😊 Me conta, o que você tá querendo fazer por aí?'],
+        'oi',
+      ),
+    ).toEqual([]);
+  });
+
   it('keeps the approved Human Conversation golden set free of robotic-style warnings', async () => {
     const url = new URL('../../../docs/evals/PULSO-HUMAN-CONVERSATION-V1.json', import.meta.url);
     const scenarios = JSON.parse(await readFile(url, 'utf8')) as Array<{

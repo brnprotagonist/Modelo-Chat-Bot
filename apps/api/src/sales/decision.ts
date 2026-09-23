@@ -4,9 +4,9 @@ import { salesTurnDecisionSchema } from './contracts.js';
 
 export class RejectedDecisionError extends Error {}
 
-export class SchemaRejectedDecisionError extends RejectedDecisionError {}
+class SchemaRejectedDecisionError extends RejectedDecisionError {}
 
-export class StyleRejectedDecisionError extends RejectedDecisionError {
+class StyleRejectedDecisionError extends RejectedDecisionError {
   constructor(
     message: string,
     readonly warnings: readonly string[],
@@ -22,6 +22,9 @@ const runtimeBlockingStyleWarnings = new Set([
   'long_bubble',
   'long_total_reply',
   'high_customer_repetition',
+  'service_dump_on_greeting',
+  'premature_checklist',
+  'institutional_greeting',
 ]);
 
 const blockedMemoryKey =
