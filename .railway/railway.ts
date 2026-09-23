@@ -5,8 +5,18 @@ export default defineRailway(() => {
 
   const _pulsoapi = service('@pulso/api', {
     source: ModeloChatBot,
-    build: { buildEnvironment: 'V3', builder: 'RAILPACK', watchPatterns: ['/apps/api/**'] },
-    start: 'pnpm --filter @pulso/api start',
+    build: {
+      buildCommand: 'pnpm --filter @pulso/eve-agent build',
+      buildEnvironment: 'V3',
+      builder: 'RAILPACK',
+      watchPatterns: [
+        '/apps/api/**',
+        '/apps/eve-agent/**',
+        '/scripts/start-production.ts',
+        '/pnpm-lock.yaml',
+      ],
+    },
+    start: 'pnpm start:production',
     healthcheck: '/readiness',
     healthcheckTimeout: 60,
     preDeploy: 'pnpm release:migrate-and-check',
@@ -15,6 +25,10 @@ export default defineRailway(() => {
     env: {
       AI_GATEWAY_API_KEY: preserve(),
       AI_GATEWAY_MODEL: preserve(),
+      SALES_AGENT_RUNTIME: preserve(),
+      EVE_AGENT_URL: preserve(),
+      EVE_AGENT_BASIC_USERNAME: preserve(),
+      EVE_AGENT_BASIC_PASSWORD: preserve(),
       AUTH_COOKIE_SAME_SITE: preserve(),
       DATABASE_URL: preserve(),
       META_ADMIN_ACCESS_TOKEN: preserve(),

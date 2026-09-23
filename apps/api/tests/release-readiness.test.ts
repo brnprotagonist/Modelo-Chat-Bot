@@ -68,7 +68,9 @@ describe('controlled environment release contract', () => {
     expect(rootPackage.scripts['onboarding:check']).toBe(
       'tsx scripts/provider-onboarding-check.ts',
     );
-    expect(apiPackage.scripts.start).toBe('tsx src/server.ts');
+    expect(apiPackage.scripts.start).toBe('tsx ../../scripts/start-production.ts');
+    expect(apiPackage.scripts['start:server']).toBe('tsx src/server.ts');
+    expect(rootPackage.scripts['start:production']).toBe('tsx scripts/start-production.ts');
   });
 
   it('uses generic object storage variables in onboarding and sample configuration', async () => {
@@ -98,7 +100,11 @@ describe('controlled environment release contract', () => {
     const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
 
     expect(railway).toContain("preDeploy: 'pnpm release:migrate-and-check'");
-    expect(railway).toContain("start: 'pnpm --filter @pulso/api start'");
+    expect(railway).toContain("buildCommand: 'pnpm --filter @pulso/eve-agent build'");
+    expect(railway).toContain("start: 'pnpm start:production'");
+    expect(railway).toContain("'/apps/eve-agent/**'");
+    expect(railway).toContain('SALES_AGENT_RUNTIME: preserve()');
+    expect(railway).toContain('EVE_AGENT_BASIC_PASSWORD: preserve()');
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
     expect(`${railway}\n${wrangler}`).not.toMatch(

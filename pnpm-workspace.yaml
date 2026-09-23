@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   core-js: true
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@ai-sdk/gateway@4.0.89'
+  - ai@7.0.111
+  - eve@0.64.0

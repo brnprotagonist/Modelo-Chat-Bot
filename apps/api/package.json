@@ -8,8 +8,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev:e2e": "tsx tests/prepare-e2e-db.ts && tsx tests/e2e-server.ts",
     "bootstrap:pilot": "tsx src/bootstrap-pilot.ts",
-    "start": "tsx src/server.ts",
-    "bootstrap:platform-admin": "tsx src/bootstrap-platform-admin.ts"
+    "start": "tsx ../../scripts/start-production.ts",
+    "bootstrap:platform-admin": "tsx src/bootstrap-platform-admin.ts",
+    "start:server": "tsx src/server.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1121.0",
@@ -18,7 +19,8 @@
     "@pulso/database": "workspace:*",
     "fastify": "5.12.1",
     "openai": "7.5.0",
-    "zod": "4.4.3"
+    "zod": "4.4.3",
+    "eve": "0.64.0"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

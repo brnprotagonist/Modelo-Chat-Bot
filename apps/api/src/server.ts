@@ -9,6 +9,7 @@ import { createProductionMediaAdapters } from './media-providers.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
+import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
 const env = parseEnv();
@@ -23,12 +24,19 @@ const invitationEmailAdapter = inviteEmailEnv
   : null;
 const salesAdapters = providerEnv
   ? {
-      model: providerEnv.AI_GATEWAY_MODEL,
-      decide: createOpenAISalesDecider({
-        apiKey: providerEnv.AI_GATEWAY_API_KEY,
-        baseURL: providerEnv.AI_GATEWAY_BASE_URL,
-        model: providerEnv.AI_GATEWAY_MODEL,
-      }),
+      model: `${providerEnv.SALES_AGENT_RUNTIME}:${providerEnv.AI_GATEWAY_MODEL}`,
+      decide:
+        providerEnv.SALES_AGENT_RUNTIME === 'eve'
+          ? createEveSalesDecider({
+              host: providerEnv.EVE_AGENT_URL,
+              username: providerEnv.EVE_AGENT_BASIC_USERNAME,
+              password: providerEnv.EVE_AGENT_BASIC_PASSWORD!,
+            })
+          : createOpenAISalesDecider({
+              apiKey: providerEnv.AI_GATEWAY_API_KEY,
+              baseURL: providerEnv.AI_GATEWAY_BASE_URL,
+              model: providerEnv.AI_GATEWAY_MODEL,
+            }),
       sendWhatsAppText: createMetaWhatsAppSender({
         accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
         graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
