@@ -74,6 +74,11 @@ const salesProviderEnvSchema = z
     EVE_AGENT_BASIC_USERNAME: z.string().min(1).default('pulso-api'),
     EVE_AGENT_BASIC_PASSWORD: z.string().min(16).optional(),
     SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON: testAllowedWhatsappUserIdsSchema.optional(),
+    SALES_TEST_FIRST_CONTACT_SINCE: z
+      .string()
+      .datetime({ offset: true })
+      .transform((value) => new Date(value))
+      .optional(),
     META_WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     META_GRAPH_API_VERSION: z
       .string()
@@ -87,6 +92,13 @@ const salesProviderEnvSchema = z
     OBJECT_STORAGE_ENDPOINT: z.string().url(),
   })
   .superRefine((value, context) => {
+    if (value.SALES_TEST_FIRST_CONTACT_SINCE && !value.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON) {
+      context.addIssue({
+        code: 'custom',
+        path: ['SALES_TEST_FIRST_CONTACT_SINCE'],
+        message: 'first-contact test mode requires the controlled WhatsApp allowlist',
+      });
+    }
     if (value.SALES_AGENT_RUNTIME === 'eve' && !value.EVE_AGENT_BASIC_PASSWORD) {
       context.addIssue({
         code: 'custom',

@@ -35,6 +35,7 @@ async function processJob(
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
   allowedWhatsappUserIds?: ReadonlySet<string>,
+  firstContactSince?: Date,
   logger?: SalesWorkerLogger,
 ): Promise<void> {
   if (allowedWhatsappUserIds?.size) {
@@ -157,6 +158,7 @@ async function processJob(
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
         reentryAfterIdle: data.reentryAfterIdle,
+        ...(firstContactSince ? { firstContactSince } : {}),
         playbookChangedSinceOpportunityStarted: data.playbookChangedSinceOpportunityStarted,
         entryFlow: data.playbook.entryFlow,
         recentMessages: data.recentMessages,
@@ -305,6 +307,7 @@ export function startSalesWorker(
   adapters: SalesExternalAdapters,
   mediaAdapters?: MediaExternalAdapters,
   allowedWhatsappUserIds?: ReadonlySet<string>,
+  firstContactSince?: Date,
   logger?: SalesWorkerLogger,
 ) {
   let stopped = false;
@@ -344,7 +347,15 @@ export function startSalesWorker(
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(database, adapters, mediaAdapters, job, allowedWhatsappUserIds, logger);
+        await processJob(
+          database,
+          adapters,
+          mediaAdapters,
+          job,
+          allowedWhatsappUserIds,
+          firstContactSince,
+          logger,
+        );
       } finally {
         clearInterval(leaseTimer);
       }

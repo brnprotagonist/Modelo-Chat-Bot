@@ -63,6 +63,7 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - worker: ativo no teste controlado;
 - Playbook ativo: `0.4-robinson-test-20260922`;
 - allowlist controlada permanece obrigatória para os testes;
+- durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE` pode ser ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; remover a variável restaura o retorno normal sem apagar dados;
 - deployment Eve validado em produção: `4388e1ed-ffc5-44ca-8cfe-bc9fcfaddc29`.
 
 Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.

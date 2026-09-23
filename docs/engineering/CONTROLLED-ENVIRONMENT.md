@@ -233,3 +233,10 @@ O adapter de transcricao passou a enviar `ai-transcription-model-specification-v
 No unico retry real autorizado do voice note ja existente, o processamento parou antes do AI Gateway com `Meta media URL lookup failed with HTTP 401`. Uma validacao separada da Graph API retornou `OAuthException` codigo `190`, subcodigo `463`, informando que o access token da Meta havia expirado. Portanto esse retry nao executou transcricao nem geracao de resposta e nao consumiu credito de IA.
 
 O job foi congelado por um dia e o worker voltou para `false` no deployment `846632b3-4996-455f-adc3-8126262b206a`. A proxima tentativa deve ocorrer somente depois de renovar `META_WHATSAPP_ACCESS_TOKEN` e validar o token contra a Graph API. O teste deve reutilizar o mesmo audio e continuar limitado ao contato allowlisted.
+
+
+## 23/09/2026 — modo temporário de primeiro atendimento
+
+Para a issue #159, o ambiente controlado ganhou `SALES_TEST_FIRST_CONTACT_SINCE`. Quando a variável está presente, apenas os contatos já limitados por `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` são apresentados ao Sales Brain como um primeiro contato a partir do timestamp configurado. Nome salvo, relação anterior, memória comercial, resumo de oportunidade, quote e mensagens anteriores ao corte ficam fora do Context Pack, mas permanecem intactos no banco.
+
+O objetivo é permitir repetir o teste de primeiro atendimento real usando o mesmo número de teste sem destruir histórico. A remoção da variável restaura imediatamente a regra normal de retorno. Esse modo não altera o comportamento definitivo de tenants reais.

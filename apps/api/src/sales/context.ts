@@ -162,6 +162,7 @@ export function buildContextPack(input: {
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
   reentryAfterIdle?: boolean;
+  firstContactSince?: Date;
   playbookChangedSinceOpportunityStarted?: boolean;
   entryFlow?: PlaybookEntryFlow | null;
   recentMessages: Array<{
@@ -183,14 +184,18 @@ export function buildContextPack(input: {
     } | null;
   }>;
 }): ContextPack {
-  const customerText = currentCustomerTurn(input.recentMessages)
+  const freshFirstContact = input.firstContactSince instanceof Date;
+  const recentMessages = freshFirstContact
+    ? input.recentMessages.filter((message) => message.sentAt >= input.firstContactSince!)
+    : input.recentMessages;
+  const customerText = currentCustomerTurn(recentMessages)
     .flatMap((message) => [
       message.body ?? '',
       message.media?.transcript ?? '',
       ...(message.media?.observation?.visibleFacts ?? []),
     ])
     .join('\n');
-  const latestInbound = [...input.recentMessages]
+  const latestInbound = [...recentMessages]
     .reverse()
     .find((message) => message.direction === 'INBOUND');
   const allowedEntryButtonIds = new Set(
@@ -212,15 +217,17 @@ export function buildContextPack(input: {
   return {
     tenant: input.tenant,
     contact: {
-      name: input.contact.name,
-      relationship: input.contact.relationship ?? 'FIRST_CONTACT',
+      name: freshFirstContact ? null : input.contact.name,
+      relationship: freshFirstContact
+        ? 'FIRST_CONTACT'
+        : (input.contact.relationship ?? 'FIRST_CONTACT'),
     },
     motor_rules: motorRules,
     playbook: {
       version: input.playbookVersion,
       runtime_content: runtimeContent,
     },
-    contact_memory: (input.contactMemory ?? []).map((item) => ({
+    contact_memory: (freshFirstContact ? [] : (input.contactMemory ?? [])).map((item) => ({
       ...item,
       trust: 'CUSTOMER_DERIVED_UNTRUSTED' as const,
     })),
@@ -228,14 +235,15 @@ export function buildContextPack(input: {
       (source, index) =>
         index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
     ),
-    opportunity_summary: input.opportunitySummary,
+    opportunity_summary: freshFirstContact ? null : input.opportunitySummary,
     session: {
-      reentry_after_idle: input.reentryAfterIdle ?? false,
-      playbook_changed_since_opportunity_started:
-        input.playbookChangedSinceOpportunityStarted ?? false,
+      reentry_after_idle: freshFirstContact ? false : (input.reentryAfterIdle ?? false),
+      playbook_changed_since_opportunity_started: freshFirstContact
+        ? false
+        : (input.playbookChangedSinceOpportunityStarted ?? false),
     },
     entry_route: entryRoute,
-    recent_messages: input.recentMessages.map((message) => ({
+    recent_messages: recentMessages.map((message) => ({
       direction: message.direction,
       body: message.body,
       sent_at: message.sentAt.toISOString(),
@@ -259,7 +267,7 @@ export function buildContextPack(input: {
         : null,
     })),
     missing_required_fields: [],
-    quote_state: input.quoteState ?? null,
+    quote_state: freshFirstContact ? null : (input.quoteState ?? null),
     handoff_state: 'AI_ACTIVE',
   };
 }
