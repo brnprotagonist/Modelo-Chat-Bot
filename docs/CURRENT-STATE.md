@@ -47,6 +47,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Painel/landing: Cloudflare Pages.
+- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `2db2e8d5-59f6-4d01-89e9-dc208601a8a7` no commit `8210a6f8491ead12efb725e467af1805a24967f9`; inclui takeover junto ao composer bloqueado e resumo comercial legível da issue #171.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
 - Sales Brain: **Eve 0.64.0**, single-agent, sessão efêmera por turno.
 - Ferramentas Eve: defaults desativados; somente `load_skill` fica exposto para carregar as skills estáticas da Pulso.
