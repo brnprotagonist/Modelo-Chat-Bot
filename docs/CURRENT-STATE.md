@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **22/09/2026**.
+Atualizado em: **23/09/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -65,8 +65,9 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - worker: ativo no teste controlado;
 - Playbook ativo: `0.4-robinson-test-20260922`;
 - allowlist controlada permanece obrigatória para os testes;
-- durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE` pode ser ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; remover a variável restaura o retorno normal sem apagar dados;
-- deployment Eve validado em produção: `4388e1ed-ffc5-44ca-8cfe-bc9fcfaddc29`.
+- durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; remover a variável restaura o retorno normal sem apagar dados;
+- o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
+- deployment backend validado em produção: `df5d2270-9515-4bc3-933e-d5431684e0d5` no commit `20af1846415c82ae6585db887a65dfde71e41393`.
 
 Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.
 
