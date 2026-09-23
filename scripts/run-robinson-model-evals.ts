@@ -16,6 +16,11 @@ import type { ClientEvalScenario } from '../apps/api/src/evals.js';
 import type { SalesTurnDecision } from '../apps/api/src/sales/contracts.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+if (process.env.ALLOW_BILLABLE_EVALS !== '1') {
+  throw new Error(
+    'Billable model evals are disabled by default. Set ALLOW_BILLABLE_EVALS=1 explicitly to spend AI Gateway credits.',
+  );
+}
 const apiKey = process.env.AI_GATEWAY_API_KEY;
 const model = process.env.AI_GATEWAY_MODEL;
 const runtime = process.env.SALES_AGENT_RUNTIME ?? 'legacy';
@@ -353,7 +358,7 @@ for (const scenario of suite.scenarios.filter(
       proposedAction: accepted.decision.proposed_action,
       handoff: accepted.decision.handoff.requested,
       knowledgeStatus: accepted.decision.knowledge_status,
-      styleRepairWarnings: accepted.styleRepairWarnings,
+      styleWarnings: accepted.styleWarnings,
     });
   } catch (error) {
     results.push({
@@ -366,7 +371,7 @@ for (const scenario of suite.scenarios.filter(
       proposedAction: null,
       handoff: null,
       knowledgeStatus: null,
-      styleRepairWarnings: null,
+      styleWarnings: null,
     });
   }
 }

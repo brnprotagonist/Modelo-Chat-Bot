@@ -3,6 +3,7 @@ import {
   parseInviteEmailEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
+  useAgenticSalesRuntime,
 } from '../src/config/env.js';
 import { createProductionMediaAdapters } from '../src/media-providers.js';
 import { createMetaNotificationAdapter } from '../src/notifications/meta.js';
@@ -150,13 +151,33 @@ describe('paid-provider readiness', () => {
     ).toEqual(new Date(since));
   });
 
-  it('keeps legacy as the default sales runtime and requires Eve credentials when enabled', () => {
-    expect(parseSalesProviderEnv(baseProviderEnv).SALES_AGENT_RUNTIME).toBe('legacy');
+  it('requires a separate explicit opt-in before the agentic runtime can spend credits', () => {
+    expect(useAgenticSalesRuntime('legacy')).toBe(false);
+    expect(useAgenticSalesRuntime('eve')).toBe(false);
+    expect(useAgenticSalesRuntime('eve', '1')).toBe(true);
+  });
+
+  it('keeps direct mode as the default and requires Eve credentials only after explicit agentic opt-in', () => {
+    expect(parseSalesProviderEnv(baseProviderEnv)).toMatchObject({
+      SALES_AGENT_RUNTIME: 'legacy',
+      ALLOW_AGENTIC_SALES_RUNTIME: '0',
+    });
+
+    expect(
+      parseSalesProviderEnv({
+        ...baseProviderEnv,
+        SALES_AGENT_RUNTIME: 'eve',
+      }),
+    ).toMatchObject({
+      SALES_AGENT_RUNTIME: 'eve',
+      ALLOW_AGENTIC_SALES_RUNTIME: '0',
+    });
 
     expect(() =>
       parseSalesProviderEnv({
         ...baseProviderEnv,
         SALES_AGENT_RUNTIME: 'eve',
+        ALLOW_AGENTIC_SALES_RUNTIME: '1',
       }),
     ).toThrow();
 
@@ -164,10 +185,12 @@ describe('paid-provider readiness', () => {
       parseSalesProviderEnv({
         ...baseProviderEnv,
         SALES_AGENT_RUNTIME: 'eve',
+        ALLOW_AGENTIC_SALES_RUNTIME: '1',
         EVE_AGENT_BASIC_PASSWORD: 'controlled-eve-secret',
       }),
     ).toMatchObject({
       SALES_AGENT_RUNTIME: 'eve',
+      ALLOW_AGENTIC_SALES_RUNTIME: '1',
       EVE_AGENT_URL: 'http://127.0.0.1:3002',
       EVE_AGENT_BASIC_USERNAME: 'pulso-api',
       EVE_AGENT_BASIC_PASSWORD: 'controlled-eve-secret',

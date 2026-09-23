@@ -182,14 +182,14 @@ async function processJob(
       const accepted = await acceptSalesDecision(adapters.decide, context);
       const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
-      if (accepted.styleRepairWarnings) {
+      if (accepted.styleWarnings) {
         logger?.warn(
           {
-            event: 'sales_decision_style_retry',
+            event: 'sales_decision_style_warning',
             ...salesLogBase(job),
-            warnings: accepted.styleRepairWarnings,
+            warnings: accepted.styleWarnings,
           },
-          'sales decision style retry',
+          'sales decision accepted with style warning',
         );
       }
       if (!(await database.saveSalesDecision(job, decision))) return;
@@ -206,7 +206,7 @@ async function processJob(
           memoryUpdateCount: decision.memory_updates.length,
           missingRequiredFieldCount: decision.missing_required_fields.length,
           model: adapters.model ?? null,
-          generationAttempts: accepted.styleRepairWarnings ? 2 : 1,
+          generationAttempts: 1,
           durationMs: decisionDurationMs,
         },
         'sales decision accepted',

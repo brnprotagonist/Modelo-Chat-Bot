@@ -131,19 +131,20 @@ describe('sales decision guardrails', () => {
     expect(decision.reply_parts.join(' ')).toBe(reply);
   });
 
-  it('keeps non-length style guardrails active after rebalancing', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'Posso organizar o atendimento e deixar tudo registrado para você acompanhar sem se perder no dia a dia da oficina. Depois o context pack segue com o restante do atendimento de forma organizada.',
-          ],
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/style guardrails.*internal_jargon/i);
+  it('repairs internal jargon while rebalancing without another model call', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Posso organizar o atendimento e deixar tudo registrado para você acompanhar sem se perder no dia a dia da oficina. Depois o context pack segue com o restante do atendimento de forma organizada.',
+        ],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts.join(' ')).not.toMatch(/context pack/i);
+    expect(decision.reply_parts.every((part) => part.length <= 140)).toBe(true);
   });
 
   it('softens cold technical wording from the real WhatsApp complaint before send', () => {
@@ -180,86 +181,79 @@ describe('sales decision guardrails', () => {
     ).toThrow(/style guardrails.*(?:dash_punctuation|period_heavy_bubble)/i);
   });
 
-  it('routes three short bubbles through the style guardrail instead of schema discard', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'Primeira mensagem curta.',
-            'Segunda mensagem curta.',
-            'Terceira mensagem curta.',
-          ],
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/style guardrails.*too_many_reply_parts/i);
-  });
+  it('compacts three short bubbles into two without another model call', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Primeira mensagem curta.',
+          'Segunda mensagem curta.',
+          'Terceira mensagem curta.',
+        ],
+      },
+      guardrailContext,
+    );
 
-  it('rejects a handoff that starts selling the product again', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
-          ],
-          proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/handoff_repeated_product_pitch/i);
-  });
-
-  it('accepts one bounded style repair through the same decision seam used by the worker', async () => {
-    let calls = 0;
-    const result = await acceptSalesDecision(async () => {
-      calls += 1;
-      return calls === 1
-        ? {
-            ...validDecision,
-            knowledge_sources_used: ['playbook:1.0'],
-            reply_parts: [
-              'Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.',
-            ],
-          }
-        : {
-            ...validDecision,
-            knowledge_sources_used: ['playbook:1.0'],
-            reply_parts: [
-              'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
-            ],
-          };
-    }, guardrailContext);
-
-    expect(calls).toBe(2);
-    expect(result.styleRepairWarnings).toContain('internal_jargon');
-    expect(result.decision.reply_parts).toEqual([
-      'Dá pra manter o atendimento andando sem você precisar parar o que está fazendo.',
+    expect(decision.reply_parts).toEqual([
+      'Primeira mensagem curta',
+      'Segunda mensagem curta. Terceira mensagem curta',
     ]);
   });
 
-  it('retries once when the model adds fields outside the SalesTurnDecision schema', async () => {
+  it('replaces a handoff product pitch with one safe short handoff message', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
+        ],
+        proposed_action: 'HANDOFF',
+        handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts).toEqual([
+      'Vou chamar o responsável pra continuar com você por aqui.',
+    ]);
+  });
+
+  it('repairs common style jargon deterministically without a second model call', async () => {
     let calls = 0;
     const result = await acceptSalesDecision(async () => {
       calls += 1;
-      return calls === 1
-        ? {
-            ...validDecision,
-            knowledge_sources_used: ['playbook:1.0'],
-            handoff_reason: 'campo extra não permitido',
-          }
-        : {
-            ...validDecision,
-            knowledge_sources_used: ['playbook:1.0'],
-          };
+      return {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.',
+        ],
+      };
     }, guardrailContext);
 
-    expect(calls).toBe(2);
-    expect(result.decision.intent).toBe(validDecision.intent);
+    expect(calls).toBe(1);
+    expect(result.styleWarnings).toBeNull();
+    expect(result.decision.reply_parts).toEqual([
+      'Isso mantém o atendimento organizado e ajuda a equipe a continuar por aqui.',
+    ]);
+  });
+
+  it('does not spend a second model call repairing an invalid schema', async () => {
+    let calls = 0;
+    await expect(
+      acceptSalesDecision(async () => {
+        calls += 1;
+        return {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          handoff_reason: 'campo extra não permitido',
+        };
+      }, guardrailContext),
+    ).rejects.toThrow(/schema validation/i);
+
+    expect(calls).toBe(1);
   });
 
   it('rejects inconsistent handoff state', () => {
@@ -906,10 +900,9 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
-  it('regenerates once when the first model reply fails conversation style guardrails', async () => {
+  it('sends deterministic style cleanup without regenerating it', async () => {
     const sends: string[] = [];
     let decideCalls = 0;
-    let repairRuleSeen = false;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: 'http://127.0.0.1:1',
@@ -918,52 +911,37 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async (context) => {
+        decide: async () => {
           decideCalls += 1;
-          if (decideCalls === 1) {
-            return {
-              ...validDecision,
-              reply_parts: [
-                'A Pulso pode cuidar do primeiro atendimento enquanto você está ocupado e entender o que cada pessoa precisa antes de chamar você.',
-                'Como você já atende pelo WhatsApp, esse é um caso direto e a equipe comercial pode seguir com a proposta a partir dessa necessidade.',
-              ],
-            };
-          }
-          repairRuleSeen = context.motor_rules.some((rule) =>
-            rule.includes('A resposta anterior foi rejeitada por estilo'),
-          );
           return {
             ...validDecision,
             reply_parts: [
-              'Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui.',
+              'Esse context pack mantém o atendimento organizado e ajuda a equipe comercial a avançar no atendimento.',
             ],
-            proposed_action: 'HANDOFF',
-            handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
           };
         },
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);
-          return { messageId: 'wamid.outbound.style-repair' };
+          return { messageId: 'wamid.outbound.style-cleanup' };
         },
       },
     });
     const body = payload('5513996262001', [
-      { id: 'wamid.ticket62.style-repair', body: 'sim por favor' },
+      { id: 'wamid.ticket62.style-cleanup', body: 'sim por favor' },
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
-    expect(decideCalls).toBe(2);
-    expect(repairRuleSeen).toBe(true);
+    expect(decideCalls).toBe(1);
     expect(sends).toEqual([
-      'Fechado. Vou deixar seu contexto com a equipe e eles continuam com você por aqui.',
+      'Isso mantém o atendimento organizado e ajuda a equipe a continuar por aqui.',
     ]);
     await app.close();
   });
 
-  it('sends a safe repaired reply when the second model attempt only exceeds one bubble', async () => {
+  it('rebalances one long model reply without regenerating it', async () => {
     const sends: string[] = [];
     let decideCalls = 0;
-    const repairedReply =
+    const reply =
       'Na sua oficina, a Pulso pode responder clientes, organizar pedidos e separar o que precisa de atenção enquanto você trabalha. Assim você entra só quando realmente precisa.';
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -975,19 +953,10 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => {
           decideCalls += 1;
-          if (decideCalls === 1) {
-            return {
-              ...validDecision,
-              reply_parts: [
-                'A Pulso pode cuidar do atendimento enquanto você está ocupado, organizar o que cada cliente precisa e manter o histórico para você não perder contexto durante o dia.',
-                'Na oficina isso ajuda a separar dúvidas, pedidos e atendimentos que realmente precisam da sua atenção, sem você ter que parar o serviço toda hora para olhar o WhatsApp.',
-              ],
-            };
-          }
-          return { ...validDecision, reply_parts: [repairedReply] };
+          return { ...validDecision, reply_parts: [reply] };
         },
-        sendWhatsAppText: async ({ body: reply }) => {
-          sends.push(reply);
+        sendWhatsAppText: async ({ body: replyPart }) => {
+          sends.push(replyPart);
           return { messageId: `wamid.outbound.style-rebalance.${sends.length}` };
         },
       },
@@ -1002,9 +971,9 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 2);
 
-    expect(decideCalls).toBe(2);
-    expect(sends.every((part) => part.length <= 160)).toBe(true);
-    expect(sends.join(' ')).toBe(repairedReply);
+    expect(decideCalls).toBe(1);
+    expect(sends.every((part) => part.length <= 140)).toBe(true);
+    expect(sends.join(' ')).toBe(reply);
     await app.close();
   });
 

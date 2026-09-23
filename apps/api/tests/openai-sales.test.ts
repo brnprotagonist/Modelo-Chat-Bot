@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { salesDecisionSchemaForContext } from '../src/sales/openai.js';
+import { salesDecisionSchemaForContext, salesInstructions } from '../src/sales/openai.js';
 
 const baseDecision = {
   reply_parts: ['Me conta um pouco mais sobre o que você precisa'],
@@ -21,6 +21,13 @@ const baseDecision = {
 };
 
 describe('OpenAI sales decision schema', () => {
+  it('keeps the current human WhatsApp behavior in the direct one-call prompt', () => {
+    expect(salesInstructions).toContain('prefira uma pergunta aberta');
+    expect(salesInstructions).toContain('0 ou 1 emoji');
+    expect(salesInstructions).toContain('saudação simples e calorosa');
+    expect(salesInstructions).toContain('não force emoji em cancelamento');
+  });
+
   it('keeps a bounded structural reply schema while runtime enforces style', () => {
     const schema = salesDecisionSchemaForContext({
       playbook: { version: '0.1-demo' },
