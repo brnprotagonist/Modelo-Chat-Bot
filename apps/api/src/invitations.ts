@@ -19,12 +19,12 @@ export type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: stri
 
 type Database = ReturnType<typeof createDatabase>;
 
-export function createInvitationToken() {
+function createInvitationToken() {
   const token = randomBytes(32).toString('base64url');
   return { token, sha256: createHash('sha256').update(token).digest('hex') };
 }
 
-export function hashInvitationToken(token: string) {
+function hashInvitationToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 

@@ -103,7 +103,7 @@ Esta fase é configuração operacional, não desenvolvimento do chatbot.
 
 # Fase 1 — Descoberta e revisão funcional
 
-Esta é a fase atual do projeto.
+Use esta fase quando uma decisão depender de descoberta ou evidência externa. O estado operacional atual do projeto fica em `docs/CURRENT-STATE.md`.
 
 ## 1.1 Research
 
@@ -667,38 +667,11 @@ Usar nas fronteiras de fase ou ao mover trabalho para outro ambiente/diretório/
 
 # Workflow específico do Modelo Chat Bot
 
-## Etapa atual
+## Estado operacional atual
 
-**Status: IMPLEMENTAÇÃO DO MVP CONCLUÍDA ATÉ O GATE DE SMOKE REAL.**
+Este arquivo define **como** o projeto evolui; ele não mantém o snapshot de produção. Consulte `docs/CURRENT-STATE.md` para runtime, modelo, worker, Playbook ativo, ambiente de teste e prioridades atuais.
 
-O Product Definition Gate foi aprovado em 28/08/2026. A spec oficial e os tickets verticais foram criados. Os tickets #51 a #61 estão implementados em PRs empilhadas com CI verde. O ticket #62 prepara o ambiente controlado e não autoriza piloto nem conexão do número real da Robinson & Robinson.
-
-A decisão operacional de 01/09/2026 mantém adiadas as ativações que exigem pagamento. O storage de mídia deixa de depender do R2 e passa a usar object storage privado compatível com S3, com Backblaze B2 como padrão do ambiente controlado. OpenAI e uma WABA Meta legítima apta ao Brasil continuam no último gate de smoke real.
-
-## Ordem atual
-
-```text
-1. manter checks e Evals verdes sem provedores pagos
-2. eliminar lacunas de código/documentação que não dependam de terceiros
-3. autorizar o gate final de provedores
-4. ativar somente os serviços necessários e cadastrar secrets
-5. executar onboarding:check smoke com o worker pausado
-6. executar smoke real de OpenAI, WhatsApp e mídia
-7. revisar falhas críticas e custo
-8. autorizar separadamente a conexão da Robinson & Robinson
-9. iniciar piloto controlado
-```
-
-## Regras enquanto os provedores pagos estiverem adiados
-
-- não substituir Meta Cloud API ou OpenAI por outra arquitetura só para contornar o gate;
-- usar adapters determinísticos nos testes automatizados;
-- não considerar mídia pronta para produção sem armazenamento privado e lifecycle real;
-- não usar dados empresariais fictícios para liberar Meta;
-- manter `SALES_WORKER_ENABLED=false` no ambiente controlado;
-- deploy compartilhado, go-live e conexão do número real continuam exigindo autorização explícita.
-
-O checklist operacional atualizado está em `docs/GO-LIVE-CHECKLIST.md`.
+Registros antigos de rollout, provedores e smokes permanecem em `docs/audits/` e `docs/engineering/` como evidência datada. Não devem ser reinterpretados como instrução vigente sem conferir o snapshot atual.
 
 ---
 

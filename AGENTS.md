@@ -8,11 +8,12 @@ Antes de alterar o projeto:
 
 1. leia este `AGENTS.md`;
 2. leia `CONTEXT.md` para o vocabulário canônico;
-3. leia `docs/WORKFLOW.md`;
-4. leia `docs/PRODUCT-DEFINITION-GATE.md`;
-5. leia os documentos de produto/cliente diretamente relacionados à tarefa.
+3. leia `docs/CURRENT-STATE.md` para o estado operacional e as decisões atualmente vigentes;
+4. leia `docs/WORKFLOW.md`;
+5. leia `docs/PRODUCT-DEFINITION-GATE.md`;
+6. leia os documentos de produto/cliente diretamente relacionados à tarefa.
 
-Documentos em `docs/research/` e planos históricos podem registrar alternativas superadas. Quando houver conflito, prevalecem os documentos de produto atuais e o gate vigente.
+`docs/CURRENT-STATE.md` é o snapshot operacional atual. Documentos em `docs/research/`, `docs/audits/`, `docs/plans/` e `docs/superpowers/` preservam evidência e histórico, mas não substituem o estado atual. Quando houver conflito, prevalecem `AGENTS.md`, `CONTEXT.md`, `docs/CURRENT-STATE.md`, os documentos de produto atuais e o Playbook ativo do tenant, nesta ordem de finalidade.
 
 ## Estado antes de trabalhar
 
@@ -35,7 +36,7 @@ Para novas implementações:
 - painel no Cloudflare Pages;
 - Cloudflare DNS/TLS;
 - object storage privado compatível com S3 para mídia bruta; Backblaze B2 é o padrão do ambiente controlado;
-- OpenAI como provedor inicial de IA.
+- Sales Brain e modelo conforme `docs/CURRENT-STATE.md`; mudanças de runtime/modelo exigem evals no mesmo comportamento de produção.
 
 Supabase/VPS e planos antigos que pressupõem essa arquitetura são históricos e não devem ser retomados literalmente.
 

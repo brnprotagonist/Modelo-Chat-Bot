@@ -1,0 +1,98 @@
+# Estado atual da Pulso
+
+Atualizado em: **22/09/2026**.
+
+Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
+
+## Precedência de fontes
+
+Para evitar que uma pesquisa ou rollout antigo volte a virar instrução atual:
+
+1. `AGENTS.md` define como trabalhar no repositório.
+2. `CONTEXT.md` define os termos do domínio.
+3. **Este arquivo** define o estado operacional atual.
+4. `docs/product/` define contratos atuais do Motor e do produto.
+5. O Playbook ativo define fatos, linguagem, serviços, políticas e limites do tenant.
+6. `docs/specs/` e `docs/engineering/` valem quando não contradizem os itens acima.
+7. `docs/research/`, `docs/audits/`, `docs/plans/` e `docs/superpowers/` são evidência/histórico datado. Não são autoridade operacional atual.
+
+A Issue atual continua sendo a autoridade para requisitos e critérios de aceitação da tarefa em execução.
+
+## Conceito de produto vigente
+
+A Pulso é um **vendedor virtual especializado em WhatsApp**.
+
+O atendimento deve parecer uma conversa comercial boa de WhatsApp:
+
+- humano, simpático e próximo;
+- curto e fácil de ler;
+- carismático sem exagero;
+- uma pergunta principal por vez quando uma pergunta for necessária;
+- reage ao que a pessoa disse antes de partir para coleta de dados;
+- vende e conduz, mas não parece formulário, FAQ ou central de atendimento;
+- pode usar emoji de forma leve e contextual, sem colocar emoji por obrigação;
+- usa uma bolha quando a fala é simples e normalmente divide reação/explicação + pergunta em duas bolhas curtas;
+- não usa travessão com o cliente e evita vários pontos finais na mesma bolha ou ponto no fim de toda mensagem por hábito;
+- não despeja catálogo, serviços ou apresentação institucional em uma saudação simples;
+- não finge ser uma pessoa real. Transparência sobre ser assistente virtual continua válida quando a identificação for relevante.
+
+Segurança comercial não muda com o tom: o agente nunca ganha autoridade para inventar preço, desconto, parcelamento, prazo, disponibilidade, garantia, confirmação de pagamento ou decisão de handoff.
+
+## Runtime atual
+
+- Canal: Meta WhatsApp Business Platform / Cloud API.
+- Backend/webhook: Railway, serviço `@pulso/api`.
+- Banco: PostgreSQL no Neon, multi-tenant.
+- Identidade administrativa: Neon Managed Better Auth.
+- Painel/landing: Cloudflare Pages.
+- Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
+- Sales Brain: **Eve 0.64.0**, single-agent, sessão efêmera por turno.
+- Ferramentas Eve: defaults desativados; somente `load_skill` fica exposto para carregar as skills estáticas da Pulso.
+- Gateway de IA: Vercel AI Gateway.
+- Modelo operacional atual: **`deepseek/deepseek-v4.1-flash`**.
+- Runtime legado: disponível somente para rollback durante validação do piloto.
+
+Eve recebe o Context Pack atual e devolve uma `SalesTurnDecision` estruturada. Memória, oportunidade, autorização, preço, pagamento, handoff e estado durável continuam no backend Pulso.
+
+## Ambiente controlado atual
+
+O número controlado da Pulso está sendo usado para testar a experiência da Robinson & Robinson antes de conectar o número real do cliente.
+
+- tenant: `pulso-controlled-test`;
+- estado: `ACTIVE` no último smoke registrado;
+- worker: ativo no teste controlado;
+- Playbook ativo: `0.4-robinson-test-20260922`;
+- allowlist controlada permanece obrigatória para os testes;
+- deployment Eve validado em produção: `4388e1ed-ffc5-44ca-8cfe-bc9fcfaddc29`.
+
+Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.
+
+## O que já não é verdade
+
+As afirmações abaixo aparecem em documentos históricos, mas não descrevem o sistema atual:
+
+- "o runtime atual não usa Eve";
+- "GPT-5.6 Luna é o modelo atual de produção";
+- "os provedores de IA ainda não foram ativados";
+- "o worker controlado permanece desligado em todos os testes";
+- "Cloudflare R2 é o storage atual de mídia".
+
+Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro de smoke, leia-as como estado da data daquele documento.
+
+## Prioridades atuais
+
+1. **#156 — reset de consenso + humanização:** limpar fontes conflitantes, consolidar autoridade e tornar o vendedor Eve mais humano/simpático com evals reais.
+2. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade de conversa estiver aprovada.
+3. Dívidas de engenharia abertas (#134–#138) continuam no backlog e não devem se misturar ao ajuste de personalidade sem necessidade.
+4. #80 continua como checklist humano para o piloto real; partes de preparação que descrevem worker desligado são etapas datadas/procedurais, não o estado do ambiente controlado de hoje.
+
+## Regra para futuras mudanças
+
+Antes de adicionar nova regra ao prompt, pergunte:
+
+1. É um comportamento global do vendedor ou um fato do tenant?
+2. Já existe uma regra equivalente no Motor, Eve ou Playbook?
+3. O problema é realmente falta de instrução ou é contexto antigo/conflitante?
+4. Existe um eval real que falha hoje e passará com a mudança?
+
+Evite corrigir uma resposta ruim empilhando exceções. Prefira remover conflito, encurtar contexto e testar o comportamento observável.

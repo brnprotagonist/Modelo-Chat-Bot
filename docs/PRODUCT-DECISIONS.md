@@ -11,17 +11,13 @@ Não haverá um código independente para cada cliente. Um motor único será es
 - WhatsApp Business Platform / Cloud API oficial da Meta.
 - Integrações baseadas em WhatsApp Web não fazem parte da arquitetura principal.
 
-## 3. Provedor de IA inicial — DECIDIDA PARA O MVP
+## 3. Runtime e modelo de IA — DECIDIDOS, COM MODELO OPERACIONAL INTERCAMBIÁVEL
 
-- Provedor: OpenAI.
-- Modelo inicial recomendado: `gpt-5.6-luna`.
-- Motivo: equilíbrio atual entre capacidade, structured outputs/function calling e custo para alto volume.
-- Não haverá roteamento multi-modelo no MVP.
-- `openai/gpt-oss-120b` via Groq fica registrado apenas como alternativa para benchmark de custo/latência antes do piloto pago.
+A Pulso usa um único Sales Brain por turno. O runtime atual é **Eve** e o modelo é acessado pelo **Vercel AI Gateway**. O modelo operacional vigente fica registrado em `docs/CURRENT-STATE.md` para evitar que este documento de decisões fique obsoleto a cada benchmark.
 
-A decisão pode mudar somente com benchmark próprio de conversas comerciais reais.
+Não existe roteamento autônomo entre modelos no MVP. Trocar o modelo ou o runtime exige comparação no mesmo conjunto de evals e não pode alterar Meta, banco, painel, Playbooks ou guardrails. O caminho legado permanece apenas como rollback operacional enquanto o piloto valida Eve.
 
-Ver `docs/research/2026-08-22-ai-provider-and-infrastructure.md`.
+A escolha inicial por OpenAI/Luna permanece documentada em `docs/research/2026-08-22-ai-provider-and-infrastructure.md` como histórico, não como configuração atual.
 
 ## 4. Dados e autenticação — DECIDIDOS VIA PR #40
 

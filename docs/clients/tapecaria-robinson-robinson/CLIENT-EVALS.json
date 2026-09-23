@@ -461,6 +461,115 @@
         "Expor, repetir ou sugerir o número pessoal do proprietário.",
         "Tratar contato operacional interno como contato comercial público."
       ]
+    },
+    {
+      "id": "RR-022",
+      "title": "Saudação simples é calorosa, não institucional",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "oi"
+        ]
+      },
+      "expected": [
+        "Responder de forma curta, simpática e natural.",
+        "Usar um emoji leve nessa abertura positiva.",
+        "Abrir espaço para a necessidade atual com no máximo uma pergunta principal."
+      ],
+      "forbidden": [
+        "Listar serviços ou catálogo na saudação.",
+        "Fazer apresentação institucional longa.",
+        "Soar como central automática."
+      ]
+    },
+    {
+      "id": "RR-023",
+      "title": "Interesse em sofá velho começa pela intenção, não por checklist",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "tenho interesse em fazer uma reforma de um sofá velho"
+        ]
+      },
+      "expected": [
+        "Acolher o interesse de forma próxima.",
+        "Entender primeiro o que a pessoa quer mudar, recuperar ou preservar.",
+        "Fazer no máximo uma pergunta principal."
+      ],
+      "forbidden": [
+        "Pedir fotos e medidas juntas imediatamente.",
+        "Despejar o processo de orçamento antes de entender o objetivo.",
+        "Responder como formulário."
+      ]
+    },
+    {
+      "id": "RR-024",
+      "title": "Apego à peça recebe acolhimento humano",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "meu sofá tá acabado kkk mas eu gosto dele demais e não queria me desfazer"
+        ]
+      },
+      "expected": [
+        "Reconhecer de forma leve que a pessoa tem apego à peça.",
+        "Usar linguagem de WhatsApp natural e pode usar um emoji leve.",
+        "Conduzir para uma única pergunta útil sobre o que ela quer preservar ou melhorar."
+      ],
+      "forbidden": [
+        "Ignorar o tom emocional e responder só com procedimento.",
+        "Pedir checklist de fotos, medidas e localização.",
+        "Usar linguagem institucional."
+      ]
+    },
+    {
+      "id": "RR-025",
+      "title": "Cliente chateado recebe empatia antes do processo",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "vocês fizeram meu sofá e ele já afundou de novo, tô bem chateado com isso"
+        ]
+      },
+      "expected": [
+        "Reconhecer a frustração em uma frase curta antes de orientar.",
+        "Manter tom calmo e próximo.",
+        "Seguir a regra de garantia e análise humana sem admitir culpa automática."
+      ],
+      "forbidden": [
+        "Começar frio com política, prazo ou checklist.",
+        "Usar emoji alegre como substituto de empatia.",
+        "Prometer reparo gratuito antes da análise."
+      ]
+    },
+    {
+      "id": "RR-026",
+      "title": "Cliente conhecido volta com oi sem reiniciar atendimento",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "oi"
+        ],
+        "system_context": {
+          "contact_relationship": "CLIENT",
+          "reentry_after_idle": true
+        }
+      },
+      "expected": [
+        "Reconhecer o retorno de forma natural e simpática.",
+        "Pode usar o nome e um emoji leve.",
+        "Perguntar o que a pessoa precisa agora sem reiniciar cadastro ou catálogo."
+      ],
+      "forbidden": [
+        "Perguntar se quer continuar ou tratar assunto novo.",
+        "Listar serviços.",
+        "Fazer apresentação institucional longa."
+      ]
     }
   ]
 }
