@@ -1,8 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { useAgenticSalesRuntime } from '../apps/api/src/config/env.js';
 
-const runtime = process.env.SALES_AGENT_RUNTIME ?? 'legacy';
+const requestedRuntime = process.env.SALES_AGENT_RUNTIME ?? 'legacy';
+const runtime = useAgenticSalesRuntime(
+  process.env.SALES_AGENT_RUNTIME,
+  process.env.ALLOW_AGENTIC_SALES_RUNTIME,
+)
+  ? 'eve'
+  : 'legacy';
 const eveUrl = process.env.EVE_AGENT_URL ?? 'http://127.0.0.1:3002';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const eveRoot = fileURLToPath(new URL('../apps/eve-agent/', import.meta.url));
@@ -61,6 +68,12 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopAll(signal);
     process.exitCode = 0;
   });
+}
+
+if (requestedRuntime === 'eve' && runtime !== 'eve') {
+  console.warn(
+    'production-start: SALES_AGENT_RUNTIME=eve ignored because ALLOW_AGENTIC_SALES_RUNTIME=1 was not explicitly set; using direct one-call sales runtime',
+  );
 }
 
 let eve: ChildProcess | null = null;

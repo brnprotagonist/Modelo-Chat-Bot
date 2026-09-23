@@ -70,6 +70,7 @@ const salesProviderEnvSchema = z
     AI_GATEWAY_MODEL: z.string().min(1).default('openai/gpt-5.6-luna'),
     AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('google/gemini-3.5-transcribe'),
     SALES_AGENT_RUNTIME: z.enum(['legacy', 'eve']).default('legacy'),
+    ALLOW_AGENTIC_SALES_RUNTIME: z.enum(['0', '1']).default('0'),
     EVE_AGENT_URL: z.string().url().default('http://127.0.0.1:3002'),
     EVE_AGENT_BASIC_USERNAME: z.string().min(1).default('pulso-api'),
     EVE_AGENT_BASIC_PASSWORD: z.string().min(16).optional(),
@@ -99,7 +100,11 @@ const salesProviderEnvSchema = z
         message: 'first-contact test mode requires the controlled WhatsApp allowlist',
       });
     }
-    if (value.SALES_AGENT_RUNTIME === 'eve' && !value.EVE_AGENT_BASIC_PASSWORD) {
+    if (
+      value.SALES_AGENT_RUNTIME === 'eve' &&
+      value.ALLOW_AGENTIC_SALES_RUNTIME === '1' &&
+      !value.EVE_AGENT_BASIC_PASSWORD
+    ) {
       context.addIssue({
         code: 'custom',
         path: ['EVE_AGENT_BASIC_PASSWORD'],
@@ -126,6 +131,13 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
+}
+
+export function useAgenticSalesRuntime(
+  requestedRuntime = process.env.SALES_AGENT_RUNTIME,
+  explicitOptIn = process.env.ALLOW_AGENTIC_SALES_RUNTIME,
+): boolean {
+  return requestedRuntime === 'eve' && explicitOptIn === '1';
 }
 
 export function parseNotificationEnv(

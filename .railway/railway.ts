@@ -26,6 +26,7 @@ export default defineRailway(() => {
       AI_GATEWAY_API_KEY: preserve(),
       AI_GATEWAY_MODEL: preserve(),
       SALES_AGENT_RUNTIME: preserve(),
+      ALLOW_AGENTIC_SALES_RUNTIME: preserve(),
       EVE_AGENT_URL: preserve(),
       EVE_AGENT_BASIC_USERNAME: preserve(),
       EVE_AGENT_BASIC_PASSWORD: preserve(),

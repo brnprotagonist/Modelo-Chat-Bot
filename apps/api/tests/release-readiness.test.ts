@@ -104,6 +104,7 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain("start: 'pnpm start:production'");
     expect(railway).toContain("'/apps/eve-agent/**'");
     expect(railway).toContain('SALES_AGENT_RUNTIME: preserve()');
+    expect(railway).toContain('ALLOW_AGENTIC_SALES_RUNTIME: preserve()');
     expect(railway).toContain('EVE_AGENT_BASIC_PASSWORD: preserve()');
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
