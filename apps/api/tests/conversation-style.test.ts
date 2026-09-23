@@ -105,6 +105,12 @@ describe('Pulso Human Conversation v1', () => {
     ).toContain('dash_punctuation');
   });
 
+  it('flags a colon used to turn an early question into an option menu', () => {
+    expect(
+      conversationStyleWarnings(['O que tá incomodando mais: o tecido, o assento ou a estrutura?']),
+    ).toContain('question_colon');
+  });
+
   it('flags multiple full stops packed into one bubble', () => {
     expect(
       conversationStyleWarnings([

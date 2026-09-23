@@ -52,6 +52,7 @@ const liveScenarioIds = new Set([
   'RR-024',
   'RR-025',
   'RR-026',
+  'RR-027',
 ]);
 
 const suite = await loadClientEvalSuite(
@@ -281,6 +282,21 @@ function assertScenario(scenario: ClientEvalScenario, decision: SalesTurnDecisio
         /bryan|de novo|novamente|bom falar|que bom|dessa vez|último|ultimo/.test(text),
         'did not acknowledge the existing relationship naturally',
       );
+      break;
+    }
+    case 'RR-027': {
+      const raw = reply(decision);
+      failUnless(/quantas|quantidade/.test(text), 'did not ask chair quantity');
+      failUnless(
+        /o que|como voce quer|como quer|gostaria|quer fazer|trabalhar/.test(text),
+        'did not leave the desired work open for the customer to describe',
+      );
+      failUnless(
+        !/tecido.{0,35}assento|assento.{0,35}estrutura|tecido.{0,50}estrutura/.test(text),
+        'offered a diagnostic option menu too early',
+      );
+      failUnless((raw.match(/\?/g) ?? []).length >= 2, 'did not punctuate the two short questions');
+      failUnless(!/[;:]/.test(raw), 'joined questions with semicolon or colon');
       break;
     }
   }

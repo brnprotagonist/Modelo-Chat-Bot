@@ -570,6 +570,28 @@
         "Listar serviços.",
         "Fazer apresentação institucional longa."
       ]
+    },
+    {
+      "id": "RR-027",
+      "title": "Várias cadeiras recebem descoberta aberta, sem menu de diagnóstico",
+      "critical": true,
+      "category": "humanization",
+      "input": {
+        "messages": [
+          "tenho interesse em reformar alguns estofados de cadeira"
+        ]
+      },
+      "expected": [
+        "Responder de forma simpática e curta.",
+        "Perguntar quantas cadeiras são.",
+        "Perguntar de forma aberta o que o cliente quer fazer ou trabalhar nelas.",
+        "Usar interrogação nas perguntas e deixar o cliente explicar com as próprias palavras."
+      ],
+      "forbidden": [
+        "Oferecer logo de início um menu como tecido, assento ou estrutura.",
+        "Juntar perguntas com ponto e vírgula ou dois-pontos.",
+        "Transformar a descoberta em checklist."
+      ]
     }
   ]
 }
