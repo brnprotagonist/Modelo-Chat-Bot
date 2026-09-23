@@ -30,6 +30,7 @@ export function PlatformPage({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [statusBusyTenantId, setStatusBusyTenantId] = useState<string | null>(null);
+  const [supportBusyTenantId, setSupportBusyTenantId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
@@ -60,67 +61,79 @@ export function PlatformPage({
     setError('');
     setNotice('');
     setManualInviteUrl('');
-    const response = await apiFetch('/api/platform/tenants', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: String(form.get('name') ?? '').trim(),
-        ownerName: String(form.get('ownerName') ?? '').trim(),
-        ownerEmail: String(form.get('ownerEmail') ?? '').trim(),
-      }),
-    });
-    if (!response.ok) {
-      setError('Não foi possível criar a empresa.');
+    try {
+      const response = await apiFetch('/api/platform/tenants', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: String(form.get('name') ?? '').trim(),
+          ownerName: String(form.get('ownerName') ?? '').trim(),
+          ownerEmail: String(form.get('ownerEmail') ?? '').trim(),
+        }),
+      });
+      if (!response.ok) {
+        setError('Não foi possível criar a empresa.');
+        return;
+      }
+      const created = (await response.json()) as { delivery: InvitationDelivery };
+      formElement.reset();
+      setShowCreate(false);
+      if (created.delivery.mode === 'manual') {
+        setManualInviteUrl(created.delivery.url);
+        setNotice('Empresa criada. Copie o link abaixo e envie ao proprietário.');
+      } else {
+        setNotice('Empresa criada e convite do proprietário enviado.');
+      }
+      await refresh();
+    } catch {
+      setError('Não foi possível criar a empresa. Verifique sua conexão e tente novamente.');
+    } finally {
       setSubmitting(false);
-      return;
     }
-    const created = (await response.json()) as { delivery: InvitationDelivery };
-    formElement.reset();
-    setShowCreate(false);
-    if (created.delivery.mode === 'manual') {
-      setManualInviteUrl(created.delivery.url);
-      setNotice('Empresa criada. Copie o link abaixo e envie ao proprietário.');
-    } else {
-      setNotice('Empresa criada e convite do proprietário enviado.');
-    }
-    setSubmitting(false);
-    await refresh();
   }
 
   async function resend(invitationId: string) {
     setError('');
     setNotice('');
-    const response = await apiFetch(`/api/platform/invitations/${invitationId}/resend`, {
-      method: 'POST',
-    });
-    if (!response.ok) {
-      setError('Não foi possível renovar o convite.');
-      return;
+    try {
+      const response = await apiFetch(`/api/platform/invitations/${invitationId}/resend`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        setError('Não foi possível renovar o convite.');
+        return;
+      }
+      const renewed = (await response.json()) as { delivery: InvitationDelivery };
+      if (renewed.delivery.mode === 'manual') {
+        setManualInviteUrl(renewed.delivery.url);
+        setNotice('Novo link gerado. O link anterior não é mais válido.');
+      } else {
+        setManualInviteUrl('');
+        setNotice('Convite reenviado.');
+      }
+      await refresh();
+    } catch {
+      setError('Não foi possível renovar o convite. Verifique sua conexão e tente novamente.');
     }
-    const renewed = (await response.json()) as { delivery: InvitationDelivery };
-    if (renewed.delivery.mode === 'manual') {
-      setManualInviteUrl(renewed.delivery.url);
-      setNotice('Novo link gerado. O link anterior não é mais válido.');
-    } else {
-      setManualInviteUrl('');
-      setNotice('Convite reenviado.');
-    }
-    await refresh();
   }
 
   async function revoke(invitationId: string) {
     setError('');
     setNotice('');
     setManualInviteUrl('');
-    const response = await apiFetch(`/api/platform/invitations/${invitationId}`, {
-      method: 'DELETE',
-    });
-    if (!response.ok) {
-      setError('Não foi possível revogar o convite.');
-      return;
+    try {
+      const response = await apiFetch(`/api/platform/invitations/${invitationId}`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) {
+        setError('Não foi possível revogar o convite.');
+        return;
+      }
+      setNotice('Convite revogado.');
+      await refresh();
+    } catch {
+      setError('Não foi possível revogar o convite. Verifique sua conexão e tente novamente.');
     }
-    setNotice('Convite revogado.');
-    await refresh();
   }
 
   async function setOperationalStatus(tenant: PlatformTenant) {
@@ -128,25 +141,47 @@ export function PlatformPage({
     setStatusBusyTenantId(tenant.id);
     setError('');
     setNotice('');
-    const response = await apiFetch(`/api/platform/tenants/${tenant.id}/${nextStatus}`, {
-      method: 'POST',
-    });
-    if (!response.ok) {
+    try {
+      const response = await apiFetch(`/api/platform/tenants/${tenant.id}/${nextStatus}`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        setError(
+          tenant.operationalStatus === 'ACTIVE'
+            ? 'Não foi possível suspender a empresa.'
+            : 'Não foi possível reativar a empresa.',
+        );
+        return;
+      }
+      setNotice(
+        tenant.operationalStatus === 'ACTIVE'
+          ? `${tenant.name} foi suspensa.`
+          : `${tenant.name} foi reativada.`,
+      );
+      await refresh();
+    } catch {
       setError(
         tenant.operationalStatus === 'ACTIVE'
-          ? 'Não foi possível suspender a empresa.'
-          : 'Não foi possível reativar a empresa.',
+          ? 'Não foi possível suspender a empresa. Verifique sua conexão.'
+          : 'Não foi possível reativar a empresa. Verifique sua conexão.',
       );
+    } finally {
       setStatusBusyTenantId(null);
-      return;
     }
-    setNotice(
-      tenant.operationalStatus === 'ACTIVE'
-        ? `${tenant.name} foi suspensa.`
-        : `${tenant.name} foi reativada.`,
-    );
-    await refresh();
-    setStatusBusyTenantId(null);
+  }
+
+  async function enterSupport(tenantId: string) {
+    if (supportBusyTenantId !== null) return;
+    setSupportBusyTenantId(tenantId);
+    setError('');
+    setNotice('');
+    try {
+      await onEnterSupport(tenantId);
+    } catch {
+      setError('Não foi possível acessar o painel desta empresa. Tente novamente.');
+    } finally {
+      setSupportBusyTenantId(null);
+    }
   }
 
   return (
@@ -301,10 +336,11 @@ export function PlatformPage({
                   </button>
                   <button
                     type="button"
+                    disabled={supportBusyTenantId !== null}
                     aria-label={`Acessar painel ${tenant.name}`}
-                    onClick={() => void onEnterSupport(tenant.id)}
+                    onClick={() => void enterSupport(tenant.id)}
                   >
-                    Acessar painel
+                    {supportBusyTenantId === tenant.id ? 'Abrindo…' : 'Acessar painel'}
                   </button>
                 </div>
               </article>

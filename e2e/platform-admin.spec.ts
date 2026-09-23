@@ -97,3 +97,124 @@ test('platform admin creates a tenant and the invited owner activates access', a
 
   await expect(page.getByRole('heading', { name: 'Cliente Novo E2E' })).toBeVisible();
 });
+
+test('failed support session validation keeps platform context and restores controls', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+
+  let failNextMe = false;
+  await page.route('**/api/me', async (route) => {
+    if (failNextMe) {
+      failNextMe = false;
+      await route.abort('failed');
+      return;
+    }
+    await route.continue();
+  });
+
+  failNextMe = true;
+  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível acessar o painel desta empresa. Tente novamente.',
+  );
+  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Acessar painel.*Robinson/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeEnabled();
+  expect(
+    await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
+  ).toBeNull();
+});
+
+test('support entry is exclusive while tenant validation is pending', async ({ page }) => {
+  await signInPlatform(page);
+
+  let releaseMe!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseMe = resolve;
+  });
+  let intercepted!: () => void;
+  const interceptedMe = new Promise<void>((resolve) => {
+    intercepted = resolve;
+  });
+  let holdNextMe = false;
+
+  await page.route('**/api/me', async (route) => {
+    if (holdNextMe) {
+      holdNextMe = false;
+      intercepted();
+      await release;
+    }
+    await route.continue();
+  });
+
+  holdNextMe = true;
+  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click({ noWaitAfter: true });
+  await interceptedMe;
+
+  await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeDisabled();
+  releaseMe();
+
+  await expect(page.getByText(/Admin Pulso.*Robinson & Robinson Tapeçaria/)).toBeVisible();
+  expect(
+    await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
+  ).not.toBeNull();
+});
+
+test('expired platform session cannot be restored by delayed support validation', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+
+  let releaseSupportMe!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseSupportMe = resolve;
+  });
+  let supportMeIntercepted!: () => void;
+  const intercepted = new Promise<void>((resolve) => {
+    supportMeIntercepted = resolve;
+  });
+  let holdNextMe = false;
+
+  await page.route('**/api/me', async (route) => {
+    if (holdNextMe) {
+      holdNextMe = false;
+      supportMeIntercepted();
+      await release;
+    }
+    await route.continue();
+  });
+
+  holdNextMe = true;
+  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click({ noWaitAfter: true });
+  await intercepted;
+
+  await page.route('**/api/platform/tenants', async (route) => {
+    if (route.request().method() === 'POST') {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: '{"error":"session_expired"}',
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByLabel('Nome da empresa').fill('Expiração E2E');
+  await page.getByLabel('Nome do proprietário').fill('Teste Expiração');
+  await page.getByLabel('E-mail do proprietário').fill('expired-session-e2e@example.test');
+  await page.getByRole('button', { name: 'Criar empresa e gerar convite' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  releaseSupportMe();
+  await page.waitForTimeout(400);
+
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
+  ).toBeNull();
+});
