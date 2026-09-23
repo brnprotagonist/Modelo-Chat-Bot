@@ -170,17 +170,24 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
     .getByRole('button', { name: 'Conversas' })
     .click();
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
-  await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
-  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  const chat = page.getByLabel('Conversa aberta');
+  await expect(chat).toContainText(contactName);
+  await expect(chat).toContainText(
+    'A IA está atendendo. Para responder como humano, assuma a conversa.',
+  );
 
-  const takeover = page.getByRole('button', { name: 'Assumir conversa' });
+  const takeover = chat.getByRole('button', { name: 'Assumir conversa' });
   const takeoverBox = await takeover.boundingBox();
   expect(takeoverBox).not.toBeNull();
   expect(takeoverBox!.height).toBeGreaterThanOrEqual(44);
-  await takeover.click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
 
+  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await expect(
+    page.getByLabel('Contexto comercial').getByRole('button', { name: 'Assumir conversa' }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: 'Voltar para conversa' }).click();
+  await takeover.click();
+
   const composer = page.locator('form.message-composer');
   const textarea = page.getByLabel('Responder como humano');
   const attach = page.getByRole('button', { name: 'Anexar arquivo' });
@@ -199,6 +206,7 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   ).toBeVisible();
 
   await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
 

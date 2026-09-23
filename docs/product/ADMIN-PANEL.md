@@ -130,13 +130,14 @@ Mostrar, nesta ordem visual:
 - nome do contato;
 - temperatura, como `Lead quente`;
 - interesse;
-- resumo da IA;
+- resumo do atendimento em linguagem humana, sem expor chaves técnicas da memória comercial;
 - motivo da classificação;
 - próxima ação;
 - oportunidade atual;
 - estado da conversa, como `AI_ACTIVE` ou `HUMAN_ACTIVE`;
-- botão `Assumir conversa`;
 - botão `Devolver para IA` quando permitido.
+
+Quando a conversa estiver em `AI_ACTIVE`, a ação principal `Assumir conversa` fica no rodapé do chat, imediatamente abaixo do aviso de que a IA está atendendo. O contexto lateral não duplica essa ação.
 
 O backend continua sendo a autoridade para permissões e estado. A interface nunca transforma um botão visível em autorização implícita.
 
@@ -196,7 +197,7 @@ Usa os mesmos componentes do workspace da tela `Hoje`, em espaço maior. Deve pe
 - ler histórico e mídias;
 - ver resumo comercial, temperatura, motivo e Next Best Action;
 - responder como humano quando autorizado;
-- assumir conversa;
+- assumir conversa pelo rodapé do chat quando a IA estiver atendendo;
 - devolver para IA quando permitido;
 - visualizar auditoria relevante.
 

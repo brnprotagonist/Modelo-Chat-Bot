@@ -306,6 +306,67 @@ function interestFromOpportunity(opportunity: OpportunitySummary | null) {
   );
 }
 
+type ReadableSummaryFact = { label: string; value: string; priority: number; order: number };
+
+const summaryFactMeta: Record<string, { group: string; label: string; priority: number }> = {
+  item: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  peca: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  peça: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  peca_reforma: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  peca_da_foto_atual: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  servico: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  serviço: { group: 'piece', label: 'Peça / serviço', priority: 1 },
+  objetivo: { group: 'objective', label: 'Objetivo', priority: 2 },
+  objetivo_cliente: { group: 'objective', label: 'Objetivo', priority: 2 },
+  objetivo_do_cliente: { group: 'objective', label: 'Objetivo', priority: 2 },
+  problema: { group: 'problem', label: 'Problema relatado', priority: 3 },
+  problema_relatado: { group: 'problem', label: 'Problema relatado', priority: 3 },
+  dor_principal: { group: 'problem', label: 'Problema relatado', priority: 3 },
+  estado: { group: 'condition', label: 'Estado atual', priority: 4 },
+  estado_atual: { group: 'condition', label: 'Estado atual', priority: 4 },
+  estado_aparente_da_peca: { group: 'condition', label: 'Estado atual', priority: 4 },
+  material: { group: 'material', label: 'Material', priority: 5 },
+  tecido: { group: 'material', label: 'Material', priority: 5 },
+  revestimento: { group: 'material', label: 'Material', priority: 5 },
+  medida: { group: 'measure', label: 'Medidas', priority: 6 },
+  medidas: { group: 'measure', label: 'Medidas', priority: 6 },
+  localizacao: { group: 'location', label: 'Localização', priority: 7 },
+  localização: { group: 'location', label: 'Localização', priority: 7 },
+  visita_tecnica: { group: 'visit', label: 'Visita técnica', priority: 8 },
+  interesse_visita: { group: 'visit', label: 'Visita técnica', priority: 8 },
+  orcamento: { group: 'quote', label: 'Orçamento', priority: 9 },
+  orçamento: { group: 'quote', label: 'Orçamento', priority: 9 },
+  evidencia_enviada: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
+  evidencia_recebida: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
+  fotos_recebidas: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
+  tempo_de_uso: { group: 'usage', label: 'Tempo de uso', priority: 11 },
+};
+
+function humanizeSummaryKey(key: string) {
+  const words = key.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Detalhe';
+}
+
+function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
+  const grouped = new Map<string, ReadableSummaryFact>();
+  facts.forEach((fact, order) => {
+    const key = fact.key.trim().toLowerCase();
+    const value = fact.value.trim();
+    if (!value || ['interest', 'interesse'].includes(key)) return;
+    const meta = summaryFactMeta[key];
+    const group = meta?.group ?? key;
+    grouped.set(group, {
+      label: meta?.label ?? humanizeSummaryKey(fact.key),
+      value,
+      priority: meta?.priority ?? 99,
+      order,
+    });
+  });
+  return [...grouped.values()].sort(
+    (left, right) => left.priority - right.priority || left.order - right.order,
+  );
+}
+
 function navTo(
   event: React.MouseEvent<HTMLAnchorElement>,
   page: Page,
@@ -452,11 +513,13 @@ function ConversationChat({
   session,
   error,
   onSend,
+  onTakeover,
 }: {
   detail: ConversationDetail | null;
   session: TenantSessionView;
   error: string;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
+  onTakeover: () => void;
 }) {
   return (
     <section className="conversation-detail" aria-label="Conversa aberta">
@@ -535,9 +598,16 @@ function ConversationChat({
             </form>
           ) : (
             <div className="composer-locked">
-              {detail.controlState === 'AI_ACTIVE'
-                ? 'A IA está atendendo. Assuma a conversa para responder.'
-                : 'Esta conversa está com outro atendente.'}
+              {detail.controlState === 'AI_ACTIVE' ? (
+                <>
+                  <span>A IA está atendendo. Para responder como humano, assuma a conversa.</span>
+                  <button type="button" onClick={onTakeover}>
+                    Assumir conversa
+                  </button>
+                </>
+              ) : (
+                <span>Esta conversa está com outro atendente.</span>
+              )}
             </div>
           )}
         </>
@@ -559,6 +629,10 @@ function CommercialContext({
 }) {
   const opportunity = conversation?.opportunity ?? null;
   const interest = interestFromOpportunity(opportunity);
+  const summaryFacts = readableSummaryFacts(opportunity?.summary.facts ?? []);
+  const primarySummaryFacts = summaryFacts.slice(0, 5);
+  const extraSummaryFacts = summaryFacts.slice(5);
+  const controlState = detail?.controlState ?? conversation?.controlState;
   return (
     <aside className="commercial-context" aria-label="Contexto comercial">
       {!conversation ? (
@@ -583,21 +657,46 @@ function CommercialContext({
               <dt>Interesse</dt>
               <dd>{interest ?? 'Ainda não identificado'}</dd>
             </div>
-            <div>
-              <dt>Resumo da IA</dt>
+            <div className="context-summary">
+              <dt>Resumo do atendimento</dt>
               <dd>
-                {opportunity?.summary.facts.length
-                  ? opportunity.summary.facts
-                      .map((fact) => `${fact.key}: ${fact.value}`)
-                      .join(' · ')
-                  : 'Sem resumo comercial suficiente.'}
+                {primarySummaryFacts.length ? (
+                  <>
+                    <ul className="summary-facts">
+                      {primarySummaryFacts.map((fact) => (
+                        <li key={fact.label}>
+                          <span>{fact.label}</span>
+                          <p>{fact.value}</p>
+                        </li>
+                      ))}
+                    </ul>
+                    {extraSummaryFacts.length ? (
+                      <details className="summary-more">
+                        <summary>
+                          Ver mais {extraSummaryFacts.length}{' '}
+                          {extraSummaryFacts.length === 1 ? 'detalhe' : 'detalhes'}
+                        </summary>
+                        <ul className="summary-facts">
+                          {extraSummaryFacts.map((fact) => (
+                            <li key={fact.label}>
+                              <span>{fact.label}</span>
+                              <p>{fact.value}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                  </>
+                ) : (
+                  'Sem resumo comercial suficiente.'
+                )}
               </dd>
             </div>
-            <div>
+            <div className="context-reason">
               <dt>Motivo da classificação</dt>
               <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
             </div>
-            <div>
+            <div className="context-next-action">
               <dt>Próxima ação</dt>
               <dd>{opportunity?.nextBestAction ?? 'Continuar atendimento.'}</dd>
             </div>
@@ -607,22 +706,24 @@ function CommercialContext({
             </div>
             <div>
               <dt>Estado da conversa</dt>
-              <dd>{detail?.controlState ?? conversation.controlState}</dd>
+              <dd>{controlState}</dd>
             </div>
           </dl>
-          <div className="context-actions">
-            {(detail?.controlState ?? conversation.controlState) === 'AI_ACTIVE' ? (
-              <button type="button" onClick={() => onControl('takeover')}>
-                Assumir conversa
-              </button>
-            ) : detail?.humanOwnerAuthSubject === session.user.id ? (
-              <button className="secondary" type="button" onClick={() => onControl('return-to-ai')}>
-                Devolver para IA
-              </button>
-            ) : (
-              <span className="muted-text">Em atendimento por outra pessoa.</span>
-            )}
-          </div>
+          {controlState === 'HUMAN_ACTIVE' ? (
+            <div className="context-actions">
+              {detail?.humanOwnerAuthSubject === session.user.id ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => onControl('return-to-ai')}
+                >
+                  Devolver para IA
+                </button>
+              ) : (
+                <span className="muted-text">Em atendimento por outra pessoa.</span>
+              )}
+            </div>
+          ) : null}
         </>
       )}
     </aside>
@@ -690,7 +791,13 @@ function ConversationWorkspace({
       <div
         className={`workspace-pane ${mobileView === 'chat' ? 'mobile-active' : 'mobile-inactive'}`}
       >
-        <ConversationChat detail={detail} session={session} error={error} onSend={onSend} />
+        <ConversationChat
+          detail={detail}
+          session={session}
+          error={error}
+          onSend={onSend}
+          onTakeover={() => onControl('takeover')}
+        />
       </div>
       <div
         className={`workspace-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
