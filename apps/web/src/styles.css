@@ -202,6 +202,29 @@ button.text-button {
   color: var(--red) !important;
 }
 
+.freshness-banner {
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 0.82rem;
+}
+
+.freshness-banner span {
+  color: var(--muted);
+}
+
+.freshness-banner.stale {
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
+
+.freshness-banner.stale strong {
+  color: var(--red);
+}
+
 .login-page,
 .center-card {
   min-height: 100vh;

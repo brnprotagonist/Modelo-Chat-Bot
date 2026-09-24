@@ -1,4 +1,4 @@
-/* global URL, fetch, Request, Response */
+/* global URL, fetch, Request, Response, Headers */
 const apiOrigin = 'https://pulsoapi-production-846f.up.railway.app';
 
 export default {
@@ -13,13 +13,16 @@ export default {
         headers: request.headers,
         body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
         redirect: 'manual',
+        cache: 'no-store',
       }),
     );
+    const headers = new Headers(response.headers);
+    headers.set('cache-control', 'no-store');
 
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers,
     });
   },
 };
