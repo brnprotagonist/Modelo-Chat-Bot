@@ -110,6 +110,7 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain('ALLOW_AGENTIC_SALES_RUNTIME: preserve()');
     expect(railway).toContain('EVE_AGENT_BASIC_PASSWORD: preserve()');
     expect(railway).toContain("healthcheck: '/readiness'");
+    expect(railway).not.toContain("service('@pulso/web'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
     expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,

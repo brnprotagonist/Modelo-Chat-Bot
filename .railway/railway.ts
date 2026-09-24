@@ -57,20 +57,8 @@ export default defineRailway(() => {
       WEB_ORIGIN: preserve(),
     },
   });
-  const _pulsoweb = service('@pulso/web', {
-    source: ModeloChatBot,
-    build: {
-      buildCommand: 'pnpm --filter @pulso/web build',
-      buildEnvironment: 'V3',
-      builder: 'RAILPACK',
-      watchPatterns: ['/apps/web/**'],
-    },
-    start: 'pnpm --filter @pulso/web dev',
-    replicas: { ams: 1 },
-    networking: { privateNetworkEndpoint: 'pulsoweb' },
-  });
 
   return project('truthful-gentleness', {
-    resources: [_pulsoapi, _pulsoweb],
+    resources: [_pulsoapi],
   });
 });
