@@ -1,11 +1,12 @@
 /* global URL, fetch, Request, Response, Headers */
-const apiOrigin = 'https://pulsoapi-production-846f.up.railway.app';
+const defaultApiOrigin = 'https://pulsoapi-production-846f.up.railway.app';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
+    const apiOrigin = env.PULSO_API_ORIGIN ?? defaultApiOrigin;
     const target = new URL(`${url.pathname}${url.search}`, apiOrigin);
     const response = await fetch(
       new Request(target, {
