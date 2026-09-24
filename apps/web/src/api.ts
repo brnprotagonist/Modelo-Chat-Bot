@@ -61,6 +61,7 @@ export async function apiFetch(
     ...init,
     headers,
     credentials: 'include',
+    cache: init.cache ?? 'no-store',
   });
   if (response.status === 401 && requiresAuthenticatedSession(path)) {
     window.dispatchEvent(

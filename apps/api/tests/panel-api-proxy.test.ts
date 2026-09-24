@@ -21,6 +21,7 @@ describe('Pulso panel same-origin API proxy', () => {
       expect(request.url).toBe('https://pulsoapi-production-846f.up.railway.app/api/me');
       expect(request.headers.get('cookie')).toContain('__Secure-neon-auth.session_token=abc');
       expect(request.headers.get('origin')).toBe('https://pulsoadm.pages.dev');
+      expect(request.cache).toBe('no-store');
       return new Response('{"error":"unauthenticated"}', {
         status: 401,
         headers: {
@@ -48,6 +49,7 @@ describe('Pulso panel same-origin API proxy', () => {
     expect(response.headers.get('set-cookie')).toContain(
       '__Secure-neon-auth.local.session_data=xyz',
     );
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('serves non-API requests from Pages assets', async () => {
@@ -63,5 +65,11 @@ describe('Pulso panel same-origin API proxy', () => {
     expect(await response.text()).toBe('panel');
     expect(assets.fetch).toHaveBeenCalledOnce();
     expect(upstream).not.toHaveBeenCalled();
+  });
+  it('keeps operational API reads uncached in the browser client', async () => {
+    const source = await (
+      await import('node:fs/promises')
+    ).readFile(new URL('../../web/src/api.ts', import.meta.url), 'utf8');
+    expect(source).toContain("cache: init.cache ?? 'no-store'");
   });
 });

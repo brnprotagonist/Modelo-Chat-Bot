@@ -1769,6 +1769,15 @@ function consumeResetTokenFromLocation() {
   return token;
 }
 
+function formatFreshnessTime(value: number | null) {
+  if (value === null) return 'ainda não sincronizado';
+  return new Date(value).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
@@ -1788,6 +1797,7 @@ export function App() {
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
+  const [lastPanelRefreshAt, setLastPanelRefreshAt] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
@@ -1838,6 +1848,7 @@ export function App() {
     setSettingsSummary(null);
     setPanelLoading(true);
     setPanelError('');
+    setLastPanelRefreshAt(null);
     setSupportError('');
     setSelectedId(null);
     setDetail(null);
@@ -1982,11 +1993,12 @@ export function App() {
       try {
         await Promise.all([conversationsTask, ...auxiliaryTasks]);
         if (disposed || !isCurrentContext()) return;
-        setPanelError(
-          failed
-            ? 'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.'
-            : '',
-        );
+        if (failed) {
+          setPanelError('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
+        } else {
+          setPanelError('');
+          setLastPanelRefreshAt(Date.now());
+        }
       } finally {
         running = false;
         schedule();
@@ -2022,6 +2034,7 @@ export function App() {
     const isCurrentConversation = () =>
       sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
     const controller = new AbortController();
+    let lastSuccessfulRefreshAt: number | null = null;
     const refresh = async () => {
       if (
         document.visibilityState !== 'visible' ||
@@ -2034,9 +2047,12 @@ export function App() {
         if (controller.signal.aborted || !isCurrentConversation()) return;
         setDetail(conversation);
         setConversationError('');
+        lastSuccessfulRefreshAt = Date.now();
       } catch {
         if (!controller.signal.aborted && isCurrentConversation())
-          setConversationError('Não foi possível abrir a conversa.');
+          setConversationError(
+            `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastSuccessfulRefreshAt)}.`,
+          );
       }
     };
     void refresh();
@@ -2659,6 +2675,20 @@ export function App() {
             </button>
           </div>
         </header>
+
+        {lastPanelRefreshAt !== null || panelError ? (
+          <div
+            className={`freshness-banner ${panelError ? 'stale' : 'fresh'}`}
+            role={panelError ? 'alert' : 'status'}
+          >
+            <strong>{panelError ? 'Painel desatualizado' : 'Painel sincronizado'}</strong>
+            <span>
+              {panelError
+                ? `${panelError} Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`
+                : `Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`}
+            </span>
+          </div>
+        ) : null}
 
         {page === 'hoje' ? (
           <TodayPage
