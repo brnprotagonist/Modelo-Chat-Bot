@@ -126,6 +126,7 @@ type KeyValue = { key: string; value: string };
 
 export type OpportunityQualificationInput = {
   commercialStage: string;
+  scopeStartedAt?: Date;
   temperature: 'FRIO' | 'MORNO' | 'QUENTE';
   signals: string[];
   classificationReason: string;
@@ -150,18 +151,29 @@ function mergeKeyValues(current: KeyValue[], incoming: KeyValue[]): KeyValue[] {
   return [...merged.values()];
 }
 
+export function shouldResetOpportunityScope(
+  startedAt: Date | null | undefined,
+  scopeStartedAt: Date | undefined,
+): boolean {
+  return Boolean(startedAt && scopeStartedAt && startedAt < scopeStartedAt);
+}
+
 export function mergeOpportunitySummary(
   current: OpportunitySummary | null | undefined,
   input: Pick<
     OpportunityQualificationInput,
     'factsLearned' | 'memoryUpdates' | 'opportunityUpdates' | 'objection'
   >,
+  options: { resetScope?: boolean } = {},
 ): OpportunitySummary {
+  const scopedCurrent = options.resetScope
+    ? { facts: [], updates: [], objection: null, memory: current?.memory ?? [] }
+    : current;
   return {
-    facts: mergeKeyValues(current?.facts ?? [], input.factsLearned),
-    updates: mergeKeyValues(current?.updates ?? [], input.opportunityUpdates),
+    facts: mergeKeyValues(scopedCurrent?.facts ?? [], input.factsLearned),
+    updates: mergeKeyValues(scopedCurrent?.updates ?? [], input.opportunityUpdates),
     objection: input.objection,
-    memory: collectPersistentContactMemory([input.memoryUpdates, current?.memory ?? []]),
+    memory: collectPersistentContactMemory([input.memoryUpdates, scopedCurrent?.memory ?? []]),
   };
 }
 
@@ -668,8 +680,9 @@ export function createSalesStore(pool: Pool) {
           id: string;
           signal_history: string[];
           summary: OpportunitySummary;
+          started_at: Date;
         }>(
-          `SELECT id, signal_history, summary
+          `SELECT id, signal_history, summary, started_at
            FROM opportunities
            WHERE tenant_id = $1 AND conversation_id = $2 AND result IS NULL
            FOR UPDATE`,
@@ -685,8 +698,11 @@ export function createSalesStore(pool: Pool) {
         );
         if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
 
-        const summary = mergeOpportunitySummary(current?.summary, input);
-        const signalHistory = [...new Set([...(current?.signal_history ?? []), ...input.signals])];
+        const resetScope = shouldResetOpportunityScope(current?.started_at, input.scopeStartedAt);
+        const summary = mergeOpportunitySummary(current?.summary, input, { resetScope });
+        const signalHistory = [
+          ...new Set([...(resetScope ? [] : (current?.signal_history ?? [])), ...input.signals]),
+        ];
 
         if (current) {
           await client.query(
@@ -699,6 +715,10 @@ export function createSalesStore(pool: Pool) {
                  next_best_action = $8,
                  proposed_action = $9,
                  summary = $10::jsonb,
+                 started_at = CASE
+                   WHEN $11::timestamptz IS NOT NULL AND started_at < $11::timestamptz THEN $11::timestamptz
+                   ELSE started_at
+                 END,
                  updated_at = now()
              WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
             [
@@ -712,6 +732,7 @@ export function createSalesStore(pool: Pool) {
               input.nextBestAction,
               input.proposedAction,
               JSON.stringify(summary),
+              input.scopeStartedAt ?? null,
             ],
           );
           return current.id;
@@ -726,6 +747,7 @@ export function createSalesStore(pool: Pool) {
            SELECT $1, conversations.id, conversations.contact_id, $3, $4,
                   $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb,
                   COALESCE(
+                    $12::timestamptz,
                     (
                       SELECT min(messages.received_at)
                       FROM messages
@@ -754,6 +776,7 @@ export function createSalesStore(pool: Pool) {
             input.proposedAction,
             JSON.stringify(summary),
             job.latestExternalMessageId,
+            input.scopeStartedAt ?? null,
           ],
         );
         const opportunityId = inserted.rows[0]?.id;
