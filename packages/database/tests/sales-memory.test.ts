@@ -3,6 +3,7 @@ import {
   collectPersistentContactMemory,
   mergeOpportunitySummary,
   quoteScopeSnapshot,
+  shouldResetOpportunityScope,
 } from '../src/sales.js';
 
 describe('structured commercial memory', () => {
@@ -30,6 +31,50 @@ describe('structured commercial memory', () => {
       ],
       updates: [{ key: 'stage', value: 'DISCOVERY' }],
     });
+  });
+
+  it('resets only when the stored opportunity started before the active scope', () => {
+    const cutoff = new Date('2026-09-23T13:00:54Z');
+    expect(shouldResetOpportunityScope(new Date('2026-09-03T21:08:52Z'), cutoff)).toBe(true);
+    expect(shouldResetOpportunityScope(cutoff, cutoff)).toBe(false);
+    expect(shouldResetOpportunityScope(new Date('2026-09-24T10:00:00Z'), cutoff)).toBe(false);
+    expect(shouldResetOpportunityScope(new Date('2026-09-03T21:08:52Z'), undefined)).toBe(false);
+  });
+
+  it('resets stale opportunity facts for a fresh scope while preserving contact memory', () => {
+    const summary = mergeOpportunitySummary(
+      {
+        facts: [
+          { key: 'business_segment', value: 'Oficina mecânica' },
+          { key: 'current_process', value: 'Responde pelo WhatsApp' },
+        ],
+        updates: [{ key: 'simulation_topic', value: 'Triagem mecânica' }],
+        objection: 'objeção antiga',
+        memory: [{ key: 'localizacao', value: 'Bertioga' }],
+      },
+      {
+        factsLearned: [
+          { key: 'peca', value: 'Estofado 40x50' },
+          { key: 'servico_desejado', value: 'Troca de tecido e espuma' },
+        ],
+        opportunityUpdates: [{ key: 'stage', value: 'Orçamento em andamento' }],
+        objection: null,
+        memoryUpdates: [{ key: 'peca', value: 'Estofado 40x50' }],
+      },
+      { resetScope: true },
+    );
+
+    expect(summary.facts).toEqual([
+      { key: 'peca', value: 'Estofado 40x50' },
+      { key: 'servico_desejado', value: 'Troca de tecido e espuma' },
+    ]);
+    expect(summary.updates).toEqual([{ key: 'stage', value: 'Orçamento em andamento' }]);
+    expect(summary.memory).toEqual([
+      { key: 'peca', value: 'Estofado 40x50' },
+      { key: 'localizacao', value: 'Bertioga' },
+    ]);
+    expect(JSON.stringify(quoteScopeSnapshot(summary))).not.toContain('Oficina mecânica');
+    expect(JSON.stringify(quoteScopeSnapshot(summary))).not.toContain('Triagem mecânica');
   });
 
   it('prefers the newest retained value when consolidating prior opportunities', () => {

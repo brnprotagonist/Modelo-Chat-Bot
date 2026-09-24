@@ -221,6 +221,7 @@ async function processJob(
     }
     const opportunityId = await database.upsertOpportunityQualification(job, {
       commercialStage: decision.commercial_stage,
+      ...(firstContactSince ? { scopeStartedAt: firstContactSince } : {}),
       temperature: decision.temperature,
       signals: decision.signals,
       classificationReason: decision.classification_reason,
