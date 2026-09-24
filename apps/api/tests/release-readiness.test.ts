@@ -97,10 +97,13 @@ describe('controlled environment release contract', () => {
   it('versions backend and panel deployment configuration without embedding secrets', async () => {
     const root = new URL('../../../', import.meta.url);
     const railway = await readFile(new URL('.railway/railway.ts', root), 'utf8');
+    const startProduction = await readFile(new URL('scripts/start-production.ts', root), 'utf8');
     const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
 
     expect(railway).toContain("preDeploy: 'pnpm release:migrate-and-check'");
-    expect(railway).toContain("buildCommand: 'pnpm --filter @pulso/eve-agent build'");
+    expect(railway).toContain('cp -R apps/eve-agent/.output/. apps/eve-agent/dist/');
+    expect(startProduction).toContain('apps/eve-agent/dist/server/index.mjs');
+    expect(startProduction).not.toContain("['--filter', '@pulso/eve-agent', 'build']");
     expect(railway).toContain("start: 'pnpm start:production'");
     expect(railway).toContain("'/apps/eve-agent/**'");
     expect(railway).toContain('SALES_AGENT_RUNTIME: preserve()');
