@@ -6,7 +6,8 @@ export default defineRailway(() => {
   const _pulsoapi = service('@pulso/api', {
     source: ModeloChatBot,
     build: {
-      buildCommand: 'pnpm --filter @pulso/eve-agent build',
+      buildCommand:
+        'pnpm --filter @pulso/eve-agent build && mkdir -p apps/eve-agent/dist && cp -R apps/eve-agent/.output/. apps/eve-agent/dist/',
       buildEnvironment: 'V3',
       builder: 'RAILPACK',
       watchPatterns: [
