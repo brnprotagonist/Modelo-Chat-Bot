@@ -7,7 +7,10 @@ async function loadWorker() {
     default: {
       fetch(
         request: Request,
-        env: { ASSETS: { fetch(request: Request): Promise<Response> } },
+        env: {
+          ASSETS: { fetch(request: Request): Promise<Response> };
+          PULSO_API_ORIGIN?: string;
+        },
       ): Promise<Response>;
     };
   };
@@ -50,6 +53,23 @@ describe('Pulso panel same-origin API proxy', () => {
       '__Secure-neon-auth.local.session_data=xyz',
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('uses the configured API origin override when present', async () => {
+    const upstream = vi.fn(async (request: Request) => {
+      expect(request.url).toBe('https://temporary-backend.example/api/me');
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', upstream);
+    const { default: worker } = await loadWorker();
+
+    const response = await worker.fetch(new Request('https://pulsoadm.pages.dev/api/me'), {
+      ASSETS: { fetch: vi.fn() },
+      PULSO_API_ORIGIN: 'https://temporary-backend.example',
+    });
+
+    expect(response.status).toBe(200);
+    expect(upstream).toHaveBeenCalledOnce();
   });
 
   it('serves non-API requests from Pages assets', async () => {
