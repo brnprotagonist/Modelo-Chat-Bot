@@ -164,7 +164,7 @@ Nesse momento:
 - mensagens continuam sendo registradas;
 - o humano conversa com o cliente pelo canal habilitado;
 - o contexto continua sendo preservado;
-- a IA só volta após uma ação explícita **Devolver ao bot**.
+- a IA volta após **Devolver ao bot** ou, em takeover manual, após 15 minutos sem resposta do proprietário; cada resposta humana reinicia essa janela; handoffs definitivos/terminais não usam esse timeout.
 
 Nunca permitir que IA e humano respondam simultaneamente.
 

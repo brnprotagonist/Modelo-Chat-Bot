@@ -90,7 +90,7 @@ Estado em que a IA controla a conversa e pode responder, desde que todas as dema
 
 ## `HUMAN_ACTIVE`
 
-Estado em que uma pessoa controla a conversa. A IA deve permanecer silenciosa até uma devolução explícita quando essa devolução for permitida.
+Estado em que uma pessoa controla a conversa. A IA permanece silenciosa. Em takeover manual com proprietário identificado, 15 minutos sem resposta humana devolvem automaticamente a conversa para `AI_ACTIVE`; cada mensagem humana reinicia a janela. Handoffs definitivos de pós-venda e estados terminais continuam fora desse retorno automático.
 
 ## Handoff
 
