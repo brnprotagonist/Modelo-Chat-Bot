@@ -30,7 +30,7 @@ Enquanto o gate estiver bloqueado, são permitidos apenas trabalhos preparatóri
 Para novas implementações:
 
 - WhatsApp Business Platform / Cloud API oficial da Meta;
-- backend/webhook no Railway;
+- backend/webhook compartilhado na OCI gratuita, exposto por Cloudflare Tunnel; o endpoint operacional atual fica em `docs/CURRENT-STATE.md`;
 - PostgreSQL multi-tenant no Neon;
 - Neon Managed Better Auth para identidade administrativa;
 - painel no Cloudflare Pages;

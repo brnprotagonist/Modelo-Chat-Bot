@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **24/09/2026**.
+Atualizado em: **25/09/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -43,19 +43,21 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 ## Runtime atual
 
 - Canal: Meta WhatsApp Business Platform / Cloud API.
-- Backend/webhook: Railway, serviço `@pulso/api`.
+- Backend/webhook: **OCI gratuita**, processo supervisionado por `systemd --user`, endpoint canônico `https://pulso-api.araujo.pro`.
+- Exposição pública: **Cloudflare Tunnel** com hostname persistente; `/health` e `/readiness` respondem HTTP 200 após restart dos serviços.
+- Railway: fora do caminho operacional desde 25/09/2026; nenhum plano pago foi ativado no cutover da issue #197.
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Painel/landing: Cloudflare Pages.
-- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `ba92ea80-6040-46f5-9ea5-e67890dacb4d` no commit `02fac6518d08306088d8b9995168f2311efa9390`; inclui takeover junto ao composer, resumo curto de até três fatos, histórico com as 100 mensagens mais recentes e atualização contínua de conversas/pendências da issue #174.
+- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `893f110d` publicado em 25/09/2026; o Pages Worker usa `PULSO_API_ORIGIN=https://pulso-api.araujo.pro`. Sem sessão, `/api/me` chega à API e responde `401 unauthenticated`, confirmando o proxy ativo.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
-- Sales Brain: **runtime direto de uma geração estruturada por turno normal**, usando `responses.parse` com `SalesTurnDecision`.
+- Sales Brain: **Eve 0.64.0 em modo econômico**, uma sessão efêmera por turno, sem tools por padrão e limite de uma chamada bem-sucedida.
 - Gateway de IA: Vercel AI Gateway.
 - Modelo operacional atual: **`deepseek/deepseek-v4.1-flash`**.
-- Eve 0.64.0 permanece no código somente para experimento controlado/rollback técnico e exige `ALLOW_AGENTIC_SALES_RUNTIME=1`; `SALES_AGENT_RUNTIME=eve` sozinho não o ativa.
-- Reparo de estilo comum é determinístico no backend e não dispara uma segunda geração paga; schema/safety inválido é rejeitado sem retry de IA.
+- Configuração ativa: `SALES_AGENT_RUNTIME=eve`, `ALLOW_AGENTIC_SALES_RUNTIME=1`, `SALES_WORKER_ENABLED=true`.
+- Reparo de estilo comum permanece determinístico no backend; o Context Pack, Playbook, memória, oportunidade, autorização, preço, pagamento e handoff continuam sob autoridade do backend Pulso.
 
-O runtime direto recebe o Context Pack atual e devolve uma `SalesTurnDecision` estruturada. Memória, oportunidade, autorização, preço, pagamento, handoff e estado durável continuam no backend Pulso.
+No smoke isolado de 25/09/2026, Eve completou uma inferência real pelo AI Gateway e devolveu decisão estruturada válida (`REPLY_ONLY`, `knowledge_status=SUFFICIENT`) sem persistir conversa de cliente.
 
 ## Ambiente controlado atual
 
@@ -66,10 +68,14 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - worker: ativo no teste controlado;
 - Playbook ativo: `0.4-robinson-test-20260922`;
 - allowlist controlada permanece obrigatória para os testes;
+- callback Meta atual: `https://pulso-api.araujo.pro/webhooks/meta/whatsapp`; a Meta aceitou a atualização por Graph API, preservou os 10 campos inscritos e `messages` continua ativo;
+- WABA `Pulso` permanece `APPROVED`, app `pulso` (`1619050602921458`) inscrito, número Cloud API com qualidade `GREEN`;
+- um callback POST real de status da Meta chegou ao novo endpoint e recebeu HTTP 200 após o cutover;
+- a conversa allowlisted usada nos testes está atualmente em `HUMAN_ACTIVE`; enquanto esse estado permanecer, o silêncio da IA nessa conversa é comportamento correto e não incidente do worker;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; desde a issue #184, o mesmo recorte também reinicia o escopo persistido da oportunidade (fatos, updates, sinais e objeção derivada) quando a oportunidade aberta começou antes do corte, sem apagar o histórico bruto ou a memória comercial preservada;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- deployment backend validado em produção: `6463f60c-c77b-432e-afcb-5567d39327b1` no commit `a2de70364fd30bbdaa34e2cda96f7440b134870c`; status `SUCCESS`, `/health` e `/readiness` em HTTP 200, sem HTTP 5xx observado no smoke pós-deploy. A issue #174 removeu a dependência de `commercial_stage === QUOTE_READY`, e a issue #184 impede que fatos de oportunidades anteriores ao recorte ativo voltem a contaminar o resumo e o snapshot do orçamento.
-- o ambiente ainda carrega `SALES_AGENT_RUNTIME=eve` historicamente, mas `ALLOW_AGENTIC_SALES_RUNTIME` não está habilitado; o log de startup confirma fallback para `direct one-call sales runtime`.
+- backend validado em 25/09/2026 na OCI: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
+- Eve econômico está efetivamente ativo: o log de startup confirma `production-start: Eve agent ready`; o modelo é `deepseek/deepseek-v4.1-flash`.
 - a Solicitação de Orçamento recuperada na issue #174 foi limpa retroativamente após a issue #184, sem chamada de IA: o snapshot pendente `eb5cb2a8-df3e-45a2-af3c-8757de235fe1` agora contém apenas fatos do atendimento atual da tapeçaria (`peca`, `servico_desejado`, `localizacao`, `foto_enviada`, `etapa_atual`) e mantém a pendência acionável aberta.
 
 Isso **não** significa que o número real da Robinson & Robinson já entrou no piloto. A ativação do tenant/número real continua acompanhada pelas issues de rollout e pelo checklist de go-live.
@@ -78,10 +84,11 @@ Isso **não** significa que o número real da Robinson & Robinson já entrou no 
 
 As afirmações abaixo aparecem em documentos históricos, mas não descrevem o sistema atual:
 
-- "Eve é o Sales Brain atual de produção";
 - "GPT-5.6 Luna é o modelo atual de produção";
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
+- "o backend/webhook operacional ainda está no Railway";
+- "Eve está apenas como experimento/rollback e não está ativo";
 - "Cloudflare R2 é o storage atual de mídia".
 
 Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro de smoke, leia-as como estado da data daquele documento.
@@ -89,7 +96,7 @@ Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro 
 ## Prioridades atuais
 
 1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.
-2. Manter o perfil de custo da issue #180: uma geração comercial por turno normal, sem reativar Eve sem experimento explicitamente aprovado.
+2. Manter o perfil de custo das issues #180/#187: Eve econômico, uma geração comercial por turno normal e sem habilitar tools/skills ou chamadas extras sem eval e autorização.
 3. Dívidas de engenharia abertas (#134–#138) continuam no backlog e não devem se misturar ao ajuste de personalidade sem necessidade.
 4. #80 continua como checklist humano para o piloto real; partes de preparação que descrevem worker desligado são etapas datadas/procedurais, não o estado do ambiente controlado de hoje.
 
