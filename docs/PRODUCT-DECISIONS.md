@@ -27,12 +27,13 @@ A escolha inicial por OpenAI/Luna permanece documentada em `docs/research/2026-0
 - O provedor de autenticação prova identidade; tenant e permissões continuam sendo autorizados pelo domínio do Modelo Chat Bot.
 - Dados e configurações permanecem isolados por empresa.
 
-## 5. Hospedagem — DECIDIDA VIA PR #40
+## 5. Hospedagem — DECIDIDA VIA PR #40, ATUALIZADA PELA #197
 
-- Backend e webhook no **Railway**.
-- Infraestrutura compartilhada entre tenants no piloto; não criar serviço Railway por cliente.
-- Projeto/serviço `Modelo-Chat-Bot` já foi registrado na preparação da PR #40 e permanece sem deploy real até o gate técnico.
+- Backend e webhook compartilhados na **OCI gratuita**, com serviço supervisionado e HTTPS via **Cloudflare Tunnel**.
+- Infraestrutura compartilhada entre tenants no piloto; não criar VM ou backend independente por cliente.
+- Railway deixou de fazer parte do caminho operacional em 25/09/2026 após o término do trial e o cutover autorizado da issue #197.
 - Alta disponibilidade complexa fica fora do MVP enquanto não houver necessidade comprovada.
+- O endpoint operacional vigente deve ser lido em `docs/CURRENT-STATE.md`.
 
 ## 6. Cloudflare — DECIDIDA VIA PR #40
 

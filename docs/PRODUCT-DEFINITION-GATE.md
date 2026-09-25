@@ -30,7 +30,7 @@ Alterações futuras solicitadas pelo proprietário entram como nova versão do 
 
 ## Decisões auxiliares já fechadas
 
-- [x] Railway + Neon + Neon Managed Better Auth + Cloudflare Pages/DNS + object storage privado compatível com S3 são a arquitetura oficial; Backblaze B2 é o padrão do ambiente controlado desde 01/09/2026.
+- [x] OCI gratuita para backend/webhook + Neon + Neon Managed Better Auth + Cloudflare Pages/DNS/Tunnel + object storage privado compatível com S3 são a arquitetura operacional; Backblaze B2 é o padrão do ambiente controlado. A hospedagem do backend foi atualizada pela issue #197 em 25/09/2026 sem mudar os contratos do produto.
 - [x] WhatsApp Cloud API oficial da Meta é o único canal do MVP.
 - [x] Painel é a fonte de verdade para decisões administrativas sensíveis; notificações externas alertam e direcionam para a pendência.
 - [x] Coexistence do WhatsApp Business App não é dependência do MVP.
