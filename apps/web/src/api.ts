@@ -70,3 +70,9 @@ export async function apiFetch(
   }
   return response;
 }
+
+export async function fetchProtectedMedia(path: string, signal?: AbortSignal) {
+  const response = await apiFetch(path, signal ? { signal } : {});
+  if (!response.ok) throw new Error('media_fetch_failed');
+  return response.blob();
+}
