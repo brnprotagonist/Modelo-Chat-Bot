@@ -12,7 +12,11 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
-import { acceptSalesDecision, validateSalesDecision } from '../src/sales/decision.js';
+import {
+  acceptSalesDecision,
+  customerRecentlyRequestedPix,
+  validateSalesDecision,
+} from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
@@ -255,6 +259,73 @@ describe('sales decision guardrails', () => {
     ).rejects.toThrow(/schema validation/i);
 
     expect(calls).toBe(1);
+  });
+
+  it.each([
+    'onde está o pix?',
+    'cadê o pix?',
+    'qual o pix?',
+    'não tem nenhum pix pra me passar?',
+    'manda a chave pra eu pagar',
+  ])('recognizes natural Pix request: %s', (body) => {
+    const context = {
+      ...guardrailContext,
+      recent_messages: [
+        {
+          direction: 'INBOUND' as const,
+          body,
+          sent_at: new Date(0).toISOString(),
+          interaction: null,
+          media: null,
+        },
+      ],
+    };
+    expect(customerRecentlyRequestedPix(context)).toBe(true);
+  });
+
+  it('keeps Pix intent across a short follow-up', () => {
+    const context = {
+      ...guardrailContext,
+      recent_messages: [
+        {
+          direction: 'INBOUND' as const,
+          body: 'onde está o pix?',
+          sent_at: new Date(0).toISOString(),
+          interaction: null,
+          media: null,
+        },
+        {
+          direction: 'OUTBOUND' as const,
+          body: 'Já vejo pra você.',
+          sent_at: new Date(1).toISOString(),
+          interaction: null,
+          media: null,
+        },
+        {
+          direction: 'INBOUND' as const,
+          body: 'em',
+          sent_at: new Date(2).toISOString(),
+          interaction: null,
+          media: null,
+        },
+      ],
+    };
+    expect(customerRecentlyRequestedPix(context)).toBe(true);
+    const fallback = rejectedDecisionFallback({
+      ...context,
+      payment: {
+        pix: {
+          label: 'Pix principal',
+          key_type: 'EMAIL',
+          key: 'financeiro@example.com',
+          recipient_name: 'Empresa Teste',
+        },
+      },
+    });
+    expect(fallback.reply_parts).toEqual([
+      'Chave Pix: financeiro@example.com',
+      'Favorecido: Empresa Teste',
+    ]);
   });
 
   it('builds Pix fallback from approved tenant data without another model call', () => {
