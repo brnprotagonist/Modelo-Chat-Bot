@@ -323,8 +323,7 @@ describe('sales decision guardrails', () => {
       },
     });
     expect(fallback.reply_parts).toEqual([
-      'Chave Pix: financeiro@example.com',
-      'Favorecido: Empresa Teste',
+      'Claro! A chave Pix é financeiro@example.com, em nome de Empresa Teste. Quando fizer o sinal, me manda o comprovante por aqui',
     ]);
   });
 
@@ -351,8 +350,7 @@ describe('sales decision guardrails', () => {
     });
 
     expect(fallback.reply_parts).toEqual([
-      'Chave Pix: financeiro@example.com',
-      'Favorecido: Empresa Teste',
+      'Claro! A chave Pix é financeiro@example.com, em nome de Empresa Teste. Quando fizer o sinal, me manda o comprovante por aqui',
     ]);
     expect(fallback.proposed_action).toBe('REPLY_ONLY');
   });
