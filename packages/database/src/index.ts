@@ -35,6 +35,14 @@ export type WhatsAppIntegrationInput = {
   phoneNumberId: string;
 };
 
+export type WhatsAppDeliveryStatusInput = {
+  phoneNumberId: string;
+  externalMessageId: string;
+  status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
+  occurredAt: Date;
+  errorCodes: number[];
+};
+
 export type IncomingWhatsAppMedia = {
   externalMediaId: string;
   kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
@@ -436,6 +444,117 @@ export function createDatabase(connectionString: string) {
       } finally {
         client.release();
       }
+    },
+    async recordWhatsAppDeliveryStatuses(statuses: WhatsAppDeliveryStatusInput[]) {
+      if (statuses.length === 0) return true;
+      const byPhone = new Map<string, WhatsAppDeliveryStatusInput[]>();
+      for (const status of statuses) {
+        const items = byPhone.get(status.phoneNumberId) ?? [];
+        items.push(status);
+        byPhone.set(status.phoneNumberId, items);
+      }
+
+      for (const [phoneNumberId, items] of byPhone) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+          const integration = await client.query<{ tenant_id: string }>(
+            `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
+            [phoneNumberId],
+          );
+          const tenantId = integration.rows[0]?.tenant_id;
+          if (!tenantId) {
+            await client.query('ROLLBACK');
+            return false;
+          }
+          await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+
+          for (const status of items) {
+            const updated = await client.query<{ id: string; conversation_id: string }>(
+              `UPDATE messages
+               SET delivery_status = $3, delivery_status_at = $4, delivery_error_codes = $5
+               WHERE tenant_id = $1
+                 AND external_message_id = $2
+                 AND direction = 'OUTBOUND'
+                 AND (
+                   delivery_status_at IS NULL
+                   OR delivery_status_at < $4
+                   OR (delivery_status_at = $4 AND delivery_status IS DISTINCT FROM $3)
+                 )
+                 AND (
+                   CASE delivery_status
+                     WHEN 'SENT' THEN 1
+                     WHEN 'DELIVERED' THEN 2
+                     WHEN 'READ' THEN 3
+                     WHEN 'FAILED' THEN 4
+                     ELSE 0
+                   END
+                   <=
+                   CASE $3
+                     WHEN 'SENT' THEN 1
+                     WHEN 'DELIVERED' THEN 2
+                     WHEN 'READ' THEN 3
+                     WHEN 'FAILED' THEN 4
+                     ELSE 0
+                   END
+                 )
+               RETURNING id, conversation_id`,
+              [
+                tenantId,
+                status.externalMessageId,
+                status.status,
+                status.occurredAt,
+                status.errorCodes,
+              ],
+            );
+            const message = updated.rows[0];
+            if (!message || status.status !== 'FAILED') continue;
+
+            const failedQuote = await client.query<{ quote_request_id: string }>(
+              `UPDATE quote_versions
+               SET send_state = 'UNCERTAIN', presented_at = NULL, expires_at = NULL
+               WHERE tenant_id = $1
+                 AND external_message_id = $2
+                 AND send_state = 'SENT'
+               RETURNING quote_request_id`,
+              [tenantId, status.externalMessageId],
+            );
+            const quoteRequestId = failedQuote.rows[0]?.quote_request_id;
+            if (quoteRequestId) {
+              await client.query(
+                `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'SENT'`,
+                [tenantId, quoteRequestId],
+              );
+            }
+
+            await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+            await ensureActionablePendency(client, {
+              tenantId,
+              kind: 'CRITICAL_BLOCK',
+              dedupeKey: `whatsapp-delivery:${status.externalMessageId}`,
+              targetType: 'MESSAGE',
+              targetId: message.id,
+              conversationId: message.conversation_id,
+              requiredPermission: 'ASSUMIR_CHAT',
+              reasonCode: status.errorCodes.includes(131047)
+                ? 'WHATSAPP_WINDOW_CLOSED'
+                : 'WHATSAPP_DELIVERY_FAILED',
+            });
+            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+          }
+
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        } finally {
+          client.release();
+        }
+      }
+      return true;
     },
     async listConversations(
       authSubject: string,
@@ -1299,6 +1418,8 @@ export function createDatabase(connectionString: string) {
           message_type: string;
           text_body: string | null;
           sent_at: Date;
+          delivery_status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
+          delivery_error_codes: number[];
           media_id: string | null;
           media_kind: MediaContextItem['kind'] | null;
           media_mime_type: string | null;
@@ -1309,7 +1430,8 @@ export function createDatabase(connectionString: string) {
           media_observation: MediaContextItem['observation'];
         }>(
           `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
-                  messages.sent_at, media.id AS media_id, media.kind AS media_kind,
+                  messages.sent_at, messages.delivery_status, messages.delivery_error_codes,
+                  media.id AS media_id, media.kind AS media_kind,
                   media.mime_type AS media_mime_type,
                   media.filename AS media_filename,
                   media.storage_status AS media_storage_status,
@@ -1334,6 +1456,10 @@ export function createDatabase(connectionString: string) {
             direction: message.direction,
             type: message.message_type,
             body: message.text_body,
+            deliveryStatus:
+              message.direction === 'OUTBOUND' ? (message.delivery_status ?? 'ACCEPTED') : null,
+            deliveryErrorCodes:
+              message.direction === 'OUTBOUND' ? message.delivery_error_codes : [],
             media:
               message.media_kind && message.media_storage_status
                 ? {

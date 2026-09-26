@@ -165,8 +165,9 @@ export function parseWhatsAppStatuses(rawBody: Buffer) {
   const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
   const payload = webhookSchema.parse(parsedJson);
   const statuses: Array<{
+    phoneNumberId: string;
     externalMessageId: string;
-    status: string;
+    status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
     occurredAt: Date;
     errorCodes: number[];
   }> = [];
@@ -174,15 +175,19 @@ export function parseWhatsAppStatuses(rawBody: Buffer) {
   for (const entry of payload.entry) {
     for (const change of entry.changes) {
       if (change.field !== 'messages' || !change.value.statuses) continue;
+      const phoneNumberId = change.value.metadata.phone_number_id;
       for (const item of change.value.statuses) {
+        const normalized = item.status.toUpperCase();
+        if (!['SENT', 'DELIVERED', 'READ', 'FAILED'].includes(normalized)) continue;
         const timestamp = Number(item.timestamp) * 1000;
         const occurredAt = new Date(timestamp);
         if (!Number.isFinite(timestamp) || Number.isNaN(occurredAt.getTime())) {
           throw new Error('Invalid WhatsApp status timestamp');
         }
         statuses.push({
+          phoneNumberId,
           externalMessageId: item.id,
-          status: item.status,
+          status: normalized as 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
           occurredAt,
           errorCodes: (item.errors ?? []).map((error) => error.code),
         });

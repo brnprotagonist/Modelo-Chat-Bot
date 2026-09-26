@@ -80,6 +80,8 @@ type ConversationDetail = {
     direction: 'INBOUND' | 'OUTBOUND';
     type: string;
     body: string | null;
+    deliveryStatus: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
+    deliveryErrorCodes: number[];
     media: ConversationMedia | null;
     sentAt: string;
   }>;
@@ -285,6 +287,19 @@ function formatDuration(seconds: number | null) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}min` : `${hours}h`;
+}
+
+function deliveryStatusLabel(
+  status: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
+  errorCodes: number[],
+) {
+  if (status === 'FAILED') {
+    return errorCodes.includes(131047) ? 'Falhou: janela de 24h encerrada' : 'Falhou no WhatsApp';
+  }
+  if (status === 'READ') return 'Lida';
+  if (status === 'DELIVERED') return 'Entregue';
+  if (status === 'SENT') return 'Enviada';
+  return 'Aceita pelo WhatsApp';
 }
 
 function contactLabel(contact: { name: string | null; whatsappUserId: string }) {
@@ -595,6 +610,15 @@ function ConversationChat({
                     </div>
                   ) : null}
                   {message.body ? <p>{message.body}</p> : null}
+                  {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
+                    <span
+                      className={`delivery-status ${
+                        message.deliveryStatus === 'FAILED' ? 'failed' : ''
+                      }`}
+                    >
+                      {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
+                    </span>
+                  ) : null}
                   <time>{shortTime.format(new Date(message.sentAt))}</time>
                 </article>
               ))

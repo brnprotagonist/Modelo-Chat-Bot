@@ -207,6 +207,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'whatsapp delivery status',
         );
       }
+      if (!(await database.recordWhatsAppDeliveryStatuses(statuses))) {
+        return reply.code(422).send('Unknown phone number integration');
+      }
 
       for (const [phoneNumberId, messages] of batches) {
         if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
