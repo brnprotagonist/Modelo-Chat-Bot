@@ -950,6 +950,24 @@ select {
   font-size: 0.68rem;
 }
 
+.media-preview img {
+  display: block;
+  width: min(100%, 280px);
+  max-height: 280px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.media-preview audio {
+  width: min(100%, 280px);
+}
+
+.media-preview a {
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .message-composer {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

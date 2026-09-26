@@ -1299,6 +1299,7 @@ export function createDatabase(connectionString: string) {
           message_type: string;
           text_body: string | null;
           sent_at: Date;
+          media_id: string | null;
           media_kind: MediaContextItem['kind'] | null;
           media_mime_type: string | null;
           media_filename: string | null;
@@ -1308,7 +1309,8 @@ export function createDatabase(connectionString: string) {
           media_observation: MediaContextItem['observation'];
         }>(
           `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
-                  messages.sent_at, media.kind AS media_kind, media.mime_type AS media_mime_type,
+                  messages.sent_at, media.id AS media_id, media.kind AS media_kind,
+                  media.mime_type AS media_mime_type,
                   media.filename AS media_filename,
                   media.storage_status AS media_storage_status,
                   media.processing_status AS media_processing_status,
@@ -1335,6 +1337,7 @@ export function createDatabase(connectionString: string) {
             media:
               message.media_kind && message.media_storage_status
                 ? {
+                    id: message.media_id!,
                     kind: message.media_kind,
                     mimeType: message.media_mime_type,
                     filename: message.media_filename,
@@ -1347,6 +1350,44 @@ export function createDatabase(connectionString: string) {
             sentAt: message.sent_at,
           })),
         };
+      });
+    },
+    async getConversationMedia(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      mediaId: string,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        const result = await client.query<{
+          id: string;
+          kind: MediaContextItem['kind'];
+          mime_type: string | null;
+          filename: string | null;
+          storage_key: string;
+        }>(
+          `SELECT media.id, media.kind, media.mime_type, media.filename, media.storage_key
+           FROM message_media AS media
+           JOIN messages
+             ON messages.tenant_id = media.tenant_id
+            AND messages.id = media.message_id
+           WHERE media.tenant_id = $1
+             AND messages.conversation_id = $2
+             AND media.id = $3
+             AND media.storage_status = 'STORED'`,
+          [tenantId, conversationId, mediaId],
+        );
+        const row = result.rows[0];
+        return row
+          ? {
+              id: row.id,
+              kind: row.kind,
+              mimeType: row.mime_type,
+              filename: row.filename,
+              storageKey: row.storage_key,
+            }
+          : null;
       });
     },
     async takeoverConversation(

@@ -230,6 +230,7 @@ describe('paid-provider readiness', () => {
     });
 
     expect(adapters.storeRawMedia).toBeTypeOf('function');
+    expect(adapters.readRawMedia).toBeTypeOf('function');
     expect(adapters.deleteRawMedia).toBeTypeOf('function');
   });
 
