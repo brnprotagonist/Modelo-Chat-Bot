@@ -48,8 +48,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     return validateSalesDecision(
       {
         reply_parts: [
-          `Chave Pix: ${context.payment.pix.key}`,
-          `Favorecido: ${context.payment.pix.recipient_name}`,
+          `Claro! A chave Pix é ${context.payment.pix.key}, em nome de ${context.payment.pix.recipient_name}. Quando fizer o sinal, me manda o comprovante por aqui`,
         ],
         intent: 'PAYMENT',
         commercial_stage: 'CLOSING',
