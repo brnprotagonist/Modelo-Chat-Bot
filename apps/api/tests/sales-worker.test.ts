@@ -15,6 +15,7 @@ import { buildContextPack } from '../src/sales/context.js';
 import { acceptSalesDecision, validateSalesDecision } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
+import { rejectedDecisionFallback } from '../src/sales/worker.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -254,6 +255,35 @@ describe('sales decision guardrails', () => {
     ).rejects.toThrow(/schema validation/i);
 
     expect(calls).toBe(1);
+  });
+
+  it('builds Pix fallback from approved tenant data without another model call', () => {
+    const fallback = rejectedDecisionFallback({
+      ...guardrailContext,
+      payment: {
+        pix: {
+          label: 'Pix principal',
+          key_type: 'EMAIL',
+          key: 'financeiro@example.com',
+          recipient_name: 'Empresa Teste',
+        },
+      },
+      recent_messages: [
+        {
+          direction: 'INBOUND',
+          body: 'me passa o pix por favor',
+          sent_at: new Date(0).toISOString(),
+          interaction: null,
+          media: null,
+        },
+      ],
+    });
+
+    expect(fallback.reply_parts).toEqual([
+      'Chave Pix: financeiro@example.com',
+      'Favorecido: Empresa Teste',
+    ]);
+    expect(fallback.proposed_action).toBe('REPLY_ONLY');
   });
 
   it('rejects inconsistent handoff state', () => {
@@ -876,8 +906,9 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
-  it('does not send when the model output fails deterministic validation', async () => {
-    const invalidSends: string[] = [];
+  it('uses one model call then sends a deterministic handoff when commercial validation rejects the reply', async () => {
+    const sends: string[] = [];
+    let decideCalls = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: 'http://127.0.0.1:1',
@@ -886,17 +917,21 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => ({ ...validDecision, reply_parts: ['Fica R$ 500,00.'] }),
+        decide: async () => {
+          decideCalls += 1;
+          return { ...validDecision, reply_parts: ['Fica R$ 500,00.'] };
+        },
         sendWhatsAppText: async ({ body: reply }) => {
-          invalidSends.push(reply);
-          return { messageId: 'should-not-send' };
+          sends.push(reply);
+          return { messageId: 'wamid.outbound.guardrail-fallback' };
         },
       },
     });
     const body = payload('5513993333333', [{ id: 'wamid.ticket49.invalid', body: 'Quanto fica?' }]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(invalidSends).toHaveLength(0);
+    await waitFor(() => sends.length === 1);
+    expect(decideCalls).toBe(1);
+    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
     await app.close();
   });
 

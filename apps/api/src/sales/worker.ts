@@ -1,13 +1,13 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
-import type { SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
+import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
   entryFlowDecisionSchema,
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
 } from './contracts.js';
-import { acceptSalesDecision, RejectedDecisionError } from './decision.js';
+import { acceptSalesDecision, RejectedDecisionError, validateSalesDecision } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -34,6 +34,68 @@ function salesLogBase(job: ClaimedSalesJob) {
     conversationId: job.conversationId,
     generation: job.generation,
   };
+}
+
+export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
+  const lastInbound =
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '';
+  const asksForPix =
+    /(?:\b(?:me\s+passa|manda|envia|qual|pode\s+mandar)\b.{0,30}\b(?:pix|chave)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i.test(
+      lastInbound,
+    );
+  const source = `playbook:${context.playbook.version}`;
+
+  if (asksForPix && context.payment.pix) {
+    return validateSalesDecision(
+      {
+        reply_parts: [
+          `Chave Pix: ${context.payment.pix.key}`,
+          `Favorecido: ${context.payment.pix.recipient_name}`,
+        ],
+        intent: 'PAYMENT',
+        commercial_stage: 'CLOSING',
+        temperature: 'QUENTE',
+        signals: ['cliente pediu os dados de pagamento'],
+        classification_reason: 'Fallback determinístico com dados Pix aprovados do tenant.',
+        objection: null,
+        facts_learned: [],
+        media_observations: [],
+        knowledge_sources_used: [source],
+        knowledge_status: 'SUFFICIENT',
+        missing_required_fields: [],
+        next_best_action: 'Aguardar pagamento ou comprovante para verificação humana.',
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null },
+        memory_updates: [],
+        opportunity_updates: [],
+      },
+      context,
+    );
+  }
+
+  return validateSalesDecision(
+    {
+      reply_parts: ['Vou chamar o responsável pra continuar com você por aqui.'],
+      intent: 'HUMAN_REVIEW',
+      commercial_stage: 'HANDOFF',
+      temperature: 'MORNO',
+      signals: ['resposta automática bloqueada por regra comercial'],
+      classification_reason: 'Fallback determinístico após rejeição de guardrail.',
+      objection: null,
+      facts_learned: [],
+      media_observations: [],
+      knowledge_sources_used: [source],
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      next_best_action: 'Responsável humano deve continuar a conversa.',
+      proposed_action: 'HANDOFF',
+      handoff: { requested: true, reason: 'Resposta automática bloqueada por regra comercial.' },
+      memory_updates: [],
+      opportunity_updates: [],
+    },
+    context,
+  );
 }
 
 async function processJob(
@@ -144,6 +206,7 @@ async function processJob(
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
+  let context: ContextPack | null = null;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -155,7 +218,7 @@ async function processJob(
       sentReplyParts = job.sentReplyParts;
     } else {
       const data = await database.loadSalesContextData(job);
-      const context = buildContextPack({
+      context = buildContextPack({
         tenant: data.tenant,
         contact: { name: data.contact.name, relationship: data.contact.relationship },
         playbookVersion: data.playbook.version,
@@ -276,24 +339,58 @@ async function processJob(
         { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
         'sales decision rejected',
       );
-      await database.discardSalesGeneration(job, error.message);
+      if (!context) {
+        await database.discardSalesGeneration(job, error.message);
+        return;
+      }
+      try {
+        decision = rejectedDecisionFallback(context);
+        if (!(await database.saveSalesDecision(job, decision))) return;
+        if (decision.proposed_action === 'HANDOFF') {
+          await database.ensureActionablePendency({
+            tenantId: job.tenantId,
+            kind: 'HUMAN_REQUEST',
+            dedupeKey: job.conversationId,
+            targetType: 'CONVERSATION',
+            targetId: job.conversationId,
+            conversationId: job.conversationId,
+            requiredPermission: 'ASSUMIR_CHAT',
+            reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+          });
+        }
+        logger?.info(
+          {
+            event: 'sales_decision_fallback',
+            ...salesLogBase(job),
+            fallbackAction: decision.proposed_action,
+            generationAttempts: 1,
+          },
+          'sales decision replaced with deterministic fallback',
+        );
+      } catch (fallbackError) {
+        await database.discardSalesGeneration(
+          job,
+          fallbackError instanceof Error ? fallbackError.message : error.message,
+        );
+        return;
+      }
+    } else {
+      await database.retrySalesGeneration(
+        job,
+        error instanceof Error ? error.message : 'Sales decision failed',
+      );
       return;
     }
-    await database.retrySalesGeneration(
-      job,
-      error instanceof Error ? error.message : 'Sales decision failed',
-    );
-    return;
   }
 
-  const context = await database.loadSalesContextData(job);
+  const deliveryData = await database.loadSalesContextData(job);
   const delivered = await deliverSalesMessages({
     database,
     adapters,
     job,
     messages: decision.reply_parts.map((body) => ({ type: 'text' as const, body })),
     sentReplyParts,
-    to: context.contact.whatsappUserId,
+    to: deliveryData.contact.whatsappUserId,
   });
   if (delivered) {
     logger?.info(
