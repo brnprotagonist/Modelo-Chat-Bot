@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **25/09/2026**.
+Atualizado em: **26/09/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -49,7 +49,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Painel/landing: Cloudflare Pages.
-- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `893f110d` publicado em 25/09/2026; o Pages Worker usa `PULSO_API_ORIGIN=https://pulso-api.araujo.pro`. Sem sessão, `/api/me` chega à API e responde `401 unauthenticated`, confirmando o proxy ativo.
+- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `437ff53e` publicado em 26/09/2026 a partir do commit `cbd9dc5`; o Pages Worker usa `PULSO_API_ORIGIN=https://pulso-api.araujo.pro`. Sem sessão, `/api/me` chega à API e responde `401 unauthenticated`, confirmando o proxy ativo.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
 - Sales Brain: **Eve 0.64.0 em modo econômico**, uma sessão efêmera por turno, sem tools por padrão e limite de uma chamada bem-sucedida.
 - Gateway de IA: Vercel AI Gateway.
@@ -74,7 +74,9 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - takeover manual em `HUMAN_ACTIVE` possui lease de atividade: após 15 minutos sem resposta humana, a conversa retorna automaticamente a `AI_ACTIVE`; cada mensagem do proprietário reinicia a janela. Mensagens do cliente recebidas durante o takeover são preservadas e a mais recente é reenfileirada quando o timeout expira. Handoffs definitivos/terminais continuam humanos;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; desde a issue #184, o mesmo recorte também reinicia o escopo persistido da oportunidade (fatos, updates, sinais e objeção derivada) quando a oportunidade aberta começou antes do corte, sem apagar o histórico bruto ou a memória comercial preservada;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- backend validado em 25/09/2026 na OCI: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
+- backend validado em 26/09/2026 na OCI no release `207-cbd9dc5c`: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
+- mídia recebida `STORED` pode ser aberta pelo painel via endpoint autenticado e tenant-scoped; o bucket B2 continua privado, mídia `DELETED` não é servida e o endpoint retorna `401` sem sessão.
+- callbacks de entrega Meta agora persistem `SENT`, `DELIVERED`, `READ` e `FAILED`; falha `131047` abre pendência `WHATSAPP_WINDOW_CLOSED`, e orçamento cuja entrega falha deixa de contar como apresentado (`UNCERTAIN`, sem `presented_at`/validade) até ação humana.
 - Eve econômico está efetivamente ativo: o log de startup confirma `production-start: Eve agent ready`; o modelo é `deepseek/deepseek-v4.1-flash`.
 - a Solicitação de Orçamento recuperada na issue #174 foi limpa retroativamente após a issue #184, sem chamada de IA: o snapshot pendente `eb5cb2a8-df3e-45a2-af3c-8757de235fe1` agora contém apenas fatos do atendimento atual da tapeçaria (`peca`, `servico_desejado`, `localizacao`, `foto_enviada`, `etapa_atual`) e mantém a pendência acionável aberta.
 
