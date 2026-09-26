@@ -7,7 +7,12 @@ import {
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
 } from './contracts.js';
-import { acceptSalesDecision, RejectedDecisionError, validateSalesDecision } from './decision.js';
+import {
+  acceptSalesDecision,
+  customerRecentlyRequestedPix,
+  RejectedDecisionError,
+  validateSalesDecision,
+} from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -37,16 +42,9 @@ function salesLogBase(job: ClaimedSalesJob) {
 }
 
 export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
-  const lastInbound =
-    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
-      ?.body ?? '';
-  const asksForPix =
-    /(?:\b(?:me\s+passa|manda|envia|qual|pode\s+mandar)\b.{0,30}\b(?:pix|chave)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i.test(
-      lastInbound,
-    );
   const source = `playbook:${context.playbook.version}`;
 
-  if (asksForPix && context.payment.pix) {
+  if (customerRecentlyRequestedPix(context) && context.payment.pix) {
     return validateSalesDecision(
       {
         reply_parts: [

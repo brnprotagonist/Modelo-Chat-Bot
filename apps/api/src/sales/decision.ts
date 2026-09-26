@@ -4,6 +4,19 @@ import { salesTurnDecisionSchema } from './contracts.js';
 
 export class RejectedDecisionError extends Error {}
 
+const pixRequestPattern =
+  /(?:\b(?:onde|cade|qual|tem|me\s+pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pode\s+mandar)\b.{0,40}\b(?:pix|chave)\b|\b(?:pix|chave)\b.{0,40}\b(?:onde|cade|qual|tem|pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pagar|pagamento)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i;
+
+export function customerRecentlyRequestedPix(context: ContextPack): boolean {
+  return [...context.recent_messages]
+    .reverse()
+    .filter((message) => message.direction === 'INBOUND')
+    .slice(0, 3)
+    .some((message) =>
+      pixRequestPattern.test((message.body ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '')),
+    );
+}
+
 class SchemaRejectedDecisionError extends RejectedDecisionError {}
 
 class StyleRejectedDecisionError extends RejectedDecisionError {
@@ -205,13 +218,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
-  const lastInboundText =
-    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
-      ?.body ?? '';
-  const customerRequestedPixData =
-    /(?:\b(?:me\s+passa|manda|envia|qual|pode\s+mandar)\b.{0,30}\b(?:pix|chave)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i.test(
-      lastInboundText,
-    );
+  const customerRequestedPixData = customerRecentlyRequestedPix(context);
   if (
     customerRequestedPixData &&
     context.payment.pix &&
