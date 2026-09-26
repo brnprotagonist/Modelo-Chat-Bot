@@ -26,6 +26,15 @@ export default defineConfig({
           testTimeout,
         },
       },
+      {
+        test: {
+          name: 'web',
+          root: './apps/web',
+          include: ['tests/**/*.test.ts'],
+          hookTimeout,
+          testTimeout,
+        },
+      },
     ],
   },
 });

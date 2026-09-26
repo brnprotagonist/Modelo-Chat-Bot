@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   advanceSessionGeneration,
   apiFetch,
+  fetchProtectedMedia,
   getSessionGeneration,
   sessionExpiredEvent,
   setSupportTenantId,
@@ -302,6 +303,62 @@ function deliveryStatusLabel(
   return 'Aceita pelo WhatsApp';
 }
 
+function ProtectedMediaPreview({
+  conversationId,
+  media,
+}: {
+  conversationId: string;
+  media: ConversationMedia;
+}) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (media.storageStatus !== 'STORED') return;
+    const controller = new AbortController();
+    let active = true;
+    let currentUrl: string | null = null;
+
+    void fetchProtectedMedia(
+      `/api/conversations/${conversationId}/media/${media.id}`,
+      controller.signal,
+    )
+      .then((blob) => {
+        if (!active) return;
+        currentUrl = URL.createObjectURL(blob);
+        setObjectUrl(currentUrl);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+    };
+  }, [conversationId, media.id, media.storageStatus]);
+
+  if (media.storageStatus !== 'STORED') return <span>Arquivo não disponível</span>;
+  if (failed) return <span>Não foi possível carregar o arquivo</span>;
+  if (!objectUrl) return <span>Carregando arquivo…</span>;
+
+  if (media.kind === 'IMAGE') {
+    return (
+      <img loading="lazy" src={objectUrl} alt={media.filename ?? 'Foto enviada pelo cliente'} />
+    );
+  }
+  if (media.kind === 'AUDIO') {
+    return <audio controls preload="metadata" src={objectUrl} />;
+  }
+  return (
+    <a href={objectUrl} target="_blank" rel="noreferrer">
+      Abrir {media.filename ?? 'documento'}
+    </a>
+  );
+}
+
 function contactLabel(contact: { name: string | null; whatsappUserId: string }) {
   return contact.name ?? contact.whatsappUserId;
 }
@@ -578,31 +635,7 @@ function ConversationChat({
                             ? 'Áudio'
                             : 'Documento'}
                       </strong>
-                      {message.media.storageStatus === 'STORED' ? (
-                        message.media.kind === 'IMAGE' ? (
-                          <img
-                            loading="lazy"
-                            src={`/api/conversations/${detail.id}/media/${message.media.id}`}
-                            alt={message.media.filename ?? 'Foto enviada pelo cliente'}
-                          />
-                        ) : message.media.kind === 'AUDIO' ? (
-                          <audio
-                            controls
-                            preload="metadata"
-                            src={`/api/conversations/${detail.id}/media/${message.media.id}`}
-                          />
-                        ) : (
-                          <a
-                            href={`/api/conversations/${detail.id}/media/${message.media.id}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Abrir {message.media.filename ?? 'documento'}
-                          </a>
-                        )
-                      ) : (
-                        <span>Arquivo não disponível</span>
-                      )}
+                      <ProtectedMediaPreview conversationId={detail.id} media={message.media} />
                       {message.media.kind !== 'DOCUMENT' ? (
                         <span>{message.media.filename ?? 'Arquivo recebido'}</span>
                       ) : null}
