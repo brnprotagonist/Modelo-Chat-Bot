@@ -19,6 +19,10 @@ export type MediaExternalAdapters = {
     mimeType: string;
   }): Promise<void>;
   deleteRawMedia(input: { tenantId: string; key: string }): Promise<void>;
+  readRawMedia?(input: {
+    tenantId: string;
+    key: string;
+  }): Promise<{ body: AsyncIterable<Uint8Array>; contentLength: number | null }>;
   transcribeAudio(input: {
     bytes: Buffer;
     mimeType: string;

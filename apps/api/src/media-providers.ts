@@ -1,4 +1,9 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import OpenAI from 'openai';
 import type { ResponseInputContent } from 'openai/resources/responses/responses';
 import { z } from 'zod';
@@ -168,6 +173,19 @@ export function createProductionMediaAdapters(input: {
       await objectStorage.send(
         new DeleteObjectCommand({ Bucket: input.objectStorageBucket, Key: key }),
       );
+    },
+
+    async readRawMedia({ tenantId, key }) {
+      if (!key.startsWith(`${tenantId}/`))
+        throw new Error('Object storage key does not belong to the media tenant');
+      const response = await objectStorage.send(
+        new GetObjectCommand({ Bucket: input.objectStorageBucket, Key: key }),
+      );
+      if (!response.Body) throw new Error('Stored media has no body');
+      return {
+        body: response.Body as AsyncIterable<Uint8Array>,
+        contentLength: response.ContentLength ?? null,
+      };
     },
 
     async transcribeAudio({ bytes, mimeType }) {

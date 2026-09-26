@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -1024,6 +1025,47 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const conversation = await database.getConversation(user.id, tenant.id, conversationId, scope);
     if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
     return conversation;
+  });
+
+  app.get('/api/conversations/:conversationId/media/:mediaId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const { conversationId, mediaId } = request.params as {
+      conversationId: string;
+      mediaId: string;
+    };
+    const media = await database.getConversationMedia(
+      user.id,
+      tenant.id,
+      conversationId,
+      mediaId,
+      scope,
+    );
+    if (!media) return reply.code(404).send({ error: 'media_not_found' });
+    if (!options.mediaAdapters?.readRawMedia)
+      return reply.code(503).send({ error: 'media_unavailable' });
+
+    let raw;
+    try {
+      raw = await options.mediaAdapters.readRawMedia({
+        tenantId: tenant.id,
+        key: media.storageKey,
+      });
+    } catch {
+      request.log.error({ mediaId }, 'stored media read failed');
+      return reply.code(502).send({ error: 'media_unavailable' });
+    }
+    const filename = media.filename?.replace(/[\r\n]/g, ' ').trim() || `media-${media.id}`;
+    const encodedFilename = encodeURIComponent(filename).replace(
+      /['()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    reply.header('Cache-Control', 'private, no-store');
+    reply.header('Content-Type', media.mimeType || 'application/octet-stream');
+    reply.header('Content-Disposition', `inline; filename*=UTF-8''${encodedFilename}`);
+    if (raw.contentLength !== null) reply.header('Content-Length', String(raw.contentLength));
+    return reply.send(Readable.from(raw.body));
   });
 
   app.post('/api/conversations/:conversationId/takeover', async (request, reply) => {
