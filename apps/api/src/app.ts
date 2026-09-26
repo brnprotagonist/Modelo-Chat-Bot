@@ -592,6 +592,52 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     'APROVAR_REJEITAR_ORCAMENTOS',
     'GERENCIAR_EQUIPE',
   ]);
+  const pixKeyTypeSchema = z.enum(['CPF', 'CNPJ', 'EMAIL', 'PHONE', 'RANDOM']);
+  const paymentMethodSchema = z
+    .object({
+      label: z.string().trim().min(1).max(80),
+      pixKeyType: pixKeyTypeSchema,
+      pixKey: z.string().trim().min(1).max(320),
+      recipientName: z.string().trim().min(1).max(160),
+      isDefault: z.boolean(),
+    })
+    .strict();
+  const paymentMethodsSchema = z
+    .object({ methods: z.array(paymentMethodSchema).max(5) })
+    .strict()
+    .refine(
+      (value) =>
+        value.methods.length === 0 ||
+        value.methods.filter((method) => method.isDefault).length === 1,
+      { message: 'exactly one default payment method is required' },
+    );
+
+  function normalizePixKey(type: z.infer<typeof pixKeyTypeSchema>, value: string) {
+    const trimmed = value.trim();
+    if (type === 'CPF' || type === 'CNPJ') {
+      const digits = trimmed.replace(/\D/g, '');
+      const expected = type === 'CPF' ? 11 : 14;
+      return digits.length === expected ? digits : null;
+    }
+    if (type === 'EMAIL') {
+      return z.string().email().safeParse(trimmed).success ? trimmed.toLowerCase() : null;
+    }
+    if (type === 'PHONE') {
+      const digits = trimmed.replace(/\D/g, '');
+      const normalized = trimmed.startsWith('+')
+        ? `+${digits}`
+        : digits.startsWith('55') && (digits.length === 12 || digits.length === 13)
+          ? `+${digits}`
+          : `+55${digits}`;
+      return /^\+\d{12,15}$/.test(normalized) ? normalized : null;
+    }
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      trimmed,
+    )
+      ? trimmed.toLowerCase()
+      : null;
+  }
+
   const addTeamMemberSchema = z.object({ email: z.string().trim().email().max(320) }).strict();
   const teamPermissionsSchema = z
     .object({ permissions: z.array(teamPermissionSchema).max(5) })
@@ -622,6 +668,33 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       scope: actor.scope,
     } as const;
   }
+
+  app.put('/api/settings/payment-methods', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const parsed = paymentMethodsSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_payment_methods' });
+    const methods = parsed.data.methods.map((method) => ({
+      ...method,
+      pixKey: normalizePixKey(method.pixKeyType, method.pixKey),
+    }));
+    if (methods.some((method) => method.pixKey === null)) {
+      return reply.code(400).send({ error: 'invalid_pix_key' });
+    }
+    const normalized = methods.map((method) => ({ ...method, pixKey: method.pixKey! }));
+    if (new Set(normalized.map((method) => method.pixKey)).size !== normalized.length) {
+      return reply.code(400).send({ error: 'duplicate_pix_key' });
+    }
+    const result = await database.replacePaymentMethods(
+      actor.authSubject,
+      actor.tenant.id,
+      normalized,
+      request.id,
+      actor.scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    return { paymentMethods: result.paymentMethods };
+  });
 
   app.post('/api/settings/invitations', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);

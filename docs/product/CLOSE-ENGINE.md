@@ -30,14 +30,14 @@ cliente aceita orçamento
 
 ### O que o bot pode enviar
 
-Somente dados aprovados no Playbook, como:
+Somente dados aprovados pelas fontes do tenant:
 
-- valor total ou valor do sinal;
-- chave Pix, Pix Copia e Cola ou QR Code autorizado;
-- nome do recebedor;
+- valor total ou valor do sinal conforme Playbook/orçamento aprovado;
+- chave Pix padrão ativa em `Configurações > Pagamento`;
+- nome do recebedor cadastrado junto da chave;
 - instrução para enviar o comprovante.
 
-O bot nunca inventa chave Pix, valor, favorecido ou condição de pagamento.
+O Playbook decide se/quando Pix é permitido e qual condição pode ser cobrada. `Configurações > Pagamento` é a fonte dos dados PIX atuais, permitindo trocar a chave sem republicar o Playbook. O bot nunca inventa chave Pix, valor, favorecido ou condição de pagamento.
 
 ### Comprovante não é confirmação
 
@@ -222,7 +222,7 @@ O comportamento global necessário para o primeiro MVP está decidido:
 - notificação do ADM;
 - handoff definitivo para `HUMAN_ACTIVE` após a venda.
 
-O que varia entre empresas não é uma nova pendência do esqueleto. O Playbook apenas especializa dados como chave Pix, valor/sinal, formas aceitas e regras comerciais próprias da empresa.
+O que varia entre empresas não é uma nova pendência do esqueleto. O Playbook especializa valor/sinal, formas aceitas e regras comerciais; a chave Pix/favorecido atuais ficam em `Configurações > Pagamento` e somente a chave padrão ativa entra no Context Pack.
 
 
 ## Pós-pagamento: transição definitiva para atendimento humano — DECIDIDO

@@ -229,6 +229,10 @@ Quando o Playbook autorizar Pix, o bot deve poder cobrar valor/sinal aprovado, e
 
 Requisitos:
 
+- permitir ao proprietário cadastrar chaves Pix em Configurações e escolher uma única chave padrão ativa;
+- somente OWNER ou platform support autorizado pode alterar o destino financeiro;
+- a IA recebe somente a chave padrão ativa e nunca inventa/substitui dados Pix;
+- se o fluxo exigir dados Pix e não houver chave padrão ativa, encaminhar para humano em vez de inventar;
 - comprovante recebido gera `PAYMENT_PENDING_VERIFICATION`;
 - comprovante nunca confirma pagamento sozinho;
 - criar Solicitação de Verificação de Pagamento ligada a oportunidade e orçamento;

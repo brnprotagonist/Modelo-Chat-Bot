@@ -29,6 +29,7 @@ const context: ContextPack = {
   ],
   missing_required_fields: [],
   quote_state: null,
+  payment: { pix: null },
   handoff_state: 'AI_ACTIVE',
 };
 

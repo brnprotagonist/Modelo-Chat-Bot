@@ -195,6 +195,36 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
   }
 
+  const attemptedPixData = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i.test(replyText);
+  if (attemptedPixData && !context.payment.pix) {
+    throw new RejectedDecisionError('AI reply attempted to send Pix data without an approved key');
+  }
+  if (attemptedPixData && context.payment.pix && !replyText.includes(context.payment.pix.key)) {
+    throw new RejectedDecisionError(
+      'AI reply attempted to send Pix data different from the approved key',
+    );
+  }
+
+  const lastInboundText =
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '';
+  const customerRequestedPixData =
+    /(?:\b(?:me\s+passa|manda|envia|qual|pode\s+mandar)\b.{0,30}\b(?:pix|chave)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i.test(
+      lastInboundText,
+    );
+  if (
+    customerRequestedPixData &&
+    context.payment.pix &&
+    !replyText.includes(context.payment.pix.key)
+  ) {
+    throw new RejectedDecisionError(
+      'AI reply omitted the approved Pix key requested by the customer',
+    );
+  }
+  if (customerRequestedPixData && !context.payment.pix && decision.proposed_action !== 'HANDOFF') {
+    throw new RejectedDecisionError('AI must hand off when requested Pix data is not configured');
+  }
+
   const allowedSources = new Set([
     `playbook:${context.playbook.version}`,
     ...context.approved_sources,

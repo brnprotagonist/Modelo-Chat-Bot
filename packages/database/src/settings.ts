@@ -18,6 +18,20 @@ export type TeamMemberView = {
   permissions: TeamPermission[];
 };
 
+export type PixKeyType = 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+
+export type PaymentMethodView = {
+  id: string;
+  method: 'PIX';
+  label: string;
+  pixKeyType: PixKeyType;
+  pixKey: string;
+  recipientName: string;
+  isDefault: boolean;
+};
+
+export type PaymentMethodInput = Omit<PaymentMethodView, 'id' | 'method'>;
+
 const DEFAULT_RETENTION_POLICY = {
   rawMediaDaysAfterOpportunityClose: 30,
   messagesDaysAfterOpportunityClose: 90,
@@ -128,6 +142,35 @@ async function readMember(
     : null;
 }
 
+async function readPaymentMethods(
+  client: PoolClient,
+  tenantId: string,
+): Promise<PaymentMethodView[]> {
+  const result = await client.query<{
+    id: string;
+    label: string;
+    pix_key_type: PixKeyType;
+    pix_key: string;
+    recipient_name: string;
+    is_default: boolean;
+  }>(
+    `SELECT id, label, pix_key_type, pix_key, recipient_name, is_default
+     FROM tenant_payment_methods
+     WHERE tenant_id = $1 AND is_active
+     ORDER BY is_default DESC, created_at, id`,
+    [tenantId],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    method: 'PIX' as const,
+    label: row.label,
+    pixKeyType: row.pix_key_type,
+    pixKey: row.pix_key,
+    recipientName: row.recipient_name,
+    isDefault: row.is_default,
+  }));
+}
+
 export function createSettingsStore(pool: Pool) {
   return {
     async syncAdminIdentity(authSubject: string, email: string, displayName: string | null) {
@@ -147,6 +190,10 @@ export function createSettingsStore(pool: Pool) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor) throw new Error('Settings membership was not found');
+        const canManagePaymentMethods = actor.role === 'OWNER' || actor.role === 'PLATFORM_ADMIN';
+        const paymentMethods = canManagePaymentMethods
+          ? await readPaymentMethods(client, tenantId)
+          : [];
 
         const whatsapp = await client.query<{ count: string }>(
           `SELECT count(*)::text AS count
@@ -207,8 +254,10 @@ export function createSettingsStore(pool: Pool) {
 
         return {
           canManageTeam: actor.canManageTeam,
+          canManagePaymentMethods,
           canRequestPlaybookChange: actor.role !== 'MEMBER',
           viewerPermissions: actor.permissions,
+          paymentMethods,
           whatsapp: { connected: integrationCount > 0, integrationCount },
           retention: DEFAULT_RETENTION_POLICY,
           playbook: activePlaybook
@@ -360,6 +409,63 @@ export function createSettingsStore(pool: Pool) {
         return revoked.rowCount === 1
           ? { status: 'revoked' as const }
           : { status: 'not_found' as const };
+      });
+    },
+
+    async replacePaymentMethods(
+      authSubject: string,
+      tenantId: string,
+      methods: PaymentMethodInput[],
+      correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return transaction(pool, async (client) => {
+        const actor = await getActorContext(client, authSubject, tenantId, scope);
+        if (!actor || (actor.role !== 'OWNER' && actor.role !== 'PLATFORM_ADMIN')) {
+          return { status: 'forbidden' as const };
+        }
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('payment-methods'), hashtext($1))`,
+          [tenantId],
+        );
+        await client.query(
+          `UPDATE tenant_payment_methods
+           SET is_active = false, is_default = false, updated_at = now()
+           WHERE tenant_id = $1 AND is_active`,
+          [tenantId],
+        );
+        for (const method of methods) {
+          await client.query(
+            `INSERT INTO tenant_payment_methods (
+               tenant_id, method, label, pix_key_type, pix_key, recipient_name, is_default, is_active
+             ) VALUES ($1, 'PIX', $2, $3, $4, $5, $6, true)
+             ON CONFLICT (tenant_id, pix_key) DO UPDATE
+             SET label = EXCLUDED.label,
+                 pix_key_type = EXCLUDED.pix_key_type,
+                 recipient_name = EXCLUDED.recipient_name,
+                 is_default = EXCLUDED.is_default,
+                 is_active = true,
+                 updated_at = now()`,
+            [
+              tenantId,
+              method.label,
+              method.pixKeyType,
+              method.pixKey,
+              method.recipientName,
+              method.isDefault,
+            ],
+          );
+        }
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'PAYMENT_METHODS_UPDATED', 'TENANT', $1, $3)`,
+          [tenantId, authSubject, correlationId],
+        );
+        return {
+          status: 'updated' as const,
+          paymentMethods: await readPaymentMethods(client, tenantId),
+        };
       });
     },
 

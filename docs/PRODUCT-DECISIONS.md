@@ -119,6 +119,7 @@ Ver `docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`.
 ## 13. Close Engine — cobrança Pix e verificação — DECIDIDA
 
 O primeiro MVP usará **Pix como caminho padrão de cobrança quando o Playbook da empresa autorizar**. O bot envia valor/sinal e dados Pix aprovados, pede comprovante e cria uma Solicitação de Verificação de Pagamento com contexto de cliente, oportunidade e orçamento.
+O Playbook permanece responsável por autorizar Pix e definir a condição comercial. A chave Pix e o favorecido atuais são administrados pelo proprietário em `Configurações > Pagamento`; somente a chave padrão ativa é exposta ao Sales Brain. Isso permite trocar dados de recebimento sem republicar o Playbook.
 
 O comprovante nunca confirma pagamento automaticamente. O ADM autorizado recebe o comprovante com resumo do pedido e pode confirmar, apontar valor divergente, marcar como não localizado ou assumir a conversa. Cartão, boleto e outros meios seguem para `HANDOFF_PAYMENT` e são conduzidos pelo ADM.
 

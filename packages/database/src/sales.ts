@@ -67,6 +67,12 @@ export type SalesContextData = {
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
   } | null;
+  paymentPix: {
+    label: string;
+    keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+    key: string;
+    recipientName: string;
+  } | null;
   recentMessages: Array<{
     direction: 'INBOUND' | 'OUTBOUND';
     body: string | null;
@@ -541,6 +547,19 @@ export function createSalesStore(pool: Pool) {
         const row = header.rows[0];
         if (!row) throw new Error('Sales job has no active Playbook or conversation context');
 
+        const payment = await client.query<{
+          label: string;
+          pix_key_type: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+          pix_key: string;
+          recipient_name: string;
+        }>(
+          `SELECT label, pix_key_type, pix_key, recipient_name
+           FROM tenant_payment_methods
+           WHERE tenant_id = $1 AND is_active AND is_default
+           LIMIT 1`,
+          [job.tenantId],
+        );
+
         const recent = await client.query<{
           direction: 'INBOUND' | 'OUTBOUND';
           text_body: string | null;
@@ -629,6 +648,14 @@ export function createSalesStore(pool: Pool) {
           reentryAfterIdle: row.reentry_after_idle,
           playbookChangedSinceOpportunityStarted: row.playbook_changed_since_opportunity_started,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
+          paymentPix: payment.rows[0]
+            ? {
+                label: payment.rows[0].label,
+                keyType: payment.rows[0].pix_key_type,
+                key: payment.rows[0].pix_key,
+                recipientName: payment.rows[0].recipient_name,
+              }
+            : null,
           contactMemory,
           opportunitySummary:
             modelOpportunitySummary &&

@@ -10,6 +10,18 @@ type TeamPermission =
   | 'APROVAR_REJEITAR_ORCAMENTOS'
   | 'GERENCIAR_EQUIPE';
 
+type PixKeyType = 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+
+type PaymentMethod = {
+  id: string;
+  method: 'PIX';
+  label: string;
+  pixKeyType: PixKeyType;
+  pixKey: string;
+  recipientName: string;
+  isDefault: boolean;
+};
+
 type TeamMember = {
   authSubject: string;
   email: string;
@@ -33,9 +45,11 @@ type PendingInvitation = {
 
 type SettingsView = {
   canManageTeam: boolean;
+  canManagePaymentMethods: boolean;
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
   whatsapp: { connected: boolean; integrationCount: number };
+  paymentMethods: PaymentMethod[];
   retention: {
     rawMediaDaysAfterOpportunityClose: number;
     messagesDaysAfterOpportunityClose: number;
@@ -62,6 +76,14 @@ const permissionLabels: Record<TeamPermission, string> = {
 };
 
 const permissions = Object.keys(permissionLabels) as TeamPermission[];
+
+const pixKeyTypeLabels: Record<PixKeyType, string> = {
+  CPF: 'CPF',
+  CNPJ: 'CNPJ',
+  EMAIL: 'E-mail',
+  PHONE: 'Telefone',
+  RANDOM: 'Chave aleatória',
+};
 
 async function loadSettings(): Promise<SettingsView> {
   const response = await apiFetch('/api/settings');
@@ -102,6 +124,91 @@ export function SettingsPage({
       document.removeEventListener('visibilitychange', poll);
     };
   }, []);
+
+  async function persistPaymentMethods(methods: PaymentMethod[], successMessage: string) {
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/settings/payment-methods', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          methods: methods.map(({ label, pixKeyType, pixKey, recipientName, isDefault }) => ({
+            label,
+            pixKeyType,
+            pixKey,
+            recipientName,
+            isDefault,
+          })),
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        setError(
+          body?.error === 'invalid_pix_key'
+            ? 'A chave PIX não corresponde ao tipo selecionado.'
+            : body?.error === 'duplicate_pix_key'
+              ? 'Essa chave PIX já está cadastrada.'
+              : body?.error === 'missing_permission'
+                ? 'Somente o proprietário pode alterar as chaves de pagamento.'
+                : 'Não foi possível salvar as chaves de pagamento.',
+        );
+        return false;
+      }
+      setNotice(successMessage);
+      await refresh();
+      return true;
+    } catch {
+      setError('Não foi possível salvar as chaves de pagamento. Verifique sua conexão.');
+      return false;
+    }
+  }
+
+  async function addPaymentMethod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!settings) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const label = String(form.get('label') ?? '').trim();
+    const recipientName = String(form.get('recipientName') ?? '').trim();
+    const pixKeyType = String(form.get('pixKeyType') ?? '') as PixKeyType;
+    const pixKey = String(form.get('pixKey') ?? '').trim();
+    if (!label || !recipientName || !pixKey || !pixKeyTypeLabels[pixKeyType]) return;
+    const shouldBeDefault = settings.paymentMethods.length === 0 || form.get('isDefault') === 'on';
+    const next = [
+      ...settings.paymentMethods.map((method) => ({
+        ...method,
+        isDefault: shouldBeDefault ? false : method.isDefault,
+      })),
+      {
+        id: `new-${Date.now()}`,
+        method: 'PIX' as const,
+        label,
+        pixKeyType,
+        pixKey,
+        recipientName,
+        isDefault: shouldBeDefault,
+      },
+    ];
+    if (await persistPaymentMethods(next, 'Chave PIX adicionada.')) formElement.reset();
+  }
+
+  async function makeDefaultPaymentMethod(id: string) {
+    if (!settings) return;
+    await persistPaymentMethods(
+      settings.paymentMethods.map((method) => ({ ...method, isDefault: method.id === id })),
+      'Chave PIX padrão atualizada.',
+    );
+  }
+
+  async function removePaymentMethod(id: string) {
+    if (!settings) return;
+    const remaining = settings.paymentMethods.filter((method) => method.id !== id);
+    if (remaining.length > 0 && !remaining.some((method) => method.isDefault)) {
+      remaining[0] = { ...remaining[0]!, isDefault: true };
+    }
+    await persistPaymentMethods(remaining, 'Chave PIX removida.');
+  }
 
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -326,6 +433,95 @@ export function SettingsPage({
                 <p>Nenhum Playbook ativo.</p>
               )}
             </div>
+          </section>
+
+          <section className="settings-card" aria-labelledby="payment-methods-title">
+            <div className="settings-section-heading">
+              <div>
+                <span className="eyebrow">Pagamento</span>
+                <h2 id="payment-methods-title">Chaves PIX</h2>
+                <p>
+                  A IA usa somente a chave padrão quando o Playbook autorizar a cobrança via Pix.
+                </p>
+              </div>
+            </div>
+            {settings.canManagePaymentMethods ? (
+              <>
+                <form className="team-invite-form" onSubmit={addPaymentMethod}>
+                  <label>
+                    Rótulo
+                    <input name="label" placeholder="Ex.: Pix principal" maxLength={80} required />
+                  </label>
+                  <label>
+                    Favorecido
+                    <input
+                      name="recipientName"
+                      placeholder="Nome que o cliente verá"
+                      maxLength={160}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Tipo da chave
+                    <select name="pixKeyType" defaultValue="PHONE">
+                      {(Object.keys(pixKeyTypeLabels) as PixKeyType[]).map((type) => (
+                        <option key={type} value={type}>
+                          {pixKeyTypeLabels[type]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Chave PIX
+                    <input name="pixKey" placeholder="Digite a chave" maxLength={320} required />
+                  </label>
+                  {settings.paymentMethods.length > 0 ? (
+                    <label>
+                      <input name="isDefault" type="checkbox" /> Usar como chave padrão
+                    </label>
+                  ) : null}
+                  <button type="submit">Adicionar chave</button>
+                </form>
+
+                <div className="team-list">
+                  {settings.paymentMethods.length === 0 ? (
+                    <p className="empty-state compact-empty">
+                      Nenhuma chave PIX cadastrada. A IA não enviará dados de pagamento até uma
+                      chave ser configurada.
+                    </p>
+                  ) : (
+                    settings.paymentMethods.map((method) => (
+                      <article className="team-member" key={method.id}>
+                        <div>
+                          <strong>
+                            {method.label} {method.isDefault ? '• Padrão' : ''}
+                          </strong>
+                          <span>
+                            {pixKeyTypeLabels[method.pixKeyType]}: {method.pixKey}
+                          </span>
+                          <span>Favorecido: {method.recipientName}</span>
+                        </div>
+                        <div className="team-actions">
+                          {!method.isDefault ? (
+                            <button
+                              type="button"
+                              onClick={() => void makeDefaultPaymentMethod(method.id)}
+                            >
+                              Usar como padrão
+                            </button>
+                          ) : null}
+                          <button type="button" onClick={() => void removePaymentMethod(method.id)}>
+                            Remover
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </>
+            ) : (
+              <p>Somente o proprietário pode alterar as chaves de pagamento.</p>
+            )}
           </section>
 
           <section className="settings-card retention-settings" aria-labelledby="retention-title">
