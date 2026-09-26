@@ -58,6 +58,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Reparo de estilo comum permanece determinístico no backend; o Context Pack, Playbook, memória, oportunidade, autorização, preço, pagamento e handoff continuam sob autoridade do backend Pulso.
 - Hotfix #215 ativo: quando uma decisão da Eve é rejeitada por guardrail comercial, não há segunda inferência. O backend envia um fallback determinístico seguro (PIX aprovado quando explicitamente solicitado, ou handoff curto) e preserva o limite de uma chamada de IA por turno.
 - Hotfix #218 ativo: o detector de pedido de PIX é compartilhado entre guardrail e fallback, normaliza acentos e considera até os 3 últimos inbound. Frases como “onde está o pix?”, “cadê o pix?” e follow-ups curtos após pedido de PIX agora usam a chave padrão aprovada sem nova inferência.
+- Hotfix #221 ativo: o fallback PIX continua determinístico/econômico, mas responde em uma única bolha mais natural, com chave e favorecido aprovados e pedido curto de comprovante.
 
 No smoke isolado de 25/09/2026, Eve completou uma inferência real pelo AI Gateway e devolveu decisão estruturada válida (`REPLY_ONLY`, `knowledge_status=SUFFICIENT`) sem persistir conversa de cliente.
 
@@ -76,7 +77,7 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - takeover manual em `HUMAN_ACTIVE` possui lease de atividade: após 15 minutos sem resposta humana, a conversa retorna automaticamente a `AI_ACTIVE`; cada mensagem do proprietário reinicia a janela. Mensagens do cliente recebidas durante o takeover são preservadas e a mais recente é reenfileirada quando o timeout expira. Handoffs definitivos/terminais continuam humanos;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; desde a issue #184, o mesmo recorte também reinicia o escopo persistido da oportunidade (fatos, updates, sinais e objeção derivada) quando a oportunidade aberta começou antes do corte, sem apagar o histórico bruto ou a memória comercial preservada;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- backend validado em 26/09/2026 na OCI no release `218-297b7f0`: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
+- backend validado em 26/09/2026 na OCI no release `221-2a38fa1`: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
 - mídia recebida `STORED` pode ser aberta pelo painel via endpoint autenticado e tenant-scoped; o bucket B2 continua privado, mídia `DELETED` não é servida e o endpoint retorna `401` sem sessão.
 - hotfix #209: o preview agora busca a mídia pelo `apiFetch` do painel e preserva `x-pulso-support-tenant`; isso corrige os `403` observados quando um operador Pulso acessa a conversa em modo suporte.
 
