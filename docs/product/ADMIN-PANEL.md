@@ -137,7 +137,7 @@ Mostrar, nesta ordem visual:
 - estado da conversa, como `AI_ACTIVE` ou `HUMAN_ACTIVE`;
 - botão `Devolver para IA` quando permitido.
 
-Quando a conversa estiver em `AI_ACTIVE`, a ação principal `Assumir conversa` fica no rodapé do chat, imediatamente abaixo do aviso de que a IA está atendendo. O contexto lateral não duplica essa ação.
+Quando a conversa estiver em `AI_ACTIVE`, a ação principal `Assumir conversa` fica no rodapé do chat, imediatamente abaixo do aviso de que a IA está atendendo. O contexto lateral não duplica essa ação. Em takeover manual, 15 minutos sem resposta do proprietário devolvem a conversa para a IA; uma resposta humana reinicia o prazo.
 
 O backend continua sendo a autoridade para permissões e estado. A interface nunca transforma um botão visível em autorização implícita.
 

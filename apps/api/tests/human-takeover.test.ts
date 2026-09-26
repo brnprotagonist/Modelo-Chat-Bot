@@ -4,7 +4,12 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
@@ -259,6 +264,159 @@ describeWithDatabase('human takeover tracer', () => {
     await app.close();
   });
 
+  it('automatically returns an inactive manual takeover to AI and queues the latest waiting customer message', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    expect(
+      (await postWebhook(app, payload('wamid.ticket199.start', '5513995000199', 'Oi'))).statusCode,
+    ).toBe(200);
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000199',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket199.waiting', '5513995000199', 'Ainda estou aguardando'),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await pool.query(
+      `UPDATE conversations
+       SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.autoReturnInactiveHumanConversations();
+    } finally {
+      await database.close();
+    }
+
+    const state = await pool.query<{
+      control_state: string;
+      human_owner_auth_subject: string | null;
+    }>(
+      `SELECT control_state, human_owner_auth_subject
+       FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+    expect(state.rows[0]).toEqual({ control_state: 'AI_ACTIVE', human_owner_auth_subject: null });
+    const job = await pool.query<{
+      latest_external_message_id: string;
+      generation: string;
+      processed_generation: string;
+    }>(
+      `SELECT latest_external_message_id, generation, processed_generation
+       FROM conversation_jobs WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversation.id],
+    );
+    expect(job.rows[0]?.latest_external_message_id).toBe('wamid.ticket199.waiting');
+    expect(Number(job.rows[0]?.generation)).toBeGreaterThan(
+      Number(job.rows[0]?.processed_generation),
+    );
+    const audit = await pool.query<{ action: string; actor_auth_subject: string | null }>(
+      `SELECT action, actor_auth_subject FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2
+         AND action = 'CONVERSATION_AUTO_RETURNED_TO_AI'`,
+      [tenantId, conversation.id],
+    );
+    expect(audit.rows).toEqual([
+      { action: 'CONVERSATION_AUTO_RETURNED_TO_AI', actor_auth_subject: null },
+    ]);
+    await app.close();
+  });
+
+  it('restarts the 15 minute inactivity window when the owner sends a human reply', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async () => ({ messageId: 'wamid.ticket199.human-reply' }),
+    });
+    const daniel = authenticatedSession('auth-daniel');
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket199.reset', '5513995000200', 'Preciso de ajuda'),
+        )
+      ).statusCode,
+    ).toBe(200);
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000200',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+    await pool.query(
+      `UPDATE conversations
+       SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+
+    const sent = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        body: 'Estou vendo isso pra você agora.',
+        idempotencyKey: '50000000-0000-4000-8000-000000000199',
+      },
+    });
+    expect(sent.statusCode).toBe(201);
+
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.autoReturnInactiveHumanConversations();
+    } finally {
+      await database.close();
+    }
+    const state = await pool.query<{ control_state: string; control_updated_at: Date }>(
+      `SELECT control_state, control_updated_at
+       FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+    expect(state.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+    expect(state.rows[0]!.control_updated_at.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    await app.close();
+  });
+
   it('blocks a duplicate human send when the first Meta outcome is uncertain', async () => {
     let sendCalls = 0;
     const app = await buildApp({
@@ -327,6 +485,24 @@ describeWithDatabase('human takeover tracer', () => {
       [tenantId, conversation.id],
     );
     expect(attempt.rows[0]?.status).toBe('UNCERTAIN');
+
+    await pool.query(
+      `UPDATE conversations
+       SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.autoReturnInactiveHumanConversations();
+    } finally {
+      await database.close();
+    }
+    const state = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+    expect(state.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
     await app.close();
   });
 

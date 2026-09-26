@@ -199,7 +199,7 @@ bot coleta dados mínimos
 → bot apresenta e continua a venda
 ```
 
-O ADM também pode assumir toda a conversa. Nesse caso, a IA fica silenciosa até devolução explícita ao bot.
+O ADM também pode assumir toda a conversa. Nesse caso, a IA fica silenciosa; em takeover manual, volta por ação **Devolver para IA** ou automaticamente após 15 minutos sem resposta humana. Cada resposta do proprietário reinicia a janela, e handoffs definitivos/terminais permanecem humanos.
 
 Cada Playbook decide qual modo vale para cada serviço.
 

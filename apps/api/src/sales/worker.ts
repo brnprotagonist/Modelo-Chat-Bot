@@ -306,6 +306,9 @@ async function processJob(
   }
 }
 
+const HUMAN_TAKEOVER_INACTIVITY_MS = 15 * 60 * 1_000;
+const HUMAN_TAKEOVER_SWEEP_MS = 30_000;
+
 export function startSalesWorker(
   database: Database,
   adapters: SalesExternalAdapters,
@@ -316,6 +319,29 @@ export function startSalesWorker(
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
+  let activeHandoffSweep: Promise<void> | null = null;
+
+  async function sweepInactiveHumanTakeovers() {
+    if (activeHandoffSweep || stopped) return;
+    activeHandoffSweep = database
+      .autoReturnInactiveHumanConversations(HUMAN_TAKEOVER_INACTIVITY_MS)
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : 'unknown error';
+        if (logger) {
+          logger.error(
+            { event: 'human_takeover_auto_return_failed', reason },
+            'human takeover auto-return failed',
+          );
+        } else {
+          console.error('human takeover auto-return failed:', reason);
+        }
+      })
+      .finally(() => {
+        activeHandoffSweep = null;
+      });
+    await activeHandoffSweep;
+  }
 
   async function tick() {
     if (activeTick || stopped) return;
@@ -380,13 +406,20 @@ export function startSalesWorker(
 
   const timer = setInterval(() => void tick(), 250);
   timer.unref();
+  const handoffTimer = setInterval(
+    () => void sweepInactiveHumanTakeovers(),
+    HUMAN_TAKEOVER_SWEEP_MS,
+  );
+  handoffTimer.unref();
   void tick();
+  void sweepInactiveHumanTakeovers();
 
   return {
     async stop() {
       stopped = true;
       clearInterval(timer);
-      await activeTick;
+      clearInterval(handoffTimer);
+      await Promise.all([activeTick, activeHandoffSweep]);
     },
   };
 }

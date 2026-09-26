@@ -1512,6 +1512,106 @@ export function createDatabase(connectionString: string) {
         return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
       });
     },
+    async autoReturnInactiveHumanConversations(inactivityMs = 15 * 60 * 1_000, limit = 100) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
+        const candidates = await client.query<{
+          id: string;
+          tenant_id: string;
+          phone_number_id: string | null;
+          latest_external_message_id: string | null;
+        }>(
+          `SELECT conversations.id, conversations.tenant_id, conversations.phone_number_id,
+                  latest_inbound.external_message_id AS latest_external_message_id
+           FROM conversations
+           LEFT JOIN LATERAL (
+             SELECT messages.external_message_id
+             FROM messages
+             WHERE messages.tenant_id = conversations.tenant_id
+               AND messages.conversation_id = conversations.id
+               AND messages.direction = 'INBOUND'
+               AND messages.received_at > conversations.control_updated_at
+             ORDER BY messages.received_at DESC
+             LIMIT 1
+           ) AS latest_inbound ON true
+           WHERE conversations.control_state = 'HUMAN_ACTIVE'
+             AND conversations.human_owner_auth_subject IS NOT NULL
+             AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
+             AND NOT EXISTS (
+               SELECT 1 FROM human_message_attempts
+               WHERE human_message_attempts.tenant_id = conversations.tenant_id
+                 AND human_message_attempts.conversation_id = conversations.id
+                 AND human_message_attempts.status IN ('SENDING', 'UNCERTAIN')
+             )
+             AND NOT EXISTS (
+               SELECT 1
+               FROM quote_requests
+               JOIN quote_versions
+                 ON quote_versions.tenant_id = quote_requests.tenant_id
+                AND quote_versions.quote_request_id = quote_requests.id
+               WHERE quote_requests.tenant_id = conversations.tenant_id
+                 AND quote_requests.conversation_id = conversations.id
+                 AND quote_versions.send_state = 'SENDING'
+             )
+             AND (
+               EXISTS (
+                 SELECT 1 FROM opportunities
+                 WHERE opportunities.tenant_id = conversations.tenant_id
+                   AND opportunities.conversation_id = conversations.id
+                   AND opportunities.result IS NULL
+               )
+               OR NOT EXISTS (
+                 SELECT 1 FROM opportunities
+                 WHERE opportunities.tenant_id = conversations.tenant_id
+                   AND opportunities.conversation_id = conversations.id
+                   AND opportunities.result IS NOT NULL
+               )
+             )
+           ORDER BY conversations.control_updated_at
+           LIMIT $2
+           FOR UPDATE OF conversations SKIP LOCKED`,
+          [inactivityMs, limit],
+        );
+
+        for (const row of candidates.rows) {
+          const returned = await client.query(
+            `UPDATE conversations
+             SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+                 control_updated_at = now(), updated_at = now()
+             WHERE tenant_id = $1 AND id = $2 AND control_state = 'HUMAN_ACTIVE'`,
+            [row.tenant_id, row.id],
+          );
+          if (returned.rowCount !== 1) continue;
+
+          if (row.phone_number_id && row.latest_external_message_id) {
+            await enqueueConversationJob(client, {
+              tenantId: row.tenant_id,
+              conversationId: row.id,
+              phoneNumberId: row.phone_number_id,
+              latestExternalMessageId: row.latest_external_message_id,
+            });
+            await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
+          }
+
+          await client.query(
+            `INSERT INTO audit_events (
+               tenant_id, actor_auth_subject, action, target_type, target_id
+             ) VALUES ($1, NULL, 'CONVERSATION_AUTO_RETURNED_TO_AI', 'CONVERSATION', $2)`,
+            [row.tenant_id, row.id],
+          );
+        }
+
+        await client.query('COMMIT');
+        return candidates.rowCount ?? 0;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
     async prepareHumanMessage(
       authSubject: string,
       tenantId: string,
@@ -1667,7 +1767,8 @@ export function createDatabase(connectionString: string) {
           [tenantId, conversationId, externalMessageId, body],
         );
         await client.query(
-          `UPDATE conversations SET updated_at = now()
+          `UPDATE conversations
+           SET control_updated_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, conversationId],
         );
