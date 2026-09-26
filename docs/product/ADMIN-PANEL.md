@@ -320,12 +320,21 @@ Concentra o que não aparece como item separado na sidebar:
 
 - equipe e permissões;
 - integração WhatsApp;
+- chaves Pix e chave padrão de recebimento;
 - Playbook publicado e versão;
 - fontes de conhecimento aprovadas;
 - templates de WhatsApp;
 - política de retenção;
 - integrações ativas;
 - perfil/conta quando aplicável.
+
+### Pagamento
+
+O proprietário pode cadastrar até cinco chaves Pix, informar tipo, rótulo e favorecido e escolher uma única chave padrão. A chave padrão ativa é a única enviada ao Sales Brain.
+
+Membros da equipe, inclusive quem possui `APROVAR_PAGAMENTOS`, não podem alterar o destino financeiro. Platform support pode fazê-lo somente dentro do tenant selecionado e auditado. Remover uma chave desativa seu uso; se a chave padrão for removida e houver outra ativa, uma nova padrão deve ser escolhida.
+
+O Playbook continua sendo autoridade para decidir se Pix é aceito, qual valor/sinal pode ser cobrado e em que momento do fluxo. A configuração guarda somente os dados de recebimento atuais.
 
 ### Playbook
 

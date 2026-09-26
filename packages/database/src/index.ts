@@ -2043,7 +2043,13 @@ export type {
 export type { PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
 export { TEAM_PERMISSIONS } from './settings.js';
-export type { TeamMemberView, TeamPermission } from './settings.js';
+export type {
+  PaymentMethodInput,
+  PaymentMethodView,
+  PixKeyType,
+  TeamMemberView,
+  TeamPermission,
+} from './settings.js';
 
 export type { MediaContextItem, MediaObservation, MediaWorkItem } from './media.js';
 

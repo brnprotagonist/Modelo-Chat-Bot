@@ -165,6 +165,12 @@ export function buildContextPack(input: {
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
+  paymentPix?: {
+    label: string;
+    keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+    key: string;
+    recipientName: string;
+  } | null;
   reentryAfterIdle?: boolean;
   firstContactSince?: Date;
   playbookChangedSinceOpportunityStarted?: boolean;
@@ -272,6 +278,16 @@ export function buildContextPack(input: {
     })),
     missing_required_fields: [],
     quote_state: freshFirstContact ? null : (input.quoteState ?? null),
+    payment: {
+      pix: input.paymentPix
+        ? {
+            label: input.paymentPix.label,
+            key_type: input.paymentPix.keyType,
+            key: input.paymentPix.key,
+            recipient_name: input.paymentPix.recipientName,
+          }
+        : null,
+    },
     handoff_state: 'AI_ACTIVE',
   };
 }

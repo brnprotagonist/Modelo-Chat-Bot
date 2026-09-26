@@ -301,8 +301,14 @@ export const runtimeEvalProbeGroups = {
     commands: [{ project: 'api', files: ['tests/quote-approval.test.ts'] }],
   },
   'payment-lifecycle': {
-    purpose: 'Receipt verification, authorized close, WON transition and payment idempotency',
-    commands: [{ project: 'api', files: ['tests/payment-verification.test.ts'] }],
+    purpose:
+      'Approved Pix data, receipt verification, authorized close, WON transition and payment idempotency',
+    commands: [
+      {
+        project: 'api',
+        files: ['tests/payment-method-settings.test.ts', 'tests/payment-verification.test.ts'],
+      },
+    ],
   },
   handoff: {
     purpose: 'Human handoff, conversation lock and actionable human attention',

@@ -127,6 +127,14 @@ export type ContextPack = {
   }>;
   missing_required_fields: string[];
   quote_state: QuoteContextState | null;
+  payment: {
+    pix: {
+      label: string;
+      key_type: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+      key: string;
+      recipient_name: string;
+    } | null;
+  };
   handoff_state: 'AI_ACTIVE';
 };
 

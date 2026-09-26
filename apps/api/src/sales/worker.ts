@@ -164,6 +164,7 @@ async function processJob(
         opportunitySummary: data.opportunitySummary,
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
+        paymentPix: data.paymentPix,
         reentryAfterIdle: data.reentryAfterIdle,
         ...(firstContactSince ? { firstContactSince } : {}),
         playbookChangedSinceOpportunityStarted: data.playbookChangedSinceOpportunityStarted,
