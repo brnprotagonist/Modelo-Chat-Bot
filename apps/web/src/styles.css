@@ -937,6 +937,17 @@ select {
   font-size: 0.58rem;
 }
 
+.delivery-status {
+  justify-self: end;
+  color: var(--muted);
+  font-size: 0.62rem;
+}
+
+.delivery-status.failed {
+  color: var(--red);
+  font-weight: 700;
+}
+
 .media-preview {
   display: grid;
   gap: 3px;

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import { parseWhatsAppWebhook } from '../src/whatsapp/webhook.js';
+import { parseWhatsAppStatuses, parseWhatsAppWebhook } from '../src/whatsapp/webhook.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -120,56 +120,43 @@ describe('Meta webhook verification', () => {
     await app.close();
   });
 
-  it('logs delivery status and Meta error codes without requiring message persistence', async () => {
-    const logs: string[] = [];
-    const app = await buildApp({
-      databaseUrl: 'postgresql://[REDACTED]127.0.0.1:1/unused',
-      neonAuthBaseUrl: 'http://127.0.0.1:1',
-      authCookieSecret: cookieSecret,
-      webOrigin: 'http://127.0.0.1:5173',
-      metaAppSecret: appSecret,
-      metaWebhookVerifyToken: verifyToken,
-      logger: { write: (message) => logs.push(message) },
-    });
-    const body = JSON.stringify({
-      object: 'whatsapp_business_account',
-      entry: [
-        {
-          changes: [
-            {
-              field: 'messages',
-              value: {
-                messaging_product: 'whatsapp',
-                metadata: { phone_number_id: 'phone-controlled' },
-                statuses: [
-                  {
-                    id: 'wamid.controlled.outbound',
-                    status: 'failed',
-                    timestamp: '1725005101',
-                    errors: [{ code: 131026, title: 'Message undeliverable' }],
-                  },
-                ],
+  it('parses delivery status, phone number and Meta error codes without retaining provider text', () => {
+    const body = Buffer.from(
+      JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { phone_number_id: 'phone-controlled' },
+                  statuses: [
+                    {
+                      id: 'wamid.controlled.outbound',
+                      status: 'failed',
+                      timestamp: '1725005101',
+                      errors: [{ code: 131026, title: 'Message undeliverable' }],
+                    },
+                  ],
+                },
               },
-            },
-          ],
-        },
-      ],
-    });
-    const response = await app.inject({
-      method: 'POST',
-      url: '/webhooks/meta/whatsapp',
-      headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-      payload: body,
-    });
+            ],
+          },
+        ],
+      }),
+    );
 
-    expect(response.statusCode).toBe(200);
-    const output = logs.join('');
-    expect(output).toContain('whatsapp delivery status');
-    expect(output).toContain('wamid.controlled.outbound');
-    expect(output).toContain('failed');
-    expect(output).toContain('131026');
-    expect(output).not.toContain('Message undeliverable');
-    await app.close();
+    expect(parseWhatsAppStatuses(body)).toEqual([
+      {
+        phoneNumberId: 'phone-controlled',
+        externalMessageId: 'wamid.controlled.outbound',
+        status: 'FAILED',
+        occurredAt: new Date(1_725_005_101_000),
+        errorCodes: [131026],
+      },
+    ]);
   });
 
   it('rejects a POST with an invalid signature before touching persistence', async () => {
