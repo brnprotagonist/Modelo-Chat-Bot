@@ -224,6 +224,18 @@ function mediaAdapters(input: {
     deleteRawMedia: async ({ key }: { key: string }) => {
       input.deleted.push(key);
     },
+    readRawMedia: async ({ tenantId, key }: { tenantId: string; key: string }) => {
+      const item = input.stored.find(
+        (candidate) => candidate.tenantId === tenantId && candidate.key === key,
+      );
+      if (!item) throw new Error('stored media not found');
+      return {
+        body: (async function* () {
+          yield item.bytes;
+        })(),
+        contentLength: item.bytes.byteLength,
+      };
+    },
     transcribeAudio: async () => 'Meu sofá tem dois metros e está com o assento afundando.',
     interpretMedia: async ({ kind, filename }: { kind: MediaKind; filename: string | null }) => {
       input.interpreted.push({ kind, filename });
@@ -429,6 +441,38 @@ describeWithDatabase('multimodal media tracer', () => {
         }),
       ]),
     );
+
+    const documentMessage = detail
+      .json()
+      .messages.find((message: { type: string }) => message.type === 'document');
+    expect(documentMessage.media.id).toMatch(/[0-9a-f-]{36}/);
+    const mediaResponse = await owner.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${documentConversation.id}/media/${documentMessage.media.id}`,
+    });
+    expect(mediaResponse.statusCode).toBe(200);
+    expect(mediaResponse.headers['content-type']).toContain('application/pdf');
+    expect(mediaResponse.headers['cache-control']).toBe('private, no-store');
+    expect(mediaResponse.headers['content-disposition']).toContain('orcamento-concorrente.pdf');
+    expect(mediaResponse.rawPayload).toEqual(Buffer.from('raw:media-document-55'));
+
+    const otherOwner = authenticatedSession('auth-media-other');
+    const crossTenantMedia = await otherOwner.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${documentConversation.id}/media/${documentMessage.media.id}`,
+    });
+    expect(crossTenantMedia.statusCode).toBe(404);
+
+    await pool.query(
+      `UPDATE message_media SET storage_status = 'DELETED', raw_deleted_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, documentMessage.media.id],
+    );
+    const deletedMedia = await owner.inject(app, {
+      method: 'GET',
+      url: `/api/conversations/${documentConversation.id}/media/${documentMessage.media.id}`,
+    });
+    expect(deletedMedia.statusCode).toBe(404);
 
     // Query manipulation must not expose media from another tenant.
     expect(

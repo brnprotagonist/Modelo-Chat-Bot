@@ -64,7 +64,7 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 - [x] reutilizar os mesmos componentes da tela `Hoje`;
 - [x] lista e filtros em área ampliada;
 - [x] histórico completo suportado pelo MVP;
-- [ ] preview de imagens, áudio/documento conforme capacidades do Multimodal Sales Core;
+- [x] preview de imagens, áudio/documento conforme capacidades do Multimodal Sales Core;
 - [x] resumo comercial vivo;
 - [x] temperatura + motivo;
 - [x] Next Best Action;

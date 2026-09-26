@@ -54,6 +54,7 @@ type Conversation = {
 };
 
 type ConversationMedia = {
+  id: string;
   kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
   mimeType: string | null;
   filename: string | null;
@@ -577,7 +578,34 @@ function ConversationChat({
                             ? 'Áudio'
                             : 'Documento'}
                       </strong>
-                      <span>{message.media.filename ?? 'Arquivo recebido'}</span>
+                      {message.media.storageStatus === 'STORED' ? (
+                        message.media.kind === 'IMAGE' ? (
+                          <img
+                            loading="lazy"
+                            src={`/api/conversations/${detail.id}/media/${message.media.id}`}
+                            alt={message.media.filename ?? 'Foto enviada pelo cliente'}
+                          />
+                        ) : message.media.kind === 'AUDIO' ? (
+                          <audio
+                            controls
+                            preload="metadata"
+                            src={`/api/conversations/${detail.id}/media/${message.media.id}`}
+                          />
+                        ) : (
+                          <a
+                            href={`/api/conversations/${detail.id}/media/${message.media.id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Abrir {message.media.filename ?? 'documento'}
+                          </a>
+                        )
+                      ) : (
+                        <span>Arquivo não disponível</span>
+                      )}
+                      {message.media.kind !== 'DOCUMENT' ? (
+                        <span>{message.media.filename ?? 'Arquivo recebido'}</span>
+                      ) : null}
                       {message.media.transcript ? <p>{message.media.transcript}</p> : null}
                     </div>
                   ) : null}
