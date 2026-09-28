@@ -209,6 +209,69 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   expect(hasHorizontalOverflow).toBe(false);
 });
 
+test('opening a conversation starts at the latest message and polling does not hijack manual scroll', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/conversations/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET' || !/^\/api\/conversations\/[^/]+$/.test(url.pathname)) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const detail = (await response.json()) as {
+      messages: Array<{
+        id: string;
+        direction: 'INBOUND' | 'OUTBOUND';
+        type: string;
+        body: string | null;
+        deliveryStatus: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
+        deliveryErrorCodes: number[];
+        media: null;
+        sentAt: string;
+      }>;
+    };
+    const baseTime = Date.now() - 40_000;
+    detail.messages = Array.from({ length: 40 }, (_, index) => ({
+      id: `scroll-message-${index}`,
+      direction: index % 2 === 0 ? 'INBOUND' : 'OUTBOUND',
+      type: 'text',
+      body: `Mensagem de teste ${index + 1}`,
+      deliveryStatus: index % 2 === 0 ? null : 'DELIVERED',
+      deliveryErrorCodes: [],
+      media: null,
+      sentAt: new Date(baseTime + index * 1_000).toISOString(),
+    }));
+    await route.fulfill({ response, json: detail });
+  });
+
+  await signIn(page);
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Conversas' })
+    .click();
+  await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
+
+  const history = page.getByLabel('Histórico da conversa');
+  await expect(history).toBeVisible();
+  await expect
+    .poll(() =>
+      history.evaluate(
+        (element) =>
+          element.scrollHeight > element.clientHeight &&
+          element.scrollTop + element.clientHeight >= element.scrollHeight - 2,
+      ),
+    )
+    .toBe(true);
+
+  await history.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await page.waitForTimeout(3_500);
+  expect(await history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+});
+
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
   page,
 }) => {

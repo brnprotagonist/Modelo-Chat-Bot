@@ -594,6 +594,20 @@ function ConversationChat({
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onTakeover: () => void;
 }) {
+  const historyRef = useRef<HTMLDivElement>(null);
+  const openedConversationIdRef = useRef<string | null>(null);
+  const conversationId = detail?.id ?? null;
+
+  useEffect(() => {
+    if (!conversationId || openedConversationIdRef.current === conversationId) return;
+    openedConversationIdRef.current = conversationId;
+    const frame = window.requestAnimationFrame(() => {
+      const history = historyRef.current;
+      if (history) history.scrollTop = history.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [conversationId]);
+
   return (
     <section className="conversation-detail" aria-label="Conversa aberta">
       {!detail ? (
@@ -617,7 +631,7 @@ function ConversationChat({
               <span className="whatsapp-badge">WhatsApp</span>
             </div>
           </div>
-          <div className="message-history" aria-label="Histórico da conversa">
+          <div ref={historyRef} className="message-history" aria-label="Histórico da conversa">
             {detail.messages.length === 0 ? (
               <p className="empty-state compact-empty">Nenhuma mensagem ainda.</p>
             ) : (
