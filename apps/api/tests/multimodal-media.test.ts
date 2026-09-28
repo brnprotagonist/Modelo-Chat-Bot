@@ -580,6 +580,115 @@ describeWithDatabase('multimodal media tracer', () => {
     await app.close();
   }, 20_000);
 
+  it('processes unattempted intermediate media when later text supersedes it outside the burst window', async () => {
+    const contexts: ContextPack[] = [];
+    const sends: string[] = [];
+    const stored: StoredMedia[] = [];
+    const deleted: string[] = [];
+    const interpreted: Array<{ kind: MediaKind; filename: string | null }> = [];
+    let releaseFirstDecision!: () => void;
+    let markFirstDecisionStarted!: () => void;
+    const firstDecisionStarted = new Promise<void>((resolve) => {
+      markFirstDecisionStarted = resolve;
+    });
+    const holdFirstDecision = new Promise<void>((resolve) => {
+      releaseFirstDecision = resolve;
+    });
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          if (contexts.length === 1) {
+            markFirstDecisionStarted();
+            await holdFirstDecision;
+            return { ...safeDecision, reply_parts: ['Essa resposta ficou velha.'] };
+          }
+          return { ...safeDecision, reply_parts: ['Vi a foto e a mensagem mais nova.'] };
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.ticket166.intermediate.out.${sends.length}` };
+        },
+      },
+      mediaAdapters: mediaAdapters({ stored, deleted, interpreted }),
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          textPayload({
+            phoneNumberId,
+            from: '5513995500166',
+            messageId: 'wamid.ticket166.intermediate.start',
+            timestamp: '1725005660',
+            body: 'Vou mandar uma foto.',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await firstDecisionStarted;
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          mediaPayload({
+            phoneNumberId,
+            from: '5513995500166',
+            messageId: 'wamid.ticket166.intermediate.image',
+            mediaId: 'media-image-intermediate-166',
+            type: 'image',
+            timestamp: '1725005662',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await pool.query(
+      `UPDATE messages
+       SET received_at = received_at - interval '2 seconds'
+       WHERE tenant_id = $1 AND external_message_id = $2`,
+      [tenantId, 'wamid.ticket166.intermediate.image'],
+    );
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          textPayload({
+            phoneNumberId,
+            from: '5513995500166',
+            messageId: 'wamid.ticket166.intermediate.caption',
+            timestamp: '1725005664',
+            body: 'Esse rasgo e o problema principal.',
+          }),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    releaseFirstDecision();
+    await waitFor(() => contexts.length >= 2 && sends.length >= 1, 15_000);
+
+    expect(sends).toEqual(['Vi a foto e a mensagem mais nova.']);
+    expect(JSON.stringify(contexts.at(-1))).toContain('H\u00e1 um rasgo vis\u00edvel no assento.');
+    expect(JSON.stringify(contexts.at(-1))).toContain('Esse rasgo e o problema principal.');
+    expect(interpreted).toContainEqual({ kind: 'IMAGE', filename: null });
+    const media = await pool.query<{ processing_status: string }>(
+      `SELECT processing_status
+       FROM message_media
+       WHERE tenant_id = $1
+         AND external_media_id = $2`,
+      [tenantId, 'media-image-intermediate-166'],
+    );
+    expect(media.rows[0]?.processing_status).toBe('PROCESSED');
+    await app.close();
+  }, 20_000);
   it('does not let stale failed media block a later text turn outside the message burst', async () => {
     const contexts: ContextPack[] = [];
     let downloadAttempts = 0;
