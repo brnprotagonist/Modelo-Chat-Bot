@@ -75,12 +75,15 @@ export function createMediaStore(pool: Pool) {
            WHERE media.tenant_id = $1
              AND messages.conversation_id = $2
              AND media.processing_status = 'PENDING'
-             AND messages.received_at >= (
-               SELECT target.received_at - ($4 * interval '1 millisecond')
-               FROM messages AS target
-               WHERE target.tenant_id = $1
-                 AND target.conversation_id = $2
-                 AND target.external_message_id = $3
+             AND (
+               media.processing_attempted_at IS NULL
+               OR messages.received_at >= (
+                 SELECT target.received_at - ($4 * interval '1 millisecond')
+                 FROM messages AS target
+                 WHERE target.tenant_id = $1
+                   AND target.conversation_id = $2
+                   AND target.external_message_id = $3
+               )
              )
              AND messages.received_at <= (
                SELECT target.received_at
@@ -103,6 +106,23 @@ export function createMediaStore(pool: Pool) {
           caption: row.caption,
           storageKey: row.storage_key,
         }));
+      });
+    },
+
+    async markMediaProcessingAttempted(input: {
+      tenantId: string;
+      mediaId: string;
+    }): Promise<void> {
+      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+        await client.query(
+          `UPDATE message_media
+           SET processing_attempted_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1
+             AND id = $2
+             AND processing_status = 'PENDING'`,
+          [input.tenantId, input.mediaId],
+        );
       });
     },
 

@@ -42,6 +42,10 @@ async function processOneMedia(
   job: ClaimedSalesJob,
   media: MediaWorkItem,
 ): Promise<void> {
+  await database.markMediaProcessingAttempted({
+    tenantId: job.tenantId,
+    mediaId: media.id,
+  });
   const downloaded = await adapters.downloadWhatsAppMedia({
     mediaId: media.externalMediaId,
     phoneNumberId: job.phoneNumberId,
