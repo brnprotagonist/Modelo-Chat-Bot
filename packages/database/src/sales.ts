@@ -383,7 +383,7 @@ export function createSalesStore(pool: Pool) {
           ...(message.media_observation?.visibleFacts ?? []),
         ]
           .filter((value): value is string => Boolean(value?.trim()))
-          .join(String.fromCharCode(10));
+          .join('\n');
         if (!paymentEvidencePattern.test(paymentEvidence)) return null;
 
         const closeContext = await client.query<{
