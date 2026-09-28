@@ -355,14 +355,36 @@ export function createSalesStore(pool: Pool) {
     async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        const target = await client.query<{ text_body: string | null; sent_at: Date }>(
-          `SELECT text_body, sent_at
+        const target = await client.query<{
+          text_body: string | null;
+          sent_at: Date;
+          media_caption: string | null;
+          media_transcript: string | null;
+          media_observation: MediaObservation | null;
+        }>(
+          `SELECT messages.text_body, messages.sent_at,
+                  media.caption AS media_caption, media.transcript AS media_transcript,
+                  media.observation AS media_observation
            FROM messages
-           WHERE tenant_id = $1 AND conversation_id = $2 AND external_message_id = $3`,
+           LEFT JOIN message_media AS media
+             ON media.tenant_id = messages.tenant_id
+            AND media.message_id = messages.id
+           WHERE messages.tenant_id = $1
+             AND messages.conversation_id = $2
+             AND messages.external_message_id = $3`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
         const message = target.rows[0];
-        if (!message || !paymentEvidencePattern.test(message.text_body ?? '')) return null;
+        if (!message) return null;
+        const paymentEvidence = [
+          message.text_body,
+          message.media_caption,
+          message.media_transcript,
+          ...(message.media_observation?.visibleFacts ?? []),
+        ]
+          .filter((value): value is string => Boolean(value?.trim()))
+          .join('\n');
+        if (!paymentEvidencePattern.test(paymentEvidence)) return null;
 
         const closeContext = await client.query<{
           contact_id: string;

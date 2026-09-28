@@ -87,6 +87,39 @@ function payload(id: string, from: string, body: string, timestamp: string) {
   });
 }
 
+function imagePayload(id: string, from: string, timestamp: string) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-ticket53',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
+              contacts: [{ profile: { name: `Cliente ${from.slice(-4)}` }, wa_id: from }],
+              messages: [
+                {
+                  from,
+                  id,
+                  timestamp,
+                  type: 'image',
+                  image: {
+                    id: `media-${id}`,
+                    mime_type: 'image/jpeg',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
 function signature(body: string) {
   return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
 }
@@ -186,7 +219,7 @@ describeWithDatabase('payment verification tracer', () => {
     await pool.end();
   });
 
-  function buildPaymentApp() {
+  function buildPaymentApp(imageVisibleFacts = ['Comprovante Pix visível na imagem.']) {
     let aiMessage = 0;
     let quoteMessage = 0;
     return buildApp({
@@ -198,15 +231,36 @@ describeWithDatabase('payment verification tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
         decide: async (context) => {
-          const latest =
-            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
-              ?.body ?? '';
-          return /paguei|comprovante/i.test(latest) ? paymentDecision : quoteReadyDecision;
+          const latestMessage = context.recent_messages
+            .filter((message) => message.direction === 'INBOUND')
+            .at(-1);
+          const latestEvidence = [
+            latestMessage?.body ?? '',
+            ...(latestMessage?.media?.observation?.visible_facts ?? []),
+          ].join('\n');
+          return /paguei|comprovante/i.test(latestEvidence) ? paymentDecision : quoteReadyDecision;
         },
         sendWhatsAppText: async () => {
           aiMessage += 1;
           return { messageId: `wamid.ai.ticket53.${aiMessage}` };
         },
+      },
+      mediaAdapters: {
+        downloadWhatsAppMedia: async () => ({
+          bytes: Buffer.from('receipt-image'),
+          mimeType: 'image/jpeg',
+          sha256: null,
+        }),
+        storeRawMedia: async () => undefined,
+        deleteRawMedia: async () => undefined,
+        transcribeAudio: async () => '',
+        interpretMedia: async () => ({
+          visibleFacts: imageVisibleFacts,
+          inferredFacts: [],
+          uncertainty: [],
+          needsMoreEvidence: false,
+          suggestedQuestions: [],
+        }),
       },
       whatsappSender: async () => {
         quoteMessage += 1;
@@ -215,7 +269,7 @@ describeWithDatabase('payment verification tracer', () => {
     });
   }
 
-  async function createPendingPayment(app: TestApp, from: string, sequence: number) {
+  async function createApprovedQuote(app: TestApp, from: string, sequence: number) {
     const daniel = authenticatedSession('auth-daniel');
     const quoteBody = payload(
       `wamid.ticket53.quote.${sequence}`,
@@ -226,6 +280,7 @@ describeWithDatabase('payment verification tracer', () => {
     expect((await postWebhook(app, quoteBody)).statusCode).toBe(200);
 
     let quoteId = '';
+    let conversationId = '';
     await waitFor(async () => {
       const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
       const item = center
@@ -235,7 +290,8 @@ describeWithDatabase('payment verification tracer', () => {
             candidate.contact.whatsappUserId === from,
         );
       quoteId = item?.id ?? '';
-      return Boolean(quoteId);
+      conversationId = item?.conversationId ?? '';
+      return Boolean(quoteId && conversationId);
     });
 
     const approval = await daniel.inject(app, {
@@ -249,6 +305,11 @@ describeWithDatabase('payment verification tracer', () => {
       },
     });
     expect(approval.statusCode).toBe(201);
+    return { daniel, conversationId };
+  }
+
+  async function createPendingPayment(app: TestApp, from: string, sequence: number) {
+    const { daniel } = await createApprovedQuote(app, from, sequence);
 
     const paymentBody = payload(
       `wamid.ticket53.payment.${sequence}`,
@@ -272,6 +333,77 @@ describeWithDatabase('payment verification tracer', () => {
     });
     return { daniel, payment: payment! };
   }
+
+  it('creates pending verification from image-only receipt evidence and ignores unrelated images', async () => {
+    const receiptApp = await buildPaymentApp(['Comprovante Pix visível na imagem.']);
+    const receiptFrom = '5513995300005';
+    const { daniel } = await createApprovedQuote(receiptApp, receiptFrom, 5);
+
+    expect(
+      (
+        await postWebhook(
+          receiptApp,
+          imagePayload('wamid.ticket53.payment.image.5', receiptFrom, String(1725005301 + 5 * 10)),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let receiptPayment: { status: string } | null = null;
+    await waitFor(async () => {
+      const center = await daniel.inject(receiptApp, { method: 'GET', url: '/api/action-center' });
+      receiptPayment =
+        center
+          .json()
+          .paymentsAwaitingVerification.items.find(
+            (candidate: { contact: { whatsappUserId: string } }) =>
+              candidate.contact.whatsappUserId === receiptFrom,
+          ) ?? null;
+      return receiptPayment !== null;
+    });
+    expect(receiptPayment).toEqual(expect.objectContaining({ status: 'PENDING_VERIFICATION' }));
+    await receiptApp.close();
+
+    const unrelatedApp = await buildPaymentApp(['Foto de um sofá com tecido rasgado.']);
+    const unrelatedFrom = '5513995300006';
+    const { daniel: unrelatedDaniel, conversationId: unrelatedConversationId } =
+      await createApprovedQuote(unrelatedApp, unrelatedFrom, 6);
+
+    expect(
+      (
+        await postWebhook(
+          unrelatedApp,
+          imagePayload(
+            'wamid.ticket53.payment.image.6',
+            unrelatedFrom,
+            String(1725005301 + 6 * 10),
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    await waitFor(async () => {
+      const settled = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation >= generation AND processing_generation IS NULL AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, unrelatedConversationId],
+      );
+      return settled.rows[0]?.settled === true;
+    });
+    const unrelatedCenter = await unrelatedDaniel.inject(unrelatedApp, {
+      method: 'GET',
+      url: '/api/action-center',
+    });
+    expect(
+      unrelatedCenter
+        .json()
+        .paymentsAwaitingVerification.items.some(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === unrelatedFrom,
+        ),
+    ).toBe(false);
+    await unrelatedApp.close();
+  });
 
   it('keeps a payment claim pending and blocks a user without APROVAR_PAGAMENTOS', async () => {
     const app = await buildPaymentApp();
