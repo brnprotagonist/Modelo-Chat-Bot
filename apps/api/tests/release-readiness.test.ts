@@ -80,11 +80,15 @@ describe('controlled environment release contract', () => {
     const installer = await readFile(new URL('scripts/install-gate-autostart.ps1', root), 'utf8');
 
     expect(installer).toContain("New-ScheduledTaskTrigger -AtLogOn");
+    expect(installer).toContain('RepetitionInterval (New-TimeSpan -Minutes 1)');
     expect(installer).toContain('MultipleInstances IgnoreNew');
     expect(installer).toContain(".config\\pulso");
     expect(runner).toContain("Local\\PulsoGateRuntime");
+    expect(runner).toContain('Test-RuntimeHealthy');
     expect(runner).toContain('Clear-OrphanRuntime');
+    expect(runner).toContain('runtime healthy; no action');
     expect(runner).toContain("HOST must be 127.0.0.1");
+    expect(runner).not.toContain('while ($true)');
     expect(`${runner}\n${installer}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
     );

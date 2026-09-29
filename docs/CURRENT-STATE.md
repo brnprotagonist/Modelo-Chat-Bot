@@ -46,7 +46,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Backend/webhook: **computador Gate atual**, com API e Eve executados localmente e expostos somente pelo Cloudflare Tunnel; endpoint canonico `https://pulso-api.dashblock.fun`.
 - Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso, com `pulso-api.dashblock.fun` para a API e `pulsoadm.dashblock.fun` para o painel; `/health` e `/readiness` respondem HTTP 200.
 - Railway: fora do caminho operacional; o runtime de producao nao depende de servico Railway ativo.
-- Persistencia no Gate: a tarefa nativa do Windows `Pulso Gate Runtime` inicia no logon do usuario atual, recompila Eve/painel, sobe API + Eve + painel + Cloudflare Tunnel, ignora start duplicado e limpa processos Pulso orfaos antes de recuperar; restart controlado via Task Scheduler foi validado em 29/09/2026. O trigger ocorre no logon, portanto um reboot totalmente sem login ainda nao foi provado.
+- Persistencia no Gate: a tarefa nativa do Windows `Pulso Gate Runtime` executa no logon e a cada 1 minuto como watchdog curto. Se API/Eve/painel/Tunnel estiverem saudaveis, sai em codigo 0 sem alterar o runtime; se algum componente cair, limpa somente processos Pulso correspondentes, recompila Eve/painel e recomp�e o stack. O reboot real de 29/09/2026 provou o trigger `AtLogOn`; um fault test posterior derrubou a API e o watchdog recuperou automaticamente sem `Start-ScheduledTask` manual. O PC ainda precisa estar ligado e com o usuario logado.
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Landing institucional: Cloudflare Pages; nao foi alterada pelo cutover da issue #228.

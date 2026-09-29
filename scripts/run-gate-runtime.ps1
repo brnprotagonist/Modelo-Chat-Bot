@@ -19,9 +19,37 @@ function Import-RuntimeEnv([string]$Path) {
   }
 }
 
-function Assert-PortFree([int]$Port) {
-  $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($listener) { throw "Port $Port is already listening (PID $($listener.OwningProcess)); refusing duplicate runtime" }
+function Test-Url([string]$Url) {
+  try {
+    $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 4
+    return [int]$response.StatusCode -eq 200
+  } catch {
+    return $false
+  }
+}
+
+function Get-ListenerPid([int]$Port) {
+  $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+    Where-Object { $_.LocalAddress -in @('127.0.0.1', '::1') } |
+    Select-Object -First 1
+  if ($listener) { return [int]$listener.OwningProcess }
+  return $null
+}
+
+function Get-TunnelProcess($Config) {
+  $pattern = [regex]::Escape($Config.tunnelConfig)
+  return Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match $pattern } |
+    Select-Object -First 1
+}
+
+function Test-RuntimeHealthy($Config) {
+  return (
+    (Test-Url 'http://127.0.0.1:3000/readiness') -and
+    [bool](Get-ListenerPid 3002) -and
+    (Test-Url 'http://127.0.0.1:4173/') -and
+    [bool](Get-TunnelProcess $Config)
+  )
 }
 
 function Invoke-Pnpm([string[]]$Arguments, [string]$RepoRoot, [string]$PnpmPath) {
@@ -29,7 +57,9 @@ function Invoke-Pnpm([string[]]$Arguments, [string]$RepoRoot, [string]$PnpmPath)
   try {
     & $PnpmPath @Arguments
     if ($LASTEXITCODE -ne 0) { throw "pnpm failed: $($Arguments -join ' ')" }
-  } finally { Pop-Location }
+  } finally {
+    Pop-Location
+  }
 }
 
 function Stop-ProcessTree([int]$ProcessId) {
@@ -57,21 +87,36 @@ function Clear-OrphanRuntime($Config) {
 
   $ids = @($processes | Select-Object -ExpandProperty ProcessId)
   $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
-  Write-RuntimeLog ("cleaning orphan runtime roots=" + (($roots | Select-Object -ExpandProperty ProcessId) -join ','))
+  Write-RuntimeLog ("cleaning Pulso runtime roots=" + (($roots | Select-Object -ExpandProperty ProcessId) -join ','))
   foreach ($process in $roots) {
     if ($process.ProcessId -ne $PID) { Stop-ProcessTree $process.ProcessId }
   }
   Start-Sleep -Seconds 2
 }
 
+function Save-RuntimeState($Config, [string]$Status) {
+  $tunnel = Get-TunnelProcess $Config
+  @{
+    status = $Status
+    checkedAt = (Get-Date).ToUniversalTime().ToString('o')
+    backend = Get-ListenerPid 3000
+    eve = Get-ListenerPid 3002
+    panel = Get-ListenerPid 4173
+    tunnel = if ($tunnel) { [int]$tunnel.ProcessId } else { $null }
+  } | ConvertTo-Json | Set-Content -Path $statePath -Encoding utf8
+}
+
 New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
 $mutex = [Threading.Mutex]::new($false, 'Local\PulsoGateRuntime')
-if (-not $mutex.WaitOne(0)) { Write-RuntimeLog 'runtime already supervised; duplicate start ignored'; exit 0 }
+if (-not $mutex.WaitOne(0)) {
+  Write-RuntimeLog 'runtime ensure already running; duplicate check ignored'
+  exit 0
+}
 
-$children = @()
 try {
   if (-not (Test-Path $configPath)) { throw "Missing runtime config: $configPath" }
   if (-not (Test-Path $envPath)) { throw "Missing runtime env: $envPath" }
+
   $config = Get-Content $configPath -Raw | ConvertFrom-Json
   foreach ($required in @('repoRoot', 'pnpmPath', 'cloudflaredPath', 'tunnelConfig')) {
     if (-not $config.$required) { throw "Missing '$required' in $configPath" }
@@ -83,42 +128,55 @@ try {
   Import-RuntimeEnv $envPath
   if ($env:HOST -ne '127.0.0.1') { throw 'HOST must be 127.0.0.1 for Gate-local production' }
 
+  if (Test-RuntimeHealthy $config) {
+    Save-RuntimeState $config 'healthy'
+    Write-RuntimeLog 'runtime healthy; no action'
+    exit 0
+  }
+
+  Write-RuntimeLog 'runtime unhealthy; rebuilding stack'
   Clear-OrphanRuntime $config
-  foreach ($port in @(3000, 3002, 4173)) { Assert-PortFree $port }
 
   Write-RuntimeLog "building runtime from $($config.repoRoot)"
   Invoke-Pnpm @('--filter', '@pulso/eve-agent', 'build') $config.repoRoot $config.pnpmPath
+
   $eveOutput = Join-Path $config.repoRoot 'apps\eve-agent\.output'
   $eveDist = Join-Path $config.repoRoot 'apps\eve-agent\dist'
-  if (-not (Test-Path (Join-Path $eveOutput 'server\index.mjs'))) { throw 'Eve build did not produce .output/server/index.mjs' }
+  if (-not (Test-Path (Join-Path $eveOutput 'server\index.mjs'))) {
+    throw 'Eve build did not produce .output/server/index.mjs'
+  }
   Remove-Item $eveDist -Recurse -Force -ErrorAction SilentlyContinue
   Copy-Item $eveOutput $eveDist -Recurse -Force
+
   Invoke-Pnpm @('--filter', '@pulso/web', 'build') $config.repoRoot $config.pnpmPath
-  if (-not (Test-Path (Join-Path $config.repoRoot 'apps\web\dist\index.html'))) { throw 'Panel build did not produce apps/web/dist/index.html' }
+  if (-not (Test-Path (Join-Path $config.repoRoot 'apps\web\dist\index.html'))) {
+    throw 'Panel build did not produce apps/web/dist/index.html'
+  }
 
-  $backend = Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/s','/c',('"' + $config.pnpmPath + '" start:production') -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'backend.out.log') -RedirectStandardError (Join-Path $logRoot 'backend.err.log') -WindowStyle Hidden -PassThru
-  $children += $backend
-  $panel = Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/s','/c',('"' + $config.pnpmPath + '" --filter @pulso/web exec vite preview --host 127.0.0.1 --port 4173') -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'panel.out.log') -RedirectStandardError (Join-Path $logRoot 'panel.err.log') -WindowStyle Hidden -PassThru
-  $children += $panel
-  $tunnel = Start-Process -FilePath $config.cloudflaredPath -ArgumentList 'tunnel','--no-autoupdate','--config',$config.tunnelConfig,'run' -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'tunnel.out.log') -RedirectStandardError (Join-Path $logRoot 'tunnel.err.log') -WindowStyle Hidden -PassThru
-  $children += $tunnel
+  Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/s','/c',('"' + $config.pnpmPath + '" start:production') -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'backend.out.log') -RedirectStandardError (Join-Path $logRoot 'backend.err.log') -WindowStyle Hidden | Out-Null
+  Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/s','/c',('"' + $config.pnpmPath + '" --filter @pulso/web exec vite preview --host 127.0.0.1 --port 4173') -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'panel.out.log') -RedirectStandardError (Join-Path $logRoot 'panel.err.log') -WindowStyle Hidden | Out-Null
+  Start-Process -FilePath $config.cloudflaredPath -ArgumentList 'tunnel','--no-autoupdate','--config',$config.tunnelConfig,'run' -WorkingDirectory $config.repoRoot -RedirectStandardOutput (Join-Path $logRoot 'tunnel.out.log') -RedirectStandardError (Join-Path $logRoot 'tunnel.err.log') -WindowStyle Hidden | Out-Null
 
-  @{ supervisor = $PID; backend = $backend.Id; panel = $panel.Id; tunnel = $tunnel.Id; startedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -Path $statePath -Encoding utf8
-  Write-RuntimeLog "runtime started supervisor=$PID backend=$($backend.Id) panel=$($panel.Id) tunnel=$($tunnel.Id)"
-
-  while ($true) {
+  $deadline = (Get-Date).AddSeconds(60)
+  do {
     Start-Sleep -Seconds 2
-    foreach ($child in $children) {
-      if ($child.HasExited) { throw "Managed process $($child.Id) exited with code $($child.ExitCode)" }
+    if (Test-RuntimeHealthy $config) {
+      Save-RuntimeState $config 'recovered'
+      Write-RuntimeLog 'runtime recovered successfully'
+      exit 0
     }
-  }
-} catch {
-  Write-RuntimeLog ('runtime failed: ' + $_.Exception.Message)
+  } while ((Get-Date) -lt $deadline)
+
+  Clear-OrphanRuntime $config
+  throw 'Pulso runtime did not become healthy within 60 seconds'
+}
+catch {
+  Write-RuntimeLog ('runtime ensure failed: ' + $_.Exception.Message)
   throw
-} finally {
-  foreach ($child in $children) {
-    if (-not $child.HasExited) { Stop-ProcessTree $child.Id }
+}
+finally {
+  if ($mutex) {
+    try { $mutex.ReleaseMutex() } catch {}
+    $mutex.Dispose()
   }
-  Remove-Item $statePath -Force -ErrorAction SilentlyContinue
-  if ($mutex) { try { $mutex.ReleaseMutex() } catch {}; $mutex.Dispose() }
 }
