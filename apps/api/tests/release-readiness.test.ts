@@ -74,20 +74,32 @@ describe('controlled environment release contract', () => {
     expect(rootPackage.scripts['start:production']).toBe('tsx scripts/start-production.ts');
   });
 
-  it('versions Gate-local Windows autostart without embedding runtime secrets', async () => {
+  it('versions OCI dashblock production runtime without embedding secrets', async () => {
     const root = new URL('../../../', import.meta.url);
-    const runner = await readFile(new URL('scripts/run-gate-runtime.ps1', root), 'utf8');
-    const installer = await readFile(new URL('scripts/install-gate-autostart.ps1', root), 'utf8');
-
-    expect(installer).toContain("New-ScheduledTaskTrigger -AtLogOn");
-    expect(installer).toContain('MultipleInstances IgnoreNew');
-    expect(installer).toContain(".config\\pulso");
-    expect(runner).toContain("Local\\PulsoGateRuntime");
-    expect(runner).toContain('Clear-OrphanRuntime');
-    expect(runner).toContain("HOST must be 127.0.0.1");
-    expect(`${runner}\n${installer}`).not.toMatch(
-      /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
+    const apiService = await readFile(new URL('ops/systemd/pulso-api.service', root), 'utf8');
+    const tunnelService = await readFile(
+      new URL('ops/systemd/pulso-dashblock-tunnel.service', root),
+      'utf8',
     );
+    const tunnelConfig = await readFile(
+      new URL('ops/cloudflared/pulso-dashblock.yml', root),
+      'utf8',
+    );
+
+    expect(apiService).toContain('/home/ubuntu/pulso/current');
+    expect(apiService).toContain('/home/ubuntu/.config/pulso/runtime.env');
+    expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
+    expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
+    expect(tunnelConfig).toContain('pulso-api.dashblock.fun');
+    expect(tunnelConfig).toContain('pulsoadm.dashblock.fun');
+    expect(tunnelConfig).toContain('https://pulsoadm.pages.dev');
+    expect(tunnelConfig).not.toContain('oci-mcp.araujo.pro');
+    expect(tunnelConfig).not.toContain('pulso-api.araujo.pro');
+    const operationalFiles = apiService + tunnelService + tunnelConfig;
+    expect(operationalFiles).not.toContain('OAUTH_ACCESS_SECRET=');
+    expect(operationalFiles).not.toContain('META_APP_SECRET=');
+    expect(operationalFiles).not.toContain('AI_GATEWAY_API_KEY=');
+    expect(operationalFiles).not.toContain('DATABASE_URL=');
   });
 
   it('uses generic object storage variables in onboarding and sample configuration', async () => {
