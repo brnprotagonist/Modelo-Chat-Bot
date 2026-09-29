@@ -1,9 +1,0 @@
-tunnel: 6f082784-f4ac-4c69-91b1-8f410fbf51a0
-credentials-file: /home/ubuntu/.cloudflared/6f082784-f4ac-4c69-91b1-8f410fbf51a0.json
-
-ingress:
-  - hostname: oci-mcp.araujo.pro
-    service: http://127.0.0.1:8761
-  - hostname: pulso-api.araujo.pro
-    service: http://127.0.0.1:3000
-  - service: http_status:404

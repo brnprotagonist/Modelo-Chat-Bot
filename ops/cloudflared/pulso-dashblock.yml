@@ -1,0 +1,15 @@
+tunnel: 05ffafe3-6f60-4082-9cbd-063793778ba0
+credentials-file: /home/ubuntu/.cloudflared/pulso-dashblock.json
+
+ingress:
+  - hostname: pulso-api.dashblock.fun
+    service: http://127.0.0.1:3000
+  - hostname: pulsoadm.dashblock.fun
+    path: ^/api/.*
+    service: http://127.0.0.1:3000
+  - hostname: pulsoadm.dashblock.fun
+    service: https://pulsoadm.pages.dev
+    originRequest:
+      httpHostHeader: pulsoadm.pages.dev
+      originServerName: pulsoadm.pages.dev
+  - service: http_status:404
