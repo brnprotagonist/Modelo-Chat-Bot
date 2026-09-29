@@ -19,6 +19,7 @@ describe('controlled environment release contract', () => {
     const env = parseEnv(inertEnvironment);
     expect(env.SALES_WORKER_ENABLED).toBe(false);
     expect(env.AUTH_COOKIE_SAME_SITE).toBe('strict');
+    expect(env.HOST).toBe('0.0.0.0');
   });
 
   it('keeps liveness independent from providers and makes readiness database-aware with correlation', async () => {
@@ -99,10 +100,15 @@ describe('controlled environment release contract', () => {
     const railway = await readFile(new URL('.railway/railway.ts', root), 'utf8');
     const startProduction = await readFile(new URL('scripts/start-production.ts', root), 'utf8');
     const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
+    const viteConfig = await readFile(new URL('apps/web/vite.config.ts', root), 'utf8');
+    const apiServer = await readFile(new URL('apps/api/src/server.ts', root), 'utf8');
 
     expect(railway).toContain("preDeploy: 'pnpm release:migrate-and-check'");
     expect(railway).toContain('cp -R apps/eve-agent/.output/. apps/eve-agent/dist/');
     expect(startProduction).toContain('apps/eve-agent/dist/server/index.mjs');
+    expect(startProduction).toContain("process.env.ComSpec ?? 'cmd.exe'");
+    expect(startProduction).toContain('pnpm --filter @pulso/api start:server');
+    expect(startProduction).not.toContain('shell:');
     expect(startProduction).not.toContain("['--filter', '@pulso/eve-agent', 'build']");
     expect(railway).toContain("start: 'pnpm start:production'");
     expect(railway).toContain("'/apps/eve-agent/**'");
@@ -112,6 +118,8 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(railway).not.toContain("service('@pulso/web'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
+    expect(viteConfig).toContain("preview: { allowedHosts: ['pulsoadm.dashblock.fun'] }");
+    expect(apiServer).toContain('host: env.HOST');
     expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
     );

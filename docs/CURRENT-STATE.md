@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **26/09/2026**.
+Atualizado em: **29/09/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -43,13 +43,13 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 ## Runtime atual
 
 - Canal: Meta WhatsApp Business Platform / Cloud API.
-- Backend/webhook: **OCI gratuita**, processo supervisionado por `systemd --user`, endpoint canônico `https://pulso-api.araujo.pro`.
-- Exposição pública: **Cloudflare Tunnel** com hostname persistente; `/health` e `/readiness` respondem HTTP 200 após restart dos serviços.
-- Railway: fora do caminho operacional desde 25/09/2026; nenhum plano pago foi ativado no cutover da issue #197.
+- Backend/webhook: **computador Gate atual**, com API e Eve executados localmente e expostos somente pelo Cloudflare Tunnel; endpoint canonico `https://pulso-api.dashblock.fun`.
+- Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso, com `pulso-api.dashblock.fun` para a API e `pulsoadm.dashblock.fun` para o painel; `/health` e `/readiness` respondem HTTP 200.
+- Railway: fora do caminho operacional; o runtime de producao nao depende de servico Railway ativo.
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
-- Painel/landing: Cloudflare Pages.
-- Painel ADM canônico: `https://pulsoadm.pages.dev`, deployment `b42df964` publicado em 26/09/2026 a partir do commit `be46851`; o Pages Worker usa `PULSO_API_ORIGIN=https://pulso-api.araujo.pro`. Sem sessão, `/api/me` chega à API e responde `401 unauthenticated`, confirmando o proxy ativo.
+- Landing institucional: Cloudflare Pages; nao foi alterada pelo cutover da issue #228.
+- Painel ADM canonico: `https://pulsoadm.dashblock.fun`, servido a partir do build local neste computador e exposto pelo mesmo Tunnel. Sem sessao, `/api/me` chega a API e responde `401 unauthenticated`, confirmando o proxy same-origin ativo.
 - Mídia bruta: object storage S3 privado; Backblaze B2 é o padrão do ambiente controlado.
 - Sales Brain: **Eve 0.64.0 em modo econômico**, uma sessão efêmera por turno, sem tools por padrão e limite de uma chamada bem-sucedida.
 - Gateway de IA: Vercel AI Gateway.
@@ -71,13 +71,13 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - worker: ativo no teste controlado;
 - Playbook ativo: `0.4-robinson-test-20260922`;
 - allowlist controlada permanece obrigatória para os testes;
-- callback Meta atual: `https://pulso-api.araujo.pro/webhooks/meta/whatsapp`; a Meta aceitou a atualização por Graph API, preservou os 10 campos inscritos e `messages` continua ativo;
+- callback Meta atual: `https://pulso-api.dashblock.fun/webhooks/meta/whatsapp`; a Meta confirma a assinatura `whatsapp_business_account`, preserva os 10 campos inscritos e `messages` permanece ativo; o handshake do webhook retorna HTTP 200 com challenge valido.
 - WABA `Pulso` permanece `APPROVED`, app `pulso` (`1619050602921458`) inscrito, número Cloud API com qualidade `GREEN`;
-- um callback POST real de status da Meta chegou ao novo endpoint e recebeu HTTP 200 após o cutover;
+- o smoke de callback POST real da Meta no endpoint `dashblock.fun` ainda precisa ser observado; handshake, assinatura e campo `messages` ja foram validados no cutover #228.
 - takeover manual em `HUMAN_ACTIVE` possui lease de atividade: após 15 minutos sem resposta humana, a conversa retorna automaticamente a `AI_ACTIVE`; cada mensagem do proprietário reinicia a janela. Mensagens do cliente recebidas durante o takeover são preservadas e a mais recente é reenfileirada quando o timeout expira. Handoffs definitivos/terminais continuam humanos;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; desde a issue #184, o mesmo recorte também reinicia o escopo persistido da oportunidade (fatos, updates, sinais e objeção derivada) quando a oportunidade aberta começou antes do corte, sem apagar o histórico bruto ou a memória comercial preservada;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- backend validado em 26/09/2026 na OCI no release `221-2a38fa1`: `pulso-api.service` ativo e habilitado, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000`, endpoint público `https://pulso-api.araujo.pro`; `/health` e `/readiness` permanecem HTTP 200 após restart do serviço e do túnel.
+- backend validado em 29/09/2026 no computador Gate atual: Eve em `127.0.0.1:3002`, API na porta `3000`, painel em `127.0.0.1:4173` e endpoint publico `https://pulso-api.dashblock.fun`; `/health` e `/readiness` respondem HTTP 200 pelo Tunnel.
 - mídia recebida `STORED` pode ser aberta pelo painel via endpoint autenticado e tenant-scoped; o bucket B2 continua privado, mídia `DELETED` não é servida e o endpoint retorna `401` sem sessão.
 - hotfix #209: o preview agora busca a mídia pelo `apiFetch` do painel e preserva `x-pulso-support-tenant`; isso corrige os `403` observados quando um operador Pulso acessa a conversa em modo suporte.
 
@@ -96,6 +96,7 @@ As afirmações abaixo aparecem em documentos históricos, mas não descrevem o 
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
 - "o backend/webhook operacional ainda está no Railway";
+- "o backend/webhook operacional permanece na OCI gratuita";
 - "Eve está apenas como experimento/rollback e não está ativo";
 - "Cloudflare R2 é o storage atual de mídia".
 
