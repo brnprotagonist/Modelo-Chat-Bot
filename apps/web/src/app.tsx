@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   advanceSessionGeneration,
   apiFetch,
@@ -598,12 +598,14 @@ function ConversationChat({
   const openedConversationIdRef = useRef<string | null>(null);
   const conversationId = detail?.id ?? null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!conversationId || openedConversationIdRef.current === conversationId) return;
+    const history = historyRef.current;
+    if (!history) return;
     openedConversationIdRef.current = conversationId;
+    history.scrollTop = history.scrollHeight;
     const frame = window.requestAnimationFrame(() => {
-      const history = historyRef.current;
-      if (history) history.scrollTop = history.scrollHeight;
+      history.scrollTop = history.scrollHeight;
     });
     return () => window.cancelAnimationFrame(frame);
   }, [conversationId]);

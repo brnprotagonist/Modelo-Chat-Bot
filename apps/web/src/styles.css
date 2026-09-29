@@ -280,6 +280,7 @@ select {
 .theme-field select,
 .add-member-form input,
 .period-field select {
+  min-height: 44px;
   padding: 11px 13px;
 }
 

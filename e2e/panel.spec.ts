@@ -479,8 +479,8 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });
   });
 
-  await expect(page.getByRole('alert')).toContainText(
-    'Não foi possível atualizar o painel. Os dados já carregados continuam visíveis.',
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
+    'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
     { timeout: 7_000 },
   );
   await expect(pendingCards).toHaveCount(4);
@@ -494,7 +494,7 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   });
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  await expect(page.getByRole('alert')).toContainText('Não foi possível atualizar o painel');
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
   await expect(page.getByTestId('pending-card')).toHaveCount(4);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -508,7 +508,7 @@ test('late conversation detail cannot overwrite a newer selection', async ({ pag
   await page.getByRole('link', { name: 'Conversas' }).click();
 
   const conversations = (await page.evaluate(async () => {
-    const response = await fetch('/api/conversations', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/conversations', { credentials: 'include' });
     return response.json();
   })) as Array<{ id: string; contact: { name: string | null; whatsappUserId: string } }>;
   expect(conversations.length).toBeGreaterThanOrEqual(2);
@@ -570,7 +570,7 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
   await expect(paymentValue).toHaveValue('654.32');
 
   const currentCenter = (await page.evaluate(async () => {
-    const response = await fetch('/api/action-center', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/action-center', { credentials: 'include' });
     return response.json();
   })) as {
     quotesAwaitingValue: { items: Array<{ id: string }> };
@@ -629,7 +629,7 @@ test('protected 403 keeps the authenticated panel and loaded data visible', asyn
     });
   });
 
-  await expect(page.getByRole('alert')).toContainText('Não foi possível atualizar o painel', {
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.', {
     timeout: 7_000,
   });
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
