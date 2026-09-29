@@ -77,6 +77,7 @@ describe('controlled environment release contract', () => {
   it('versions OCI dashblock production runtime without embedding secrets', async () => {
     const root = new URL('../../../', import.meta.url);
     const apiService = await readFile(new URL('ops/systemd/pulso-api.service', root), 'utf8');
+    const panelService = await readFile(new URL('ops/systemd/pulso-panel.service', root), 'utf8');
     const tunnelService = await readFile(
       new URL('ops/systemd/pulso-dashblock-tunnel.service', root),
       'utf8',
@@ -88,14 +89,17 @@ describe('controlled environment release contract', () => {
 
     expect(apiService).toContain('/home/ubuntu/pulso/current');
     expect(apiService).toContain('/home/ubuntu/.config/pulso/runtime.env');
+    expect(panelService).toContain('127.0.0.1 --port 4173');
+    expect(panelService).toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
     expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
     expect(tunnelConfig).toContain('pulso-api.dashblock.fun');
     expect(tunnelConfig).toContain('pulsoadm.dashblock.fun');
-    expect(tunnelConfig).toContain('https://pulsoadm.pages.dev');
+    expect(tunnelConfig).toContain('service: http://127.0.0.1:4173');
+    expect(tunnelConfig).not.toContain('pulsoadm.pages.dev');
     expect(tunnelConfig).not.toContain('oci-mcp.araujo.pro');
     expect(tunnelConfig).not.toContain('pulso-api.araujo.pro');
-    const operationalFiles = apiService + tunnelService + tunnelConfig;
+    const operationalFiles = apiService + panelService + tunnelService + tunnelConfig;
     expect(operationalFiles).not.toContain('OAUTH_ACCESS_SECRET=');
     expect(operationalFiles).not.toContain('META_APP_SECRET=');
     expect(operationalFiles).not.toContain('AI_GATEWAY_API_KEY=');
