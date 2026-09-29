@@ -87,7 +87,15 @@ if (runtime === 'eve') {
   console.log('production-start: Eve agent ready');
 }
 
-const api = start('pnpm', ['--filter', '@pulso/api', 'start:server']);
+const api =
+  process.platform === 'win32'
+    ? start(process.env.ComSpec ?? 'cmd.exe', [
+        '/d',
+        '/s',
+        '/c',
+        'pnpm --filter @pulso/api start:server',
+      ])
+    : start('pnpm', ['--filter', '@pulso/api', 'start:server']);
 for (const child of [api, eve].filter((item): item is ChildProcess => item !== null)) {
   child.once('exit', (code, signal) => {
     if (shuttingDown) return;

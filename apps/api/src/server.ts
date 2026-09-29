@@ -102,7 +102,7 @@ const app = await buildApp({
 });
 
 try {
-  await app.listen({ host: '0.0.0.0', port: env.PORT });
+  await app.listen({ host: env.HOST, port: env.PORT });
 } catch (error) {
   app.log.error(error);
   process.exitCode = 1;

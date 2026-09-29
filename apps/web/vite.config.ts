@@ -13,5 +13,8 @@ export default defineConfig(({ mode }) => {
     }
   }
 
-  return { plugins: [react()] };
+  return {
+    plugins: [react()],
+    preview: { allowedHosts: ['pulsoadm.dashblock.fun'] },
+  };
 });
