@@ -74,6 +74,22 @@ describe('controlled environment release contract', () => {
     expect(rootPackage.scripts['start:production']).toBe('tsx scripts/start-production.ts');
   });
 
+  it('versions Gate-local Windows autostart without embedding runtime secrets', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const runner = await readFile(new URL('scripts/run-gate-runtime.ps1', root), 'utf8');
+    const installer = await readFile(new URL('scripts/install-gate-autostart.ps1', root), 'utf8');
+
+    expect(installer).toContain("New-ScheduledTaskTrigger -AtLogOn");
+    expect(installer).toContain('MultipleInstances IgnoreNew');
+    expect(installer).toContain(".config\\pulso");
+    expect(runner).toContain("Local\\PulsoGateRuntime");
+    expect(runner).toContain('Clear-OrphanRuntime');
+    expect(runner).toContain("HOST must be 127.0.0.1");
+    expect(`${runner}\n${installer}`).not.toMatch(
+      /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,
+    );
+  });
+
   it('uses generic object storage variables in onboarding and sample configuration', async () => {
     const root = new URL('../../../', import.meta.url);
     const onboarding = await readFile(
