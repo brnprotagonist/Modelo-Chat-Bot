@@ -8,8 +8,5 @@ ingress:
     path: ^/api/.*
     service: http://127.0.0.1:3000
   - hostname: pulsoadm.dashblock.fun
-    service: https://pulsoadm.pages.dev
-    originRequest:
-      httpHostHeader: pulsoadm.pages.dev
-      originServerName: pulsoadm.pages.dev
+    service: http://127.0.0.1:4173
   - service: http_status:404
