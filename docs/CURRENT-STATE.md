@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **29/09/2026**.
+Atualizado em: **01/10/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -46,7 +46,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 - Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente pelo Gate atual via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
 - Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso executado na OCI. `pulso-api.dashblock.fun` aponta para a API em `127.0.0.1:3000`; em `pulsoadm.dashblock.fun`, `/api/*` vai para a mesma API e a raiz do painel vai para `pulso-panel.service` em `127.0.0.1:4173`.
 - Railway: fora do caminho operacional; o runtime de producao nao depende de servico Railway ativo.
-- Gate: existe **um unico Gate operacional, o Gate atual**. O PC e usado para desenvolvimento e deploy via SSH; nao executa runtime da Pulso. O Gate antigo da OCI e seu watchdog estao desativados.
+- Gate: existe **um unico Gate operacional, o Gate atual migrado do Windows para `/home/ubuntu/gate` na OCI**. `gate-current.service` e `gate-current-tunnel.service` estao active/enabled, com linger e restart automatico; o conector continua em `https://gate.dashblock.fun/mcp`, com identidade OAuth preservada. O Gate Windows esta parado e sem autostart, com arquivos mantidos para rollback. O Gate antigo da OCI e seu watchdog permanecem desativados. Operacao e evidencias: [runbook do Gate](../ops/gate/README.md).
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Landing institucional: Cloudflare Pages.

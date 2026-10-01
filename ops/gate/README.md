@@ -1,0 +1,93 @@
+# Gate oficial na OCI
+
+O único Gate oficial está em `/home/ubuntu/gate`, na mesma OCI ARM64 da Pulso (ubuntu@147.15.75.34). ChatGPT continua usando `https://gate.dashblock.fun/mcp`; o issuer continua `https://gate.dashblock.fun/oauth`. Esta instalação migra a identidade do Gate Windows; não reutiliza `/home/ubuntu/.gate`, o Gate OCI antigo nem o domínio araujo.pro.
+
+## Instalação e configuração
+
+Origem: instalação Windows `Documents/Codex/gate`, Python 3.12.14, launcher `start-local.ps1` → `run.ps1` → `start_services.py` → `src/mcp_gateway.py`. Dependências canônicas em `requirements.txt`. Cloudflare Tunnel atual, OAuth com senha verificada por Argon2, PKCE e JWT RS256; chave e clientes registrados preservados. O registro MCP de subservidores está vazio.
+
+Foram transferidos por SSH: `src/`, `requirements.txt`, `VERSION`, catálogo de skills legível, `config/.env`, `config/mcp.json`, `config/mcp-local.json`, `data/oauth_clients.json`, `data/oauth_codes.json`, `data/oauth_private_key.pem` e `runtime/gate-tunnel.json`. O caminho de `MCP_SKILLS_ROOT` foi adaptado para Linux. Não foram transferidos venv/binários Windows, logs, credenciais GitHub ou estado do Gate OCI antigo. Dois diretórios de skills Windows (`github`, `playwriter`) não puderam ser lidos por acesso negado; não estão disponíveis na OCI. O skill-creator integrado vem do próprio `src/`. Há 50 SKILL.md na instalação OCI. Ferramentas que dependem de desktop/browser Windows não se tornam equivalentes Linux com esta migração.
+
+Segredos e estado ficam somente na instalação privada, com arquivos 0600 e diretório 0700. Não colocar arquivos `.env`, PEM, credenciais de tunnel ou JSON OAuth em Git/Issues/PRs. Preservar a chave é obrigatório para o conector existente continuar aceitando seus tokens. Nenhuma senha/token deve aparecer em comandos ou logs.
+
+Preparação do venv realizada com Python 3.12.3 da OCI:
+
+```bash
+~/.local/bin/uv venv --python /usr/bin/python3 ~/gate/.venv
+~/.local/bin/uv pip install --python ~/gate/.venv/bin/python -r ~/gate/requirements.txt
+~/.local/bin/uv pip check --python ~/gate/.venv/bin/python
+```
+
+Instalação dos arquivos operacionais deste repo, depois da transferência privada da configuração:
+
+```bash
+install -m 600 ops/cloudflared/gate-current.yml ~/gate/config/cloudflared.yml
+install -m 644 ops/systemd/gate-current.service ~/.config/systemd/user/
+install -m 644 ops/systemd/gate-current-tunnel.service ~/.config/systemd/user/
+sudo loginctl enable-linger ubuntu
+systemd-analyze --user verify ~/.config/systemd/user/gate-current{,-tunnel}.service
+~/.local/bin/cloudflared tunnel --config ~/gate/config/cloudflared.yml ingress validate
+systemctl --user daemon-reload
+systemctl --user enable --now gate-current.service
+```
+
+Validar o MCP em loopback antes do cutover. Parar o tunnel Windows antes de iniciar `gate-current-tunnel.service`, para nunca distribuir comandos entre Windows e OCI. Depois:
+
+```bash
+systemctl --user enable --now gate-current-tunnel.service
+```
+
+A unidade principal usa o venv diretamente com o mesmo objeto FastMCP, OAuth, middlewares e rotas da instalação original. `start_services.py` era supervisor/instalador; systemd assume essa supervisão. O binding foi limitado a `127.0.0.1:8761`; o tunnel usa métricas em `127.0.0.1:20242`. As portas 3000/3002/4173 e métricas 20241 da Pulso permanecem livres de conflito. `Restart=always`, intervalo de 5 segundos e linger mantêm o serviço sem sessão SSH e após boot. Logs stdout/stderr vão ao journal; logs funcionais permanecem em `~/gate/logs`. CPUWeight=20 e MemoryHigh=512M dão preferência à Pulso sob disputa; MemoryHigh não é um limite rígido de memória.
+
+## Operação e recovery
+
+Executar na OCI como ubuntu (por SSH ou pelo próprio Gate):
+
+```bash
+systemctl --user status gate-current.service gate-current-tunnel.service --no-pager
+systemctl --user start gate-current.service gate-current-tunnel.service
+systemctl --user stop gate-current-tunnel.service gate-current.service
+systemctl --user restart gate-current.service
+systemctl --user restart gate-current-tunnel.service
+journalctl --user -u gate-current.service -u gate-current-tunnel.service -n 100 --no-pager
+journalctl --user -u gate-current.service -u gate-current-tunnel.service -f
+loginctl show-user ubuntu -p Linger
+```
+
+Em falha de processo, systemd reinicia automaticamente. Se o MCP local responde mas o endpoint público falha, verificar primeiro a unidade do tunnel e `curl http://127.0.0.1:20242/ready`; reiniciar somente o tunnel do Gate. Não reiniciar API, Eve, painel, tunnel Pulso nem OCI para recuperar Gate.
+
+Smoke autenticado, usando segredo privado e cliente OAuth já registrado sem imprimir credenciais:
+
+```bash
+~/gate/.venv/bin/python ~/gate/runtime/smoke.py --base-url http://127.0.0.1:8761
+~/gate/.venv/bin/python ~/gate/runtime/smoke.py
+```
+
+O script verifica 401 sem token, login + PKCE, troca de token e executa `echo GATE_OK`, `pwd`, `uname -a` por MCP. Durante a instalação foi copiado para `~/gate/runtime/smoke.py`. Os comandos continuam retornando o formato de fila do Gate atual.
+
+## Windows e rollback
+
+O Gate local foi parado após validação pública, restart e recuperação automática. O atalho `Gate.lnk` saiu de `%APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup` e foi preservado em `gate/runtime/autostart-backup/Gate.lnk.disabled`. Código, venv, configurações e dados locais continuam intactos.
+
+Rollback exige primeiro executar `systemctl --user disable --now gate-current-tunnel.service gate-current.service`, parando e desabilitando **ambas** as unidades OCI para manter um único Gate inclusive após reboot. Depois restaurar o atalho (renomeando para Gate.lnk) à pasta Startup e executar `start-local.ps1`. Como clientes OAuth podem mudar na OCI, sincronizar o estado privado necessário de volta por SSH antes de reativar Windows, sem publicar segredos. Não reativar o Gate antigo da OCI. Esta operação não faz deploy/release da Pulso, não faz merge e não usa GitHub Actions.
+
+## Evidência em 01/10/2026 (America/Sao_Paulo)
+
+- Unidades Gate: active/enabled; `Linger=yes`.
+- OAuth signing key igual à origem (comparação SHA-256, sem exposição do valor).
+- 74 pacotes compatíveis em `uv pip check`; units e ingress validados.
+- Conector existente do ChatGPT, depois do Windows parado e SSH fechado: execução `exec_b5601e26be684879`, exit_code=0, em 00:46:50:
+
+```text
+GATE_OK
+/home/ubuntu/gate
+Linux vnic 7.0.0-1012-oracle ... aarch64 aarch64 aarch64 GNU/Linux
+```
+
+- Restart manual: PID 12796 → 13599, smoke público passou.
+- Queda simulada somente no Gate com SIGKILL: PID 13599 → 13685, recuperação automática em aproximadamente 8 segundos, smoke público passou. `NRestarts=1` é desse teste e ficou estável; tunnel `NRestarts=0`. OCI não foi reiniciada.
+- Amostra de 10 segundos em repouso: Gate 73,2 MiB / 0,138% de um núcleo; tunnel 17,1 MiB / 0,166%; total aproximadamente 90,3 MiB / 0,304%. OCI tinha aproximadamente 10,5 GiB disponíveis. Valores de cgroup incluem memória compartilhada/cache e variam com atividade; não são teste de carga.
+- Pulso active: API PID 12113, painel 12115, tunnel 12114; PIDs estáveis desde baseline após linger, NRestarts=0. Health HTTP 200 `{"status":"ok"}`; readiness HTTP 200 `{"status":"ready","database":"ok"}`; painel HTTP 200; `/api/me` HTTP 401 sem sessão.
+- A inspeção inicial encontrou `Linger=no`, serviços de usuário encerrados no logout e API 502 durante startup. Habilitar linger resolveu a dependência de sessão; nenhum restart/deploy manual da Pulso foi feito.
+- Gate Windows sem listener 8761 e sem atalho ativo. Gate OCI antigo/tunnel compartilhado antigo não foram utilizados; `oci-shared-tunnel.service` permanece disabled.
+- Validação observa persistência após logout e recuperações do processo; não comprova uptime futuro nem testa reboot completo da OCI.
