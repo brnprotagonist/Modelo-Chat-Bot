@@ -1,8 +1,10 @@
-# Gate oficial na OCI
+# Gate oficial no Windows; instalacao OCI preservada
 
-O único Gate oficial está em `/home/ubuntu/gate`, na mesma OCI ARM64 da Pulso (ubuntu@147.15.75.34). ChatGPT continua usando `https://gate.dashblock.fun/mcp`; o issuer continua `https://gate.dashblock.fun/oauth`. Esta instalação migra a identidade do Gate Windows; não reutiliza `/home/ubuntu/.gate`, o Gate OCI antigo nem o domínio araujo.pro.
+O único Gate oficial está novamente no PC Windows, em `Documents/Codex/gate`. Em 01/10/2026, o proprietário solicitou o retorno por lentidão na OCI. O conector permanece `https://gate.dashblock.fun/mcp` com o mesmo issuer e identidade OAuth; autostart local restaurado. Na OCI, `gate-current.service`, `gate-current-tunnel.service` e `gate-current-health.timer` estão inactive/disabled. Arquivos da instalação OCI preservados para rollback. A Pulso permanece na OCI sem alteração de release ou serviços.
 
-## Instalação e configuração
+O procedimento e as evidências de migração abaixo são históricos. Nenhum Gate OCI deve ser iniciado enquanto Windows for o Gate oficial.
+
+## Instalacao OCI — historico, atualmente desativada
 
 Origem: instalação Windows `Documents/Codex/gate`, Python 3.12.14, launcher `start-local.ps1` → `run.ps1` → `start_services.py` → `src/mcp_gateway.py`. Dependências canônicas em `requirements.txt`. Cloudflare Tunnel atual, OAuth com senha verificada por Argon2, PKCE e JWT RS256; chave e clientes registrados preservados. O registro MCP de subservidores está vazio.
 
@@ -123,3 +125,21 @@ journalctl --user -u gate-current-health.service -n 30 --no-pager
 `Restart=always` sozinho recupera quedas, mas não travamentos; o timer cobre falta de resposta HTTP. Seu serviço oneshot normalmente aparece inactive entre verificações: o timer deve estar active/enabled. A checagem respeita Gate deliberadamente parado e não altera tunnel/domínios/serviços da Pulso.
 
 Validação: 59 testes do guard passaram (49 testes existentes + 10 regressões), incluindo detecção de comandos destrutivos com paths; syntax bash e units systemd validados; fluxo OAuth/PKCE/MCP público passou; o conector existente retornou GATE_OK, /home/ubuntu/gate e Linux aarch64 com exit_code=0 às 14:09:52. Uma pausa SIGSTOP controlada apenas no Gate validou a recuperação automática pelo timer; evidência fica no journal de gate-current-health.service.
+
+## Retorno oficial ao Windows em 01/10/2026
+
+Solicitação do proprietário: manter Gate no computador porque a experiência na OCI estava lenta. Foram desativados o timer de saúde, seu serviço de verificação e as duas unidades Gate/tunnel; nenhuma unidade Pulso foi parada ou reiniciada. Linger de ubuntu permanece habilitado para a Pulso.
+
+O estado OAuth atual (`oauth_clients.json`, `oauth_codes.json`, `oauth_private_key.pem`) foi sincronizado privadamente da OCI para `gate/data` no Windows. Estado local anterior e `command_guard.py` foram copiados para um diretório privado `gate/runtime/windows-restore-<timestamp>` antes da alteração. Nenhum segredo foi versionado ou impresso. A correção do regex de paths foi aplicada também no Windows; os arquivos originais continuam no backup.
+
+Autostart: o atalho salvo `gate/runtime/autostart-backup/Gate.lnk.disabled` foi copiado como `Gate.lnk` para `%APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup`. O Gate foi iniciado imediatamente pelo mesmo `start-local.ps1`, em janela oculta, com logs em `gate/logs/autostart.log`. O túnel atual foi retomado pelo Windows depois de parar o túnel OCI, mantendo apenas um host servindo comandos.
+
+Validação do retorno:
+
+- Conector existente: `echo GATE_OK && cd && ver`, exit_code=0, saída `GATE_OK`, caminho `Documents/Codex/gate` e `Microsoft Windows [versão 10.0.26200.9457]`.
+- Health Windows em 127.0.0.1:8761 HTTP 200 e health público em gate.dashblock.fun HTTP 200.
+- 58 testes do guard/regressão passaram no Windows. Um teste POSIX de resolução de HOME foi excluído depois de confirmar a mesma falha no código original: Windows Path.home usa USERPROFILE. Ambos os códigos continuam negando a exclusão recursiva; não houve regressão causada pelo patch.
+- Gate OCI + tunnel + timer inactive/disabled; nenhuma instalação removida.
+- Pulso API/painel/tunnel active, mesmos PIDs 12113/12115/12114 e NRestarts=0; health/readiness/painel HTTP 200.
+
+Para iniciar manualmente no Windows, executar `start-local.ps1` na instalação existente. Para logs, consultar `logs/autostart.log` e `logs/services/gateway.log`. O autostart atual acontece no login do usuário Windows. Gate agora depende do PC ligado, conectado e sem suspensão; a operação da Pulso continua independente do PC.
