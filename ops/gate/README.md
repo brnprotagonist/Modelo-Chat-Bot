@@ -37,7 +37,7 @@ Validar o MCP em loopback antes do cutover. Parar o tunnel Windows antes de inic
 systemctl --user enable --now gate-current-tunnel.service
 ```
 
-A unidade principal usa o venv diretamente com o mesmo objeto FastMCP, OAuth, middlewares e rotas da instalação original. `start_services.py` era supervisor/instalador; systemd assume essa supervisão. O binding foi limitado a `127.0.0.1:8761`; o tunnel usa métricas em `127.0.0.1:20242`. As portas 3000/3002/4173 e métricas 20241 da Pulso permanecem livres de conflito. `Restart=always`, intervalo de 5 segundos e linger mantêm o serviço sem sessão SSH e após boot. Logs stdout/stderr vão ao journal; logs funcionais permanecem em `~/gate/logs`. CPUWeight=20 e MemoryHigh=512M dão preferência à Pulso sob disputa; MemoryHigh não é um limite rígido de memória.
+A unidade principal usa o venv diretamente com o mesmo objeto FastMCP, OAuth, middlewares e rotas da instalação original. `start_services.py` era supervisor/instalador; systemd assume essa supervisão. O binding foi limitado a `127.0.0.1:8761`; o tunnel usa métricas em `127.0.0.1:20242`. As portas 3000/3002/4173 e métricas 20241 da Pulso permanecem livres de conflito. `Restart=always`, intervalo de 5 segundos e linger mantêm o serviço sem sessão SSH e após boot. O timer `gate-current-health.timer` verifica a resposta HTTP a cada 30 segundos; após duas falhas locais, reinicia somente o Gate. Uma parada intencional do operador é respeitada. Logs stdout/stderr vão ao journal; logs funcionais permanecem em `~/gate/logs`. CPUWeight=20 e MemoryHigh=512M dão preferência à Pulso sob disputa; MemoryHigh não é um limite rígido de memória.
 
 ## Operação e recovery
 
@@ -69,7 +69,7 @@ O script verifica 401 sem token, login + PKCE, troca de token e executa `echo GA
 
 O Gate local foi parado após validação pública, restart e recuperação automática. O atalho `Gate.lnk` saiu de `%APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup` e foi preservado em `gate/runtime/autostart-backup/Gate.lnk.disabled`. Código, venv, configurações e dados locais continuam intactos.
 
-Rollback exige primeiro executar `systemctl --user disable --now gate-current-tunnel.service gate-current.service`, parando e desabilitando **ambas** as unidades OCI para manter um único Gate inclusive após reboot. Depois restaurar o atalho (renomeando para Gate.lnk) à pasta Startup e executar `start-local.ps1`. Como clientes OAuth podem mudar na OCI, sincronizar o estado privado necessário de volta por SSH antes de reativar Windows, sem publicar segredos. Não reativar o Gate antigo da OCI. Esta operação não faz deploy/release da Pulso, não faz merge e não usa GitHub Actions.
+Rollback exige primeiro executar `systemctl --user disable --now gate-current-health.timer gate-current-tunnel.service gate-current.service`, parando e desabilitando **ambas** as unidades OCI para manter um único Gate inclusive após reboot. Depois restaurar o atalho (renomeando para Gate.lnk) à pasta Startup e executar `start-local.ps1`. Como clientes OAuth podem mudar na OCI, sincronizar o estado privado necessário de volta por SSH antes de reativar Windows, sem publicar segredos. Não reativar o Gate antigo da OCI. Esta operação não faz deploy/release da Pulso, não faz merge e não usa GitHub Actions.
 
 ## Evidência em 01/10/2026 (America/Sao_Paulo)
 
@@ -91,3 +91,35 @@ Linux vnic 7.0.0-1012-oracle ... aarch64 aarch64 aarch64 GNU/Linux
 - A inspeção inicial encontrou `Linger=no`, serviços de usuário encerrados no logout e API 502 durante startup. Habilitar linger resolveu a dependência de sessão; nenhum restart/deploy manual da Pulso foi feito.
 - Gate Windows sem listener 8761 e sem atalho ativo. Gate OCI antigo/tunnel compartilhado antigo não foram utilizados; `oci-shared-tunnel.service` permanece disabled.
 - Validação observa persistência após logout e recuperações do processo; não comprova uptime futuro nem testa reboot completo da OCI.
+
+## Correção de indisponibilidade em 01/10/2026, 14h (America/Sao_Paulo)
+
+O processo continuava active, mas não atendia HTTP. O tunnel tinha quatro conexões prontas, enquanto o health local/publico expirava. Duas capturas de stack com py-spy identificaram uma thread segurando o GIL em `normalize_command`, `command_guard.py:95`: o regex permitia separadores dentro do trecho repetido de caminhos, causando backtracking exponencial num caminho longo sem executável reconhecido. O teste regressivo com um caminho benigno de 40 segmentos expirou em 3 segundos antes da correção.
+
+Foi aplicada a correção mínima versionada em `patches/command-normalization.patch`, excluindo barras dos segmentos e preservando detecção de comandos destrutivos. Backup privado: `~/gate/src/command_guard.py.pre-regex-fix`. A instalação local Windows não foi modificada. Antes de iniciar um Gate recriado com o código original, aplicar o patch com verificação:
+
+```bash
+cd ~/gate
+patch --dry-run -p1 < /caminho/do/repo/ops/gate/patches/command-normalization.patch
+patch --backup --suffix=.pre-regex-fix -p1 < /caminho/do/repo/ops/gate/patches/command-normalization.patch
+```
+
+Se o patch já estiver aplicado, o dry-run falha em vez de reaplicar; verificar o diff antes de qualquer mudança. Quando atualizar o Gate, confirmar que o fix continua presente e executar os testes. Não desabilitar o guard para contornar este problema.
+
+Instalar a recuperação de travamento:
+
+```bash
+install -m 600 /caminho/do/repo/ops/gate/check-health.sh ~/gate/runtime/check-health.sh
+install -m 644 /caminho/do/repo/ops/systemd/gate-current-health.service ~/.config/systemd/user/
+install -m 644 /caminho/do/repo/ops/systemd/gate-current-health.timer ~/.config/systemd/user/
+bash -n ~/gate/runtime/check-health.sh
+systemd-analyze --user verify ~/.config/systemd/user/gate-current-health.{service,timer}
+systemctl --user daemon-reload
+systemctl --user enable --now gate-current-health.timer
+systemctl --user status gate-current-health.timer --no-pager
+journalctl --user -u gate-current-health.service -n 30 --no-pager
+```
+
+`Restart=always` sozinho recupera quedas, mas não travamentos; o timer cobre falta de resposta HTTP. Seu serviço oneshot normalmente aparece inactive entre verificações: o timer deve estar active/enabled. A checagem respeita Gate deliberadamente parado e não altera tunnel/domínios/serviços da Pulso.
+
+Validação: 59 testes do guard passaram (49 testes existentes + 10 regressões), incluindo detecção de comandos destrutivos com paths; syntax bash e units systemd validados; fluxo OAuth/PKCE/MCP público passou; o conector existente retornou GATE_OK, /home/ubuntu/gate e Linux aarch64 com exit_code=0 às 14:09:52. Uma pausa SIGSTOP controlada apenas no Gate validou a recuperação automática pelo timer; evidência fica no journal de gate-current-health.service.

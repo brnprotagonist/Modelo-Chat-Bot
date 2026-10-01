@@ -1,0 +1,2 @@
+check-health.sh text eol=lf
+patches/*.patch text eol=lf
