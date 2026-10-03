@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -102,26 +102,40 @@ export function SettingsPage({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
+  const refreshVersionRef = useRef(0);
 
   async function refresh() {
+    const version = ++refreshVersionRef.current;
     try {
-      setSettings(await loadSettings());
+      const nextSettings = await loadSettings();
+      if (refreshVersionRef.current !== version) return;
+      setSettings(nextSettings);
       setError('');
     } catch {
-      setError('Não foi possível carregar as configurações.');
+      if (refreshVersionRef.current === version) {
+        setError('Não foi possível carregar as configurações.');
+      }
     }
   }
 
   useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refresh();
+    let running = false;
+    const poll = async () => {
+      if (document.visibilityState !== 'visible' || running) return;
+      running = true;
+      try {
+        await refresh();
+      } finally {
+        running = false;
+      }
     };
-    poll();
-    const interval = window.setInterval(poll, 3_000);
-    document.addEventListener('visibilitychange', poll);
+    void poll();
+    const interval = window.setInterval(() => void poll(), 3_000);
+    const wake = () => void poll();
+    document.addEventListener('visibilitychange', wake);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', poll);
+      document.removeEventListener('visibilitychange', wake);
     };
   }, []);
 

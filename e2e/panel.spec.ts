@@ -105,6 +105,74 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   expect(hasHorizontalOverflow).toBe(false);
 });
 
+test('header search opens Conversas already filtered by the searched contact', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+
+  const firstCard = page.getByLabel('Lista de conversas').locator('.conversation-card').first();
+  const contactName = (await firstCard.locator('strong').innerText()).trim();
+  await page.getByRole('link', { name: 'Métricas' }).click();
+
+  await page.getByLabel('Buscar no painel').fill(contactName);
+  await page.getByLabel('Buscar no painel').press('Enter');
+
+  await expect(
+    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
+  ).toBeVisible();
+  const visibleCards = page.getByLabel('Lista de conversas').locator('.conversation-card');
+  await expect(visibleCards).toHaveCount(1);
+  await expect(visibleCards.first()).toContainText(contactName);
+});
+
+test('notification bell opens the pending work on Hoje', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Métricas' }).click();
+
+  await page.getByRole('button', { name: /notificações pendentes/ }).click();
+
+  await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+  await expect(page.getByLabel('Pendências de hoje')).toBeVisible();
+});
+
+test('account menu exposes settings and signs out through the auth endpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  let signOutCalls = 0;
+  let signOutMethod = '';
+  await page.route('**/api/auth/sign-out', async (route) => {
+    signOutCalls += 1;
+    signOutMethod = route.request().method();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+  });
+
+  await page.getByRole('button', { name: 'Abrir menu da conta' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Abrir configurações' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Sair da conta' }).click();
+
+  await expect.poll(() => signOutCalls).toBe(1);
+  expect(signOutMethod).toBe('POST');
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+});
+
+test('account menu stays reachable and touch-sized at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await signIn(page);
+
+  const accountButton = page.getByRole('button', { name: 'Abrir menu da conta' });
+  await expect(accountButton).toBeVisible();
+  await expectTouchTarget(accountButton);
+  await accountButton.click();
+
+  const settings = page.getByRole('menuitem', { name: 'Abrir configurações' });
+  const signOut = page.getByRole('menuitem', { name: 'Sair da conta' });
+  await expect(settings).toBeVisible();
+  await expect(signOut).toBeVisible();
+  await expectTouchTarget(settings);
+  await expectTouchTarget(signOut);
+  await expectNoGlobalOverflow(page);
+});
+
 for (const width of [320, 360, 390, 430]) {
   test(`Hoje stays operable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -213,12 +281,14 @@ test('opening a conversation starts at the latest message and polling does not h
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  let detailRequestCount = 0;
   await page.route('**/api/conversations/*', async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() !== 'GET' || !/^\/api\/conversations\/[^/]+$/.test(url.pathname)) {
       await route.continue();
       return;
     }
+    detailRequestCount += 1;
     const response = await route.fetch();
     const detail = (await response.json()) as {
       messages: Array<{
@@ -268,8 +338,180 @@ test('opening a conversation starts at the latest message and polling does not h
   await history.evaluate((element) => {
     element.scrollTop = 0;
   });
-  await page.waitForTimeout(3_500);
+  const requestCountBeforePoll = detailRequestCount;
+  await expect
+    .poll(() => detailRequestCount, { timeout: 7_000 })
+    .toBeGreaterThan(requestCountBeforePoll);
   expect(await history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+});
+
+test('conversation detail polling keeps only one request in flight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Conversas' }).click();
+
+  let releaseFirst!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  let requestCount = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await page.route('**/api/conversations/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET' || !/^\/api\/conversations\/[^/]+$/.test(url.pathname)) {
+      await route.continue();
+      return;
+    }
+    requestCount += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    if (requestCount === 1) {
+      firstStarted();
+      await release;
+    }
+    await route.continue();
+    inFlight -= 1;
+  });
+
+  await page.getByLabel('Lista de conversas').locator('.conversation-card').nth(1).click();
+  await started;
+  await page.waitForTimeout(3_250);
+  expect(maxInFlight).toBe(1);
+  releaseFirst();
+});
+
+test('metrics polling keeps only one request in flight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+
+  let releaseFirst!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  let requestCount = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await page.route('**/api/metrics**', async (route) => {
+    requestCount += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    if (requestCount === 1) {
+      firstStarted();
+      await release;
+    }
+    await route.continue();
+    inFlight -= 1;
+  });
+
+  await page.getByRole('link', { name: 'Métricas' }).click();
+  await started;
+  await page.waitForTimeout(3_250);
+  expect(maxInFlight).toBe(1);
+  releaseFirst();
+});
+
+test('settings polling keeps only one settings request in flight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+
+  let releaseFirst!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  let requestCount = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await page.route('**/api/settings', async (route) => {
+    requestCount += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    if (requestCount === 1) {
+      firstStarted();
+      await release;
+    }
+    await route.continue();
+    inFlight -= 1;
+  });
+
+  await page.getByRole('link', { name: 'Configurações' }).click();
+  await started;
+  await page.waitForTimeout(3_250);
+  expect(maxInFlight).toBe(1);
+  releaseFirst();
+});
+
+test('an old collection poll cannot overwrite the state refreshed after takeover', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page
+    .getByLabel('Filtros de conversas')
+    .getByRole('button', { name: 'IA', exact: true })
+    .click();
+  const target = page.getByLabel('Lista de conversas').locator('.conversation-card').first();
+  const contactName = (await target.locator('strong').innerText()).trim();
+  await target.click();
+  await expect(page.getByRole('button', { name: 'Assumir conversa' })).toBeVisible();
+  await page.getByLabel('Filtros de conversas').getByRole('button', { name: 'Todos' }).click();
+
+  let releaseOld!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  let oldCaptured!: () => void;
+  const captured = new Promise<void>((resolve) => {
+    oldCaptured = resolve;
+  });
+  let oldDelivered!: () => void;
+  const delivered = new Promise<void>((resolve) => {
+    oldDelivered = resolve;
+  });
+  let held = false;
+  await page.route('**/api/conversations', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    if (!held) {
+      held = true;
+      const response = await route.fetch();
+      const body = await response.body();
+      oldCaptured();
+      await release;
+      await route.fulfill({ response, body });
+      oldDelivered();
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await captured;
+  await page.getByRole('button', { name: 'Assumir conversa' }).click();
+  const targetAfterTakeover = page
+    .getByLabel('Lista de conversas')
+    .locator('.conversation-card')
+    .filter({ hasText: contactName });
+  await expect(targetAfterTakeover).toContainText('Humano');
+
+  releaseOld();
+  await delivered;
+  await expect(targetAfterTakeover).toContainText('Humano');
 });
 
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
@@ -283,7 +525,7 @@ test('Oportunidades and Clientes expose the approved commercial history without 
   await expect(page.getByRole('region', { name: 'Board de oportunidades' })).toBeVisible();
   await expect(page.getByText('Métrica Cliente 1', { exact: true })).toBeVisible();
   const wonCard = page.getByTestId('opportunity-card').filter({ hasText: 'Métrica Cliente 1' });
-  await expect(wonCard).toContainText('WON');
+  await expect(wonCard).toContainText('Ganha');
   await expect(wonCard).toContainText(/R\$\s*1\.200,00/);
   await expect(page.getByRole('button', { name: 'Marcar como perdida' }).first()).toBeVisible();
 
@@ -292,7 +534,7 @@ test('Oportunidades and Clientes expose the approved commercial history without 
   const client = page.getByTestId('client-card').filter({ hasText: 'Métrica Cliente 1' });
   await expect(client).toBeVisible();
   await client.click();
-  await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText('WON');
+  await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText('Ganha');
   await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText(
     /R\$\s*1\.200,00/,
   );
@@ -330,7 +572,7 @@ test('Oportunidades stays actionable by touch at 320px', async ({ page }) => {
   for (const control of [
     form.getByRole('combobox', { name: 'Motivo' }),
     form.getByRole('textbox', { name: 'Observação opcional' }),
-    form.getByRole('button', { name: 'Confirmar LOST' }),
+    form.getByRole('button', { name: 'Confirmar perda' }),
     form.getByRole('button', { name: 'Cancelar' }),
   ]) {
     const box = await control.boundingBox();
@@ -494,7 +736,9 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   });
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
+    'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
+  );
   await expect(page.getByTestId('pending-card')).toHaveCount(4);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -508,7 +752,9 @@ test('late conversation detail cannot overwrite a newer selection', async ({ pag
   await page.getByRole('link', { name: 'Conversas' }).click();
 
   const conversations = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/conversations', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/conversations', {
+      credentials: 'include',
+    });
     return response.json();
   })) as Array<{ id: string; contact: { name: string | null; whatsappUserId: string } }>;
   expect(conversations.length).toBeGreaterThanOrEqual(2);
@@ -570,7 +816,9 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
   await expect(paymentValue).toHaveValue('654.32');
 
   const currentCenter = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/action-center', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/action-center', {
+      credentials: 'include',
+    });
     return response.json();
   })) as {
     quotesAwaitingValue: { items: Array<{ id: string }> };
@@ -629,9 +877,12 @@ test('protected 403 keeps the authenticated panel and loaded data visible', asyn
     });
   });
 
-  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.', {
-    timeout: 7_000,
-  });
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
+    'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
+    {
+      timeout: 7_000,
+    },
+  );
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
   await expect(pendingCards).toHaveCount(4);
 });

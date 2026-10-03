@@ -121,9 +121,10 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   request,
 }, testInfo) => {
   await signIn(page);
-  const contactName = `Carlos E2E ${testInfo.retry}`;
-  const whatsappUserId = `55137777777${88 + testInfo.retry}`;
-  const inboundMessageId = `wamid.e2e.ticket50.${testInfo.retry}`;
+  const runSuffix = `${Date.now()}-${testInfo.retry}`;
+  const contactName = `Carlos E2E ${runSuffix}`;
+  const whatsappUserId = `5513777${String(Date.now()).slice(-5)}${testInfo.retry}`;
+  const inboundMessageId = `wamid.e2e.ticket50.${runSuffix}`;
   const body = JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [
@@ -190,9 +191,9 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
 
   const composer = page.locator('form.message-composer');
   const textarea = page.getByLabel('Responder como humano');
-  const attach = page.getByRole('button', { name: 'Anexar arquivo' });
   const send = page.getByRole('button', { name: 'Enviar mensagem' });
-  for (const control of [textarea, attach, send]) {
+  await expect(page.getByRole('button', { name: 'Anexar arquivo' })).toHaveCount(0);
+  for (const control of [textarea, send]) {
     const box = await control.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -206,9 +207,9 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   ).toBeVisible();
 
   await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('IA ativa');
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -229,12 +230,16 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   await expect(metric('Fecharam com a gente').getByText('1', { exact: true })).toBeVisible();
   await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
   await expect(metric('Taxa orçamento → venda').getByText('50%', { exact: true })).toBeVisible();
-  await expect(metric('Quote Ready no período').getByText('3', { exact: true })).toBeVisible();
   await expect(
-    metric('Tempo mediano até Quote Ready').getByText('20 min', { exact: true }),
+    metric('Prontos para orçamento no período').getByText('3', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    metric('Tempo mediano até ficar pronto para orçamento').getByText('20 min', { exact: true }),
   ).toBeVisible();
   await expect(metric('Pagamentos pendentes')).toContainText(/R\$\s*800,00/);
-  await expect(metric('Handoffs humanos').getByText('1', { exact: true })).toBeVisible();
+  await expect(
+    metric('Transferências para atendimento humano').getByText('1', { exact: true }),
+  ).toBeVisible();
   await expect(
     metric('Leads quentes sem próximo passo').getByText('1', { exact: true }),
   ).toBeVisible();
@@ -311,7 +316,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
     .click();
   await page.locator('.conversation-card').first().click();
   await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
 
   const paymentStatus = await page.evaluate(async () => {
     const response = await fetch(

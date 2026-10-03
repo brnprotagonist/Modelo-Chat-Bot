@@ -439,8 +439,8 @@ select {
 .notification-button,
 .icon-button {
   position: relative;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 8px 10px;
 }
 
@@ -460,13 +460,14 @@ select {
 }
 
 .user-menu {
+  position: relative;
   display: grid;
   grid-template-columns: auto auto auto;
   gap: 9px;
   align-items: center;
 }
 
-.user-menu > div {
+.user-menu-copy {
   display: grid;
   gap: 2px;
 }
@@ -476,9 +477,35 @@ select {
   white-space: nowrap;
 }
 
-.user-menu > div > span {
+.user-menu-copy > span {
   color: var(--muted);
   font-size: 0.7rem;
+}
+
+.account-menu-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(230px, 80vw);
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.account-menu-popover button {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+
+.account-menu-error {
+  color: var(--red);
+  font-size: 0.72rem;
 }
 
 .avatar {
@@ -982,7 +1009,7 @@ select {
 
 .message-composer {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
   padding: 10px;
@@ -1443,7 +1470,7 @@ select {
     grid-template-columns: minmax(180px, 1fr) minmax(180px, 320px) auto;
   }
 
-  .user-menu > div {
+  .user-menu-copy {
     display: none;
   }
 
@@ -1552,7 +1579,7 @@ select {
     grid-row: 2;
   }
 
-  .user-menu > div {
+  .user-menu-copy {
     display: none;
   }
 
@@ -1655,7 +1682,7 @@ select {
   }
 
   .message-composer {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .message-composer > button:last-child {
