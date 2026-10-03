@@ -3,6 +3,8 @@
 Data: 28/08/2026
 Status: **PRODUCT DEFINITION GATE APROVADO; ativos reais continuam bloqueados até ambiente controlado funcional e smoke test preparado**.
 
+> **Estado operacional em 02/10/2026:** backend/webhook e painel canônicos rodam na OCI conforme `docs/CURRENT-STATE.md`; Railway não faz parte do caminho operacional atual. As notas datadas no fim deste documento permanecem como histórico.
+
 Antes deste checklist do piloto real, concluir o ambiente e o número de teste conforme `PROVIDER-ACCOUNT-ONBOARDING.md`.
 
 ## Objetivo
@@ -42,7 +44,7 @@ O backend deve resolver o tenant pela integração/número configurado; não por
 
 Antes de apontar o número real:
 
-- backend Railway publicado e saudável;
+- backend OCI publicado e saudável em `https://pulso-api.dashblock.fun`;
 - callback HTTPS público definido;
 - verify token configurado no ambiente;
 - endpoint de verificação testado;

@@ -2,6 +2,8 @@
 
 Os arquivos desta pasta descrevem a configuracao versionada do runtime de producao da Pulso na OCI gratuita.
 
+O procedimento operacional vigente esta em `RUNBOOK.md`. Use-o para release, migration, readiness, rollback, restore drill e registro de alertas.
+
 - `systemd/pulso-api.service`: inicia API + Eve a partir de `/home/ubuntu/pulso/current` e do arquivo privado `~/.config/pulso/runtime.env`.
 - `systemd/pulso-panel.service`: serve o build do painel em `127.0.0.1:4173` a partir do release ativo.
 - `systemd/pulso-dashblock-tunnel.service`: mantem o Cloudflare Tunnel `dashblock.fun` conectado e reinicia em caso de falha.

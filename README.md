@@ -27,6 +27,12 @@ O estado operacional muda mais rápido que a documentação histórica. A fonte 
 - `docs/evals/` contém cenários e evidências de qualidade.
 - `docs/research/`, `docs/audits/`, `docs/plans/` e `docs/superpowers/` são histórico/evidência. Eles não devem ser usados como instrução atual quando contradizem `docs/CURRENT-STATE.md` ou os contratos vigentes.
 
+## Validação e operação
+
+- [Validação local](docs/engineering/LOCAL-VALIDATION.md): ferramentas, bancos descartáveis e comandos equivalentes aos checks da CI.
+- [Runbook OCI](ops/RUNBOOK.md): release, readiness, rollback e recuperação.
+- [Checklist do piloto real](docs/GO-LIVE-CHECKLIST.md): responsáveis e evidências necessários antes do go-live.
+
 ## Regra de produto
 
 O Motor é reutilizável. Fatos e regras de uma empresa ficam no Playbook. Preço, desconto, pagamento, handoff e outras ações sensíveis continuam sob validação determinística e autorização do backend. O agente não ganha autoridade por parecer mais humano.

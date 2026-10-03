@@ -1,7 +1,36 @@
 # Checklist para colocar o Pulso em funcionamento
 
-> **Escopo deste checklist:** go-live do piloto real. Ele preserva etapas de segurança em que o worker deve ficar desligado durante configuração. Isso não descreve o estado do ambiente controlado de teste de hoje. Veja `docs/CURRENT-STATE.md`.
+> **Estado atual em 02/10/2026:** este checklist separa a evidência do ambiente controlado da entrada do número real da Robinson & Robinson. O smoke controlado de 29/09 não autoriza o piloto real. Runtime e modelo vigentes estão em `docs/CURRENT-STATE.md`.
 
+## Evidência controlada já registrada
+
+| Evidência                                                                                                              | Data       | Fonte                   |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------- |
+| Runtime OCI `238-009f124`, 21 migrations, API/Eve/painel e tunnel ativos; `/health`, `/readiness` e painel em HTTP 200 | 29/09/2026 | `docs/CURRENT-STATE.md` |
+| Webhook público no `pulso-api.dashblock.fun`, INBOUND processado pela Eve e OUTBOUND com callback Meta `DELIVERED`     | 29/09/2026 | `docs/CURRENT-STATE.md` |
+| WABA `Pulso` `APPROVED`, app inscrito e número Cloud API controlado com qualidade `GREEN`                              | 29/09/2026 | `docs/CURRENT-STATE.md` |
+
+Essas evidências pertencem ao tenant/número controlado. Elas não provam convite, operação, smoke ou autorização do número real da Robinson & Robinson.
+
+## Pendências reais para o piloto Robinson & Robinson
+
+| Pendência                                                                                         | Responsável | Data | Evidência exigida                                                                                                         | Estado   |
+| ------------------------------------------------------------------------------------------------- | ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Confirmar Business Portfolio/WABA, número real e autorização de vinculação da Robinson & Robinson | A definir   | —    | registro do ativo correto e autorização explícita                                                                         | Pendente |
+| Validar aviso/URL de privacidade e canal de contato do piloto                                     | A definir   | —    | URL final revisada e registrada                                                                                           | Pendente |
+| Executar convite, login e recuperação do OWNER no ambiente do piloto                              | A definir   | —    | registro datado do aceite/login/recuperação                                                                               | Pendente |
+| Revalidar backup/restore do estado atual do Neon em destino descartável                           | A definir   | —    | relatório datado do `backup:restore:drill` ou evidência equivalente do provedor para o estado atual                       | Pendente |
+| Fechar alertas operacionais para webhook, fila, banco, transporte e provedor de IA                | A definir   | —    | limiar, destinatário/canal e teste datado de cada alerta                                                                  | Pendente |
+| Executar Core Evals e Client Evals aplicáveis no candidato do piloto                              | A definir   | —    | execução verde associada ao commit/release candidato                                                                      | Pendente |
+| Executar smoke completo usando o número real da Robinson                                          | A definir   | —    | inbound/outbound, mídia, orçamento, pagamento autorizado, takeover/handoff e silêncio da IA em `HUMAN_ACTIVE` registrados | Pendente |
+| Treinar o proprietário nas ações críticas do painel                                               | A definir   | —    | registro datado de treinamento/aceite operacional                                                                         | Pendente |
+| Aprovar qualidade/custo do atendimento e autorizar o go-live                                      | A definir   | —    | decisão explícita registrada após as evidências acima                                                                     | Pendente |
+
+Nenhuma pessoa, data de aceite ou autorização é presumida nesta tabela. Preencher somente quando houver evidência real.
+
+## Registro histórico — fotografia de 16/09/2026
+
+O conteúdo abaixo preserva o checklist usado naquela data. Checkboxes e referências a Railway/Cloudflare Pages descrevem o estado daquele rollout e não substituem as pendências atuais acima.
 
 Data da fotografia: **16/09/2026**
 

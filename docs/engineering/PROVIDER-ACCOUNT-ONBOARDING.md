@@ -2,6 +2,8 @@
 
 > **Procedimento de onboarding:** as instruções para manter o worker desligado durante criação/vinculação continuam sendo uma regra de segurança do processo, não uma descrição do ambiente controlado atual. Runtime e modelo vigentes estão em `docs/CURRENT-STATE.md`.
 
+> **Estado operacional em 02/10/2026:** este arquivo preserva o onboarding executado em 01/09 e 15/09, inclusive o caminho Railway/Pages daquela época. Essas referências são **históricas e não devem ser usadas como runbook atual**. Hoje API, Eve e painel rodam na OCI, Railway está fora do caminho operacional e o procedimento vigente é `ops/RUNBOOK.md`. A configuração atual usa `NEON_AUTH_COOKIE_SECRET`, nunca `AUTH_SECRET`.
+
 Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O bucket privado Backblaze B2 `pulso-controlled-media` está configurado no Railway e passou por autenticação real e smoke S3 de upload, HEAD e exclusão. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
 Atualização em 15/09/2026: o painel deixou de depender de cookie cross-site no navegador. `pulsoadm.pages.dev` usa um Pages Worker para encaminhar `/api/*` ao Railway, e o bundle do painel usa `VITE_API_BASE_URL=https://pulsoadm.pages.dev`. Não voltar a compilar o painel apontando o navegador diretamente para `up.railway.app`.

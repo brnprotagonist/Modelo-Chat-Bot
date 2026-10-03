@@ -3,6 +3,8 @@
 Data: 28/08/2026
 Status: **PRODUCT DEFINITION GATE APROVADO; execução de deploy continua condicionada aos tickets implementados e checks de release**.
 
+> **Estado operacional em 02/10/2026:** o runtime vigente está na OCI e o procedimento executável atual está em `ops/RUNBOOK.md`. Referências históricas a Railway em registros datados não definem o deploy atual.
+
 ## Objetivo
 
 Deixar definidos os controles operacionais que não dependem da implementação funcional, para que o trabalho pós-gate não precise rediscutir secrets, ambientes, deploy, rollback, backup, observabilidade ou critérios de release.
@@ -26,7 +28,7 @@ A lista semântica de variáveis está em `/.env.example`.
 Regras:
 
 - `.env` e variantes locais nunca são versionados;
-- secrets reais ficam nos gerenciadores de ambiente dos provedores;
+- secrets reais ficam no arquivo privado de runtime da OCI ou nos gerenciadores dos provedores, conforme a origem;
 - frontend nunca recebe token da Meta, chave OpenAI, connection string administrativa ou segredo de autenticação;
 - variáveis públicas devem ser tratadas separadamente das variáveis server-side;
 - rotação de segredo não pode exigir alteração de código;
@@ -36,18 +38,21 @@ Regras:
 
 | Configuração | Uso | Onde deve existir |
 | --- | --- | --- |
-| `DATABASE_URL` | backend → Neon | Railway/teste local protegido |
-| `AUTH_SECRET` | sessão/autenticação ADM | backend/provedor auth |
-| `AI_GATEWAY_API_KEY` | modelos OpenAI via Vercel AI Gateway | backend Railway |
-| `META_APP_SECRET` | validação Meta | backend Railway |
-| `META_WEBHOOK_VERIFY_TOKEN` | handshake do webhook | backend Railway + configuração Meta |
-| `META_WHATSAPP_ACCESS_TOKEN` | envio pela Cloud API | backend Railway |
+| `DATABASE_URL` | backend → Neon | runtime privado da OCI/teste local protegido |
+| `NEON_AUTH_BASE_URL` | identidade administrativa | runtime privado da OCI |
+| `NEON_AUTH_COOKIE_SECRET` | cookie/sessão do Neon Managed Better Auth | runtime privado da OCI |
+| `AI_GATEWAY_API_KEY` | modelos via Vercel AI Gateway | runtime privado da OCI |
+| `META_APP_SECRET` | validação Meta | runtime privado da OCI |
+| `META_WEBHOOK_VERIFY_TOKEN` | handshake do webhook | runtime privado da OCI + configuração Meta |
+| `META_WHATSAPP_ACCESS_TOKEN` | envio pela Cloud API | runtime privado da OCI |
 | IDs Meta de conta/número | roteamento da integração | backend/configuração protegida |
 | credenciais do object storage | retenção server-side de mídia bruta do MVP multimodal | backend/rotina operacional |
 
 Nenhum segredo é documentado com valor real no GitHub.
 
 ## 4. Deploy
+
+O ciclo atual de release, migration, restart, readiness, rollback e recuperação está em `ops/RUNBOOK.md`. Esta seção mantém os critérios de aceite do deploy.
 
 Com o gate aprovado, uma release só pode avançar depois dos tickets aplicáveis implementados e quando:
 
@@ -116,6 +121,8 @@ Antes do piloto:
 
 Um backup sem teste de restauração não conta como controle validado.
 
+O script versionado `pnpm backup:restore:drill` valida dump/restore somente em banco descartável, vazio e diferente da origem. Ele não substitui a política de backup/restore do Neon nem autoriza restauração sobre o banco ativo. Ver `ops/RUNBOOK.md`.
+
 ## 8. Observabilidade mínima
 
 Começar com os recursos nativos dos provedores antes de contratar plataforma adicional.
@@ -138,6 +145,8 @@ Alertas operacionais mínimos antes do piloto:
 - falha recorrente do provedor de IA;
 - pendência acionável não resolvida conforme cadência do produto;
 - qualquer falha crítica definida em `docs/product/PILOT-METRICS.md`.
+
+Limiar, destinatário, canal e teste datado de cada alerta precisam ser registrados antes do piloto real. Ausência desse registro deve ser tratada como pendência, não como alerta configurado.
 
 Não logar chave, token, comprovante bruto, documento sensível ou conteúdo integral sem necessidade.
 

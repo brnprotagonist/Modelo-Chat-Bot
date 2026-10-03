@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **29/09/2026**.
+Atualizado em: **03/10/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -97,13 +97,14 @@ As afirmações abaixo aparecem em documentos históricos, mas não descrevem o 
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
 - "o backend/webhook operacional ainda está no Railway";
-- "o backend/webhook operacional permanece na OCI gratuita";
 - "Eve está apenas como experimento/rollback e não está ativo";
 - "Cloudflare R2 é o storage atual de mídia".
 
 Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro de smoke, leia-as como estado da data daquele documento.
 
 ## Prioridades atuais
+
+Em 03/10/2026, as correções da auditoria estão validadas na branch local `fix/audit-hardening`, ainda sem deploy. O [registro de melhorias](audits/2026-10-02-improvements.md) reúne escopo, validação e pendências. As migrations `0020`/`0021` foram verificadas somente em PostgreSQL descartável; o estado operacional acima continua sendo a referência do ambiente controlado.
 
 1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.
 2. Manter o perfil de custo das issues #180/#187: Eve econômico, uma geração comercial por turno normal e sem habilitar tools/skills ou chamadas extras sem eval e autorização.
