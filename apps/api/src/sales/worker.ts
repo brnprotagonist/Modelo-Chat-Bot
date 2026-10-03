@@ -280,55 +280,46 @@ async function processJob(
         'sales decision accepted',
       );
     }
-    const opportunityId = await database.upsertOpportunityQualification(job, {
-      commercialStage: decision.commercial_stage,
-      ...(firstContactSince ? { scopeStartedAt: firstContactSince } : {}),
-      temperature: decision.temperature,
-      signals: decision.signals,
-      classificationReason: decision.classification_reason,
-      nextBestAction: decision.next_best_action,
-      proposedAction: decision.proposed_action,
-      objection: decision.objection,
-      factsLearned: decision.facts_learned,
-      memoryUpdates: decision.memory_updates,
-      opportunityUpdates: decision.opportunity_updates,
-    });
-    if (!opportunityId) {
-      await database.finishSalesGenerationWithoutSend(
-        job,
-        'Conversation became HUMAN_ACTIVE before commercial state update',
-      );
-      return;
-    }
     const blockingKnowledgeIssue =
       decision.knowledge_status !== 'SUFFICIENT' &&
       (decision.proposed_action === 'HANDOFF' || decision.handoff.requested);
-    if (blockingKnowledgeIssue) {
-      await database.ensureActionablePendency({
-        tenantId: job.tenantId,
-        kind: 'CRITICAL_BLOCK',
-        dedupeKey: `knowledge:${job.conversationId}`,
-        targetType: 'CONVERSATION',
-        targetId: job.conversationId,
-        conversationId: job.conversationId,
-        requiredPermission: 'ASSUMIR_CHAT',
-        reasonCode:
-          decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
-      });
-    } else if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
-      await database.ensureActionablePendency({
-        tenantId: job.tenantId,
-        kind: 'HUMAN_REQUEST',
-        dedupeKey: job.conversationId,
-        targetType: 'CONVERSATION',
-        targetId: job.conversationId,
-        conversationId: job.conversationId,
-        requiredPermission: 'ASSUMIR_CHAT',
-        reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
-      });
-    }
-    if (shouldCreateQuoteRequest(decision)) {
-      await database.ensureQuoteRequest(job, opportunityId);
+    const pendency = blockingKnowledgeIssue
+      ? {
+          kind: 'CRITICAL_BLOCK' as const,
+          dedupeKey: `knowledge:${job.conversationId}`,
+          reasonCode:
+            decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
+        }
+      : decision.proposed_action === 'HANDOFF' || decision.handoff.requested
+        ? {
+            kind: 'HUMAN_REQUEST' as const,
+            dedupeKey: job.conversationId,
+            reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+          }
+        : null;
+    const effectsApplied = await database.applySalesDecisionEffects(job, {
+      qualification: {
+        commercialStage: decision.commercial_stage,
+        ...(firstContactSince ? { scopeStartedAt: firstContactSince } : {}),
+        temperature: decision.temperature,
+        signals: decision.signals,
+        classificationReason: decision.classification_reason,
+        nextBestAction: decision.next_best_action,
+        proposedAction: decision.proposed_action,
+        objection: decision.objection,
+        factsLearned: decision.facts_learned,
+        memoryUpdates: decision.memory_updates,
+        opportunityUpdates: decision.opportunity_updates,
+      },
+      pendency,
+      createQuoteRequest: shouldCreateQuoteRequest(decision),
+    });
+    if (!effectsApplied) {
+      await database.finishSalesGenerationWithoutSend(
+        job,
+        'Commercial decision effects were superseded before application',
+      );
+      return;
     }
   } catch (error) {
     if (error instanceof RejectedDecisionError) {
@@ -344,16 +335,21 @@ async function processJob(
         decision = rejectedDecisionFallback(context);
         if (!(await database.saveSalesDecision(job, decision))) return;
         if (decision.proposed_action === 'HANDOFF') {
-          await database.ensureActionablePendency({
-            tenantId: job.tenantId,
-            kind: 'HUMAN_REQUEST',
-            dedupeKey: job.conversationId,
-            targetType: 'CONVERSATION',
-            targetId: job.conversationId,
-            conversationId: job.conversationId,
-            requiredPermission: 'ASSUMIR_CHAT',
-            reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+          const effectsApplied = await database.applySalesDecisionEffects(job, {
+            pendency: {
+              kind: 'HUMAN_REQUEST',
+              dedupeKey: job.conversationId,
+              reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
+            },
+            createQuoteRequest: false,
           });
+          if (!effectsApplied) {
+            await database.finishSalesGenerationWithoutSend(
+              job,
+              'Fallback commercial effects were superseded before application',
+            );
+            return;
+          }
         }
         logger?.info(
           {

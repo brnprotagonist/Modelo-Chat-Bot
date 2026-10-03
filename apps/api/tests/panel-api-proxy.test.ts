@@ -19,9 +19,9 @@ async function loadWorker() {
 describe('Pulso panel same-origin API proxy', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('forwards /api requests to Railway and preserves auth cookies both ways', async () => {
+  it('forwards /api requests to the current OCI endpoint and preserves auth cookies both ways', async () => {
     const upstream = vi.fn(async (request: Request) => {
-      expect(request.url).toBe('https://pulsoapi-production-846f.up.railway.app/api/me');
+      expect(request.url).toBe('https://pulso-api.dashblock.fun/api/me');
       expect(request.headers.get('cookie')).toContain('__Secure-neon-auth.session_token=abc');
       expect(request.headers.get('origin')).toBe('https://pulsoadm.pages.dev');
       expect(request.cache).toBe('no-store');

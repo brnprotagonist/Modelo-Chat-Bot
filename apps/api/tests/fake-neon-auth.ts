@@ -7,6 +7,21 @@ type FakeUser = {
 };
 
 const fakeUsers: FakeUser[] = [
+  {
+    subject: 'auth-payment-settings-owner',
+    email: 'payment-settings-owner@example.test',
+    name: 'Owner Pagamentos',
+  },
+  {
+    subject: 'auth-payment-settings-member',
+    email: 'payment-settings-member@example.test',
+    name: 'Membro Pagamentos',
+  },
+  {
+    subject: 'auth-payment-settings-cross',
+    email: 'payment-settings-cross@example.test',
+    name: 'Outro Owner Pagamentos',
+  },
   { subject: 'auth-daniel', email: 'daniel@example.test', name: 'Daniel Prado' },
   { subject: 'auth-platform-admin', email: 'platform@example.test', name: 'Pulso Platform' },
   { subject: 'auth-platform-owner-a', email: 'owner-a@example.test', name: 'Owner A' },

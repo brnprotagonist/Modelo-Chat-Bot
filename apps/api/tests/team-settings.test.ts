@@ -156,8 +156,8 @@ describeWithDatabase('team and settings tracer', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await authServer.close();
-    await pool.end();
+    await authServer?.close();
+    await pool?.end();
   });
 
   it('lets the owner invite a member by email with permissions before account creation', async () => {
@@ -347,6 +347,15 @@ describeWithDatabase('team and settings tracer', () => {
       payload: { permissions: ['GERENCIAR_EQUIPE'] },
     });
     expect(ensureManager.statusCode).toBe(200);
+
+    const managerSelfEdit = await app.inject({
+      method: 'PUT',
+      url: '/api/settings/team/auth-team-member/permissions',
+      headers: { cookie: memberCookie, 'content-type': 'application/json' },
+      payload: { permissions: ['GERENCIAR_EQUIPE'] },
+    });
+    expect(managerSelfEdit.statusCode).toBe(403);
+    expect(managerSelfEdit.json()).toEqual({ error: 'missing_permission' });
 
     const helperUnattached = await app.inject({
       method: 'GET',

@@ -29,6 +29,8 @@ export type NotificationDispatch = {
   reasonCode: string | null;
 };
 
+const NOTIFICATION_ATTEMPT_TIMEOUT_SECONDS = 120;
+
 async function withNotificationWorker<T>(
   pool: Pool,
   fn: (client: PoolClient) => Promise<T>,
@@ -129,6 +131,16 @@ export function createNotificationStore(pool: Pool) {
 
     async claimNotificationDispatches(): Promise<NotificationDispatch[]> {
       return withNotificationWorker(pool, async (client) => {
+        await client.query(
+          `UPDATE notification_attempts
+           SET status = 'UNCERTAIN',
+               completed_at = now(),
+               error = 'delivery result unknown after notification worker timeout'
+           WHERE status = 'SENDING'
+             AND attempted_at <= now() - ($1 * interval '1 second')`,
+          [NOTIFICATION_ATTEMPT_TIMEOUT_SECONDS],
+        );
+
         const due = await client.query<{
           id: string;
           tenant_id: string;

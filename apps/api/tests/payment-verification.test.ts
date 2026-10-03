@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -18,7 +18,7 @@ const verifyToken = 'verify-token-ticket-53';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteReadyDecision: SalesTurnDecision = {
-  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Com esses dados eu vou confirmar o valor certinho pra você'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -44,9 +44,7 @@ const quoteReadyDecision: SalesTurnDecision = {
 
 const paymentDecision: SalesTurnDecision = {
   ...quoteReadyDecision,
-  reply_parts: [
-    'Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.',
-  ],
+  reply_parts: ['Recebi o comprovante e vou encaminhar para conferência do recebimento'],
   intent: 'COMPROVANTE_PAGAMENTO',
   commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
   signals: ['cliente informou pagamento e enviou comprovante'],

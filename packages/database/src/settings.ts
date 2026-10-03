@@ -339,6 +339,9 @@ export function createSettingsStore(pool: Pool) {
       return transaction(pool, async (client) => {
         const actor = await getActorContext(client, authSubject, tenantId, scope);
         if (!actor?.canManageTeam) return { status: 'forbidden' as const };
+        if (actor.role === 'MEMBER' && authSubject === targetAuthSubject) {
+          return { status: 'forbidden' as const };
+        }
         const target = await readMember(client, tenantId, targetAuthSubject);
         if (!target) return { status: 'not_found' as const };
         if (target.role === 'OWNER') return { status: 'protected_owner' as const };

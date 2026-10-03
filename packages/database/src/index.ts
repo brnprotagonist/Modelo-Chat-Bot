@@ -1797,9 +1797,10 @@ export function createDatabase(connectionString: string) {
           human_owner_auth_subject: string | null;
           whatsapp_user_id: string;
           phone_number_id: string | null;
+          anonymized_at: Date | null;
         }>(
           `SELECT conversations.control_state, conversations.human_owner_auth_subject,
-                  conversations.phone_number_id, contacts.whatsapp_user_id
+                  conversations.phone_number_id, contacts.whatsapp_user_id, contacts.anonymized_at
            FROM conversations
            JOIN contacts
              ON contacts.tenant_id = conversations.tenant_id
@@ -1810,6 +1811,7 @@ export function createDatabase(connectionString: string) {
         );
         const row = conversation.rows[0];
         if (!row) return { status: 'not_found' as const };
+        if (row.anonymized_at) return { status: 'conflict' as const };
         if (row.control_state !== 'HUMAN_ACTIVE' || row.human_owner_auth_subject !== authSubject) {
           return { status: 'conflict' as const };
         }
@@ -1917,6 +1919,18 @@ export function createDatabase(connectionString: string) {
     ) {
       const bodySha256 = createHash('sha256').update(body).digest('hex');
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        // Share the deletion lock before completing an attempt or persisting its content.
+        const contact = await client.query<{ anonymized_at: Date | null }>(
+          `SELECT contacts.anonymized_at
+           FROM conversations
+           JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+             AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           FOR UPDATE OF conversations`,
+          [tenantId, conversationId],
+        );
+        if (!contact.rows[0]) throw new Error('human message conversation is not available');
+        const contentExpired = contact.rows[0].anonymized_at !== null;
         const completed = await client.query(
           `UPDATE human_message_attempts
            SET status = 'SENT', external_message_id = $5, error = NULL, updated_at = now()
@@ -1928,10 +1942,16 @@ export function createDatabase(connectionString: string) {
         const inserted = await client.query(
           `INSERT INTO messages (
              tenant_id, conversation_id, external_message_id, direction,
-             message_type, text_body, sent_at
-           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+             message_type, text_body, sent_at, content_expired_at
+           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now(), CASE WHEN $5 THEN now() END)
            ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
-          [tenantId, conversationId, externalMessageId, body],
+          [
+            tenantId,
+            conversationId,
+            externalMessageId,
+            contentExpired ? null : body,
+            contentExpired,
+          ],
         );
         await client.query(
           `UPDATE conversations

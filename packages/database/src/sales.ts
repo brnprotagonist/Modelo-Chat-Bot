@@ -144,6 +144,16 @@ export type OpportunityQualificationInput = {
   opportunityUpdates: KeyValue[];
 };
 
+export type SalesDecisionEffectsInput = {
+  qualification?: OpportunityQualificationInput | null;
+  pendency?: {
+    kind: 'CRITICAL_BLOCK' | 'HUMAN_REQUEST';
+    dedupeKey: string;
+    reasonCode?: string | null;
+  } | null;
+  createQuoteRequest: boolean;
+};
+
 export type OpportunitySummary = {
   facts: KeyValue[];
   updates: KeyValue[];
@@ -278,6 +288,250 @@ async function releaseSupersededSalesClaim(
        AND claim_token = $3`,
     [job.id, job.generation, job.claimToken],
   );
+}
+
+async function upsertOpportunityQualificationWithClient(
+  client: PoolClient,
+  job: ClaimedSalesJob,
+  input: OpportunityQualificationInput,
+  options: { checkControlState: boolean },
+): Promise<string | null> {
+  const existing = await client.query<{
+    id: string;
+    signal_history: string[];
+    summary: OpportunitySummary;
+    started_at: Date;
+  }>(
+    `SELECT id, signal_history, summary, started_at
+     FROM opportunities
+     WHERE tenant_id = $1 AND conversation_id = $2 AND result IS NULL
+     FOR UPDATE`,
+    [job.tenantId, job.conversationId],
+  );
+  const current = existing.rows[0];
+
+  if (options.checkControlState) {
+    const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
+      `SELECT control_state
+       FROM conversations
+       WHERE tenant_id = $1 AND id = $2
+       FOR UPDATE`,
+      [job.tenantId, job.conversationId],
+    );
+    if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
+  }
+
+  const resetScope = shouldResetOpportunityScope(current?.started_at, input.scopeStartedAt);
+  const summary = mergeOpportunitySummary(current?.summary, input, { resetScope });
+  const signalHistory = [
+    ...new Set([...(resetScope ? [] : (current?.signal_history ?? [])), ...input.signals]),
+  ];
+
+  if (current) {
+    await client.query(
+      `UPDATE opportunities
+       SET commercial_stage = $3,
+           temperature = $4,
+           signals = $5::jsonb,
+           signal_history = $6::jsonb,
+           classification_reason = $7,
+           next_best_action = $8,
+           proposed_action = $9,
+           summary = $10::jsonb,
+           started_at = CASE
+             WHEN $11::timestamptz IS NOT NULL AND started_at < $11::timestamptz THEN $11::timestamptz
+             ELSE started_at
+           END,
+           updated_at = now()
+       WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
+      [
+        job.tenantId,
+        current.id,
+        input.commercialStage,
+        input.temperature,
+        JSON.stringify(input.signals),
+        JSON.stringify(signalHistory),
+        input.classificationReason,
+        input.nextBestAction,
+        input.proposedAction,
+        JSON.stringify(summary),
+        input.scopeStartedAt ?? null,
+      ],
+    );
+    return current.id;
+  }
+
+  const inserted = await client.query<{ id: string }>(
+    `INSERT INTO opportunities (
+       tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+       signals, signal_history, classification_reason, next_best_action,
+       proposed_action, summary, started_at
+     )
+     SELECT $1, conversations.id, conversations.contact_id, $3, $4,
+            $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb,
+            COALESCE(
+              $12::timestamptz,
+              (
+                SELECT min(messages.received_at)
+                FROM messages
+                JOIN messages AS target
+                  ON target.tenant_id = messages.tenant_id
+                 AND target.conversation_id = messages.conversation_id
+                 AND target.external_message_id = $11
+                WHERE messages.tenant_id = $1
+                  AND messages.conversation_id = $2
+                  AND messages.received_at <= target.received_at
+              ),
+              now()
+            )
+     FROM conversations
+     WHERE conversations.tenant_id = $1 AND conversations.id = $2
+     RETURNING id`,
+    [
+      job.tenantId,
+      job.conversationId,
+      input.commercialStage,
+      input.temperature,
+      JSON.stringify(input.signals),
+      JSON.stringify(signalHistory),
+      input.classificationReason,
+      input.nextBestAction,
+      input.proposedAction,
+      JSON.stringify(summary),
+      job.latestExternalMessageId,
+      input.scopeStartedAt ?? null,
+    ],
+  );
+  const opportunityId = inserted.rows[0]?.id;
+  if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
+  return opportunityId;
+}
+
+async function ensureQuoteRequestWithClient(
+  client: PoolClient,
+  job: ClaimedSalesJob,
+  opportunityId: string,
+): Promise<string | null> {
+  const opportunity = await client.query<{
+    contact_id: string;
+    summary: OpportunitySummary;
+  }>(
+    `SELECT contact_id, summary
+     FROM opportunities
+     WHERE tenant_id = $1 AND id = $2
+     FOR UPDATE`,
+    [job.tenantId, opportunityId],
+  );
+  const row = opportunity.rows[0];
+  if (!row) return null;
+  const scope = quoteScopeSnapshot(row.summary);
+  const fingerprint = quoteScopeFingerprint(row.summary);
+
+  const expired = await client.query<{ id: string }>(
+    `UPDATE quote_requests AS requests
+     SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+     WHERE requests.tenant_id = $1
+       AND requests.opportunity_id = $2
+       AND requests.status = 'SENT'
+       AND EXISTS (
+         SELECT 1
+         FROM quote_versions AS versions
+         WHERE versions.tenant_id = requests.tenant_id
+           AND versions.quote_request_id = requests.id
+           AND versions.version = (
+             SELECT max(latest.version)
+             FROM quote_versions AS latest
+             WHERE latest.tenant_id = requests.tenant_id
+               AND latest.quote_request_id = requests.id
+           )
+           AND versions.send_state = 'SENT'
+           AND versions.expires_at <= now()
+       )
+     RETURNING requests.id`,
+    [job.tenantId, opportunityId],
+  );
+  const stale = await client.query<{ id: string }>(
+    `UPDATE quote_requests
+     SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+     WHERE tenant_id = $1
+       AND opportunity_id = $2
+       AND status IN ('PENDING', 'APPROVED', 'SENT')
+       AND scope_fingerprint <> $3
+     RETURNING id`,
+    [job.tenantId, opportunityId, fingerprint],
+  );
+  for (const request of [...expired.rows, ...stale.rows]) {
+    await closeActionablePendencies(client, {
+      tenantId: job.tenantId,
+      status: 'REPLACED',
+      kind: 'QUOTE_REQUEST',
+      targetId: request.id,
+    });
+  }
+
+  const existing = await client.query<{ id: string; status: string }>(
+    `SELECT id, status
+     FROM quote_requests
+     WHERE tenant_id = $1
+       AND opportunity_id = $2
+       AND scope_fingerprint = $3
+       AND status IN ('PENDING', 'APPROVED', 'SENT')
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [job.tenantId, opportunityId, fingerprint],
+  );
+  if (existing.rows[0]?.status === 'PENDING') {
+    await ensureActionablePendency(client, {
+      tenantId: job.tenantId,
+      kind: 'QUOTE_REQUEST',
+      dedupeKey: existing.rows[0].id,
+      targetType: 'QUOTE_REQUEST',
+      targetId: existing.rows[0].id,
+      conversationId: job.conversationId,
+      requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+    });
+    return existing.rows[0].id;
+  }
+  if (existing.rows[0]?.status === 'APPROVED') return existing.rows[0].id;
+  if (existing.rows[0]?.status === 'SENT') return null;
+
+  const inserted = await client.query<{ id: string }>(
+    `INSERT INTO quote_requests (
+       tenant_id, contact_id, conversation_id, opportunity_id,
+       source_external_message_id, scope_snapshot, scope_fingerprint
+     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+     ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+     RETURNING id`,
+    [
+      job.tenantId,
+      row.contact_id,
+      job.conversationId,
+      opportunityId,
+      job.latestExternalMessageId,
+      JSON.stringify(scope),
+      fingerprint,
+    ],
+  );
+  let requestId = inserted.rows[0]?.id ?? null;
+  if (!requestId) {
+    const duplicate = await client.query<{ id: string; status: string }>(
+      `SELECT id, status FROM quote_requests
+       WHERE tenant_id = $1 AND source_external_message_id = $2`,
+      [job.tenantId, job.latestExternalMessageId],
+    );
+    if (duplicate.rows[0]?.status !== 'PENDING') return duplicate.rows[0]?.id ?? null;
+    requestId = duplicate.rows[0].id;
+  }
+  await ensureActionablePendency(client, {
+    tenantId: job.tenantId,
+    kind: 'QUOTE_REQUEST',
+    dedupeKey: requestId,
+    targetType: 'QUOTE_REQUEST',
+    targetId: requestId,
+    conversationId: job.conversationId,
+    requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+  });
+  return requestId;
 }
 
 export function createSalesStore(pool: Pool) {
@@ -725,238 +979,95 @@ export function createSalesStore(pool: Pool) {
     ): Promise<string | null> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        const existing = await client.query<{
-          id: string;
-          signal_history: string[];
-          summary: OpportunitySummary;
-          started_at: Date;
-        }>(
-          `SELECT id, signal_history, summary, started_at
-           FROM opportunities
-           WHERE tenant_id = $1 AND conversation_id = $2 AND result IS NULL
-           FOR UPDATE`,
-          [job.tenantId, job.conversationId],
-        );
-        const current = existing.rows[0];
-        const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
-          `SELECT control_state
-           FROM conversations
-           WHERE tenant_id = $1 AND id = $2
-           FOR UPDATE`,
-          [job.tenantId, job.conversationId],
-        );
-        if (control.rows[0]?.control_state !== 'AI_ACTIVE') return null;
-
-        const resetScope = shouldResetOpportunityScope(current?.started_at, input.scopeStartedAt);
-        const summary = mergeOpportunitySummary(current?.summary, input, { resetScope });
-        const signalHistory = [
-          ...new Set([...(resetScope ? [] : (current?.signal_history ?? [])), ...input.signals]),
-        ];
-
-        if (current) {
-          await client.query(
-            `UPDATE opportunities
-             SET commercial_stage = $3,
-                 temperature = $4,
-                 signals = $5::jsonb,
-                 signal_history = $6::jsonb,
-                 classification_reason = $7,
-                 next_best_action = $8,
-                 proposed_action = $9,
-                 summary = $10::jsonb,
-                 started_at = CASE
-                   WHEN $11::timestamptz IS NOT NULL AND started_at < $11::timestamptz THEN $11::timestamptz
-                   ELSE started_at
-                 END,
-                 updated_at = now()
-             WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
-            [
-              job.tenantId,
-              current.id,
-              input.commercialStage,
-              input.temperature,
-              JSON.stringify(input.signals),
-              JSON.stringify(signalHistory),
-              input.classificationReason,
-              input.nextBestAction,
-              input.proposedAction,
-              JSON.stringify(summary),
-              input.scopeStartedAt ?? null,
-            ],
-          );
-          return current.id;
-        }
-
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO opportunities (
-             tenant_id, conversation_id, contact_id, commercial_stage, temperature,
-             signals, signal_history, classification_reason, next_best_action,
-             proposed_action, summary, started_at
-           )
-           SELECT $1, conversations.id, conversations.contact_id, $3, $4,
-                  $5::jsonb, $6::jsonb, $7, $8, $9, $10::jsonb,
-                  COALESCE(
-                    $12::timestamptz,
-                    (
-                      SELECT min(messages.received_at)
-                      FROM messages
-                      JOIN messages AS target
-                        ON target.tenant_id = messages.tenant_id
-                       AND target.conversation_id = messages.conversation_id
-                       AND target.external_message_id = $11
-                      WHERE messages.tenant_id = $1
-                        AND messages.conversation_id = $2
-                        AND messages.received_at <= target.received_at
-                    ),
-                    now()
-                  )
-           FROM conversations
-           WHERE conversations.tenant_id = $1 AND conversations.id = $2
-           RETURNING id`,
-          [
-            job.tenantId,
-            job.conversationId,
-            input.commercialStage,
-            input.temperature,
-            JSON.stringify(input.signals),
-            JSON.stringify(signalHistory),
-            input.classificationReason,
-            input.nextBestAction,
-            input.proposedAction,
-            JSON.stringify(summary),
-            job.latestExternalMessageId,
-            input.scopeStartedAt ?? null,
-          ],
-        );
-        const opportunityId = inserted.rows[0]?.id;
-        if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
-        return opportunityId;
+        return upsertOpportunityQualificationWithClient(client, job, input, {
+          checkControlState: true,
+        });
       });
     },
 
     async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        const opportunity = await client.query<{
-          contact_id: string;
-          summary: OpportunitySummary;
-        }>(
-          `SELECT contact_id, summary
-           FROM opportunities
-           WHERE tenant_id = $1 AND id = $2
-           FOR UPDATE`,
-          [job.tenantId, opportunityId],
-        );
-        const row = opportunity.rows[0];
-        if (!row) return null;
-        const scope = quoteScopeSnapshot(row.summary);
-        const fingerprint = quoteScopeFingerprint(row.summary);
+        return ensureQuoteRequestWithClient(client, job, opportunityId);
+      });
+    },
 
-        const expired = await client.query<{ id: string }>(
-          `UPDATE quote_requests AS requests
-           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
-           WHERE requests.tenant_id = $1
-             AND requests.opportunity_id = $2
-             AND requests.status = 'SENT'
-             AND EXISTS (
-               SELECT 1
-               FROM quote_versions AS versions
-               WHERE versions.tenant_id = requests.tenant_id
-                 AND versions.quote_request_id = requests.id
-                 AND versions.version = (
-                   SELECT max(latest.version)
-                   FROM quote_versions AS latest
-                   WHERE latest.tenant_id = requests.tenant_id
-                     AND latest.quote_request_id = requests.id
-                 )
-                 AND versions.send_state = 'SENT'
-                 AND versions.expires_at <= now()
-             )
-           RETURNING requests.id`,
-          [job.tenantId, opportunityId],
+    async applySalesDecisionEffects(
+      job: ClaimedSalesJob,
+      input: SalesDecisionEffectsInput,
+    ): Promise<boolean> {
+      return withWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+        const conversation = await client.query<{
+          control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
+          anonymized_at: Date | null;
+        }>(
+          `SELECT conversations.control_state, contacts.anonymized_at
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           FOR UPDATE OF conversations`,
+          [job.tenantId, job.conversationId],
         );
-        const stale = await client.query<{ id: string }>(
-          `UPDATE quote_requests
-           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
-           WHERE tenant_id = $1
-             AND opportunity_id = $2
-             AND status IN ('PENDING', 'APPROVED', 'SENT')
-             AND scope_fingerprint <> $3
-           RETURNING id`,
-          [job.tenantId, opportunityId, fingerprint],
-        );
-        for (const request of [...expired.rows, ...stale.rows]) {
-          await closeActionablePendencies(client, {
-            tenantId: job.tenantId,
-            status: 'REPLACED',
-            kind: 'QUOTE_REQUEST',
-            targetId: request.id,
-          });
+        const conversationRow = conversation.rows[0];
+        if (
+          !conversationRow ||
+          conversationRow.control_state !== 'AI_ACTIVE' ||
+          conversationRow.anonymized_at !== null
+        ) {
+          return false;
         }
 
-        const existing = await client.query<{ id: string; status: string }>(
-          `SELECT id, status
-           FROM quote_requests
-           WHERE tenant_id = $1
-             AND opportunity_id = $2
-             AND scope_fingerprint = $3
-             AND status IN ('PENDING', 'APPROVED', 'SENT')
-           ORDER BY created_at DESC
-           LIMIT 1`,
-          [job.tenantId, opportunityId, fingerprint],
+        const currentJob = await client.query<{
+          generation: string;
+          processing_generation: string | null;
+          decision_generation: string | null;
+          claim_token: string | null;
+        }>(
+          `SELECT generation, processing_generation, decision_generation, claim_token
+           FROM conversation_jobs
+           WHERE id = $1
+           FOR UPDATE`,
+          [job.id],
         );
-        if (existing.rows[0]?.status === 'PENDING') {
+        const row = currentJob.rows[0];
+        const claimIsCurrent =
+          row &&
+          Number(row.generation) === job.generation &&
+          Number(row.processing_generation) === job.generation &&
+          Number(row.decision_generation) === job.generation &&
+          row.claim_token === job.claimToken;
+        if (!claimIsCurrent) {
+          await releaseSupersededSalesClaim(client, job);
+          return false;
+        }
+
+        const opportunityId = input.qualification
+          ? await upsertOpportunityQualificationWithClient(client, job, input.qualification, {
+              checkControlState: false,
+            })
+          : null;
+        if (input.qualification && !opportunityId) return false;
+
+        if (input.pendency) {
           await ensureActionablePendency(client, {
             tenantId: job.tenantId,
-            kind: 'QUOTE_REQUEST',
-            dedupeKey: existing.rows[0].id,
-            targetType: 'QUOTE_REQUEST',
-            targetId: existing.rows[0].id,
+            kind: input.pendency.kind,
+            dedupeKey: input.pendency.dedupeKey,
+            targetType: 'CONVERSATION',
+            targetId: job.conversationId,
             conversationId: job.conversationId,
-            requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+            requiredPermission: 'ASSUMIR_CHAT',
+            reasonCode: input.pendency.reasonCode ?? null,
           });
-          return existing.rows[0].id;
         }
-        if (existing.rows[0]?.status === 'APPROVED') return existing.rows[0].id;
-        if (existing.rows[0]?.status === 'SENT') return null;
-
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO quote_requests (
-             tenant_id, contact_id, conversation_id, opportunity_id,
-             source_external_message_id, scope_snapshot, scope_fingerprint
-           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-           ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
-           RETURNING id`,
-          [
-            job.tenantId,
-            row.contact_id,
-            job.conversationId,
-            opportunityId,
-            job.latestExternalMessageId,
-            JSON.stringify(scope),
-            fingerprint,
-          ],
-        );
-        let requestId = inserted.rows[0]?.id ?? null;
-        if (!requestId) {
-          const duplicate = await client.query<{ id: string; status: string }>(
-            `SELECT id, status FROM quote_requests
-             WHERE tenant_id = $1 AND source_external_message_id = $2`,
-            [job.tenantId, job.latestExternalMessageId],
-          );
-          if (duplicate.rows[0]?.status !== 'PENDING') return duplicate.rows[0]?.id ?? null;
-          requestId = duplicate.rows[0].id;
+        if (input.createQuoteRequest) {
+          if (!opportunityId) throw new Error('Quote request effects require an opportunity');
+          await ensureQuoteRequestWithClient(client, job, opportunityId);
         }
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'QUOTE_REQUEST',
-          dedupeKey: requestId,
-          targetType: 'QUOTE_REQUEST',
-          targetId: requestId,
-          conversationId: job.conversationId,
-          requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
-        });
-        return requestId;
+        return true;
       });
     },
 

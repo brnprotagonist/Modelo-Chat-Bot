@@ -22,9 +22,7 @@ const clientEvalUrl = new URL(
 );
 
 const safeDecision: SalesTurnDecision = {
-  reply_parts: [
-    'Entendi. Vou seguir com o contexto que você enviou e confirmar só o que for necessário.',
-  ],
+  reply_parts: ['Vou seguir com o que você enviou e confirmar só o que for necessário'],
   intent: 'CLIENT_EVAL_PROBE',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',

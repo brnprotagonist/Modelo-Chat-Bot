@@ -4,7 +4,7 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -19,7 +19,7 @@ const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 
 const lostSuggestion: SalesTurnDecision = {
-  reply_parts: ['Entendi. Posso deixar registrado que, por enquanto, você não pretende seguir.'],
+  reply_parts: ['Entendi, posso deixar registrado que, por enquanto, você não pretende seguir'],
   intent: 'RECUSA_CLARA',
   commercial_stage: 'LOST_SUGGESTED',
   temperature: 'FRIO',

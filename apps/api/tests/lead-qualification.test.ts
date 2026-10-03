@@ -9,7 +9,7 @@ import {
   publishPlaybookVersion,
   type ConversationListItem,
 } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -26,7 +26,7 @@ const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
 
 const warmDecision: SalesTurnDecision = {
-  reply_parts: ['Claro. Me manda uma foto do sofá para eu entender melhor o que você precisa.'],
+  reply_parts: ['Claro, me manda uma foto do sofá para eu entender melhor o que você precisa'],
   intent: 'REFORMA_SOFA',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',

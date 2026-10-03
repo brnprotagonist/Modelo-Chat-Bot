@@ -1,5 +1,5 @@
 /* global URL, fetch, Request, Response, Headers */
-const defaultApiOrigin = 'https://pulsoapi-production-846f.up.railway.app';
+const defaultApiOrigin = 'https://pulso-api.dashblock.fun';
 
 export default {
   async fetch(request, env) {

@@ -4,7 +4,7 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -40,7 +40,7 @@ const collectingDecision: SalesTurnDecision = {
 
 const quoteReadyDecision: SalesTurnDecision = {
   ...collectingDecision,
-  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Com esses dados eu vou confirmar o valor certinho pra você'],
   commercial_stage: 'Orçamento prévio, aguardando valor humano',
   temperature: 'QUENTE',
   signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],

@@ -4,7 +4,7 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -17,7 +17,7 @@ const verifyToken = 'verify-token-ticket-54';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteDecision: SalesTurnDecision = {
-  reply_parts: ['Perfeito. Vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Perfeito, vou confirmar o valor certinho pra você'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -294,7 +294,7 @@ describeWithDatabase('actionable alert tracer', () => {
     let turn = 0;
     const paymentDecision: SalesTurnDecision = {
       ...quoteDecision,
-      reply_parts: ['Recebi o comprovante. Vou encaminhar para conferência.'],
+      reply_parts: ['Recebi o comprovante e vou encaminhar para conferência'],
       intent: 'COMPROVANTE_PAGAMENTO',
       commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
       classification_reason: 'Pagamento alegado aguardando validação.',

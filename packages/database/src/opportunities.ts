@@ -376,6 +376,18 @@ export function createOpportunityStore(pool: Pool) {
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         if (!(await isOwner(client, authSubject, tenantId, scope)))
           return { status: 'forbidden' as const };
+        // Sales effects and takeover also lock the conversation before its commercial rows.
+        const conversation = await client.query(
+          `SELECT conversations.id
+           FROM conversations
+           JOIN opportunities
+             ON opportunities.tenant_id = conversations.tenant_id
+            AND opportunities.conversation_id = conversations.id
+           WHERE opportunities.tenant_id = $1 AND opportunities.id = $2
+           FOR UPDATE OF conversations`,
+          [tenantId, opportunityId],
+        );
+        if (!conversation.rowCount) return { status: 'not_found' as const };
         const opportunity = await client.query<{
           result: 'WON' | 'LOST' | null;
           conversation_id: string;

@@ -295,6 +295,15 @@ async function stopPendingCommercialWork(
   const conversationIds = conversations.rows.map((row) => row.id);
   if (conversationIds.length === 0) return true;
 
+  await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
+  const humanSending = await client.query(
+    `SELECT 1 FROM human_message_attempts
+     WHERE tenant_id = $1 AND conversation_id = ANY($2::uuid[]) AND status = 'SENDING'
+     LIMIT 1`,
+    [tenantId, conversationIds],
+  );
+  if (humanSending.rowCount) return false;
+
   await client.query(`SELECT set_config('app.worker', 'sales', true)`);
   const sending = await client.query(
     `SELECT 1 FROM conversation_jobs

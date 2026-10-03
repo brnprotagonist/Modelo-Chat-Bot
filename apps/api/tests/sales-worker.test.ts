@@ -10,7 +10,7 @@ import {
   publishPlaybookVersion,
   type PlaybookEntryFlow,
 } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import { buildContextPack } from '../src/sales/context.js';
 import {
   acceptSalesDecision,
@@ -871,7 +871,7 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply_parts: ['Sim. A gente reforma poltrona existente.'],
+          reply_parts: ['Sim, a gente reforma poltrona existente'],
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           recoveredSends.push(reply);
@@ -880,7 +880,7 @@ describeWithDatabase('sales worker tracer', () => {
       },
     });
     await waitFor(() => recoveredSends.length === 1);
-    expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
+    expect(recoveredSends).toEqual(['Sim, a gente reforma poltrona existente']);
     await recovered.close();
   });
 
@@ -1158,7 +1158,7 @@ describeWithDatabase('sales worker tracer', () => {
     }
   });
 
-  it('does not let the model confirm a payment', async () => {
+  it('hands off a rejected model payment confirmation without confirming payment', async () => {
     const sends: string[] = [];
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -1182,8 +1182,22 @@ describeWithDatabase('sales worker tracer', () => {
       { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(sends).toHaveLength(0);
+    await waitFor(() => sends.length === 1);
+    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+    expect(sends.join(' ')).not.toMatch(/pagamento confirmado/i);
+    const pool = new Pool({ connectionString: databaseUrl! });
+    try {
+      const result = await pool.query(
+        `SELECT opportunities.result FROM opportunities
+         JOIN contacts ON contacts.tenant_id = opportunities.tenant_id
+           AND contacts.id = opportunities.contact_id
+         WHERE opportunities.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+        [tenantId, '5513995555555'],
+      );
+      expect(result.rows.every((row) => row.result !== 'WON')).toBe(true);
+    } finally {
+      await pool.end();
+    }
     await app.close();
   });
 
@@ -1206,7 +1220,7 @@ describeWithDatabase('sales worker tracer', () => {
             reply_parts:
               contexts.length === 1
                 ? ['Me fala o que você quer resolver no seu atendimento.']
-                : ['Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.'],
+                : ['Dá sim, me conta o que você quer fazer nas cadeiras que a gente segue por aí'],
           };
         },
         sendWhatsAppText: async ({ body }) => {
@@ -1279,7 +1293,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect(contexts[1]?.session.playbook_changed_since_opportunity_started).toBe(true);
     expect(contexts[1]?.contact.relationship).toBe('KNOWN_CONTACT');
     expect(sends[1]).toBe(
-      'Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.',
+      'Dá sim, me conta o que você quer fazer nas cadeiras que a gente segue por aí',
     );
     expect(sends[1]).not.toContain('continuar de onde');
     await pool.end();
@@ -1304,7 +1318,7 @@ describeWithDatabase('sales worker tracer', () => {
             ...validDecision,
             reply_parts:
               contexts.length === 1
-                ? ['Pode deixar. Vou organizar isso com você por aqui.']
+                ? ['Pode deixar, vou organizar isso com você por aqui']
                 : ['Oi! Tudo bem? É sobre o último serviço ou tem algo novo que você quer ver?'],
           };
         },
@@ -1326,7 +1340,7 @@ describeWithDatabase('sales worker tracer', () => {
     await waitFor(() => sends.length === 1);
 
     const pool = new Pool({ connectionString: databaseUrl! });
-    await pool.query(
+    const won = await pool.query(
       `UPDATE opportunities
        SET result = 'WON', commercial_stage = 'WON', updated_at = now() - interval '31 minutes'
        WHERE tenant_id = $1
@@ -1338,6 +1352,7 @@ describeWithDatabase('sales worker tracer', () => {
          AND result IS NULL`,
       [tenantId],
     );
+    expect(won.rowCount).toBe(1);
     await pool.query(
       `UPDATE messages
        SET received_at = CASE
@@ -1404,8 +1419,9 @@ describeWithDatabase('sales worker tracer', () => {
         )
       ).statusCode,
     ).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 1_800));
-    expect(sends).toHaveLength(0);
+    await waitFor(() => sends.length === 1);
+    expect(sends[0]).not.toContain('intent:');
+    expect(sends[0]).toBe('Vou chamar o responsável pra continuar com você por aqui.');
     await app.close();
   });
 });
@@ -1464,7 +1480,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           decideCalls += 1;
           return {
             ...validDecision,
-            reply_parts: ['Agora seguimos por aqui. Me conta o que você quer entender primeiro.'],
+            reply_parts: ['Me conta o que você quer entender primeiro'],
             knowledge_sources_used: ['playbook:entry-test-1'],
           };
         },
@@ -1533,7 +1549,7 @@ describeWithDatabase('guided first contact entry flow', () => {
     await waitFor(() => decideCalls === 1 && sends.length === 4);
     expect(sends[3]).toEqual({
       type: 'text',
-      body: 'Agora seguimos por aqui. Me conta o que você quer entender primeiro.',
+      body: 'Me conta o que você quer entender primeiro',
     });
     expect(sends.filter((send) => send.type === 'reply_buttons')).toHaveLength(1);
 

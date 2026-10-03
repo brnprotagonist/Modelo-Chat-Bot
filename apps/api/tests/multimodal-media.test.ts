@@ -4,7 +4,7 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp } from './test-app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -36,7 +36,7 @@ type StoredMedia = {
 };
 
 const safeDecision: SalesTurnDecision = {
-  reply_parts: ['Recebi. Vou considerar isso junto com o restante do seu pedido.'],
+  reply_parts: ['Recebi, vou considerar isso junto com o restante do seu pedido'],
   intent: 'CONTEXTO_MULTIMODAL',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -780,7 +780,7 @@ describeWithDatabase('multimodal media tracer', () => {
           return {
             ...safeDecision,
             reply_parts: [
-              'Esse documento traz uma condição diferente. Vou pedir uma confirmação humana antes de te orientar.',
+              'Vou pedir uma confirmação humana sobre essa condição antes de te orientar',
             ],
             knowledge_status: 'CONFLICT',
             next_best_action: 'Responsável humano deve validar a condição conflitante.',

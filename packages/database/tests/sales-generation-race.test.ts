@@ -8,6 +8,9 @@ type JobState = {
   decisionGeneration: number | null;
   claimToken: string | null;
   sendState: 'NONE' | 'SENDING' | 'SENT' | 'UNCERTAIN';
+  controlState?: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
+  anonymizedAt?: Date | null;
+  effectQueries?: number;
 };
 
 function result(rows: unknown[] = [], rowCount = rows.length): QueryResult {
@@ -17,6 +20,13 @@ function result(rows: unknown[] = [], rowCount = rows.length): QueryResult {
 function fakePool(state: JobState): Pool {
   const client = {
     async query(sql: string, params: unknown[] = []) {
+      if (
+        sql.includes('opportunities') ||
+        sql.includes('actionable_pendencies') ||
+        sql.includes('quote_requests')
+      ) {
+        state.effectQueries = (state.effectQueries ?? 0) + 1;
+      }
       if (
         sql === 'BEGIN' ||
         sql === 'COMMIT' ||
@@ -29,8 +39,28 @@ function fakePool(state: JobState): Pool {
       if (sql.includes('SELECT operational_status FROM tenants')) {
         return result([{ operational_status: 'ACTIVE' }]);
       }
+      if (sql.includes('contacts.anonymized_at')) {
+        return result([
+          {
+            control_state: state.controlState ?? 'AI_ACTIVE',
+            anonymized_at: state.anonymizedAt ?? null,
+          },
+        ]);
+      }
       if (sql.includes('SELECT control_state FROM conversations')) {
-        return result([{ control_state: 'AI_ACTIVE' }]);
+        return result([{ control_state: state.controlState ?? 'AI_ACTIVE' }]);
+      }
+      if (sql.includes('FROM conversation_jobs') && sql.includes('FOR UPDATE')) {
+        return result([
+          {
+            generation: String(state.generation),
+            processing_generation:
+              state.processingGeneration === null ? null : String(state.processingGeneration),
+            decision_generation:
+              state.decisionGeneration === null ? null : String(state.decisionGeneration),
+            claim_token: state.claimToken,
+          },
+        ]);
       }
       if (sql.includes('SET decision = $3::jsonb')) {
         const generation = Number(params[1]);
@@ -124,5 +154,113 @@ describe('sales generation race guards', () => {
     expect(await sales.beginSalesSend(claimedJob())).toBe(false);
     expect(state.processingGeneration).toBeNull();
     expect(state.sendState).toBe('NONE');
+  });
+
+  it('does not apply opportunity, pendency, or quote effects after a newer generation wins', async () => {
+    const state: JobState = {
+      generation: 2,
+      processingGeneration: 1,
+      decisionGeneration: 1,
+      claimToken: 'claim-1',
+      sendState: 'NONE',
+      effectQueries: 0,
+    };
+    const sales = createSalesStore(fakePool(state));
+
+    const applied = await sales.applySalesDecisionEffects(claimedJob(), {
+      qualification: {
+        commercialStage: 'DISCOVERY',
+        temperature: 'MORNO',
+        signals: ['cliente pediu orçamento'],
+        classificationReason: 'Teste de geração vencida',
+        nextBestAction: 'Solicitar orçamento',
+        proposedAction: 'REQUEST_QUOTE',
+        objection: null,
+        factsLearned: [{ key: 'item', value: 'sofá' }],
+        memoryUpdates: [],
+        opportunityUpdates: [],
+      },
+      pendency: {
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'knowledge:22222222-2222-4222-8222-222222222222',
+        reasonCode: 'KNOWLEDGE_GAP',
+      },
+      createQuoteRequest: true,
+    });
+
+    expect(applied).toBe(false);
+    expect(state.effectQueries).toBe(0);
+    expect(state.processingGeneration).toBeNull();
+    expect(state.claimToken).toBeNull();
+  });
+
+  it('does not apply commercial effects after takeover wins the interleaving', async () => {
+    const state: JobState = {
+      generation: 1,
+      processingGeneration: 1,
+      decisionGeneration: 1,
+      claimToken: 'claim-1',
+      sendState: 'NONE',
+      controlState: 'HUMAN_ACTIVE',
+      effectQueries: 0,
+    };
+    const sales = createSalesStore(fakePool(state));
+
+    const applied = await sales.applySalesDecisionEffects(claimedJob(), {
+      qualification: {
+        commercialStage: 'HANDOFF',
+        temperature: 'MORNO',
+        signals: ['cliente pediu humano'],
+        classificationReason: 'Teste de takeover',
+        nextBestAction: 'Aguardar humano',
+        proposedAction: 'HANDOFF',
+        objection: null,
+        factsLearned: [],
+        memoryUpdates: [],
+        opportunityUpdates: [],
+      },
+      pendency: {
+        kind: 'HUMAN_REQUEST',
+        dedupeKey: claimedJob().conversationId,
+        reasonCode: 'HUMAN_REQUESTED',
+      },
+      createQuoteRequest: false,
+    });
+
+    expect(applied).toBe(false);
+    expect(state.effectQueries).toBe(0);
+  });
+
+  it('does not apply commercial effects after privacy deletion wins the interleaving', async () => {
+    const state: JobState = {
+      generation: 1,
+      processingGeneration: 1,
+      decisionGeneration: 1,
+      claimToken: 'claim-1',
+      sendState: 'NONE',
+      controlState: 'AI_ACTIVE',
+      anonymizedAt: new Date(),
+      effectQueries: 0,
+    };
+    const sales = createSalesStore(fakePool(state));
+
+    const applied = await sales.applySalesDecisionEffects(claimedJob(), {
+      qualification: {
+        commercialStage: 'DISCOVERY',
+        temperature: 'MORNO',
+        signals: ['mensagem anterior'],
+        classificationReason: 'Teste de exclusão',
+        nextBestAction: 'Responder',
+        proposedAction: 'REPLY_ONLY',
+        objection: null,
+        factsLearned: [],
+        memoryUpdates: [],
+        opportunityUpdates: [],
+      },
+      createQuoteRequest: false,
+    });
+
+    expect(applied).toBe(false);
+    expect(state.effectQueries).toBe(0);
   });
 });
