@@ -23,7 +23,9 @@ if (process.env.ALLOW_BILLABLE_EVALS !== '1') {
 }
 const apiKey = process.env.AI_GATEWAY_API_KEY;
 const model = process.env.AI_GATEWAY_MODEL;
-const runtime = process.env.SALES_AGENT_RUNTIME ?? 'legacy';
+const runtime = process.argv.includes('--runtime=eve')
+  ? 'eve'
+  : (process.env.SALES_AGENT_RUNTIME ?? 'legacy');
 if (!apiKey) throw new Error('AI_GATEWAY_API_KEY is required');
 if (!model) throw new Error('AI_GATEWAY_MODEL is required');
 if (!['legacy', 'eve'].includes(runtime))

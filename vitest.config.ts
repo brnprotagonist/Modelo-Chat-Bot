@@ -14,7 +14,8 @@ export default defineConfig({
           include: ['tests/**/*.test.ts'],
           fileParallelism: false,
           hookTimeout,
-          testTimeout,
+          // Multi-turn traces include several real 1.2s message-coalescing windows.
+          testTimeout: process.env.TEST_DATABASE_URL ? Math.max(testTimeout, 10_000) : testTimeout,
         },
       },
       {
