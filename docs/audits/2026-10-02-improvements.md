@@ -1,6 +1,6 @@
 # Melhorias após a auditoria de 02/10/2026
 
-Atualizado em **03/10/2026**. Estado: pacote local concluído e validado na branch `fix/audit-hardening`, sobre `2667a53`. Alterações locais; não aplicadas no ambiente OCI/Neon. A alteração anterior de continuidade em `AGENTS.md` foi preservada.
+Atualizado em **03/10/2026**. Pacote concluído e validado na branch `fix/audit-hardening`, sobre `2667a53`, publicado com autorização explícita na release `20261003-c9a7d42`. [Registro da publicação e verificações externas](2026-10-03-production-deploy.md). A alteração anterior de continuidade em `AGENTS.md` foi preservada.
 
 Referências: [auditoria original](2026-10-02-project-review.md), [plano de execução](../superpowers/plans/2026-10-02-audit-hardening.md), [estado operacional](../CURRENT-STATE.md).
 
@@ -46,10 +46,10 @@ Os testes desses dois casos e a suíte completa final passaram em 03/10 após a 
 
 ## Trabalho que continua pendente
 
-1. **Publicação controlada:** revisar e integrar a branch; executar migrations e release somente com autorização. Produção continua no estado registrado em `CURRENT-STATE.md`.
+1. **Smoke após publicação:** release e migrations publicadas em 03/10 com autorização; integração da branch na linha principal continua separada. Validar a jornada real WhatsApp/painel na release registrada em `CURRENT-STATE.md`.
 2. **Cliente real:** confirmar Playbook e regras comerciais com o proprietário, convite/login, número/WABA corretos, política de privacidade, treinamento e aceite datado. Checklist e issues #80/#143/#201 continuam sendo a referência.
 3. **Operação externa:** exercício atualizado de recuperação no Neon; alertas com limiar, destinatário e teste real; verificação de rollback compatível com as migrations da candidata. Restore local não comprova esses itens.
 4. **Qualidade e custo:** completar medição por versão de Playbook/modelo, rejeições/fallbacks, tokens/custo e amostra de qualidade. Fazer evals autorizados no runtime real antes de trocar modelo ou comportamento; probes determinísticos não substituem isso.
 5. **Volume e manutenção:** medir carga, paginar listas/histórico e separar módulos grandes onde o benefício estiver demonstrado. A correção de concorrência do polling não elimina todas as consultas de telas inativas nem resolve paginação.
 
-Nenhum aceite de cliente, deploy, mensagem real ou resultado de modelo pago foi presumido a partir dos testes locais.
+Nenhum aceite de cliente, mensagem real ou resultado de modelo pago foi presumido a partir dos testes locais. A publicação posterior possui evidência separada no registro de deploy.

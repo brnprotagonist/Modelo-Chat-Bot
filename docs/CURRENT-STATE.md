@@ -42,6 +42,8 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 
 ## Runtime atual
 
+- Release atual desde **03/10/2026, 16h15 BRT**: `20261003-c9a7d42`, commit `c9a7d42`, **23 migrations** no Neon. API, Eve, painel e tunnel verificados saudáveis após publicação autorizada. Evidência e limites: [registro do deploy](audits/2026-10-03-production-deploy.md). As referências abaixo à release `238-009f124` descrevem a validação anterior de 29/09, não a release atual.
+
 - Canal: Meta WhatsApp Business Platform / Cloud API.
 - Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente pelo Gate atual via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
 - Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso executado na OCI. `pulso-api.dashblock.fun` aponta para a API em `127.0.0.1:3000`; em `pulsoadm.dashblock.fun`, `/api/*` vai para a mesma API e a raiz do painel vai para `pulso-panel.service` em `127.0.0.1:4173`.
@@ -104,7 +106,7 @@ Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro 
 
 ## Prioridades atuais
 
-Em 03/10/2026, as correções da auditoria estão validadas na branch local `fix/audit-hardening`, ainda sem deploy. O [registro de melhorias](audits/2026-10-02-improvements.md) reúne escopo, validação e pendências. As migrations `0020`/`0021` foram verificadas somente em PostgreSQL descartável; o estado operacional acima continua sendo a referência do ambiente controlado.
+Em 03/10/2026, as correções da auditoria foram publicadas com autorização explícita na release `20261003-c9a7d42`; as migrations `0020`/`0021` estão aplicadas no Neon. A branch `fix/audit-hardening` está no GitHub. O [registro de melhorias](audits/2026-10-02-improvements.md) reúne escopo e testes; o [registro do deploy](audits/2026-10-03-production-deploy.md) reúne evidências externas. A próxima etapa é o smoke real acompanhado, começando por login/logout e seguindo a jornada WhatsApp/painel. Readiness não equivale a aceite do piloto.
 
 1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.
 2. Manter o perfil de custo das issues #180/#187: Eve econômico, uma geração comercial por turno normal e sem habilitar tools/skills ou chamadas extras sem eval e autorização.

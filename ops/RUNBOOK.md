@@ -17,7 +17,9 @@ Este runbook registra somente operações sustentadas pelos scripts e units vers
 ## Release e migration
 
 1. Preparar a release candidata em um diretório novo de `/home/ubuntu/pulso/releases/<release>` sem alterar o alvo de `current`.
+   Instalar com lockfile congelado, executar checks/builds e empacotar a Eve: copiar `apps/eve-agent/.output` para `apps/eve-agent/dist` em uma candidata nova; conferir `dist/server/index.mjs` antes da troca. O build Eve produz `.output`, mas `start-production.ts` espera `dist`.
 2. Revisar migrations da candidata antes de tocar o banco. O comando versionado `pnpm release:migrate-and-check` **aplica** as migrations em `DATABASE_URL`, testa `SELECT 1` e exige que `schema_migrations` corresponda aos arquivos do repositório.
+   Usar a conexão direta do Neon para migrations e novos dumps/restores, somente no processo operacional, preservando a conexão pooled do runtime. A [documentação do Neon](https://neon.com/docs/connect/connection-pooling) distingue o uso das duas conexões. Não imprimir a URL nem salvar credenciais no registro público.
 3. Antes de migration com risco de incompatibilidade, registrar a evidência de backup/restore aplicável. Não executar downgrade SQL automático.
 4. Depois de migration e checks verdes, registrar para onde `current` aponta, trocar `current` para a release candidata e reiniciar `pulso-api.service` e `pulso-panel.service`. Reiniciar o tunnel apenas se sua configuração mudou ou o próprio serviço estiver não saudável.
 5. Não habilitar tráfego/piloto por consequência do deploy. Go-live continua condicionado a `docs/GO-LIVE-CHECKLIST.md`.
