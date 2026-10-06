@@ -368,9 +368,14 @@ async function processJob(
         return;
       }
     } else {
+      const reason = error instanceof Error ? error.message : 'Sales decision failed';
+      logger?.warn(
+        { event: 'sales_decision_retry', ...salesLogBase(job), reason },
+        'sales decision failed; retry scheduled',
+      );
       await database.retrySalesGeneration(
         job,
-        error instanceof Error ? error.message : 'Sales decision failed',
+        reason,
       );
       return;
     }

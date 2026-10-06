@@ -85,7 +85,7 @@ function softenColdTechnicalLanguage(value: string): string {
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   const cleanedParts = decision.reply_parts.map((part) => part.trim()).filter(Boolean);
   const replyText = cleanedParts.join(' ').trim();
-  if (!replyText || replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
+  if (!replyText) return decision;
 
   if (decision.proposed_action === 'HANDOFF') {
     if (replyText.length <= MAX_REPLY_PART_CHARS) {
@@ -94,13 +94,27 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
     return decision;
   }
 
-  if (cleanedParts.length === 3) {
+  if (replyText.length <= MAX_REPLY_TOTAL_CHARS && cleanedParts.length === 3) {
     const first = cleanedParts[0]!.replace(/\.$/, '');
     const second = cleanedParts.slice(1).join(' ').replace(/\.$/, '');
     if (first.length <= MAX_REPLY_PART_CHARS && second.length <= MAX_REPLY_PART_CHARS) {
       return { ...decision, reply_parts: [first, second] };
     }
   }
+
+  if (replyText.length > MAX_REPLY_TOTAL_CHARS && cleanedParts.length > 2) {
+    const first = cleanedParts[0]!.replace(/\.$/, '');
+    const last = cleanedParts.at(-1)!.replace(/\.$/, '');
+    if (
+      first.length <= MAX_REPLY_PART_CHARS &&
+      last.length <= MAX_REPLY_PART_CHARS &&
+      `${first} ${last}`.length <= MAX_REPLY_TOTAL_CHARS
+    ) {
+      return { ...decision, reply_parts: [first, last] };
+    }
+  }
+
+  if (replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
 
   const needsRebalance =
     cleanedParts.length > 2 || cleanedParts.some((part) => part.length > MAX_REPLY_PART_CHARS);

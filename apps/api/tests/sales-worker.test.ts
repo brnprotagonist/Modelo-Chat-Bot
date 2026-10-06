@@ -206,6 +206,29 @@ describe('sales decision guardrails', () => {
     ]);
   });
 
+  it('compacts an overlong multi-part reply instead of turning a style issue into handoff', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Entendi o que você explicou no áudio e já dá para seguir com o atendimento por aqui sem você precisar repetir tudo.',
+          'Para a reforma do sofá, vou considerar o que você contou sobre o estado atual e o resultado que você está buscando.',
+          'Me confirma só uma coisa: você quer manter o mesmo tecido ou pensa em trocar por outro material?',
+        ],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.handoff.requested).toBe(false);
+    expect(decision.reply_parts.length).toBeLessThanOrEqual(2);
+    expect(decision.reply_parts.every((part) => part.length <= 140)).toBe(true);
+    expect(decision.reply_parts.join(' ').length).toBeLessThanOrEqual(240);
+    expect(decision.reply_parts.join(' ')).toContain('Entendi o que você explicou no áudio');
+    expect(decision.reply_parts.join(' ')).toContain('Me confirma só uma coisa');
+  });
+
   it('replaces a handoff product pitch with one safe short handoff message', () => {
     const decision = validateSalesDecision(
       {
