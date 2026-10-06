@@ -33,7 +33,6 @@ const runtimeBlockingStyleWarnings = new Set([
   'internal_jargon',
   'corporate_language',
   'cold_technical_language',
-  'long_bubble',
   'long_total_reply',
   'high_customer_repetition',
   'service_dump_on_greeting',
@@ -53,7 +52,9 @@ const blockedMemoryValue =
 const MAX_PERSISTENT_MEMORY_ITEMS = 12;
 const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
 const MAX_REPLY_PART_CHARS = 140;
-const MAX_REPLY_TOTAL_CHARS = 240;
+const MAX_RUNTIME_REPLY_PART_CHARS = 180;
+const MAX_REPLY_PARTS = 3;
+const MAX_REPLY_TOTAL_CHARS = MAX_REPLY_PART_CHARS * MAX_REPLY_PARTS;
 
 function softenColdTechnicalLanguage(value: string): string {
   return value
@@ -94,58 +95,46 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
     return decision;
   }
 
-  if (replyText.length <= MAX_REPLY_TOTAL_CHARS && cleanedParts.length === 3) {
-    const first = cleanedParts[0]!.replace(/\.$/, '');
-    const second = cleanedParts.slice(1).join(' ').replace(/\.$/, '');
-    if (first.length <= MAX_REPLY_PART_CHARS && second.length <= MAX_REPLY_PART_CHARS) {
-      return { ...decision, reply_parts: [first, second] };
-    }
-  }
-
-  if (replyText.length > MAX_REPLY_TOTAL_CHARS && cleanedParts.length > 2) {
-    const first = cleanedParts[0]!.replace(/\.$/, '');
-    const last = cleanedParts.at(-1)!.replace(/\.$/, '');
-    if (
-      first.length <= MAX_REPLY_PART_CHARS &&
-      last.length <= MAX_REPLY_PART_CHARS &&
-      `${first} ${last}`.length <= MAX_REPLY_TOTAL_CHARS
-    ) {
-      return { ...decision, reply_parts: [first, last] };
-    }
-  }
-
+  const needsRebalance = cleanedParts.some((part) => part.length > MAX_REPLY_PART_CHARS);
+  if (!needsRebalance) return { ...decision, reply_parts: cleanedParts };
   if (replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
 
-  const needsRebalance =
-    cleanedParts.length > 2 || cleanedParts.some((part) => part.length > MAX_REPLY_PART_CHARS);
-  if (!needsRebalance) return { ...decision, reply_parts: cleanedParts };
+  const rebalanced: string[] = [];
+  let remaining = replyText;
+  while (remaining.length > MAX_REPLY_PART_CHARS) {
+    if (rebalanced.length >= MAX_REPLY_PARTS - 1) return decision;
 
-  const minSplitAt = Math.max(1, replyText.length - MAX_REPLY_PART_CHARS);
-  const maxSplitAt = Math.min(MAX_REPLY_PART_CHARS, replyText.length - 1);
-  let splitAt = -1;
-  for (const boundary of ['. ', '? ', '! ']) {
-    const index = replyText.lastIndexOf(boundary, maxSplitAt - 1);
-    const candidate = index >= 0 ? index + 1 : -1;
-    if (candidate >= minSplitAt) splitAt = Math.max(splitAt, candidate);
-  }
-  if (splitAt < 0) {
-    const whitespace = replyText.lastIndexOf(' ', maxSplitAt);
-    if (whitespace >= minSplitAt) splitAt = whitespace;
-  }
-  if (splitAt < minSplitAt || splitAt > maxSplitAt) return decision;
+    const remainingSlots = MAX_REPLY_PARTS - rebalanced.length - 1;
+    const minSplitAt = Math.max(1, remaining.length - MAX_REPLY_PART_CHARS * remainingSlots);
+    const findBoundary = (boundaries: readonly string[]) => {
+      let candidate = -1;
+      for (const boundary of boundaries) {
+        const index = remaining.lastIndexOf(boundary, MAX_REPLY_PART_CHARS - 1);
+        const boundaryEnd = index >= 0 ? index + 1 : -1;
+        if (boundaryEnd >= minSplitAt) candidate = Math.max(candidate, boundaryEnd);
+      }
+      return candidate;
+    };
 
-  const first = replyText.slice(0, splitAt).trim();
-  const second = replyText.slice(splitAt).trim();
-  if (
-    !first ||
-    !second ||
-    first.length > MAX_REPLY_PART_CHARS ||
-    second.length > MAX_REPLY_PART_CHARS
-  ) {
-    return decision;
+    const splitAt = findBoundary(['. ', '? ', '! ']);
+    if (splitAt < minSplitAt) return decision;
+
+    const part = remaining.slice(0, splitAt).trim();
+    if (!part || part.length > MAX_REPLY_PART_CHARS) return decision;
+    rebalanced.push(part);
+    remaining = remaining.slice(splitAt).trim();
   }
 
-  return { ...decision, reply_parts: [first, second] };
+  if (!remaining || remaining.length > MAX_REPLY_PART_CHARS) return decision;
+  rebalanced.push(remaining);
+  if (rebalanced.length > MAX_REPLY_PARTS) return decision;
+
+  return { ...decision, reply_parts: rebalanced };
+}
+
+function reduceDenseFullStops(value: string): string {
+  const fullStops = (value.match(/\.(?=\s|$)/g) ?? []).length;
+  return fullStops >= 2 ? value.replace(/\.$/, '') : value;
 }
 
 function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDecision {
@@ -166,7 +155,11 @@ function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDec
       };
     }
   }
-  return rebalanceReplyParts(softened);
+  const rebalanced = rebalanceReplyParts(softened);
+  return {
+    ...rebalanced,
+    reply_parts: rebalanced.reply_parts.map(reduceDenseFullStops),
+  };
 }
 
 function sanitizePersistentMemoryUpdates(
@@ -268,8 +261,8 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       runtimeBlockingStyleWarnings.has(warning),
     ),
   ];
-  if (decision.reply_parts.length > 2) {
-    styleWarnings.push('too_many_reply_parts');
+  if (decision.reply_parts.some((part) => part.length > MAX_RUNTIME_REPLY_PART_CHARS)) {
+    styleWarnings.push('long_bubble');
   }
   if (handoffAction && decision.reply_parts.length !== 1) {
     styleWarnings.push('handoff_must_be_one_short_message');

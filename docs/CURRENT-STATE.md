@@ -1,6 +1,6 @@
 # Estado atual da Pulso
 
-Atualizado em: **03/10/2026**.
+Atualizado em: **06/10/2026**.
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -33,7 +33,7 @@ O atendimento deve parecer uma conversa comercial boa de WhatsApp:
 - quando duas perguntas forem o mesmo passo de descoberta, pode usar duas perguntas curtas com `?`, como quantidade + o que será feito; não usa `;` ou `:` para emendar perguntas;
 - vende e conduz, mas não parece formulário, FAQ ou central de atendimento;
 - pode usar emoji de forma leve e contextual, sem colocar emoji por obrigação;
-- usa uma bolha quando a fala é simples e normalmente divide reação/explicação + pergunta em duas bolhas curtas;
+- usa uma bolha quando a fala é simples, normalmente divide reação/explicação + pergunta em duas bolhas curtas e pode usar uma terceira quando ela acrescenta informação útil que ajuda o cliente a entender uma opção ou próximo passo;
 - não usa travessão com o cliente e evita vários pontos finais na mesma bolha ou ponto no fim de toda mensagem por hábito;
 - não despeja catálogo, serviços ou apresentação institucional em uma saudação simples;
 - não finge ser uma pessoa real. Transparência sobre ser assistente virtual continua válida quando a identificação for relevante.
@@ -42,7 +42,7 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 
 ## Runtime atual
 
-- Release atual desde **03/10/2026, 16h15 BRT**: `20261003-c9a7d42`, commit `c9a7d42`, **23 migrations** no Neon. API, Eve, painel e tunnel verificados saudáveis após publicação autorizada. Evidência e limites: [registro do deploy](audits/2026-10-03-production-deploy.md). As referências abaixo à release `238-009f124` descrevem a validação anterior de 29/09, não a release atual.
+- Release atual desde **06/10/2026, 10h08 BRT**: `20261006-92f0d29`, commit `92f0d29`, **23 migrations** no Neon. O hotfix publicado evita transformar automaticamente uma rejeição puramente de estilo em handoff; API, Eve, painel e tunnel foram verificados saudáveis após a troca. A release anterior `20261003-c9a7d42` permanece preservada para rollback da aplicação. As referências abaixo à release `238-009f124` descrevem a validação anterior de 29/09, não a release atual.
 
 - Canal: Meta WhatsApp Business Platform / Cloud API.
 - Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente pelo Gate atual via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.

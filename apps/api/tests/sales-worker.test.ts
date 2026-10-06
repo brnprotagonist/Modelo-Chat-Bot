@@ -102,20 +102,24 @@ describe('sales decision guardrails', () => {
     expect(decision.memory_updates[0]?.value).toHaveLength(500);
   });
 
-  it('routes the real overlong WhatsApp complaint through the style guardrail', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
-            'Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade.',
-          ],
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/style guardrails.*long_bubble.*long_total_reply/i);
+  it('rebalances the real overlong WhatsApp complaint without dropping its explanation', () => {
+    const originalParts = [
+      'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
+      'Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade.',
+    ];
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: originalParts,
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts).toHaveLength(2);
+    expect(decision.reply_parts.join(' ')).toContain('A Pulso pode assumir o primeiro atendimento');
+    expect(decision.reply_parts.join(' ')).toContain('Como você já atende pelo WhatsApp');
+    expect(decision.reply_parts.join(' ')).toContain('equipe pode montar a proposta com base nisso');
   });
 
   it('rebalances one safe overlong bubble instead of dropping the customer turn', () => {
@@ -134,6 +138,19 @@ describe('sales decision guardrails', () => {
     expect(decision.reply_parts).toHaveLength(2);
     expect(decision.reply_parts.every((part) => part.length <= 160)).toBe(true);
     expect(decision.reply_parts.join(' ')).toBe(reply);
+  });
+
+  it('still blocks a truly oversized bubble instead of sending a broken fragment', () => {
+    expect(() =>
+      validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: ['x'.repeat(181), 'Mensagem curta'],
+        },
+        guardrailContext,
+      ),
+    ).toThrow(/style guardrails.*long_bubble/i);
   });
 
   it('repairs internal jargon while rebalancing without another model call', () => {
@@ -186,46 +203,46 @@ describe('sales decision guardrails', () => {
     ).toThrow(/style guardrails.*(?:dash_punctuation|period_heavy_bubble)/i);
   });
 
-  it('compacts three short bubbles into two without another model call', () => {
+  it('keeps three short useful bubbles instead of compacting them into two', () => {
+    const replyParts = [
+      'Pelas fotos já dá pra fazer uma prévia e entender melhor como está a peça',
+      'Se fizer sentido, também dá pra fazer uma visita para conferir medidas e estrutura com mais segurança',
+      'Aí a gente consegue seguir com uma avaliação mais completa sem você decidir tudo de cara',
+    ];
     const decision = validateSalesDecision(
       {
         ...validDecision,
         knowledge_sources_used: ['playbook:1.0'],
-        reply_parts: [
-          'Primeira mensagem curta.',
-          'Segunda mensagem curta.',
-          'Terceira mensagem curta.',
-        ],
+        reply_parts: replyParts,
       },
       guardrailContext,
     );
 
-    expect(decision.reply_parts).toEqual([
-      'Primeira mensagem curta',
-      'Segunda mensagem curta. Terceira mensagem curta',
-    ]);
+    expect(replyParts.join(' ').length).toBeGreaterThan(240);
+    expect(decision.reply_parts).toEqual(replyParts);
   });
 
-  it('compacts an overlong multi-part reply instead of turning a style issue into handoff', () => {
+  it('rebalances an overlong multi-part reply without deleting the middle of the answer', () => {
+    const originalParts = [
+      'Entendi o que você explicou no áudio e já dá para seguir com o atendimento por aqui sem você precisar repetir tudo.',
+      'Para a reforma do sofá, vou considerar o que você contou sobre o estado atual e o resultado que você está buscando.',
+      'Me confirma só uma coisa: você quer manter o mesmo tecido ou pensa em trocar por outro material?',
+    ];
     const decision = validateSalesDecision(
       {
         ...validDecision,
         knowledge_sources_used: ['playbook:1.0'],
-        reply_parts: [
-          'Entendi o que você explicou no áudio e já dá para seguir com o atendimento por aqui sem você precisar repetir tudo.',
-          'Para a reforma do sofá, vou considerar o que você contou sobre o estado atual e o resultado que você está buscando.',
-          'Me confirma só uma coisa: você quer manter o mesmo tecido ou pensa em trocar por outro material?',
-        ],
+        reply_parts: originalParts,
       },
       guardrailContext,
     );
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.handoff.requested).toBe(false);
-    expect(decision.reply_parts.length).toBeLessThanOrEqual(2);
+    expect(decision.reply_parts.length).toBeLessThanOrEqual(3);
     expect(decision.reply_parts.every((part) => part.length <= 140)).toBe(true);
-    expect(decision.reply_parts.join(' ').length).toBeLessThanOrEqual(240);
     expect(decision.reply_parts.join(' ')).toContain('Entendi o que você explicou no áudio');
+    expect(decision.reply_parts.join(' ')).toContain('Para a reforma do sofá');
     expect(decision.reply_parts.join(' ')).toContain('Me confirma só uma coisa');
   });
 

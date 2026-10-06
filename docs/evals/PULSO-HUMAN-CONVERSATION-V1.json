@@ -185,7 +185,6 @@
     ],
     "bad_warnings": [
       "long_bubble",
-      "long_total_reply",
       "corporate_language"
     ]
   },

@@ -126,7 +126,7 @@ export function conversationStyleWarnings(
   )
     warnings.add('cold_technical_language');
   if (replyParts.some((part) => part.length > 140)) warnings.add('long_bubble');
-  if (reply.length > 240) warnings.add('long_total_reply');
+  if (reply.length > 420) warnings.add('long_total_reply');
   if (
     replyParts.length === 1 &&
     (replyParts[0]!.length > 180 ||

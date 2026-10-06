@@ -34,7 +34,7 @@ describe('Pulso Human Conversation v1', () => {
     );
   });
 
-  it('flags the overlong two-bubble pattern from the real WhatsApp complaint', () => {
+  it('flags long bubbles even when the total reply can fit in three WhatsApp bubbles', () => {
     const warnings = conversationStyleWarnings(
       [
         'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
@@ -43,7 +43,18 @@ describe('Pulso Human Conversation v1', () => {
       'eu já atendo pelo WhatsApp e às vezes não consigo responder',
     );
 
-    expect(warnings).toEqual(expect.arrayContaining(['long_bubble', 'long_total_reply']));
+    expect(warnings).toContain('long_bubble');
+    expect(warnings).not.toContain('long_total_reply');
+  });
+
+  it('accepts three short useful bubbles without the old 240-character total cap', () => {
+    const warnings = conversationStyleWarnings([
+      'Pelas fotos já dá pra fazer uma prévia e entender melhor como está a peça antes de qualquer decisão',
+      'Se ajudar, uma etapa presencial também pode servir pra conferir medidas, estrutura e acabamento com mais segurança',
+      'Aí você escolhe o caminho que fizer mais sentido sem precisar decidir tudo logo de cara',
+    ]);
+
+    expect(warnings).toEqual([]);
   });
 
   it('checks canned acknowledgement prefixes in every bubble', () => {
