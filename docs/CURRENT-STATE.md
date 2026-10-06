@@ -42,13 +42,13 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 
 ## Runtime atual
 
-- Release atual desde **06/10/2026, 10h08 BRT**: `20261006-92f0d29`, commit `92f0d29`, **23 migrations** no Neon. O hotfix publicado evita transformar automaticamente uma rejeição puramente de estilo em handoff; API, Eve, painel e tunnel foram verificados saudáveis após a troca. A release anterior `20261003-c9a7d42` permanece preservada para rollback da aplicação. As referências abaixo à release `238-009f124` descrevem a validação anterior de 29/09, não a release atual.
+- Release atual em **06/10/2026**: `20261006-6c5624c`, commit `6c5624c`, **23 migrations** no Neon. O hotfix torna a visita presencial uma etapa opcional separada: não pede localização por causa da visita antes do aceite, não confirma agenda automaticamente, registra `interesse_visita=Aceitou visita` e, quando o contexto de orçamento está completo, cria `REQUEST_QUOTE` junto dessa informação. API, Eve, painel e tunnel foram verificados saudáveis após a troca. A release anterior `20261006-902c23b` permanece preservada para rollback da aplicação. As referências abaixo à release `238-009f124` descrevem a validação anterior de 29/09, não a release atual.
 
 - Canal: Meta WhatsApp Business Platform / Cloud API.
-- Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente pelo Gate atual via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
+- Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente por SSH a partir do ambiente de desenvolvimento; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
 - Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso executado na OCI. `pulso-api.dashblock.fun` aponta para a API em `127.0.0.1:3000`; em `pulsoadm.dashblock.fun`, `/api/*` vai para a mesma API e a raiz do painel vai para `pulso-panel.service` em `127.0.0.1:4173`.
 - Railway: fora do caminho operacional; o runtime de producao nao depende de servico Railway ativo.
-- Gate: existe **um unico Gate operacional, o Gate atual**. O PC e usado para desenvolvimento e deploy via SSH; nao executa runtime da Pulso. O Gate antigo da OCI e seu watchdog estao desativados.
+- Gatee: **offline e fora do fluxo operacional**. Desenvolvimento e deploy usam ferramentas nativas do Codex e SSH direto; a produção da Pulso não depende do Gatee. O antigo Gate da OCI e seu watchdog continuam desativados.
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Landing institucional: Cloudflare Pages.
