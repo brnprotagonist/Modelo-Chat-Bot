@@ -65,6 +65,141 @@ const guardrailContext = buildContextPack({
 });
 
 describe('sales decision guardrails', () => {
+  it('keeps visit location as a separate opt-in step before the customer accepts', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Tapeçaria Teste' },
+      contact: { name: 'Cliente' },
+      playbookVersion: '1.0',
+      playbookMarkdown:
+        '# Playbook\n\nA visita é sem custo e sem compromisso. O tapeceiro faz a avaliação presencial.',
+      approvedSources: [],
+      opportunitySummary: null,
+      recentMessages: [
+        {
+          direction: 'OUTBOUND',
+          body: 'A visita depois é sem custo e ajuda a avaliar a peça.',
+          sentAt: new Date(0),
+        },
+        {
+          direction: 'INBOUND',
+          body: 'É mais a mancha mesmo, ainda está confortável pra usar',
+          sentAt: new Date(1),
+        },
+      ],
+    });
+
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Pra prévia do valor, me manda uma foto do assento de outro ângulo e a medida aproximada dele. E onde você tá?',
+        ],
+      },
+      context,
+    );
+
+    expect(decision.reply_parts.join(' ')).not.toMatch(/onde (?:você|vc) (?:tá|ta|está)/i);
+    expect(decision.reply_parts.join(' ')).toMatch(/teria interesse/i);
+  });
+
+  it('records accepted visit and routes a complete quote request to the upholsterer without confirming attendance', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Tapeçaria Teste' },
+      contact: { name: 'Cliente' },
+      playbookVersion: '1.0',
+      playbookMarkdown:
+        '# Playbook\n\nA visita é sem custo e sem compromisso. O tapeceiro faz a avaliação presencial.',
+      approvedSources: [],
+      opportunitySummary: 'Cliente quer orçamento para reformar uma cadeira.',
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: 'Quero um orçamento para reformar essa cadeira',
+          sentAt: new Date(0),
+        },
+        {
+          direction: 'OUTBOUND',
+          body: 'Também podemos marcar uma visita pessoalmente para avaliar a peça. Teria interesse?',
+          sentAt: new Date(1),
+        },
+        {
+          direction: 'INBOUND',
+          body: 'Sim, tenho interesse',
+          sentAt: new Date(2),
+        },
+      ],
+    });
+
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: ['Fechado, a visita está confirmada. Me passa seu endereço?'],
+        missing_required_fields: [],
+        proposed_action: 'REPLY_ONLY',
+      },
+      context,
+    );
+
+    expect(decision.reply_parts).toEqual([
+      'Perfeito 😊 vou passar seu pedido ao tapeceiro para combinar a visita com você.',
+    ]);
+    expect(decision.reply_parts.join(' ')).not.toMatch(/confirmad|agendad|endere[cç]o/i);
+    expect(decision.facts_learned).toContainEqual({
+      key: 'interesse_visita',
+      value: 'Aceitou visita',
+    });
+    expect(decision.opportunity_updates).toContainEqual({
+      key: 'interesse_visita',
+      value: 'Aceitou visita',
+    });
+    expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+    expect(decision.commercial_stage).toBe('QUOTE_READY');
+  });
+
+  it('does not mistake a quote request for accepting a previously mentioned visit', () => {
+    const context = buildContextPack({
+      tenant: { id: 'tenant-test', name: 'Tapeçaria Teste' },
+      contact: { name: 'Cliente' },
+      playbookVersion: '1.0',
+      playbookMarkdown: '# Playbook\n\nA visita é sem custo e sem compromisso.',
+      approvedSources: [],
+      opportunitySummary: null,
+      recentMessages: [
+        {
+          direction: 'OUTBOUND',
+          body: 'A visita é sem custo e ajuda a conferir a peça.',
+          sentAt: new Date(0),
+        },
+        {
+          direction: 'INBOUND',
+          body: 'Quero o orçamento primeiro',
+          sentAt: new Date(1),
+        },
+      ],
+    });
+
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: ['Beleza, vou preparar a solicitação de orçamento com o que você já passou'],
+        missing_required_fields: [],
+        proposed_action: 'REQUEST_QUOTE',
+      },
+      context,
+    );
+
+    expect(decision.reply_parts).toEqual([
+      'Beleza, vou preparar a solicitação de orçamento com o que você já passou',
+    ]);
+    expect(decision.facts_learned).not.toContainEqual({
+      key: 'interesse_visita',
+      value: 'Aceitou visita',
+    });
+  });
+
   it('drops sensitive or stale commercial values from persistent memory', () => {
     const decision = validateSalesDecision(
       {

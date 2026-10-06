@@ -56,6 +56,137 @@ const MAX_RUNTIME_REPLY_PART_CHARS = 180;
 const MAX_REPLY_PARTS = 3;
 const MAX_REPLY_TOTAL_CHARS = MAX_REPLY_PART_CHARS * MAX_REPLY_PARTS;
 
+function normalizeForMatching(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+}
+
+const visitMentionPattern = /\bvisita\b/i;
+const visitOptInPattern = /\b(?:teria|tem|quer|gostaria|interesse)\b/i;
+const visitAcceptancePattern =
+  /(?:\b(?:sim|tenho interesse|pode ser|claro|aceito)\b|\bquero\b.{0,24}\bvisita\b|\bgostaria\b.{0,24}\bvisita\b|\bvamos\b.{0,16}\bmarcar\b|\bbora\b.{0,16}\bmarcar\b)/i;
+const visitRefusalPattern = /\b(?:nao|sem interesse|agora nao|prefiro nao)\b/i;
+const quoteFlowPattern = /\b(?:orcamento|preco|valor|previa|estimativa)\b/i;
+const visitLocationQuestionPattern =
+  /\b(?:onde (?:voce|vc) (?:esta|ta)|qual (?:e )?(?:o )?(?:seu )?(?:endereco|bairro|localizacao)|me (?:passa|manda|informa) (?:o |seu )?(?:endereco|bairro|localizacao))\b/i;
+
+function recentVisitMention(context: ContextPack): boolean {
+  return context.recent_messages
+    .slice(-5)
+    .some(
+      (message) =>
+        message.direction === 'OUTBOUND' &&
+        visitMentionPattern.test(normalizeForMatching(message.body ?? '')),
+    );
+}
+
+function recentVisitOffer(context: ContextPack): boolean {
+  const latestInboundIndex = [...context.recent_messages]
+    .map((message) => message.direction)
+    .lastIndexOf('INBOUND');
+  if (latestInboundIndex <= 0) return false;
+  return context.recent_messages
+    .slice(Math.max(0, latestInboundIndex - 3), latestInboundIndex)
+    .some((message) => {
+      if (message.direction !== 'OUTBOUND' || !message.body) return false;
+      const normalized = normalizeForMatching(message.body);
+      return (
+        visitMentionPattern.test(normalized) &&
+        /(?:teria interesse|tem interesse|quer|gostaria|podemos marcar|posso marcar)/i.test(normalized)
+      );
+    });
+}
+
+function customerAcceptedVisit(context: ContextPack): boolean {
+  if (!recentVisitOffer(context)) return false;
+  const latestInbound = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND')?.body;
+  if (!latestInbound) return false;
+  const normalized = normalizeForMatching(latestInbound);
+  return visitAcceptancePattern.test(normalized) && !visitRefusalPattern.test(normalized);
+}
+
+function isQuoteFlow(context: ContextPack): boolean {
+  const conversation = [
+    context.opportunity_summary ?? '',
+    ...context.recent_messages.slice(-6).map((message) => message.body ?? ''),
+  ]
+    .map(normalizeForMatching)
+    .join(' ');
+  return quoteFlowPattern.test(conversation);
+}
+
+function withAcceptedVisitFact(
+  items: SalesTurnDecision['facts_learned'] | SalesTurnDecision['opportunity_updates'],
+) {
+  return [
+    { key: 'interesse_visita', value: 'Aceitou visita' },
+    ...items.filter((item) => normalizeForMatching(item.key) !== 'interesse_visita'),
+  ];
+}
+
+function stripVisitLocationQuestion(value: string): string {
+  return (value.match(/[^.!?]+[.!?]?/g) ?? [value])
+    .filter((sentence) => !visitLocationQuestionPattern.test(normalizeForMatching(sentence)))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function repairVisitFlow(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  if (customerAcceptedVisit(context)) {
+    const businessAndPlaybook = normalizeForMatching(
+      `${context.tenant.name} ${context.playbook.runtime_content}`,
+    );
+    const professional = /\btapec(?:aria|eir)/.test(businessAndPlaybook)
+      ? 'tapeceiro'
+      : 'responsável';
+    const quoteReady =
+      isQuoteFlow(context) &&
+      decision.knowledge_status === 'SUFFICIENT' &&
+      decision.missing_required_fields.length === 0;
+
+    return {
+      ...decision,
+      reply_parts: [
+        `Perfeito 😊 vou passar seu pedido ao ${professional} para combinar a visita com você.`,
+      ],
+      commercial_stage: quoteReady ? 'QUOTE_READY' : decision.commercial_stage,
+      next_best_action: quoteReady
+        ? 'Aguardar orçamento humano e combinação da visita.'
+        : `Aguardar o ${professional} combinar a visita com o cliente.`,
+      proposed_action: quoteReady ? 'REQUEST_QUOTE' : 'HANDOFF',
+      handoff: quoteReady
+        ? { requested: false, reason: null }
+        : {
+            requested: true,
+            reason: 'Cliente aceitou visita; responsável deve combinar os detalhes.',
+          },
+      facts_learned: withAcceptedVisitFact(decision.facts_learned),
+      opportunity_updates: withAcceptedVisitFact(decision.opportunity_updates),
+    };
+  }
+
+  const replyText = decision.reply_parts.join(' ');
+  const hasVisitContext =
+    recentVisitMention(context) || visitMentionPattern.test(normalizeForMatching(replyText));
+  const asksLocation = visitLocationQuestionPattern.test(normalizeForMatching(replyText));
+  if (!hasVisitContext || !asksLocation) return decision;
+
+  const cleanedParts = decision.reply_parts.map(stripVisitLocationQuestion).filter(Boolean);
+  const cleanedText = cleanedParts.join(' ');
+  if (!visitOptInPattern.test(normalizeForMatching(cleanedText))) {
+    cleanedParts.push(
+      'Também podemos marcar uma visita pessoalmente para avaliar a peça. Teria interesse?',
+    );
+  }
+
+  return { ...decision, reply_parts: cleanedParts.slice(0, MAX_REPLY_PARTS) };
+}
+
 function softenColdTechnicalLanguage(value: string): string {
   return value
     .replace(/\buma triagem inicial\b/gi, 'um primeiro atendimento')
@@ -195,7 +326,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = repairStyleDeterministically(parsed.data);
+  const decision = repairStyleDeterministically(repairVisitFlow(parsed.data, context));
   const unapprovedCommercialValue =
     /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
   const replyText = decision.reply_parts.join('\n');
