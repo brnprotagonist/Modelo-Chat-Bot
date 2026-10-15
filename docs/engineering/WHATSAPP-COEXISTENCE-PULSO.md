@@ -48,3 +48,13 @@ Nenhum telefone foi adicionado, excluído, desregistrado, migrado ou conectado a
 Manter a Tarefa 0 aberta. Não habilitar flag de Coexistence nem iniciar teste autônomo com base apenas no login ou no nome “Pulso”. A próxima ação depende da identificação inequívoca do número.
 
 Ruling: esta etapa registra a conferência operacional na branch documental existente; a branch de código isolada será criada somente quando a rota e o escopo funcional estiverem confirmados. Não houve alteração de código, runtime ou configuração do Gate.
+
+## Atualização — número confirmado e organização Meta
+
+O proprietário confirmou o número-alvo (final 4565): funciona no bot e ainda não está no WhatsApp Business App do celular. A correspondência técnica com WABA e Phone Number ID segue pendente.
+
+Autorização adicional: organizar os ativos Meta da Pulso em um único portfólio e remover números antigos. Antes da limpeza, identificar dependências do número ativo e distinguir portfólio de conta WhatsApp: as três contas chamadas Pulso observadas pertencem ao mesmo portfólio Pulso Market; não são três portfólios.
+
+Ao abrir o app histórico 1619050602921458 no Meta for Developers, a interface bloqueou o acesso e exibiu “Confirmação de conta necessária”, alegando atividade incomum. Confirmar conta abriu o fluxo oficial do Facebook, com “Precisamos de mais informações” e “Continuar”. O fluxo foi entregue ao proprietário; nenhuma verificação de identidade foi submetida pelo assistente.
+
+Nenhuma exclusão, migração, mudança de portfólio ou alteração do número ativo foi executada. Nomes duplicados ou conta sem telefone não comprovam ausência de dependências. A limpeza e a verificação de Coexistence continuam pendentes da confirmação da conta e do mapeamento técnico do número em uso. Exclusões permanentes serão apresentadas com alvo e efeitos concretos antes da confirmação final.
