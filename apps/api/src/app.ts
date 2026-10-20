@@ -21,6 +21,7 @@ import {
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { MetaSendError } from './sales/meta.js';
 import { startSalesWorker } from './sales/worker.js';
+const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
   parseWhatsAppStatuses,
@@ -119,6 +120,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     cookieSecret: options.authCookieSecret,
     sameSite: authCookieSameSite,
   };
+  const notificationWorker = options.notificationAdapter
+    ? startNotificationWorker(database, options.notificationAdapter)
+    : null;
   const salesWorker = options.salesAdapters
     ? startSalesWorker(
         database,
@@ -127,13 +131,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesAllowedWhatsappUserIds,
         options.salesFirstContactSince,
         app.log,
+        () => notificationWorker?.wake(),
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
     ? startMediaRetentionWorker(database, options.mediaAdapters)
-    : null;
-  const notificationWorker = options.notificationAdapter
-    ? startNotificationWorker(database, options.notificationAdapter)
     : null;
   const dataLifecycleWorker = options.dataLifecycleWorker
     ? startDataLifecycleWorker(database)
@@ -144,6 +146,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
     exposedHeaders: ['x-correlation-id'],
+  });
+
+  // Every successful admin mutation may create or resolve a notification.
+  // Idle notifications remain on the durable database schedule.
+  app.addHook('onResponse', async (request, reply) => {
+    if (
+      request.method !== 'GET' &&
+      !['HEAD', 'OPTIONS'].includes(request.method) &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 300 &&
+      request.url.startsWith('/api/')
+    ) {
+      notificationWorker?.wake();
+      mediaRetentionWorker?.wake();
+    }
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -225,6 +242,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
           return reply.code(422).send('Unknown phone number integration');
         }
+        // Only wake after commit; PostgreSQL remains the durable source of truth.
+        if (messages.length > 0) salesWorker?.wake(BURST_WINDOW_MS + 50);
       }
       return reply.code(200).send('EVENT_RECEIVED');
     });
@@ -1319,6 +1338,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
     if (result.status === 'conflict') return reply.code(409).send({ error: 'conversation_busy' });
+    salesWorker?.scheduleHandoffSweep(conversationId);
     return result;
   });
 
@@ -1343,6 +1363,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'closed_lost') {
       return reply.code(409).send({ error: 'lost_opportunity_requires_new_opportunity' });
     }
+    salesWorker?.wake(BURST_WINDOW_MS + 50);
     return result;
   });
 
@@ -1428,6 +1449,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         parsed.data.body,
         scope,
       );
+      salesWorker?.scheduleHandoffSweep(conversationId);
     } catch (error) {
       await database
         .markHumanMessageAttemptUncertain(

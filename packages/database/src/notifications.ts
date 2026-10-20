@@ -127,6 +127,17 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
+    async nextNotificationWakeAt(): Promise<Date | null> {
+      return withNotificationWorker(pool, async (client) => {
+        const result = await client.query<{ wake_at: Date | null }>(
+          `SELECT MIN(next_notification_at) AS wake_at
+           FROM actionable_pendencies
+           WHERE status = 'OPEN'`,
+        );
+        return result.rows[0]?.wake_at ?? null;
+      });
+    },
+
     async claimNotificationDispatches(): Promise<NotificationDispatch[]> {
       return withNotificationWorker(pool, async (client) => {
         const due = await client.query<{
