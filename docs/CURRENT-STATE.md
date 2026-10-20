@@ -1,6 +1,10 @@
 # Estado atual da Pulso
 
-Atualizado em: **29/09/2026**.
+Atualizado em: **20/10/2026** (validação Neon; demais descrições históricas preservadas).
+
+## Verificação operacional de 20/10/2026
+
+A OCI executa a release `20261006-6c5624c`, com serviços ativos, mas readiness indisponível: o banco legado recebe erro PostgreSQL `53000` por quota excedida. O console confirma `pulso-controlled` pausado. O projeto `Modelo-Chat-Bot` possui uma branch, Better Auth configurado e registra 34,29 MB / 0,11 CU-h; isso não comprova migração do histórico. A API local na porta 3001 responde pronta, mas seu destino ainda precisa ser demonstrado. A candidata integrada está no PR #254, fora do runtime observado. Nenhum corte ou deploy foi feito nesta auditoria. Evidências e pendências: [validação Neon](audits/2026-10-20-neon-live-state.md).
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
