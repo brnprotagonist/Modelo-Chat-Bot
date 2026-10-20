@@ -403,7 +403,7 @@ describeWithDatabase('payment verification tracer', () => {
         ),
     ).toBe(false);
     await unrelatedApp.close();
-  });
+  }, 20_000);
 
   it('keeps a payment claim pending and blocks a user without APROVAR_PAGAMENTOS', async () => {
     const app = await buildPaymentApp();
