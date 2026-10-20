@@ -58,6 +58,21 @@ const fakeUsers: FakeUser[] = [
   { subject: 'auth-team-member', email: 'team-member@example.test', name: 'Membro Equipe' },
   { subject: 'auth-team-helper', email: 'team-helper@example.test', name: 'Ajudante Equipe' },
   { subject: 'auth-team-cross', email: 'team-cross@example.test', name: 'Owner Outro Equipe' },
+  {
+    subject: 'auth-payments-owner',
+    email: 'payments-owner@example.test',
+    name: 'Owner Pagamentos',
+  },
+  {
+    subject: 'auth-payments-member',
+    email: 'payments-member@example.test',
+    name: 'Membro Pagamentos',
+  },
+  {
+    subject: 'auth-payments-cross',
+    email: 'payments-cross@example.test',
+    name: 'Owner Outro Pagamentos',
+  },
   { subject: 'auth-privacy-owner', email: 'privacy-owner@example.test', name: 'Owner Privacidade' },
   {
     subject: 'auth-privacy-member',
