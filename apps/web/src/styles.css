@@ -3056,3 +3056,63 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+/* Isolated simulator UI for an unpublished assistant draft. */
+.assistant-simulator {
+  border-top: 1px solid var(--border, #d9e1e8);
+  margin-top: 1rem;
+  padding-top: 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.assistant-simulator-header,
+.assistant-simulator-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.assistant-simulator-header h3,
+.assistant-simulator-header p {
+  margin: 0;
+}
+.assistant-simulator-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 10rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  padding: 0.75rem;
+  background: var(--surface, #f5f7fb);
+  border: 1px solid var(--border, #d9e1e8);
+  border-radius: 0.7rem;
+}
+.assistant-simulator-message {
+  padding: 0.7rem;
+  border-radius: 0.7rem;
+  max-width: min(88%, 38rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-simulator-message.user {
+  align-self: flex-end;
+  background: var(--accent-soft, #dcecff);
+}
+.assistant-simulator-message.assistant {
+  align-self: flex-start;
+  background: var(--card, #fff);
+  border: 1px solid var(--border, #d9e1e8);
+}
+.assistant-simulator-message p {
+  margin: 0.35rem 0 0;
+}
+.assistant-simulator form {
+  display: grid;
+  gap: 0.4rem;
+}
+.assistant-simulator textarea {
+  width: 100%;
+  resize: vertical;
+}

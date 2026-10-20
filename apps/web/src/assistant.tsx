@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { AssistantSimulator } from './assistant-simulator.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type AssistantDraft = {
@@ -13,6 +14,7 @@ type AssistantSettings = {
   enabled: boolean;
   canEdit: boolean;
   draft: AssistantDraft | null;
+  capabilities?: { simulation: boolean; publishing: boolean };
 };
 
 const personalities: Array<{ value: Personality; label: string }> = [
@@ -326,6 +328,22 @@ export function AssistantSettingsCard() {
             </button>
           ) : null}
         </form>
+      ) : null}
+      {opened &&
+      settings.canEdit &&
+      settings.capabilities?.simulation &&
+      settings.draft &&
+      !saving &&
+      !loading &&
+      !conflicted &&
+      assistantName.trim() === settings.draft.assistantName &&
+      personality === settings.draft.personality &&
+      objectiveText.trim() === settings.draft.objectiveText ? (
+        <AssistantSimulator
+          key={settings.draft.revision}
+          revision={settings.draft.revision}
+          assistantName={settings.draft.assistantName}
+        />
       ) : null}
     </section>
   );

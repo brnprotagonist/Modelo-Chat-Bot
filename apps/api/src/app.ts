@@ -6,6 +6,12 @@ import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
+import {
+  simulateAssistant,
+  simulationSchema,
+  type SimulationDecider,
+} from './assistant-simulation.js';
+import { RejectedDecisionError } from './sales/decision.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -59,6 +65,8 @@ export type BuildAppOptions = {
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantDraftEnabled?: boolean;
+  assistantSimulationEnabled?: boolean;
+  assistantSimulationDecider?: SimulationDecider;
 };
 
 type TenantRequestActor = {
@@ -681,7 +689,108 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply.code(400).send({ error: 'invalid_assistant_query' });
     const result = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
-    return { enabled: true, canEdit: result.canEdit, draft: result.draft };
+    return {
+      enabled: true,
+      canEdit: result.canEdit,
+      draft: result.draft,
+      capabilities: {
+        simulation:
+          result.canEdit &&
+          options.assistantSimulationEnabled === true &&
+          Boolean(options.assistantSimulationDecider),
+        publishing: false,
+      },
+    };
+  });
+
+  app.post('/api/settings/assistant/simulations', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled || !options.assistantSimulationEnabled)
+      return reply.code(404).send({ error: 'simulation_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    if (!options.assistantSimulationDecider)
+      return reply.code(503).send({
+        error: 'simulation_unavailable',
+        message: 'O provedor de IA para testes ainda não está disponível.',
+      });
+    const parsed = simulationSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({
+        error: 'invalid_simulation',
+        message:
+          'Use a revisão salva e até 20 mensagens alternadas, de até 1000 caracteres, terminando com a mensagem do cliente.',
+      });
+    const reservation = await database.reserveAssistantSimulation(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.revision,
+    );
+    if (reservation.status === 'forbidden')
+      return reply.code(403).send({ error: 'missing_permission' });
+    if (reservation.status === 'stale')
+      return reply.code(409).send({
+        error: 'assistant_draft_conflict',
+        message: 'Salve e recarregue o rascunho atual antes de testar.',
+      });
+    if (reservation.status === 'limited')
+      return reply.header('Retry-After', '120').code(429).send({
+        error: 'simulation_limit',
+        message: 'Aguarde o teste atual ou a renovação do limite de 30 testes por hora.',
+      });
+    let outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE' = 'FAILED';
+    let releaseLease = true;
+    try {
+      const replyParts = await simulateAssistant({
+        tenant: actor.tenant,
+        draft: reservation.draft,
+        playbook: reservation.playbook,
+        messages: parsed.data.messages,
+        decider: options.assistantSimulationDecider,
+      });
+      const current = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
+      if (current.status !== 'ok' || !current.canEdit)
+        return reply.code(403).send({ error: 'missing_permission' });
+      if (current.draft?.revision !== parsed.data.revision) {
+        outcome = 'STALE';
+        return reply.code(409).send({
+          error: 'assistant_draft_conflict',
+          message: 'O rascunho mudou durante o teste. Recarregue a revisão e teste novamente.',
+        });
+      }
+      outcome = 'SUCCESS';
+      return {
+        replyParts,
+        revision: parsed.data.revision,
+        remaining: reservation.remaining,
+        model: options.assistantSimulationDecider.model ?? 'current-sales-model',
+      };
+    } catch (error) {
+      // A timeout cannot cancel every provider adapter. Keep its lease until it
+      // expires instead of immediately allowing another expensive inference.
+      if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;
+      if (
+        error instanceof Error &&
+        (error.message === 'simulation_external_action_rejected' ||
+          error instanceof RejectedDecisionError)
+      )
+        outcome = 'REJECTED';
+      return reply.code(503).send({
+        error: 'simulation_failed',
+        message:
+          'Não foi possível concluir um teste seguro agora. Nenhuma mensagem foi enviada a clientes. Tente novamente mais tarde.',
+      });
+    } finally {
+      if (releaseLease)
+        await database.finishAssistantSimulation(
+          actor.authSubject,
+          actor.tenant.id,
+          reservation.runId,
+          outcome,
+        );
+    }
   });
 
   app.put('/api/settings/assistant', async (request, reply) => {

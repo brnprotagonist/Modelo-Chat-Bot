@@ -11,6 +11,10 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().url(),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),
+  ASSISTANT_SIMULATION_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   ASSISTANT_DRAFT_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
