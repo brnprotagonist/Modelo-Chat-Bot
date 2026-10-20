@@ -56,3 +56,13 @@ No schema/data migrations or paid accounts were created. Do not assume this patc
 - New connection secret protected with Windows user DPAPI outside Git. No passwords or tokens checked into source.
 - OCI runtime, public WhatsApp webhook, panel, and old paused Neon project left untouched.
 - Remaining blockers: founder identity, two approved number roles, safe Meta binding, comprehensive green CI, reviewed worker optimization, tested rollback and end-to-end smoke.
+
+## Readiness checkpoint — founder login and remote CI (2026-10-20)
+
+- New Free project Modelo-Chat-Bot remains isolated from paused legacy pulso-controlled; no production DNS, webhook, billing or OCI changes.
+- Neon Managed Better Auth has one founder login identity created manually. Email ownership and session are still UNVERIFIED; no platform_admins/OWNER grants assigned yet. No personal email address or auth subject is stored in this file.
+- Trusted Auth origins added in target project only: http://127.0.0.1:5173 for temporary local testing, and https://pulsoadm.dashblock.fun for future authorized cutover.
+- Temporary local-only API (127.0.0.1:3001) and panel (127.0.0.1:5173) validated against new Neon: readiness HTTP 200, SALES_WORKER_ENABLED=false, no live AI or WhatsApp sender; user password recovery endpoint request accepted after trusted origins configured. Actual email receipt and sign-in remain pending human verification.
+- Integration draft PR #254: both GitHub engineering jobs passed; preflight jobs passed. Local combined run 272/272 Vitest, 13/13 Playwright, package typechecks and relevant formatting/lint passed. PR remains draft, no merge/deploy.
+- Next gating decision: founder must open the reset/verification email on the SAME PC as local panel (localhost callback), create their own password privately, sign in. Only then can the verified identity receive platform_admins plus independent OWNER membership in the demonstration tenant, followed by Meta number binding, backup/rollback and a separate approved production cutover.
+- Remove localhost trusted Auth origin and stop temporary local servers after founder login validation. Do not claim the public Pulso recovered before OCI readiness and Meta smoke confirm it.
