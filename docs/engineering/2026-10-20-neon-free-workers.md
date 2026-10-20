@@ -24,3 +24,13 @@ No schema/data migrations or paid accounts were created. Do not assume this patc
 - On 48 commercial integration cases, unchanged main had 16 failures and patch had 15, so the suite is not green; compare with T1 test-fix branch before deploy.
 - Independent Codex CLI audit blocked by connector/model errors.
 - Require green regression, backup/rollback, Neon quota diagnostics, readiness HTTP 200 and real WhatsApp/panel smoke before production.
+## Integration validation update, 20 Oct 2026
+
+- Additional isolated worktree: validate/neon-idle-t1-251 at commit 8025053, applying this patch on T1 feature HEAD 5efc27f (commercial test fixes and security dependency patches already included).
+- T1 plus Neon optimization: full Vitest 265 of 265 tests passed across 38 files, duration 162 seconds, disposable local PostgreSQL, no Neon/customer data.
+- Critical sales, alerts and media subset: 48 of 48 tests passed, including 38 sales-worker cases.
+- API/database TypeScript and focused ESLint passed.
+- PR #252 (base main) remote engineering currently fails at dependency vulnerability audit, because the published main branch still lacks T1 security patch. CI cannot be declared green solely from local results.
+- Production OCI API readiness still HTTP 503 with database:error; the authenticated Neon console redirects to sign-in. No backup, quota-type confirmation or production release completed.
+- Independent Codex review remains blocked by CLI/provider connectivity; the coordinator conducted local diff and regression checks, but must not describe Codex approval as completed.
+- Release remains blocked until real Neon capacity restoration, verified backup, CI green and WhatsApp/panel smoke.
