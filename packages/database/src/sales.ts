@@ -282,6 +282,22 @@ async function releaseSupersededSalesClaim(
 
 export function createSalesStore(pool: Pool) {
   return {
+    async nextSalesWakeAt(): Promise<Date | null> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query<{ wake_at: Date | null }>(
+          `SELECT MIN(GREATEST(jobs.available_at,
+                    CASE WHEN jobs.processing_generation IS NOT NULL
+                               AND jobs.lease_until > now()
+                         THEN jobs.lease_until ELSE jobs.available_at END)) AS wake_at
+           FROM conversation_jobs AS jobs
+           JOIN tenants ON tenants.id = jobs.tenant_id
+           WHERE tenants.operational_status = 'ACTIVE'
+             AND jobs.processed_generation < jobs.generation`,
+        );
+        return result.rows[0]?.wake_at ?? null;
+      });
+    },
+
     async claimSalesJob(): Promise<ClaimedSalesJob | null> {
       return withWorker(pool, async (client) => {
         const result = await client.query<{
