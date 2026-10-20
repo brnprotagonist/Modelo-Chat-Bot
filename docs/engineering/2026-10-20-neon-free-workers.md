@@ -34,3 +34,16 @@ No schema/data migrations or paid accounts were created. Do not assume this patc
 - Production OCI API readiness still HTTP 503 with database:error; the authenticated Neon console redirects to sign-in. No backup, quota-type confirmation or production release completed.
 - Independent Codex review remains blocked by CLI/provider connectivity; the coordinator conducted local diff and regression checks, but must not describe Codex approval as completed.
 - Release remains blocked until real Neon capacity restoration, verified backup, CI green and WhatsApp/panel smoke.
+## Neon Console evidence (2026-10-20, 16:52 America/Sao_Paulo)
+
+- The Free project pulso-controlled/main is suspended after exhausting compute quota.
+- Confirmed 110.09 / 100 CU-hours (since Sep 30). Storage is only 106.84 MB, transfer 1.05 GB. Cause: compute, not storage.
+- Another existing Free project Modelo-Chat-Bot/production shows 0 CU-hours and 0 kB storage, but is not an authorized or verified data/auth copy.
+- Created one manual snapshot for pulso-controlled/main at 2026-10-20T19:52:47Z. Neon reports success and no expiry. Restore not tested. No other manual slots on Free.
+- No .dump or .backup files found in checked local workspace or common OCI Pulso folders. This does not rule out offsite backups.
+- No changes to billing, production DB connection, project count or deploy. API readiness still 503 database:error.
+- Per Neon official Free FAQ: compute resets next monthly consumption period and suspension preserves stored data. Switching to a new project does not move production identity, tenant data or sessions.
+- Blocker: source DB cannot serve pg_dump while suspended. Avoid switching application to empty second project; preserve original records.
+- Before declaring recovery: live compute restored, independent external dump+restore verification, gated deploy, Meta webhook and admin panel smoke.
+- Official reference: https://neon.com/blog/neon-free-plan-1-gb-per-project
+- Official FAQ: https://github.com/neondatabase/website/blob/main/content/faqs/free-plan-limits-and-quotas.md
