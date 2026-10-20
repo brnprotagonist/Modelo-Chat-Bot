@@ -47,3 +47,12 @@ No schema/data migrations or paid accounts were created. Do not assume this patc
 - Before declaring recovery: live compute restored, independent external dump+restore verification, gated deploy, Meta webhook and admin panel smoke.
 - Official reference: https://neon.com/blog/neon-free-plan-1-gb-per-project
 - Official FAQ: https://github.com/neondatabase/website/blob/main/content/faqs/free-plan-limits-and-quotas.md
+
+## Free Neon recovery progress (2026-10-20)
+
+- Target: existing Free project Modelo-Chat-Bot, branch production. Started at 0 CU-h and without old conversation data.
+- Managed Better Auth enabled on target, but no verified founder email/account migrated. Owner and platform roles still require a verified auth account.
+- Official T1+T2 branch schema prepared via existing release-migrate-and-check script. Result: 23/23 migrations applied and connection confirmed. No old conversation, contact, CRM or payment data imported.
+- New connection secret protected with Windows user DPAPI outside Git. No passwords or tokens checked into source.
+- OCI runtime, public WhatsApp webhook, panel, and old paused Neon project left untouched.
+- Remaining blockers: founder identity, two approved number roles, safe Meta binding, comprehensive green CI, reviewed worker optimization, tested rollback and end-to-end smoke.
