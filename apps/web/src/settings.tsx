@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { AssistantSettingsCard } from './assistant.js';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -377,6 +378,8 @@ export function SettingsPage({
           </select>
         </label>
       </section>
+
+      <AssistantSettingsCard />
 
       {error ? (
         <p className="error settings-feedback" role="alert">

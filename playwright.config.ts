@@ -33,6 +33,7 @@ export default defineConfig({
             META_APP_SECRET: 'e2e-meta-app-secret',
             META_WEBHOOK_VERIFY_TOKEN: 'e2e-meta-verify-token',
             SALES_WORKER_ENABLED: 'false',
+            ASSISTANT_DRAFT_ENABLED: 'true',
           },
         },
         {

@@ -1,4 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   advanceSessionGeneration,
   apiFetch,
@@ -2868,7 +2876,7 @@ export function App() {
                 <p>Geral, WhatsApp, Playbook, equipe e permissões.</p>
               </div>
             </div>
-            <SettingsPage theme={theme} setTheme={setTheme} />
+            <SettingsPage key={getSessionGeneration()} theme={theme} setTheme={setTheme} />
           </section>
         )}
       </main>

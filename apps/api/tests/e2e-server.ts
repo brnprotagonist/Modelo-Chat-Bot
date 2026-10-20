@@ -8,6 +8,7 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',
   neonAuthBaseUrl: process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010',
   authCookieSecret:
     process.env.NEON_AUTH_COOKIE_SECRET ?? 'e2e-cookie-secret-that-is-longer-than-32-bytes',

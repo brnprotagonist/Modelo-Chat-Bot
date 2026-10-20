@@ -10,6 +10,7 @@ import { setTenantPrincipal, type ActorScope } from './principal.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
+import { createAssistantStore } from './assistant.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -211,6 +212,7 @@ export function createDatabase(connectionString: string) {
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
+  const assistant = createAssistantStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -1957,6 +1959,7 @@ export function createDatabase(connectionString: string) {
     ...privacy,
     ...metrics,
     ...settings,
+    ...assistant,
     async close() {
       await pool.end();
     },

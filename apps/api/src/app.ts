@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
+import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -57,6 +58,7 @@ export type BuildAppOptions = {
   invitationEmailAdapter?: InvitationEmailAdapter;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
+  assistantDraftEnabled?: boolean;
 };
 
 type TenantRequestActor = {
@@ -668,6 +670,54 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       scope: actor.scope,
     } as const;
   }
+
+  app.get('/api/settings/assistant', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled) return { enabled: false, canEdit: false, draft: null };
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    if (Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_query' });
+    const result = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    return { enabled: true, canEdit: result.canEdit, draft: result.draft };
+  });
+
+  app.put('/api/settings/assistant', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled)
+      return reply.code(404).send({ error: 'assistant_draft_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = assistantDraftSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({
+        error: 'invalid_assistant_draft',
+        message:
+          'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
+      });
+    const issue = assistantObjectiveIssue(
+      `${parsed.data.assistantName}. ${parsed.data.objectiveText}`,
+    );
+    if (issue) return reply.code(400).send({ error: 'invalid_assistant_draft', message: issue });
+    const result = await database.saveAssistantDraft(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data,
+      request.id,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({
+        error: 'assistant_draft_conflict',
+        message:
+          'O rascunho mudou em outra sessão. Recarregue a versão salva antes de tentar novamente.',
+      });
+    return { draft: result.draft };
+  });
 
   app.put('/api/settings/payment-methods', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);

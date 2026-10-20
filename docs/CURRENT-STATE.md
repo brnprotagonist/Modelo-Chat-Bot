@@ -103,6 +103,10 @@ As afirmações abaixo aparecem em documentos históricos, mas não descrevem o 
 
 Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro de smoke, leia-as como estado da data daquele documento.
 
+## Desenvolvimento isolado da Pulso 2.0 — 20/10/2026
+
+A issue #247 inicia Meu Assistente conforme #244 e PRs #245/#246: nome, três personalidades e objetivo livre persistidos como rascunho por empresa. A implementação usa `ASSISTANT_DRAFT_ENABLED=false` por padrão e não modifica o Playbook publicado nem o runtime comercial. Contrato e instruções de validação em `engineering/MEU-ASSISTENTE-DRAFT.md`. Simulador, publicação, versões e conhecimento editável continuam fora desta entrega. Nenhuma ativação, migration de produção, merge ou deploy está autorizada por esta entrega.
+
 ## Prioridades atuais
 
 1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.
