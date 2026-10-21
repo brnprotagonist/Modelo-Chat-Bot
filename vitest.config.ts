@@ -13,6 +13,7 @@ export default defineConfig({
           root: './apps/api',
           include: ['tests/**/*.test.ts'],
           fileParallelism: false,
+          setupFiles: ['./tests/setup-database.ts'],
           hookTimeout,
           testTimeout,
         },

@@ -8,8 +8,9 @@ $homeDirectory = [Environment]::GetFolderPath('UserProfile')
 $profileSource = Join-Path $repo '.opencode\agents\pulso-engineer.md'
 $skillSource = Join-Path $repo '.opencode\skills\pulso-orca-workflow\SKILL.md'
 $executorSource = Join-Path $repo '.opencode\skills\pulso-gate-executor\SKILL.md'
+$operationsSource = Join-Path $repo '.opencode\skills\gate-operacao\SKILL.md'
 $protocolSource = Join-Path $repo 'docs\engineering\ORCA-CONTEXT.md'
-foreach ($source in @($profileSource, $skillSource, $executorSource, $protocolSource)) {
+foreach ($source in @($profileSource, $skillSource, $executorSource, $operationsSource, $protocolSource)) {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Fonte ausente: $source" }
 }
 
@@ -17,8 +18,9 @@ $agentDirectory = Join-Path $homeDirectory '.config\opencode\AGENTS'
 $skillDirectory = Join-Path $homeDirectory '.agents\skills\pulso-orca-workflow'
 $referenceDirectory = Join-Path $skillDirectory 'references'
 $executorDirectory = Join-Path $homeDirectory '.agents\skills\pulso-gate-executor'
+$operationsDirectory = Join-Path $homeDirectory '.agents\skills\gate-operacao'
 $gateDirectory = Join-Path $homeDirectory '.gate\skills'
-foreach ($directory in @($agentDirectory, $skillDirectory, $referenceDirectory, $executorDirectory, $gateDirectory)) {
+foreach ($directory in @($agentDirectory, $skillDirectory, $referenceDirectory, $executorDirectory, $operationsDirectory, $gateDirectory)) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
 
@@ -26,9 +28,14 @@ $copies = @(
     @{ Source = $profileSource; Target = (Join-Path $agentDirectory 'pulso-engineer.md') },
     @{ Source = $skillSource; Target = (Join-Path $skillDirectory 'SKILL.md') },
     @{ Source = $protocolSource; Target = (Join-Path $referenceDirectory 'ORCA-CONTEXT.md') },
-    @{ Source = $executorSource; Target = (Join-Path $executorDirectory 'SKILL.md') }
+    @{ Source = $executorSource; Target = (Join-Path $executorDirectory 'SKILL.md') },
+    @{ Source = $operationsSource; Target = (Join-Path $operationsDirectory 'SKILL.md') }
 )
 foreach ($copy in $copies) {
+    if ((Test-Path -LiteralPath $copy.Target -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $copy.Source).Hash -eq (Get-FileHash -LiteralPath $copy.Target).Hash) {
+        continue
+    }
     Copy-Item -LiteralPath $copy.Source -Destination $copy.Target -Force
     if ((Get-FileHash -LiteralPath $copy.Source).Hash -ne (Get-FileHash -LiteralPath $copy.Target).Hash) {
         throw "Copia divergente: $($copy.Target)"
@@ -61,4 +68,14 @@ if ((Get-FileHash -LiteralPath $executorSource).Hash -ne (Get-FileHash -LiteralP
     throw "Executor Gate existente diverge; preservado: $gateExecutor"
 }
 
-Write-Output 'Sincronizados e conferidos: Pulso Engineer, skills de coordenacao/execucao e protocolo no Gate.'
+$gateOperations = Join-Path $gateDirectory 'gate-operacao'
+if ($null -eq (Get-Item -LiteralPath $gateOperations -Force -ErrorAction SilentlyContinue)) {
+    New-Item -ItemType Junction -Path $gateOperations -Target $operationsDirectory | Out-Null
+}
+$installedOperations = Join-Path $gateOperations 'SKILL.md'
+if (-not (Test-Path -LiteralPath $installedOperations -PathType Leaf)) { throw "Operacao Gate incompleta: $gateOperations" }
+if ((Get-FileHash -LiteralPath $operationsSource).Hash -ne (Get-FileHash -LiteralPath $installedOperations).Hash) {
+    throw "Operacao Gate existente diverge; preservada: $gateOperations"
+}
+
+Write-Output 'Sincronizados e conferidos: Pulso Engineer, skills de coordenacao/execucao/operacao e protocolo no Gate.'
