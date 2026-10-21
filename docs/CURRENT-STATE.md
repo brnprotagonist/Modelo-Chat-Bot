@@ -4,6 +4,10 @@ Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas
 
 ## Verificação operacional de 21/10/2026
 
+### Ferramentas de desenvolvimento vigentes
+
+Por decisão posterior do usuário, o desenvolvimento passa a usar Gate para operações e Codex para programação. Orca e OpenCode/OpenCoach estão retirados do workflow; configurações e skills dedicadas foram desativadas. Referências abaixo a esses executores são históricas, não instruções para retomá-los. O modelo de produção da Eve, o banco e o WhatsApp não mudam nesta alteração. Protocolo vigente: `docs/WORKFLOW.md`.
+
 ### Estado vigente após publicação às 17h18
 
 A troca autorizada foi publicada na OCI: release `20261021-d50abdc`, commit `d50abdcd9f8756d38798e9a2638d541f67cd8252`, banco Neon Free do projeto `Modelo-Chat-Bot`. API `/health`, `/readiness` e painel públicos retornaram HTTP 200 após o corte. O worker de WhatsApp está habilitado, restrito ao testador autorizado, na empresa `Pulso - Homolog`. O Playbook neutro `homolog-20261021` está publicado, sem dados comerciais da Robinson. O teste real de recebimento e resposta pelo WhatsApp ainda aguarda mensagem do usuário.

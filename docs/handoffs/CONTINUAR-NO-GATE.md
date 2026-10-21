@@ -1,5 +1,7 @@
 # Continuidade pelo Gate — Neon Free e PRs
 
+> Histórico superado: a troca do Neon e o teste real de WhatsApp foram concluídos. O usuário retirou Orca e OpenCode/OpenCoach do desenvolvimento. Não executar as orientações antigas de delegação abaixo. O estado vigente está em `docs/CURRENT-STATE.md`; o fluxo direto Gate + Codex está em `docs/WORKFLOW.md`.
+
 Checkpoint de repasse em 21/10/2026, aproximadamente 12h42, America/Sao_Paulo. O saldo Codex chegou a **8% restante** na janela de cinco horas (92% consumidos). Trabalho **em andamento**, sem aprovação de prontidão operacional.
 
 ## Pedido e decisões humanas

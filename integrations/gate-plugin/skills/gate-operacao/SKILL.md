@@ -1,6 +1,6 @@
 ---
 name: gate-operacao
-description: 'Use para conferir, iniciar, reiniciar ou diagnosticar o Gate deste computador e manter sua configuração Windows/Cloudflare e integração com o Orca.'
+description: 'Use para conferir, iniciar, reiniciar ou diagnosticar o Gate deste computador e manter sua configuração Windows/Cloudflare.'
 ---
 
 # Operação do Gate deste computador
@@ -27,11 +27,9 @@ Descubra ferramentas com `mcp_servers_list` e `mcp_tools_search`; leia o schema 
 
 O `run_command` desta instalação usa o interpretador padrão do Windows. Para sintaxe PowerShell, invoque explicitamente `powershell.exe -NoProfile -File ...` ou o executável PowerShell 7 instalado. Não envie `& ...` presumindo que o comando será interpretado por PowerShell. Confira código de saída e resultado; ausência de erro no envelope MCP não prova sucesso do comando.
 
-## Trabalho com o Orca
+## Desenvolvimento direto
 
-Para Pulso, carregue `pulso-orca-workflow` e sua referência completa. O assistente conectado ao Gate pode coordenar ou receber uma tarefa delimitada como executor; no segundo papel, carregue `pulso-gate-executor`. OpenCode é o executor principal e um único coordenador responde por cada tarefa.
-
-Conversas externas ao Orca não possuem automaticamente uma identidade de coordenador local. Use a CLI oficial para iniciar um coordenador dentro do Orca e acompanhe sua sessão; não copie a identidade de outro terminal. Ele deve carregar o guia compatível de `orchestration`, criar Run/Task/Dispatch reais, conferir `worker_done`, revisar evidências e liberar o trabalhador após conclusão aceita. O estado durável do Orca comprova a execução, não o texto de uma mensagem isolada.
+Na Pulso, carregue `pulso-workflow`: Gate fornece as operações locais e Codex programa e valida. Não iniciar Orca, OpenCode/OpenCoach ou suas orquestrações. A fonte canônica é `docs/WORKFLOW.md` da branch da tarefa.
 
 Sempre entregar prévia e aguardar autorização humana da versão, ambiente e ações antes de produção. Skills, modelos e ferramentas não substituem essa autorização.
 

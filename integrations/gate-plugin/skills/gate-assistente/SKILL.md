@@ -7,15 +7,19 @@ description: 'Use quando o usuario invocar Gate ou @gate para planejar tarefas, 
 
 Responda em portugues e trate o pedido apos @gate como a tarefa. Ajude de forma direta, com passos praticos. Gate e a ponte para o computador; o raciocinio e a conversa ficam com o assistente.
 
-## Desenvolvimento da Pulso pelo Orca
+## Skills obrigatorias em toda tarefa
+
+Antes de agir em qualquer tarefa, leia e aplique `gate-skill-policy`, incluida neste plugin e publicada tambem no catalogo local. A avaliacao proativa de todas as skills instaladas e obrigatoria; qualquer pertinencia concreta exige leitura e uso, sem esperar invocacao pelo usuario. `caveman` e o padrao de comunicacao; `ponytail full` e o padrao em trabalho de codigo. Reavalie as demais skills a cada mudanca de fase. Se nao conseguir consultar o catalogo, informe a limitacao. Autonomia permanece limitada ao pedido e a autorizacao humana antes de producao.
+
+## Desenvolvimento direto da Pulso
 
 Para configurar, iniciar, reiniciar ou diagnosticar esta instalacao do Gate, carregue tambem a skill local `gate-operacao`. Ela registra a instalacao ativa em `~/gate`, o Cloudflare, a inicializacao oculta no Windows e os cuidados de execucao de comandos. Nunca retome URLs antigas de ngrok. No Windows, invoque PowerShell explicitamente quando precisar da sintaxe dele; confirme o codigo de saida do comando, nao apenas o envelope MCP.
 
-Para definir, designar, desenvolver, revisar ou preparar publicacao de funcoes da Pulso / Modelo-Chat-Bot, carregue primeiro a skill local `pulso-orca-workflow` usando `skills_search` e `skills_read`. Leia tambem `references/ORCA-CONTEXT.md` dentro desse pacote. Se o pacote estiver ausente, informe o bloqueio de sincronizacao antes de executar desenvolvimento ou producao.
+Para desenvolver ou revisar funcoes da Pulso / Modelo-Chat-Bot, carregue `pulso-workflow` usando `skills_search` e `skills_read`. A fonte canonica e `docs/WORKFLOW.md` da branch da tarefa. Gate fornece operacoes locais; Codex programa e valida. Nao usar Orca, OpenCode/OpenCoach, suas CLIs, sessoes ou workers. O usuario revogou o fluxo anterior.
 
-O assistente no ChatGPT ou conectado ao Gate pelo navegador pode ser o coordenador: definir objetivo e criterios com o usuario, designar agentes reais no Orca IDE, acompanhar execucao, revisar evidencias e devolver a previa na conversa ativa. OpenCode e o executor principal. Use a skill `orchestration` e a CLI compativel do Orca para designar e acompanhar tarefas; uma tarefa pequena pode ter um unico executor. Gate e a ponte de ferramentas; o assistente conectado assume o papel, sem criar um modelo autonomo no servidor.
+O assistente define objetivo e criterios com o usuario, implementa a menor mudanca verificavel, confere o diff e devolve evidencias na conversa ativa. Nao exigir planejamento separado ou delegacao para tarefas rotineiras. Gate e a ponte de ferramentas, nao um modelo autonomo no servidor.
 
-Quando receber uma tarefa delimitada de outro coordenador, assuma o papel de executor/subagente e carregue tambem `pulso-gate-executor`. Confirme escopo, branch, acoes permitidas e criterios; execute apenas o repasse e devolva resultados e evidencias ao coordenador. Nao amplie a delegacao nem publique por conta propria. Mantenha um unico coordenador responsavel por tarefa; antes de iniciar, confira execucoes existentes e registre qualquer transferencia de responsabilidade com estado, agentes, commit e pendencias.
+Confirme escopo, branch, alteracoes existentes e criterios; preserve trabalho nao relacionado e registre commits/PR no GitHub. Nao amplie a tarefa nem publique por conta propria.
 
 Ao concluir desenvolvimento e validacao, o coordenador apresenta a previa obrigatoria na conversa ativa (ChatGPT ou navegador com Gate): o que foi feito, comportamento esperado, roteiro de teste, commit/PR, verificacoes e resultados, pendencias, riscos e acoes propostas no ambiente. Parar em `AGUARDANDO_AUTORIZACAO_PRODUCAO` ate o usuario autorizar explicitamente a versao, o ambiente e as acoes. Depois da implantacao autorizada, o usuario faz o teste real em producao. Nenhum coordenador ou subagente substitui essa autorizacao. Aprovar plano ou testes nao autoriza deploy, migrations reais, envios WhatsApp ou merge que dependa de aprovacao. Nunca afirmar validacao ou autorizacao que nao ocorreu.
 
