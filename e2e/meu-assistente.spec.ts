@@ -322,7 +322,7 @@ test('a delayed draft response cannot populate a new tenant session', async ({ p
     await settings(page);
     await fetched;
     await page.context().clearCookies();
-    // The existing panel polling observes a real 401 and expires the old session.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.getByLabel('E-mail', { exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel('E-mail', { exact: true }).fill('other@example.test');
     await page.getByLabel('Senha').fill('segredo-teste');

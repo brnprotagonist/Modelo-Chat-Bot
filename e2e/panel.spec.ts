@@ -16,6 +16,10 @@ async function expectTouchTarget(locator: import('@playwright/test').Locator) {
   expect(box!.height).toBeGreaterThanOrEqual(44);
 }
 
+async function refreshVisiblePanel(page: import('@playwright/test').Page) {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
 async function signIn(page: import('@playwright/test').Page) {
   page.on('pageerror', (error) =>
     console.error(`[browser:pageerror] ${error.stack ?? error.message}`),
@@ -36,6 +40,10 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+}
+
+async function requestPanelRefresh(page: import('@playwright/test').Page) {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 }
 
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
@@ -209,7 +217,7 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   expect(hasHorizontalOverflow).toBe(false);
 });
 
-test('opening a conversation starts at the latest message and polling does not hijack manual scroll', async ({
+test('opening a conversation starts at the latest message and refresh does not hijack manual scroll', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -268,8 +276,12 @@ test('opening a conversation starts at the latest message and polling does not h
   await history.evaluate((element) => {
     element.scrollTop = 0;
   });
-  await page.waitForTimeout(3_500);
-  expect(await history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+  const refreshedConversation = page.waitForResponse((response) =>
+    /\/api\/conversations\/[^/?]+$/.test(new URL(response.url()).pathname),
+  );
+  await refreshVisiblePanel(page);
+  await refreshedConversation;
+  await expect.poll(() => history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
 });
 
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
@@ -479,6 +491,8 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });
   });
 
+  await refreshVisiblePanel(page);
+
   await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
     'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
     { timeout: 7_000 },
@@ -569,7 +583,7 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
   await quoteValue.fill('321.45');
   await paymentValue.fill('654.32');
 
-  await page.waitForTimeout(3_300);
+  await refreshVisiblePanel(page);
   await expect(quoteValue).toHaveValue('321.45');
   await expect(paymentValue).toHaveValue('654.32');
 
@@ -596,6 +610,7 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
     });
   });
 
+  await refreshVisiblePanel(page);
   await expect(quoteValue).toHaveValue('', { timeout: 7_000 });
   await expect(paymentValue).not.toHaveValue('654.32', { timeout: 7_000 });
 });
@@ -613,6 +628,7 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
     });
   });
 
+  await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,
   });
@@ -635,6 +651,7 @@ test('protected 403 keeps the authenticated panel and loaded data visible', asyn
     });
   });
 
+  await refreshVisiblePanel(page);
   await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
     'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
     {
@@ -684,6 +701,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
       body: '{"error":"session_expired"}',
     });
   });
+  await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,
   });
