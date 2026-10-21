@@ -4,6 +4,14 @@ Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas
 
 ## Verificação operacional de 21/10/2026
 
+### Pulso - Homolog: empresa de testes
+
+Às 17h00 (America/Sao_Paulo), por solicitação explícita do usuário, foi criada a empresa **Pulso - Homolog**, slug `pulso-homolog`, com status `ACTIVE`, na base Neon Free nova. O número padrão da Pulso, final **4656**, foi confirmado pela Graph API (HTTP 200, nome verificado Pulso, qualidade GREEN) e associado exclusivamente a essa empresa na tabela `whatsapp_integrations`. Assertions em transação somente leitura confirmaram exatamente uma empresa com esse slug e o vínculo correto. O provisionamento ficou auditado e não concedeu `OWNER` automaticamente ao administrador da plataforma; o acesso de administração continua pelo suporte explícito ao tenant.
+
+O número pessoal de teste informado pelo usuário, final **7588**, já está na allowlist do runtime existente. Uma configuração local protegida do operador preserva os números completos e a allowlist para o próximo corte autorizado; dados pessoais e credenciais não foram incluídos no Git. `scripts/provision-homologation.ts` reproduz o cadastro a partir de `DATABASE_URL` e `META_WHATSAPP_PHONE_NUMBER_ID`, exige administrador com e-mail verificado e recusa reassociar número pertencente a outra empresa.
+
+Isso prepara o cadastro, mas **não ativa o atendimento público da homologação**: não houve troca de `DATABASE_URL` na OCI, deploy, mudança de webhook/WABA, publicação de Playbook ou envio de mensagem de WhatsApp. A candidata `859fc3c` ainda falhou no E2E de 401 tardio, com 48 cenários aprovados e uma instabilidade no teste de scroll. Essa validação e os gates operacionais continuam impedindo a publicação. Um ajuste adicional de refresh em `apps/web/src/app.tsx`, pertencente ao executor anterior, permanece separado do registro de provisionamento até revisão.
+
 ### Continuação: economia e acesso do fundador
 
 Em 21/10/2026, aproximadamente 16h40 (America/Sao_Paulo), o reenvio do código pelo Managed Better Auth retornou HTTP 200. Uma transação somente leitura confirmou depois `emailVerified=true` para a identidade do fundador. O bootstrap oficial vinculou essa identidade verificada ao `PLATFORM_ADMIN`; isso não cria membership `OWNER`. Às 16h42, o usuário confirmou nesta conversa que fez login e estava tudo certo. A base nova ainda tem zero tenants. Não foram copiados dados das conversas antigas nem vinculados números Meta.
