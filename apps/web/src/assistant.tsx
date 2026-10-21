@@ -271,146 +271,175 @@ export function AssistantSettingsCard() {
         ) : null}
       </div>
       {opened ? (
-        <form
-          className="assistant-form"
-          aria-label="Rascunho do assistente"
-          aria-busy={saving || loading}
-          onSubmit={save}
-        >
-          <p className="settings-feedback">
-            Salvar cria apenas um rascunho. Não publica nem altera o atendimento atual.
-          </p>
-          {!settings.canEdit ? <p>Somente o proprietário pode editar este rascunho.</p> : null}
-          <fieldset disabled={!settings.canEdit || saving || loading}>
-            <legend>Perfil do assistente</legend>
-            <label>
-              Nome do assistente
-              <input
-                name="assistantName"
-                value={assistantName}
-                maxLength={60}
-                minLength={1}
-                required
-                onChange={(event) => {
-                  setAssistantName(event.target.value);
-                  setNotice('');
-                }}
-              />
-            </label>
-            <fieldset className="assistant-personalities">
-              <legend>Personalidade</legend>
-              {personalities.map((item) => (
-                <label key={item.value}>
+        <div className="assistant-workspace">
+          <div className="assistant-workspace-editor">
+            <form
+              className="assistant-form"
+              aria-label="Rascunho do assistente"
+              aria-busy={saving || loading}
+              onSubmit={save}
+            >
+              <p className="settings-feedback">
+                Salvar cria apenas um rascunho. Não publica nem altera o atendimento atual.
+              </p>
+              {!settings.canEdit ? <p>Somente o proprietário pode editar este rascunho.</p> : null}
+              <fieldset disabled={!settings.canEdit || saving || loading}>
+                <legend>Perfil do assistente</legend>
+                <label>
+                  Nome do assistente
                   <input
-                    type="radio"
-                    name="personality"
-                    value={item.value}
-                    checked={personality === item.value}
-                    onChange={() => {
-                      setPersonality(item.value);
+                    name="assistantName"
+                    value={assistantName}
+                    maxLength={60}
+                    minLength={1}
+                    required
+                    onChange={(event) => {
+                      setAssistantName(event.target.value);
                       setNotice('');
                     }}
                   />
-                  {item.label}
                 </label>
-              ))}
-            </fieldset>
-            <label>
-              Objetivo do assistente
-              <textarea
-                name="objectiveText"
-                value={objectiveText}
-                maxLength={2000}
-                minLength={1}
-                required
-                rows={6}
-                aria-describedby="assistant-objective-help assistant-objective-count"
-                onChange={(event) => {
-                  setObjectiveText(event.target.value);
-                  setNotice('');
-                }}
-              />
-            </label>
-            <small id="assistant-objective-count">{objectiveText.length}/2000 caracteres</small>
-            <p id="assistant-objective-help">
-              Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As sugestões
-              são editáveis.
-            </p>
-            <label>
-              Orientações de atendimento (opcional)
-              <textarea
-                name="instructionsText"
-                value={instructionsText}
-                maxLength={2000}
-                rows={5}
-                placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
-                onChange={(event) => {
-                  setInstructionsText(event.target.value);
-                  setNotice('');
-                }}
-              />
-            </label>
-            <small>{instructionsText.length}/2000 caracteres</small>
-            <p>
-              São orientações de comportamento, não dados de preços ou horários. Elas entram somente
-              na simulação até a publicação validada.
-            </p>
-            <div className="assistant-suggestions" role="group" aria-label="Sugestões de objetivo">
-              {suggestions.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setObjectiveText(item.text);
-                    setNotice('');
-                  }}
+                <fieldset className="assistant-personalities">
+                  <legend>Personalidade</legend>
+                  {personalities.map((item) => (
+                    <label key={item.value}>
+                      <input
+                        type="radio"
+                        name="personality"
+                        value={item.value}
+                        checked={personality === item.value}
+                        onChange={() => {
+                          setPersonality(item.value);
+                          setNotice('');
+                        }}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label>
+                  Objetivo do assistente
+                  <textarea
+                    name="objectiveText"
+                    value={objectiveText}
+                    maxLength={2000}
+                    minLength={1}
+                    required
+                    rows={6}
+                    aria-describedby="assistant-objective-help assistant-objective-count"
+                    onChange={(event) => {
+                      setObjectiveText(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                <small id="assistant-objective-count">{objectiveText.length}/2000 caracteres</small>
+                <p id="assistant-objective-help">
+                  Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As
+                  sugestões são editáveis.
+                </p>
+                <label>
+                  Orientações de atendimento (opcional)
+                  <textarea
+                    name="instructionsText"
+                    value={instructionsText}
+                    maxLength={2000}
+                    rows={5}
+                    placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
+                    onChange={(event) => {
+                      setInstructionsText(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                <small>{instructionsText.length}/2000 caracteres</small>
+                <p>
+                  São orientações de comportamento, não dados de preços ou horários. Elas entram
+                  somente na simulação até a publicação validada.
+                </p>
+                <div
+                  className="assistant-suggestions"
+                  role="group"
+                  aria-label="Sugestões de objetivo"
                 >
-                  {item.label}
+                  {suggestions.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setObjectiveText(item.text);
+                        setNotice('');
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {error ? (
+                <p className="error settings-feedback" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {loadError ? (
+                <p className="error settings-feedback" role="alert">
+                  {loadError}
+                </p>
+              ) : null}
+              {notice || saving ? (
+                <p className="settings-feedback" role="status">
+                  {saving ? 'Salvando rascunho…' : notice}
+                </p>
+              ) : null}
+              {conflicted && settings.canEdit ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  disabled={loading}
+                  onClick={() => controller.current && void load(controller.current.signal, true)}
+                >
+                  {loading ? 'Carregando versão…' : 'Revisar versão salva'}
                 </button>
-              ))}
-            </div>
-          </fieldset>
-          {error ? (
-            <p className="error settings-feedback" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {loadError ? (
-            <p className="error settings-feedback" role="alert">
-              {loadError}
-            </p>
-          ) : null}
-          {notice || saving ? (
-            <p className="settings-feedback" role="status">
-              {saving ? 'Salvando rascunho…' : notice}
-            </p>
-          ) : null}
-          {conflicted && settings.canEdit ? (
-            <button
-              className="secondary"
-              type="button"
-              disabled={loading}
-              onClick={() => controller.current && void load(controller.current.signal, true)}
-            >
-              {loading ? 'Carregando versão…' : 'Revisar versão salva'}
-            </button>
-          ) : null}
-          {reviewed ? (
-            <section className="settings-feedback" aria-label="Versão salva">
-              <strong>Versão salva · revisão {reviewed.revision}</strong>
-              <p>{reviewed.assistantName}</p>
-              <p>{personalities.find((item) => item.value === reviewed.personality)?.label}</p>
-              <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
-              <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
-            </section>
-          ) : null}
-          {settings.canEdit ? (
-            <button type="submit" disabled={!valid || saving || loading || conflicted}>
-              {saving ? 'Salvando…' : 'Salvar rascunho'}
-            </button>
-          ) : null}
-        </form>
+              ) : null}
+              {reviewed ? (
+                <section className="settings-feedback" aria-label="Versão salva">
+                  <strong>Versão salva · revisão {reviewed.revision}</strong>
+                  <p>{reviewed.assistantName}</p>
+                  <p>{personalities.find((item) => item.value === reviewed.personality)?.label}</p>
+                  <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
+                  <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
+                </section>
+              ) : null}
+              {settings.canEdit ? (
+                <button type="submit" disabled={!valid || saving || loading || conflicted}>
+                  {saving ? 'Salvando…' : 'Salvar rascunho'}
+                </button>
+              ) : null}
+            </form>
+          </div>
+          <aside className="assistant-workspace-preview">
+            <AssistantSimulator
+              key={getSessionGeneration()}
+              revision={settings.draft?.revision ?? 0}
+              assistantName={assistantName.trim() || 'Seu assistente'}
+              personality={personality}
+              objectiveText={objectiveText}
+              canUseAi={Boolean(
+                settings.canEdit &&
+                settings.capabilities?.simulation &&
+                settings.draft &&
+                !saving &&
+                !loading &&
+                !conflicted &&
+                assistantName.trim() === settings.draft.assistantName &&
+                personality === settings.draft.personality &&
+                objectiveText.trim() === settings.draft.objectiveText &&
+                instructionsText.trim() === (settings.draft.instructionsText ?? ''),
+              )}
+            />
+          </aside>
+        </div>
       ) : null}
       {opened ? (
         <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
@@ -473,23 +502,6 @@ export function AssistantSettingsCard() {
             </div>
           ) : null}
         </section>
-      ) : null}
-      {opened &&
-      settings.canEdit &&
-      settings.capabilities?.simulation &&
-      settings.draft &&
-      !saving &&
-      !loading &&
-      !conflicted &&
-      assistantName.trim() === settings.draft.assistantName &&
-      personality === settings.draft.personality &&
-      objectiveText.trim() === settings.draft.objectiveText &&
-      instructionsText.trim() === (settings.draft.instructionsText ?? '') ? (
-        <AssistantSimulator
-          key={settings.draft.revision}
-          revision={settings.draft.revision}
-          assistantName={settings.draft.assistantName}
-        />
       ) : null}
     </section>
   );

@@ -26,3 +26,11 @@ Fontes (21/10/2026):
 
 ## Entregas verificáveis
 Commit/PR draft dependente de #262, checks de TypeScript, lint, build, testes e, se viável, E2E isolado. Sem merge em branch compartilhada ou deploy sem autorização.
+
+## Resultado desta implementação (21/10/2026)
+- Editor OWNER e chat no mesmo workspace; layout adaptado para mobile.
+- Modo gratuito usa apenas `guidedAssistantReply` no navegador, sem chamadas a IA ou Meta; mostra aviso de que e ilustrativo.
+- Modo IA continua restrito ao draft salvo e ao endpoint existente; desativa quando o formulario diverge da revisao salva.
+- Verificacoes locais: 7/7 testes Web e 34/34 testes focados de API, build Web, typecheck Web/API, ESLint, Prettier e preflight verdes.
+- E2E Playwright: cenarios atualizados para os dois modos, mas execucao isolada pendente porque as portas 3001 e 5173 pertencem a processos locais preexistentes. Nenhum processo existente foi interrompido.
+- Sem alteracao de banco, conexao Meta, Playbook ativo ou producao.

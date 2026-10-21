@@ -32,6 +32,21 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   await expect(simulator).toContainText('Nenhuma mensagem vai para o WhatsApp.');
 
   const messages = page.getByRole('log', { name: 'Conversa de teste' });
+  const inferenceRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/settings/assistant/simulations'))
+      inferenceRequests.push(request.url());
+  });
+  await expect(simulator.getByRole('button', { name: 'Prévia gratuita' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByLabel('Mensagem do cliente fictício').fill('Quanto custa?');
+  await page.getByRole('button', { name: 'Enviar teste' }).click();
+  await expect(messages).toContainText('confirmar os valores');
+  expect(inferenceRequests).toHaveLength(0);
+  await simulator.getByRole('button', { name: 'Teste com IA' }).click();
+  await expect(messages).not.toContainText('confirmar os valores');
   await page.getByLabel('Mensagem do cliente fictício').fill('Olá, posso pedir um orçamento?');
   const network = page.waitForResponse(
     (response) =>
@@ -50,7 +65,8 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   await form
     .getByLabel('Objetivo do assistente')
     .fill('Este rascunho contém edições ainda não salvas.');
-  await expect(simulator).toHaveCount(0);
+  await expect(simulator).toBeVisible();
+  await expect(simulator.getByRole('button', { name: 'Teste com IA' })).toBeDisabled();
 
   await page.setViewportSize({ width: 375, height: 800 });
   expect(
