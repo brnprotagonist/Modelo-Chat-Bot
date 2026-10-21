@@ -1,4 +1,8 @@
 import { createServer } from 'node:http';
+import process from 'node:process';
+import { URL } from 'node:url';
+import console from 'node:console';
+import { setTimeout } from 'node:timers';
 
 const origin = 'http://127.0.0.1:5173';
 const authUrl = process.env.NEON_AUTH_BASE_URL;
@@ -54,12 +58,15 @@ const server = createServer(async (request, response) => {
       response.writeHead(400).end();
       return;
     }
-    const upstream = await fetch(authUrl.replace(/\/$/, '') + '/email-otp/verify-email', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin },
-      body: JSON.stringify({ email, otp }),
-      signal: AbortSignal.timeout(15000),
-    });
+    const upstream = await globalThis.fetch(
+      authUrl.replace(/\/$/, '') + '/email-otp/verify-email',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin },
+        body: JSON.stringify({ email, otp }),
+        signal: globalThis.AbortSignal.timeout(15000),
+      },
+    );
     await upstream.arrayBuffer();
     response.writeHead(upstream.ok ? 200 : 400).end();
     if (upstream.ok) console.log('EMAIL_VERIFIED');
