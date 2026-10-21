@@ -42,10 +42,6 @@ async function signIn(page: import('@playwright/test').Page) {
   await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
-async function requestPanelRefresh(page: import('@playwright/test').Page) {
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-}
-
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
