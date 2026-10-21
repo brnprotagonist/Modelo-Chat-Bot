@@ -2042,15 +2042,15 @@ export function App() {
     const contextKey = sessionContextKey(session);
     const isCurrentContext = () => sessionContextRef.current === contextKey;
     let running = false;
+    let pending = false;
     let disposed = false;
     const refresh = async (force = false) => {
-      if (
-        disposed ||
-        !isCurrentContext() ||
-        running ||
-        (!force && document.visibilityState !== 'visible')
-      )
+      if (disposed || !isCurrentContext()) return;
+      if (running) {
+        pending = true;
         return;
+      }
+      if (!force && document.visibilityState !== 'visible') return;
       running = true;
       let failed = false;
       const markFailed = () => {
@@ -2103,6 +2103,10 @@ export function App() {
         }
       } finally {
         running = false;
+        if (pending) {
+          pending = false;
+          void refresh();
+        }
       }
     };
     const autoRefresh = startAutoRefresh(() => refresh());
