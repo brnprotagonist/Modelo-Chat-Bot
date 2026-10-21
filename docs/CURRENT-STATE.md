@@ -4,6 +4,14 @@ Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas
 
 ## Verificação operacional de 21/10/2026
 
+### Estado vigente após publicação às 17h18
+
+A troca autorizada foi publicada na OCI: release `20261021-d50abdc`, commit `d50abdcd9f8756d38798e9a2638d541f67cd8252`, banco Neon Free do projeto `Modelo-Chat-Bot`. API `/health`, `/readiness` e painel públicos retornaram HTTP 200 após o corte. O worker de WhatsApp está habilitado, restrito ao testador autorizado, na empresa `Pulso - Homolog`. O Playbook neutro `homolog-20261021` está publicado, sem dados comerciais da Robinson. O teste real de recebimento e resposta pelo WhatsApp ainda aguarda mensagem do usuário.
+
+CI da candidata aprovada no run `39666882215`. A restauração independente conferiu 27 tabelas e 23 migrations. A configuração privada anterior e a release `20261006-6c5624c` foram preservadas para rollback. Painel e worker ocioso usam intervalo de 15 minutos; webhooks acordam o processamento sem esperar esse intervalo. Economia efetiva de CU-h ainda não foi medida, e a gratuidade não é garantida. Detalhes: [registro do corte](audits/2026-10-21-neon-homolog-cutover.md).
+
+As subseções seguintes são histórico anterior ao corte; suas pendências de publicação, ausência de tenants e readiness 503 foram superadas pelo estado vigente acima.
+
 ### Pulso - Homolog: empresa de testes
 
 Às 17h00 (America/Sao_Paulo), por solicitação explícita do usuário, foi criada a empresa **Pulso - Homolog**, slug `pulso-homolog`, com status `ACTIVE`, na base Neon Free nova. O número padrão da Pulso, final **4656**, foi confirmado pela Graph API (HTTP 200, nome verificado Pulso, qualidade GREEN) e associado exclusivamente a essa empresa na tabela `whatsapp_integrations`. Assertions em transação somente leitura confirmaram exatamente uma empresa com esse slug e o vínculo correto. O provisionamento ficou auditado e não concedeu `OWNER` automaticamente ao administrador da plataforma; o acesso de administração continua pelo suporte explícito ao tenant.
