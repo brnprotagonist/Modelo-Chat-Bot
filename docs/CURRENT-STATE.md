@@ -1,6 +1,16 @@
 # Estado atual da Pulso
 
-Atualizado em: **29/09/2026**.
+Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
+
+## Verificação operacional de 21/10/2026
+
+Orientação humana posterior nesta tarefa: as conversas existentes eram de teste e sua recuperação/backup não é requisito para a retomada. Está autorizado preparar uma base nova no Neon Free, aproveitando o projeto existente quando adequado. Isso substitui o bloqueio de continuidade das conversas registrado abaixo; login, tenant, configuração Meta, validações e autorização da versão antes da troca operacional continuam necessários. A prioridade é reduzir chamadas ociosas e comprovar o consumo.
+
+O endpoint público `/readiness` continua HTTP 503 (`not-ready`, `database:error`). O console autenticado confirma `pulso-controlled` pausado pela franquia mensal; a organização exibe 110,54 CU-h e 0,14 GB agregados. O projeto separado `Modelo-Chat-Bot` permanece Free e exibe 0,44 CU-h / 34,47 MB. Consultas em transações somente leitura confirmaram 23 migrations, 27 tabelas públicas e RLS em 26; a única exceção é `schema_migrations`. As contagens de tenants, memberships, conversas e mensagens são zero, verificadas com papel que possui BYPASSRLS. Portanto, a continuidade dos dados ainda não foi restaurada. A porta local 3001 não aceita conexão nesta verificação. O destino não possui snapshots no console; backup independente e restauração continuam pendentes. Não houve corte, merge ou deploy. Evidências e critérios restantes: [auditoria de prontidão](audits/2026-10-21-neon-pr-readiness.md).
+
+## Verificação operacional de 20/10/2026
+
+A OCI executa a release `20261006-6c5624c`, com serviços ativos, mas readiness indisponível: o banco legado recebe erro PostgreSQL `53000` por quota excedida. O console confirma `pulso-controlled` pausado. O projeto `Modelo-Chat-Bot` possui uma branch, Better Auth configurado e registra 34,29 MB / 0,11 CU-h; isso não comprova migração do histórico. A API local na porta 3001 responde pronta, mas seu destino ainda precisa ser demonstrado. A candidata integrada está no PR #254, fora do runtime observado. Nenhum corte ou deploy foi feito nesta auditoria. Evidências e pendências: [validação Neon](audits/2026-10-20-neon-live-state.md).
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
