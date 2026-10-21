@@ -1,6 +1,10 @@
 # Estado atual da Pulso
 
-Atualizado em: **20/10/2026** (validação Neon; demais descrições históricas preservadas).
+Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
+
+## Verificação operacional de 21/10/2026
+
+O endpoint público `/readiness` continua HTTP 503 (`not-ready`, `database:error`). O console autenticado confirma `pulso-controlled` pausado pela franquia mensal; a organização exibe 110,54 CU-h e 0,14 GB agregados. O projeto separado `Modelo-Chat-Bot` permanece Free e exibe 0,44 CU-h / 34,47 MB. Consultas em transações somente leitura confirmaram 23 migrations, 27 tabelas públicas e RLS em 26; a única exceção é `schema_migrations`. As contagens de tenants, memberships, conversas e mensagens são zero, verificadas com papel que possui BYPASSRLS. Portanto, a continuidade dos dados ainda não foi restaurada. A porta local 3001 não aceita conexão nesta verificação. O destino não possui snapshots no console; backup independente e restauração continuam pendentes. Não houve corte, merge ou deploy. Evidências e critérios restantes: [auditoria de prontidão](audits/2026-10-21-neon-pr-readiness.md).
 
 ## Verificação operacional de 20/10/2026
 
