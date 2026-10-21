@@ -10,6 +10,8 @@ A troca autorizada foi publicada na OCI: release `20261021-d50abdc`, commit `d50
 
 CI da candidata aprovada no run `39666882215`. A restauração independente conferiu 27 tabelas e 23 migrations. A configuração privada anterior e a release `20261006-6c5624c` foram preservadas para rollback. Painel e worker ocioso usam intervalo de 15 minutos; webhooks acordam o processamento sem esperar esse intervalo. Economia efetiva de CU-h ainda não foi medida, e a gratuidade não é garantida. Detalhes: [registro do corte](audits/2026-10-21-neon-homolog-cutover.md).
 
+Teste real concluído às 17h22: recebimento persistido, job processado sem erro e resposta em duas partes com status `DELIVERED` confirmado pela Meta. Isso substitui a pendência de teste descrita no parágrafo de publicação.
+
 As subseções seguintes são histórico anterior ao corte; suas pendências de publicação, ausência de tenants e readiness 503 foram superadas pelo estado vigente acima.
 
 ### Pulso - Homolog: empresa de testes

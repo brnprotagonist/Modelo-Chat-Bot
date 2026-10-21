@@ -13,7 +13,7 @@ Publicação explicitamente autorizada pelo usuário nesta tarefa.
 - Worker habilitado somente para o testador autorizado, final 7588. Nenhum número completo ou segredo foi incluído neste registro.
 - Identidade do fundador verificada e login confirmado pelo usuário; administrador de plataforma sem concessão automática de OWNER.
 - Playbook neutro `homolog-20261021` publicado; não reaproveita dados comerciais da Robinson nem autoriza vendas ou pagamentos.
-- Teste real de WhatsApp solicitado ao usuário após publicação; recebimento e resposta ainda não comprovados neste registro.
+- Teste real confirmado pelo usuário e comprovado em consulta somente leitura às 20h22 UTC: mensagem recebida às 20h21min02s, resposta em duas partes enviada às 20h21min24s e 20h21min26s, ambas `DELIVERED` pela Meta até 20h21min28s. Job com geração 1 processada, `send_state=SENT`, sem erro. Consulta restrita ao tenant e testador autorizado, sem divulgar conteúdo ou identificadores pessoais. O processamento não esperou o intervalo ocioso de 15 minutos.
 
 ## Operação e economia
 
