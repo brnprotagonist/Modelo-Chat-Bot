@@ -21,6 +21,8 @@ Esse pedido é uma entrada para o contexto, não uma cópia da arquitetura ou um
 
 O fluxo de trabalho no Orca usa OpenCode como agente principal de coordenação e execução. Codex também pode usar a skill de orquestração; a revisão posterior pelo ChatGPT recebe o diff/PR e as evidências de verificação. Todos seguem as mesmas fontes deste repositório. A revisão não equivale a autorização de merge ou deploy.
 
+No OpenCode, o perfil de desenvolvimento é `pulso-engineer`, definido em `.opencode/agents/pulso-engineer.md` e selecionado para este repositório por `opencode.json`. O modelo e o provedor continuam sendo os configurados pelo operador. O Markdown também pode ser instalado em `~/.config/opencode/AGENTS/pulso-engineer.md`; mantenha essa cópia igual à versão do repositório. Configurações de projeto e globais podem se combinar: confira o resultado com `opencode debug agent pulso-engineer` sem divulgar configurações ou credenciais completas.
+
 Use GitHub Issues como registro das tarefas, conforme `docs/WORKFLOW.md`. Cada designação deve indicar a Issue, o resultado esperado, o escopo permitido e os critérios de aceitação. Identifique dependências antes de distribuir trabalho em paralelo.
 
 Em um repasse entre agentes, registre branch/HEAD, alterações e commits existentes, verificações com resultados, pendências e o próximo passo. O agente que recebe relê os documentos aplicáveis na própria branch. Uma sessão nova ou um worktree novo pode não conter mudanças ainda não commitadas de outra sessão.
