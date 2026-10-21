@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {"email": "bgznx77@gmail.com", "name": "b"},
+  "description": "Assistente pessoal conectado ao Gate local para planejar, montar estrategias de jogos e usar ferramentas, tela, mouse e teclado sob demanda.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "capabilities": [],
+        "category": "Productivity",
+        "defaultPrompt": [
+          "@gate quero montar uma estrategia para jogar",
+          "@gate veja a tela e me ajude com o proximo passo",
+          "@gate confira as ferramentas locais disponiveis"
+        ],
+        "developerName": "b",
+        "displayName": "Gate",
+        "longDescription": "Converse com o Gate em portugues para planejar tarefas e estrategias de jogos, consultar ferramentas locais e interagir com a tela quando solicitado. Requer o Gate ligado no seu computador e autorizacao OAuth. Acoes sao realizadas sob demanda, sem monitoramento continuo.",
+        "shortDescription": "Seu assistente no computador"
+      }
+    }
+  },
+  "name": "gate",
+  "version": "0.1.4"
+}
