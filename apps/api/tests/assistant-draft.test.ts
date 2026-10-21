@@ -264,11 +264,15 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pulso_assistant_rls_test') THEN
         CREATE ROLE pulso_assistant_rls_test NOBYPASSRLS;
       END IF; END $$`);
-    await pool.query(`GRANT USAGE ON SCHEMA public TO pulso_assistant_rls_test`);
+    const schema = (await pool.query<{ name: string }>('SELECT current_schema() AS name')).rows[0]!
+      .name;
+    await pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO pulso_assistant_rls_test`);
     await pool.query(
       `GRANT SELECT,INSERT,UPDATE ON assistant_drafts,memberships,tenants TO pulso_assistant_rls_test`,
     );
-    await pool.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO pulso_assistant_rls_test`);
+    await pool.query(
+      `GRANT SELECT ON ALL TABLES IN SCHEMA "${schema}" TO pulso_assistant_rls_test`,
+    );
     await pool.query(
       `ALTER ROLE pulso_assistant_rls_test LOGIN PASSWORD 'pulso-assistant-rls-test'`,
     );

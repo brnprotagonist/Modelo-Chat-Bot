@@ -230,11 +230,15 @@ withDatabase('assistant isolated simulation API', () => {
     await pool.query(`DO $$ BEGIN IF NOT EXISTS
       (SELECT 1 FROM pg_roles WHERE rolname='pulso_simulator_rls_test')
       THEN CREATE ROLE pulso_simulator_rls_test NOBYPASSRLS; END IF; END $$`);
-    await pool.query('GRANT USAGE ON SCHEMA public TO pulso_simulator_rls_test');
+    const schema = (await pool.query<{ name: string }>('SELECT current_schema() AS name')).rows[0]!
+      .name;
+    await pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO pulso_simulator_rls_test`);
     await pool.query(
       'GRANT SELECT,UPDATE ON assistant_simulation_usage,tenants,memberships TO pulso_simulator_rls_test',
     );
-    await pool.query('GRANT SELECT ON ALL TABLES IN SCHEMA public TO pulso_simulator_rls_test');
+    await pool.query(
+      `GRANT SELECT ON ALL TABLES IN SCHEMA "${schema}" TO pulso_simulator_rls_test`,
+    );
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
