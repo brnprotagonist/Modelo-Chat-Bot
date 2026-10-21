@@ -17,6 +17,7 @@ import {
 } from './api.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
+import { createPanelRefreshScheduler, notifyPanelActivity } from './panel-refresh.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
 
 type UserView = { id: string; name: string | null; email: string };
@@ -2032,6 +2033,25 @@ export function App() {
   }, [commitSession]);
 
   useEffect(() => {
+    const notifyInteraction = () => notifyPanelActivity('interaction');
+    const notifyReactivation = () => {
+      if (document.visibilityState === 'visible') notifyPanelActivity('reactivation');
+    };
+    document.addEventListener('pointerdown', notifyInteraction, { passive: true });
+    document.addEventListener('keydown', notifyInteraction);
+    document.addEventListener('touchstart', notifyInteraction, { passive: true });
+    document.addEventListener('wheel', notifyInteraction, { passive: true });
+    document.addEventListener('visibilitychange', notifyReactivation);
+    return () => {
+      document.removeEventListener('pointerdown', notifyInteraction);
+      document.removeEventListener('keydown', notifyInteraction);
+      document.removeEventListener('touchstart', notifyInteraction);
+      document.removeEventListener('wheel', notifyInteraction);
+      document.removeEventListener('visibilitychange', notifyReactivation);
+    };
+  }, []);
+
+  useEffect(() => {
     if (
       !session ||
       session.scope === 'PLATFORM' ||
@@ -2040,16 +2060,8 @@ export function App() {
       return;
     const contextKey = sessionContextKey(session);
     const isCurrentContext = () => sessionContextRef.current === contextKey;
-    let timer: number | null = null;
     let running = false;
     let disposed = false;
-    const schedule = () => {
-      if (disposed || !isCurrentContext() || timer !== null) return;
-      timer = window.setTimeout(() => {
-        timer = null;
-        void refresh();
-      }, 3_000);
-    };
     const refresh = async (force = false) => {
       if (
         disposed ||
@@ -2110,21 +2122,13 @@ export function App() {
         }
       } finally {
         running = false;
-        schedule();
       }
     };
-    const wake = () => {
-      if (document.visibilityState !== 'visible' || !isCurrentContext()) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = null;
-      void refresh();
-    };
     void refresh(true);
-    document.addEventListener('visibilitychange', wake);
+    const scheduler = createPanelRefreshScheduler(() => void refresh());
     return () => {
       disposed = true;
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
+      scheduler.stop();
     };
   }, [session]);
 
@@ -2165,12 +2169,10 @@ export function App() {
       }
     };
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 3_000);
-    document.addEventListener('visibilitychange', refresh);
+    const scheduler = createPanelRefreshScheduler(() => void refresh());
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      scheduler.stop();
     };
   }, [session, selectedId]);
 
@@ -2213,12 +2215,10 @@ export function App() {
     };
     setMetrics(null);
     refresh();
-    const interval = window.setInterval(refresh, 3_000);
-    document.addEventListener('visibilitychange', refresh);
+    const scheduler = createPanelRefreshScheduler(refresh);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      scheduler.stop();
     };
   }, [session, page, metricPeriod]);
 

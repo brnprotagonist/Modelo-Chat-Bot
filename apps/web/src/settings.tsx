@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 import { AssistantSettingsCard } from './assistant.js';
+import { createPanelRefreshScheduler } from './panel-refresh.js';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -114,16 +115,9 @@ export function SettingsPage({
   }
 
   useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refresh();
-    };
-    poll();
-    const interval = window.setInterval(poll, 3_000);
-    document.addEventListener('visibilitychange', poll);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', poll);
-    };
+    void refresh();
+    const scheduler = createPanelRefreshScheduler(() => void refresh());
+    return () => scheduler.stop();
   }, []);
 
   async function persistPaymentMethods(methods: PaymentMethod[], successMessage: string) {
