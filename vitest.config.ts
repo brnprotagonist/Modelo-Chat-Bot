@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-const isRemoteEval = Boolean(process.env.EVAL_DATABASE_URL);
-const hookTimeout = isRemoteEval ? 60_000 : 10_000;
-const testTimeout = isRemoteEval ? 30_000 : 5_000;
+const hasDatabase = Boolean(process.env.EVAL_DATABASE_URL || process.env.TEST_DATABASE_URL);
+const hookTimeout = hasDatabase ? 60_000 : 10_000;
+const testTimeout = hasDatabase ? 30_000 : 5_000;
 
 export default defineConfig({
   test: {

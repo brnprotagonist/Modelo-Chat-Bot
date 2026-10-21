@@ -871,7 +871,7 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply_parts: ['Sim. A gente reforma poltrona existente.'],
+          reply_parts: ['Sim, a gente reforma poltrona existente'],
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           recoveredSends.push(reply);
@@ -880,7 +880,7 @@ describeWithDatabase('sales worker tracer', () => {
       },
     });
     await waitFor(() => recoveredSends.length === 1);
-    expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
+    expect(recoveredSends).toEqual(['Sim, a gente reforma poltrona existente']);
     await recovered.close();
   });
 
@@ -1183,7 +1183,7 @@ describeWithDatabase('sales worker tracer', () => {
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(sends).toHaveLength(0);
+    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
     await app.close();
   });
 
@@ -1206,7 +1206,7 @@ describeWithDatabase('sales worker tracer', () => {
             reply_parts:
               contexts.length === 1
                 ? ['Me fala o que você quer resolver no seu atendimento.']
-                : ['Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.'],
+                : ['Dá sim, me conta o que você quer fazer nas cadeiras que a gente segue por aí'],
           };
         },
         sendWhatsAppText: async ({ body }) => {
@@ -1279,7 +1279,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect(contexts[1]?.session.playbook_changed_since_opportunity_started).toBe(true);
     expect(contexts[1]?.contact.relationship).toBe('KNOWN_CONTACT');
     expect(sends[1]).toBe(
-      'Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.',
+      'Dá sim, me conta o que você quer fazer nas cadeiras que a gente segue por aí',
     );
     expect(sends[1]).not.toContain('continuar de onde');
     await pool.end();
@@ -1304,7 +1304,7 @@ describeWithDatabase('sales worker tracer', () => {
             ...validDecision,
             reply_parts:
               contexts.length === 1
-                ? ['Pode deixar. Vou organizar isso com você por aqui.']
+                ? ['Pode deixar, vou organizar isso com você por aqui']
                 : ['Oi! Tudo bem? É sobre o último serviço ou tem algo novo que você quer ver?'],
           };
         },
@@ -1405,7 +1405,7 @@ describeWithDatabase('sales worker tracer', () => {
       ).statusCode,
     ).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 1_800));
-    expect(sends).toHaveLength(0);
+    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
     await app.close();
   });
 });
@@ -1464,7 +1464,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           decideCalls += 1;
           return {
             ...validDecision,
-            reply_parts: ['Agora seguimos por aqui. Me conta o que você quer entender primeiro.'],
+            reply_parts: ['Agora seguimos por aqui, me conta o que você quer entender primeiro'],
             knowledge_sources_used: ['playbook:entry-test-1'],
           };
         },
@@ -1533,7 +1533,7 @@ describeWithDatabase('guided first contact entry flow', () => {
     await waitFor(() => decideCalls === 1 && sends.length === 4);
     expect(sends[3]).toEqual({
       type: 'text',
-      body: 'Agora seguimos por aqui. Me conta o que você quer entender primeiro.',
+      body: 'Agora seguimos por aqui, me conta o que você quer entender primeiro',
     });
     expect(sends.filter((send) => send.type === 'reply_buttons')).toHaveLength(1);
 

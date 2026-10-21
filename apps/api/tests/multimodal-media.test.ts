@@ -36,7 +36,7 @@ type StoredMedia = {
 };
 
 const safeDecision: SalesTurnDecision = {
-  reply_parts: ['Recebi. Vou considerar isso junto com o restante do seu pedido.'],
+  reply_parts: ['Recebi, vou considerar isso junto com o restante do seu pedido'],
   intent: 'CONTEXTO_MULTIMODAL',
   commercial_stage: 'DISCOVERY',
   temperature: 'MORNO',
@@ -780,7 +780,7 @@ describeWithDatabase('multimodal media tracer', () => {
           return {
             ...safeDecision,
             reply_parts: [
-              'Esse documento traz uma condição diferente. Vou pedir uma confirmação humana antes de te orientar.',
+              'Esse documento traz uma condição diferente, vou pedir uma confirmação humana antes de te orientar',
             ],
             knowledge_status: 'CONFLICT',
             next_best_action: 'Responsável humano deve validar a condição conflitante.',

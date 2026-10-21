@@ -18,7 +18,7 @@ const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const collectingDecision: SalesTurnDecision = {
   reply_parts: [
-    'Consigo confirmar o valor pra você. Antes, me passa a quantidade, as medidas aproximadas e a localização?',
+    'Me passa a quantidade, as medidas aproximadas e a localização pra eu confirmar o valor?',
   ],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'DISCOVERY',
@@ -40,7 +40,7 @@ const collectingDecision: SalesTurnDecision = {
 
 const quoteReadyDecision: SalesTurnDecision = {
   ...collectingDecision,
-  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Perfeito, com esses dados eu vou confirmar o valor certinho pra você'],
   commercial_stage: 'Orçamento prévio, aguardando valor humano',
   temperature: 'QUENTE',
   signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],

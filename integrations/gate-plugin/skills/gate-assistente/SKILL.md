@@ -9,6 +9,8 @@ Responda em portugues e trate o pedido apos @gate como a tarefa. Ajude de forma 
 
 ## Desenvolvimento da Pulso pelo Orca
 
+Para configurar, iniciar, reiniciar ou diagnosticar esta instalacao do Gate, carregue tambem a skill local `gate-operacao`. Ela registra a instalacao ativa em `~/gate`, o Cloudflare, a inicializacao oculta no Windows e os cuidados de execucao de comandos. Nunca retome URLs antigas de ngrok. No Windows, invoque PowerShell explicitamente quando precisar da sintaxe dele; confirme o codigo de saida do comando, nao apenas o envelope MCP.
+
 Para definir, designar, desenvolver, revisar ou preparar publicacao de funcoes da Pulso / Modelo-Chat-Bot, carregue primeiro a skill local `pulso-orca-workflow` usando `skills_search` e `skills_read`. Leia tambem `references/ORCA-CONTEXT.md` dentro desse pacote. Se o pacote estiver ausente, informe o bloqueio de sincronizacao antes de executar desenvolvimento ou producao.
 
 O assistente no ChatGPT ou conectado ao Gate pelo navegador pode ser o coordenador: definir objetivo e criterios com o usuario, designar agentes reais no Orca IDE, acompanhar execucao, revisar evidencias e devolver a previa na conversa ativa. OpenCode e o executor principal. Use a skill `orchestration` e a CLI compativel do Orca para designar e acompanhar tarefas; uma tarefa pequena pode ter um unico executor. Gate e a ponte de ferramentas; o assistente conectado assume o papel, sem criar um modelo autonomo no servidor.

@@ -1,6 +1,6 @@
 ---
 name: pulso-orca-workflow
-description: 'Use para definir, designar, desenvolver, revisar ou preparar publicação de funções da Pulso / Modelo-Chat-Bot pelo ChatGPT, Orca IDE ou Gate. Exige prévia no ChatGPT e autorização humana antes de produção.'
+description: 'Use para definir, designar, desenvolver, revisar ou preparar publicação de funções da Pulso / Modelo-Chat-Bot pelo ChatGPT, Orca IDE ou Gate. Exige prévia ao usuário no canal de coordenação e autorização humana antes de produção.'
 ---
 
 # Workflow compartilhado da Pulso
