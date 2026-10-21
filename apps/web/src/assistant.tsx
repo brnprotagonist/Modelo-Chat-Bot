@@ -7,13 +7,21 @@ type AssistantDraft = {
   assistantName: string;
   personality: Personality;
   objectiveText: string;
+  instructionsText: string;
   revision: number;
   updatedAt: string;
+};
+type GuidanceSuggestion = {
+  id: string;
+  instructionsText: string;
+  authoredBy: string;
+  createdAt: string;
 };
 type AssistantSettings = {
   enabled: boolean;
   canEdit: boolean;
   draft: AssistantDraft | null;
+  suggestions?: GuidanceSuggestion[];
   capabilities?: { simulation: boolean; publishing: boolean };
 };
 
@@ -46,9 +54,14 @@ export function AssistantSettingsCard() {
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [suggestion, setSuggestion] = useState('');
+  const [sendingSuggestion, setSendingSuggestion] = useState(false);
+  const [suggestionNotice, setSuggestionNotice] = useState('');
+  const [suggestionError, setSuggestionError] = useState('');
   const [assistantName, setAssistantName] = useState('');
   const [personality, setPersonality] = useState<Personality>('FRIENDLY_CLOSE');
   const [objectiveText, setObjectiveText] = useState('');
+  const [instructionsText, setInstructionsText] = useState('');
   const [revision, setRevision] = useState(0);
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
@@ -88,6 +101,7 @@ export function AssistantSettingsCard() {
           setAssistantName(next.draft?.assistantName ?? '');
           setPersonality(next.draft?.personality ?? 'FRIENDLY_CLOSE');
           setObjectiveText(next.draft?.objectiveText ?? '');
+          setInstructionsText(next.draft?.instructionsText ?? '');
           setRevision(next.draft?.revision ?? 0);
         }
       } catch {
@@ -114,7 +128,8 @@ export function AssistantSettingsCard() {
     assistantName.trim().length >= 1 &&
     assistantName.length <= 60 &&
     objectiveText.trim().length >= 1 &&
-    objectiveText.length <= 2000;
+    objectiveText.length <= 2000 &&
+    instructionsText.length <= 2000;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,6 +146,7 @@ export function AssistantSettingsCard() {
           assistantName: assistantName.trim(),
           personality,
           objectiveText: objectiveText.trim(),
+          instructionsText: instructionsText.trim(),
           revision,
         }),
       });
@@ -164,6 +180,7 @@ export function AssistantSettingsCard() {
       setAssistantName(result.draft.assistantName);
       setPersonality(result.draft.personality);
       setObjectiveText(result.draft.objectiveText);
+      setInstructionsText(result.draft.instructionsText ?? '');
       setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
       setReviewed(null);
       setNotice('Rascunho salvo. O assistente ativo continua igual.');
@@ -174,6 +191,47 @@ export function AssistantSettingsCard() {
         );
     } finally {
       if (current()) setSaving(false);
+    }
+  }
+
+  async function sendSuggestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!current() || sendingSuggestion || !suggestion.trim() || suggestion.length > 2000) return;
+    setSendingSuggestion(true);
+    setSuggestionError('');
+    setSuggestionNotice('');
+    try {
+      const response = await apiFetch('/api/settings/assistant/suggestions', {
+        method: 'POST',
+        signal: controller.current!.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ instructionsText: suggestion.trim() }),
+      });
+      if (!current()) return;
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        setSuggestionError(
+          body.message ||
+            (response.status === 429
+              ? 'Limite de 10 orientações por hora. Tente mais tarde.'
+              : 'Não foi possível enviar. Sua orientação foi preservada.'),
+        );
+        return;
+      }
+      setSuggestion('');
+      setSuggestionNotice('Orientação recebida para revisão. A IA ativa ainda não foi alterada.');
+      const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
+      if (updated.ok) {
+        const data = (await updated.json()) as AssistantSettings;
+        if (current())
+          setSettings((previous) =>
+            previous ? { ...previous, suggestions: data.suggestions ?? [] } : previous,
+          );
+      }
+    } catch {
+      if (current()) setSuggestionError('Falha de conexão. Sua orientação foi preservada.');
+    } finally {
+      if (current()) setSendingSuggestion(false);
     }
   }
 
@@ -190,7 +248,12 @@ export function AssistantSettingsCard() {
           Tentar novamente
         </button>
       </div>
-    ) : null;
+    ) : loading || !settings ? null : (
+      <section className="settings-card" aria-label="Meu Assistente">
+        <h2>Meu Assistente</h2>
+        <p>Esta função está em preparação para sua empresa.</p>
+      </section>
+    );
   }
 
   return (
@@ -273,6 +336,25 @@ export function AssistantSettingsCard() {
               Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As sugestões
               são editáveis.
             </p>
+            <label>
+              Orientações de atendimento (opcional)
+              <textarea
+                name="instructionsText"
+                value={instructionsText}
+                maxLength={2000}
+                rows={5}
+                placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
+                onChange={(event) => {
+                  setInstructionsText(event.target.value);
+                  setNotice('');
+                }}
+              />
+            </label>
+            <small>{instructionsText.length}/2000 caracteres</small>
+            <p>
+              São orientações de comportamento, não dados de preços ou horários. Elas entram somente
+              na simulação até a publicação validada.
+            </p>
             <div className="assistant-suggestions" role="group" aria-label="Sugestões de objetivo">
               {suggestions.map((item) => (
                 <button
@@ -320,6 +402,7 @@ export function AssistantSettingsCard() {
               <p>{reviewed.assistantName}</p>
               <p>{personalities.find((item) => item.value === reviewed.personality)?.label}</p>
               <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
+              <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
             </section>
           ) : null}
           {settings.canEdit ? (
@@ -328,6 +411,68 @@ export function AssistantSettingsCard() {
             </button>
           ) : null}
         </form>
+      ) : null}
+      {opened ? (
+        <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
+          <h3 id="assistant-guidance-title">Orientações da equipe</h3>
+          <p>
+            Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas ficam
+            pendentes de revisão e não mudam o bot automaticamente.
+          </p>
+          <form onSubmit={sendSuggestion}>
+            <label>
+              Nova orientação
+              <textarea
+                rows={4}
+                maxLength={2000}
+                value={suggestion}
+                placeholder="Ex.: Pergunte o tamanho do sofá antes de encaminhar orçamento."
+                onChange={(event) => setSuggestion(event.target.value)}
+              />
+            </label>
+            <small>{suggestion.length}/2000 caracteres</small>
+            <button type="submit" disabled={sendingSuggestion || !suggestion.trim() || loading}>
+              {sendingSuggestion ? 'Enviando…' : 'Enviar orientação'}
+            </button>
+          </form>
+          {suggestionError ? (
+            <p className="error" role="alert">
+              {suggestionError}
+            </p>
+          ) : null}
+          {suggestionNotice ? <p role="status">{suggestionNotice}</p> : null}
+          {settings.suggestions?.length ? (
+            <div aria-label="Orientações enviadas">
+              <h4>Orientações pendentes de revisão</h4>
+              <ul className="assistant-guidance-list">
+                {settings.suggestions.map((item) => (
+                  <li key={item.id}>
+                    <p>{item.instructionsText}</p>
+                    <small>
+                      {new Date(item.createdAt).toLocaleDateString('pt-BR')} ·{' '}
+                      {settings.canEdit ? item.authoredBy : 'Enviada por você'}
+                    </small>
+                    {settings.canEdit ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={instructionsText.length + item.instructionsText.length + 1 > 2000}
+                        onClick={() => {
+                          setInstructionsText((old) =>
+                            [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
+                          );
+                          setNotice('Revise as orientações e salve o rascunho.');
+                        }}
+                      >
+                        Usar no rascunho
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
       ) : null}
       {opened &&
       settings.canEdit &&
@@ -338,7 +483,8 @@ export function AssistantSettingsCard() {
       !conflicted &&
       assistantName.trim() === settings.draft.assistantName &&
       personality === settings.draft.personality &&
-      objectiveText.trim() === settings.draft.objectiveText ? (
+      objectiveText.trim() === settings.draft.objectiveText &&
+      instructionsText.trim() === (settings.draft.instructionsText ?? '') ? (
         <AssistantSimulator
           key={settings.draft.revision}
           revision={settings.draft.revision}

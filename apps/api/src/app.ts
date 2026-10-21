@@ -712,6 +712,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       enabled: true,
       canEdit: result.canEdit,
       draft: result.draft,
+      suggestions: await database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
       capabilities: {
         simulation:
           result.canEdit &&
@@ -828,7 +829,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
       });
     const issue = assistantObjectiveIssue(
-      `${parsed.data.assistantName}. ${parsed.data.objectiveText}`,
+      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}`,
     );
     if (issue) return reply.code(400).send({ error: 'invalid_assistant_draft', message: issue });
     const result = await database.saveAssistantDraft(
@@ -845,6 +846,35 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'O rascunho mudou em outra sessão. Recarregue a versão salva antes de tentar novamente.',
       });
     return { draft: result.draft };
+  });
+
+  app.post('/api/settings/assistant/suggestions', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled)
+      return reply.code(404).send({ error: 'assistant_draft_disabled' });
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = z
+      .object({
+        instructionsText: z.string().trim().min(1).max(2000),
+      })
+      .strict()
+      .safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_suggestion' });
+    const issue = assistantObjectiveIssue(parsed.data.instructionsText);
+    if (issue)
+      return reply.code(400).send({ error: 'invalid_assistant_suggestion', message: issue });
+    const result = await database.suggestAssistantGuidance(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.instructionsText,
+      request.id,
+    );
+    if (result.status === 'limited')
+      return reply.code(429).send({ error: 'assistant_suggestion_limit' });
+    return reply.code(201).send({ id: result.id, status: 'PENDING_REVIEW' });
   });
 
   app.put('/api/settings/payment-methods', async (request, reply) => {

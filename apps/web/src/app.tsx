@@ -19,6 +19,7 @@ import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
+import { AssistantSettingsCard } from './assistant.js';
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
@@ -36,7 +37,8 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page = 'hoje' | 'conversas' | 'oportunidades' | 'clientes' | 'metricas' | 'configuracoes';
+type Page =
+  'hoje' | 'conversas' | 'oportunidades' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -1851,6 +1853,7 @@ const navigation: Array<{ page: Page; label: string }> = [
   { page: 'conversas', label: 'Conversas' },
   { page: 'oportunidades', label: 'Oportunidades' },
   { page: 'clientes', label: 'Clientes' },
+  { page: 'assistente', label: 'Meu Assistente' },
   { page: 'metricas', label: 'Métricas' },
   { page: 'configuracoes', label: 'Configurações' },
 ];
@@ -2871,6 +2874,10 @@ export function App() {
             metrics={metrics}
             metricsError={metricsError}
           />
+        ) : page === 'assistente' ? (
+          <section className="standard-page">
+            <AssistantSettingsCard key={getSessionGeneration()} />
+          </section>
         ) : (
           <section className="standard-page">
             <div className="page-title-row">

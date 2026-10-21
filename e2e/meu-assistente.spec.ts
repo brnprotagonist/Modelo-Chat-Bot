@@ -17,9 +17,9 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 async function settings(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Configurações' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Meu Assistente' }).click();
   } else {
-    await page.getByRole('link', { name: 'Configurações' }).click();
+    await page.getByRole('link', { name: 'Meu Assistente' }).click();
   }
 }
 
@@ -55,6 +55,8 @@ test('owner edits suggestions and persists only a draft across a new session', a
   }
   const objective = 'Entender a necessidade do cliente e coletar detalhes para atendimento.';
   await form.getByLabel('Objetivo do assistente').fill(objective);
+  const instructions = 'Pergunte um detalhe por vez, sem inventar valores.';
+  await form.getByLabel('Orientações de atendimento (opcional)').fill(instructions);
   await form.getByRole('radio', { name: 'profissional e objetivo', exact: true }).check();
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
@@ -64,6 +66,7 @@ test('owner edits suggestions and persists only a draft across a new session', a
   expect(response.status()).toBe(200);
   expect(Object.keys(response.request().postDataJSON()).sort()).toEqual([
     'assistantName',
+    'instructionsText',
     'objectiveText',
     'personality',
     'revision',
@@ -79,6 +82,9 @@ test('owner edits suggestions and persists only a draft across a new session', a
   const reopened = await openAssistant(page);
   await expect(reopened.getByLabel('Nome do assistente')).toHaveValue('Lia E2E');
   await expect(reopened.getByLabel('Objetivo do assistente')).toHaveValue(objective);
+  await expect(reopened.getByLabel('Orientações de atendimento (opcional)')).toHaveValue(
+    instructions,
+  );
   await expect(
     reopened.getByRole('radio', { name: 'profissional e objetivo', exact: true }),
   ).toBeChecked();

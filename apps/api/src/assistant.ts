@@ -21,6 +21,7 @@ export const assistantDraftSchema = z
             return (code >= 32 || code === 9 || code === 10 || code === 13) && code !== 127;
           }) && !/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(text),
       ),
+    instructionsText: z.string().trim().max(2_000).optional(),
     revision: z.number().int().min(0).max(2_147_483_646),
   })
   .strict();
