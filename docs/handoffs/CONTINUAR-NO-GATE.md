@@ -1,6 +1,6 @@
 # Continuidade pelo Gate — Neon Free e PRs
 
-Checkpoint preventivo em 21/10/2026. Trabalho **em andamento**, sem aprovação de prontidão operacional.
+Checkpoint de repasse em 21/10/2026, aproximadamente 12h42, America/Sao_Paulo. O saldo Codex chegou a **8% restante** na janela de cinco horas (92% consumidos). Trabalho **em andamento**, sem aprovação de prontidão operacional.
 
 ## Pedido e decisões humanas
 
@@ -27,15 +27,21 @@ Checkpoint preventivo em 21/10/2026. Trabalho **em andamento**, sem aprovação 
 
 - Clone/worktrees em `C:/Users/paz e fé/Documents/ChatGPT/chatbot 3/`.
 - `pulso-repo`: `main` em `2667a53d67664a8ee8cb403d90a0e83d71065fd8`.
-- `pulso-neon-release`: `integration/pulso2-neon-free-20261020` em `fb5948bed4b1ce7086fa01242cb160f07dd42382`, PR #254, árvore limpa na última conferência.
-- `pulso-neon-audit`: `docs/neon-live-audit-20261020`, PR #255. Evidências iniciais publicadas em `4571f22`; este checkpoint e a decisão humana posterior serão commitados em seguida.
+- `pulso-neon-release`: agora está em `integration/neon-free-ready-20261021`, publicada no origin, commit `fefcf7a`. A branch anterior de #254 permanece em `fb5948bed4b1ce7086fa01242cb160f07dd42382`.
+- `pulso-neon-audit`: `docs/neon-live-audit-20261020`, PR #255. Evidências iniciais em `4571f22`, decisão humana e primeiro checkpoint em `7af5847`. Esta atualização de repasse será commitada antes da entrega.
 - Issue de autoridade #251; comentário com evidências: https://github.com/brnprotagonist/Modelo-Chat-Bot/issues/251#issuecomment-6319761575.
 - Relatório: `docs/audits/2026-10-21-neon-pr-readiness.md`.
 - PR #256 em `0832aa5a3e5c5385fc388a5cac8e2ab612924938` contém patches de dependências, fixtures e isolamento entre suítes, além de configuração de agentes.
 
+### Consolidação preparada
+
+O commit `fefcf7a` integra #256 à candidata #254, sem alterar main. Conflitos foram resolvidos preservando as fixtures mais avançadas da candidata (identidades `auth-payments-*`, helpers determinísticos de fallback, personalidades/simulador) e Fastify 5.12.5. O setup de schemas isolados e os timeouts de banco de #256 foram incorporados. Um conflito semântico gerou dois blocos YAML `overrides`; foi corrigido para bloco único, preservando patches mais recentes de fast-uri 3.1.8/4.1.5, undici 7.29.1/8.10.2, source-map-js 1.2.2, Vite 7.3.7 e esbuild 0.28.1. Lockfile regenerado com `pnpm install --lockfile-only --ignore-scripts` (código 0).
+
+A primeira tentativa de merge falhou por objeto ausente no clone parcial; `git fetch --refetch --no-filter origin` recuperou os objetos. O merge foi completado e commitado, sem conflito pendente nesse ponto. `git diff --cached --check` passou após remover uma linha vazia extra. Testes executados pelo coordenador na consolidação: `pnpm exec vitest run --project api idle-worker-scheduler.test.ts release-readiness.test.ts`, **10/10 passaram**. Ainda não foram executados typecheck, lint, auditoria de dependências, suíte completa PostgreSQL, evals ou E2E desta combinação exata. Não reutilizar checks de #254/#256 como aprovação da combinação.
+
 ## PRs e evidências de CI
 
-16 PRs abertas no início: #179, #202, #226, #230, #242, #243, #245, #246, #248, #249, #250, #252, #253, #254, #255, #256. Nenhuma fechada ou integrada nesta tarefa até este checkpoint.
+16 PRs abertas no início: #179, #202, #226, #230, #242, #243, #245, #246, #248, #249, #250, #252, #253, #254, #255, #256. Nenhuma dessas PRs foi fechada ou integrada em main nesta tarefa. A consolidação foi salva no novo **PR draft #257**, `integration/neon-free-ready-20261021`, commit `fefcf7a`: https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/257. Existem, portanto, 17 PRs abertas após criar a candidata; não afirmar que a fila foi resolvida.
 
 - Cadeia: #248 → #249 → #254 → #255. Ancestralidade de #248/#249/#254 dentro de #255 confirmada por Git.
 - #252 não é ancestral de #255; há sobreposição de patches e commits posteriores, comparar conteúdo antes de fechar.
@@ -61,7 +67,7 @@ Os subagentes foram encerrados. A triagem remota Codex WebGPT encontrou limitaç
 
 1. Ler AGENTS.md, CONTEXT.md, CURRENT-STATE, WORKFLOW e gate de produto no worktree correto; preservar trabalho alheio e confirmar status/HEAD.
 2. Resolver estado da execução local pendente e validar otimizações com PostgreSQL descartável, sem usar Neon para testes comuns.
-3. Preparar candidata que inclua correções de segurança/testes de #256 e otimizações #254; revisar conflitos, preservar histórico e documentar exatamente quais PRs foram incorporadas.
+3. Continuar a candidata `integration/neon-free-ready-20261021` em `pulso-neon-release`; #254 e #256 já foram integradas localmente/publicadas no commit `fefcf7a`. Executar revisão independente e os gates restantes da combinação exata. Incorporar a atualização documental de #255 e demais documentos únicos somente com revisão e prova de preservação.
 4. Conferir/provisionar identidade e tenant da base nova, Auth e binding Meta, sem recuperar conversas antigas. Nunca imprimir segredos.
 5. Medir polling, probes `/readiness`, painel e jobs; comprovar que Neon consegue suspender quando ocioso. Worker econômico prevê fallback de 15 minutos, preservando durabilidade e wakes após commit.
 6. Apresentar versão exata, ambiente, ações e rollback antes de merge/deploy/cutover conforme regras de produção; não confundir autorização para base nova com aprovação de qualquer release ainda não revisada.
@@ -69,4 +75,4 @@ Os subagentes foram encerrados. A triagem remota Codex WebGPT encontrou limitaç
 
 ## Monitor de limite
 
-Automação `salvar-continuidade-no-gate-antes-do-limite` criada ACTIVE nesta conversa, frequência de dez minutos. Primeiro saldo consultado: 16% restante na janela de 300 minutos. Use `get_usage_limits` para saldo atual; não inferir de tokens ou do relógio. A automação é periódica e depende da disponibilidade do app/ferramentas/orçamento; não há garantia de interceptar exatamente 8% nem de cobrir outros chats.
+Automação `salvar-continuidade-no-gate-antes-do-limite` criada ACTIVE nesta conversa, frequência de dez minutos. Saldos consultados: 16%, depois 12%, agora 8% restante na janela de 300 minutos. Use `get_usage_limits` para saldo atual; não inferir de tokens ou do relógio. A automação é periódica e depende da disponibilidade do app/ferramentas/orçamento; não há garantia de interceptar exatamente 8% nem de cobrir outros chats.

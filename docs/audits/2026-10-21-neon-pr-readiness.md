@@ -112,3 +112,7 @@ O executor Codex WebGPT informou, para `fb5948bed4b1ce7086fa01242cb160f07dd42382
 O coordenador reconferiu que o worktree da candidata permanece limpo. Os resultados acima são os checks reportados pelo executor, não prova de integração real com Neon. A validação dos casos ignorados com PostgreSQL local foi solicitada separadamente.
 
 Nesta atualização exclusivamente documental, o coordenador executou `git diff --check`, Prettier nos dois documentos alterados e o preflight; todos retornaram código 0.
+
+## Consolidação e repasse com 8% restante
+
+Ao atingir 8% restante na janela Codex de cinco horas, o coordenador preservou a combinação de #254 e #256 em `fefcf7a`, branch `integration/neon-free-ready-20261021`, **PR draft #257**. Foram resolvidos conflitos de fixtures/dependências, preservados Fastify 5.12.5 e os testes mais recentes da candidata, incorporado isolamento de schemas de teste e regenerado o lockfile com overrides únicos. Os 10 testes de scheduler/readiness passaram nesta combinação; os demais gates continuam pendentes. Nenhuma das 16 PRs originais foi fechada ou integrada em main. O ponto de continuidade está em [CONTINUAR-NO-GATE](../handoffs/CONTINUAR-NO-GATE.md).
