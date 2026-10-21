@@ -116,6 +116,14 @@ Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro 
 
 A issue #247 inicia Meu Assistente conforme #244 e PRs #245/#246: nome, três personalidades e objetivo livre persistidos como rascunho por empresa. A implementação usa `ASSISTANT_DRAFT_ENABLED=false` por padrão e não modifica o Playbook publicado nem o runtime comercial. Contrato e instruções de validação em `engineering/MEU-ASSISTENTE-DRAFT.md`. Simulador, publicação, versões e conhecimento editável continuam fora desta entrega. Nenhuma ativação, migration de produção, merge ou deploy está autorizada por esta entrega.
 
+## Candidato de painel 15 min — 21/10/2026
+
+A branch `integration/neon-free-ready-20261021` (PR draft #257) contém um candidato **não implantado** que remove os quatro pollers de 3 segundos do painel e agenda atualização automática a cada 15 minutos. O carregamento ao abrir/trocar telas, após mutações e o refresh explícito continuam; não há SSE, push ou polling curto por atividade/mouse. Plano e estimativa ilustrativa em [painel 15 min e Neon Free](engineering/2026-10-21-painel-15min-neon-free.md).
+
+O `opencode.json` da mesma branch fixa `opencode/deepseek-v4.1-flash-free` como modelo principal e auxiliar do OpenCode para desenvolvimento. Isso é ferramenta de desenvolvimento, não o modelo comercial da Eve (`deepseek/deepseek-v4.1-flash`). A estimativa de 60 CU-h/30 dias é apenas aritmética com wakes de 15 minutos e autosuspensão de 5 minutos; **nenhuma economia foi medida** e não há garantia de scale-to-zero.
+
+Continuam pendentes identidade/auth, tenant e configuração da base nova, consumo operacional em CU-h, backup/rollback, CI/E2E verdes e smoke real. O CI do HEAD pai `06272b0` já falhava em `e2e/platform-admin.spec.ts` na entrada de suporte (`pulso-support-tenant` nulo); esse caminho não foi alterado pelo candidato. Typecheck web, lint focado, Prettier e os testes de fake timers do painel e do scheduler passaram localmente. Não houve merge em `main`, deploy, cutover, mudança de WABA ou envio de WhatsApp.
+
 ## Prioridades atuais
 
 1. **#143 — Robinson real:** concluir o rollout no tenant/número corretos quando a qualidade e o custo da conversa estiverem aprovados no teste controlado.

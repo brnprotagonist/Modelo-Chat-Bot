@@ -15,6 +15,7 @@ import {
   sessionExpiredEvent,
   setSupportTenantId,
 } from './api.js';
+import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
@@ -2040,16 +2041,8 @@ export function App() {
       return;
     const contextKey = sessionContextKey(session);
     const isCurrentContext = () => sessionContextRef.current === contextKey;
-    let timer: number | null = null;
     let running = false;
     let disposed = false;
-    const schedule = () => {
-      if (disposed || !isCurrentContext() || timer !== null) return;
-      timer = window.setTimeout(() => {
-        timer = null;
-        void refresh();
-      }, 3_000);
-    };
     const refresh = async (force = false) => {
       if (
         disposed ||
@@ -2110,20 +2103,19 @@ export function App() {
         }
       } finally {
         running = false;
-        schedule();
       }
     };
+    const autoRefresh = startAutoRefresh(() => refresh());
     const wake = () => {
       if (document.visibilityState !== 'visible' || !isCurrentContext()) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = null;
+      autoRefresh.restart();
       void refresh();
     };
     void refresh(true);
     document.addEventListener('visibilitychange', wake);
     return () => {
       disposed = true;
-      if (timer !== null) window.clearTimeout(timer);
+      autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
   }, [session]);
@@ -2165,12 +2157,16 @@ export function App() {
       }
     };
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 3_000);
-    document.addEventListener('visibilitychange', refresh);
+    const autoRefresh = startAutoRefresh(refresh);
+    const wake = () => {
+      autoRefresh.restart();
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', wake);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      autoRefresh.stop();
+      document.removeEventListener('visibilitychange', wake);
     };
   }, [session, selectedId]);
 
@@ -2213,12 +2209,16 @@ export function App() {
     };
     setMetrics(null);
     refresh();
-    const interval = window.setInterval(refresh, 3_000);
-    document.addEventListener('visibilitychange', refresh);
+    const autoRefresh = startAutoRefresh(refresh);
+    const wake = () => {
+      autoRefresh.restart();
+      refresh();
+    };
+    document.addEventListener('visibilitychange', wake);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      autoRefresh.stop();
+      document.removeEventListener('visibilitychange', wake);
     };
   }, [session, page, metricPeriod]);
 
