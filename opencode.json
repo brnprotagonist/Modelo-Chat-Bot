@@ -6,5 +6,6 @@
       "enabled": false
     }
   },
-  "instructions": ["CONTEXT.md", "docs/CURRENT-STATE.md", "docs/engineering/ORCA-CONTEXT.md"]
+  "instructions": ["CONTEXT.md", "docs/CURRENT-STATE.md", "docs/engineering/ORCA-CONTEXT.md"],
+  "model": "opencode/mimo-v2.6-flash-free"
 }
