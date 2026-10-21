@@ -97,7 +97,6 @@ As afirmações abaixo aparecem em documentos históricos, mas não descrevem o 
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
 - "o backend/webhook operacional ainda está no Railway";
-- "o backend/webhook operacional permanece na OCI gratuita";
 - "Eve está apenas como experimento/rollback e não está ativo";
 - "Cloudflare R2 é o storage atual de mídia".
 

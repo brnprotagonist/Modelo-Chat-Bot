@@ -1,0 +1,9 @@
+# Atualização do plugin Gate
+
+Esta pasta guarda os arquivos alterados do plugin privado Gate para sincronizar seu comportamento com o workflow da Pulso. É um pacote de atualização parcial: as configurações MCP e outros arquivos não modificados são preservados pelo editor de plugins.
+
+Identidade existente: `plugins_6ad67d939cf88191b9943f274dbff7b9`. A publicação deve usar a versão/release atual conferida no backend; não presumir que o ID de release anterior continua válido.
+
+A skill do plugin carrega `pulso-orca-workflow` no Gate e sua referência de protocolo. A fonte canônica é `docs/engineering/ORCA-CONTEXT.md`. Instale/confira as cópias locais com `scripts/sync-pulso-agent-context.ps1` antes de validar o pacote.
+
+Os manifests preservam identidade, apresentação, prompts e conexão existentes. Mudanças de infraestrutura, credenciais e produção da Pulso não fazem parte desta atualização de instruções.

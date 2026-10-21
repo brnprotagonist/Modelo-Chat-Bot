@@ -10,6 +10,8 @@ O Product Definition Gate está aprovado. O MVP já possui backend/webhook, banc
 
 O estado operacional muda mais rápido que a documentação histórica. A fonte atual é [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+Para trabalhar com agentes no Orca, use o [guia de contexto do projeto](docs/engineering/ORCA-CONTEXT.md). As instruções continuam versionadas neste repositório.
+
 ## Leia nesta ordem
 
 1. [`AGENTS.md`](AGENTS.md) — regras para trabalhar no repositório.

@@ -2,6 +2,12 @@
 
 Estas regras valem para qualquer trabalho de produto ou engenharia neste repositório.
 
+## Agentes no Orca
+
+Ao iniciar ou receber uma tarefa no Orca, siga `docs/engineering/ORCA-CONTEXT.md` para carregar e conferir o contexto desta mesma branch antes de propor alterações. Estas regras também se aplicam a coordenadores, implementadores e revisores.
+
+Funções do produto são definidas com o usuário no ChatGPT ou na conversa do navegador conectada ao Gate e desenvolvidas por agentes designados e acompanhados no Orca, com OpenCode como executor principal. O assistente conectado ao Gate pode coordenar a tarefa ou executar uma subtarefa delimitada. Mantenha um coordenador responsável por tarefa e conclua com revisão, evidências e prévia ao usuário no canal de coordenação antes de solicitar autorização de produção. O protocolo, os papéis e a regra de autorização por versão estão em `docs/engineering/ORCA-CONTEXT.md`, seção "Fluxo obrigatório: ChatGPT, Orca e produção".
+
 ## Ordem de leitura
 
 Antes de alterar o projeto:
