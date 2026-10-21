@@ -2,6 +2,10 @@
 
 Estas regras valem para qualquer trabalho de produto ou engenharia neste repositório.
 
+## Agentes no Orca
+
+Ao iniciar ou receber uma tarefa no Orca, siga `docs/engineering/ORCA-CONTEXT.md` para carregar e conferir o contexto desta mesma branch antes de propor alterações. Estas regras também se aplicam a coordenadores, implementadores e revisores.
+
 ## Ordem de leitura
 
 Antes de alterar o projeto:
