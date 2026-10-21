@@ -7,7 +7,7 @@ Status 21/10/2026: **candidato na branch `integration/neon-free-ready-20261021` 
 O usuário definiu que o painel atualiza automaticamente a cada 15 minutos, mantendo o WhatsApp como canal principal de acompanhamento. A mudança é a menor possível:
 
 - remover os quatro pollers visíveis de 3 segundos (painel, conversa aberta, métricas e configurações);
-- manter o carregamento ao abrir/trocar telas, após mutações e em refresh explícito;
+- manter o carregamento ao abrir/trocar telas, após mutações e em refresh explícito; a troca de página recarrega as coleções e reinicia o ciclo de 15 minutos;
 - não adicionar SSE, push, polling curto por atividade, mouse ou teclado;
 - preservar workers duráveis, `HUMAN_ACTIVE` de 15 minutos, retries, leases, RLS e idempotência.
 

@@ -2118,7 +2118,7 @@ export function App() {
       autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [session]);
+  }, [session, page]);
 
   useEffect(() => {
     if (
