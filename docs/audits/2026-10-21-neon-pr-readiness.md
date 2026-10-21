@@ -2,6 +2,12 @@
 
 Status: **BLOQUEADO PARA RETOMADA OPERACIONAL**. Este relatório não encerra a Issue #251 nem aprova publicação.
 
+## Decisão humana posterior à auditoria inicial
+
+Em 21/10/2026, o usuário informou que as conversas eram somente de teste, dispensou seu backup/recuperação e autorizou recomeçar em projeto Neon Free com o backend existente. Aproveitar o destino já criado evita abrir outro projeto desnecessariamente. A ausência do histórico de conversas deixa de bloquear essa retomada. Não foi autorizada contratação paga; reduzir consultas ociosas e medir consumo continuam prioridades. Identidade administrativa, membership, tenant, binding Meta e configuração segura continuam necessários para operar. Nenhum dado legado foi apagado.
+
+O usuário também pediu checkpoint de continuidade no GitHub quando a janela Codex de cinco horas se aproximar de 8%–7% restante, antes de chegar a 5%. Foi criada a automação ativa `salvar-continuidade-no-gate-antes-do-limite`, com verificação a cada dez minutos nesta conversa. Ela deve escrever `docs/handoffs/CONTINUAR-NO-GATE.md`, fazer commit/push pelo Gate e avisar com link confirmado. A consulta inicial retornou 84% consumidos, 16% restantes. O agendamento não garante detecção em tempo real nem cobertura de todas as outras conversas.
+
 ## Escopo e versões
 
 Verificação conduzida pelo Gate, com pesquisa e triagem delegadas ao Codex WebGPT. Orca IDE não foi usado nesta preparação, conforme orientação humana. Nenhum modelo Astra foi solicitado. Conta GitHub conferida: `brnprotagonist`.
@@ -74,8 +80,8 @@ O script existente `scripts/backup-restore-drill.ts` exige origem acessível e d
 
 ## Critérios restantes da Issue #251
 
-- [ ] Recuperar acesso ao legado e decidir/comprovar continuidade dos dados e identidades.
-- [ ] Preservar backup independente e executar restauração em destino descartável.
+- [x] Definir continuidade: usuário dispensou recuperar conversas de teste e autorizou base nova no Free.
+- [ ] Validar identidade, tenant e configuração da base nova; backup das conversas antigas dispensado pelo usuário.
 - [ ] Validar ledger por versão, constraints, papel da API, isolamento entre tenants e autorização.
 - [ ] Integrar e revisar as otimizações de workers com testes verdes para a versão exata proposta.
 - [ ] Validar retries, leases, reinício, idempotência, notificações e retorno humano de 15 minutos.
