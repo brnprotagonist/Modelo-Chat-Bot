@@ -94,3 +94,11 @@ Automação `salvar-continuidade-no-gate-antes-do-limite` criada ACTIVE nesta co
 - O endpoint publico `https://pulso-api.dashblock.fun/readiness` foi rechecado e segue **HTTP 503** na API antiga. O projeto novo existente Neon Free (ultima leitura autenticada: 23 migrations, 27 tabelas, 26 com RLS, sem tenants/memberships/conversas) ainda nao foi ligado a producao. Conversas antigas eram testes e estao dispensadas de backup/recuperacao conforme autorizacao humana; isso nao dispensa ensaio de recuperacao da nova release.
 - Gates ainda pendentes: revisao independente ampla dos workers, prova observada de autosuspend/CU-h no novo projeto, papel da API e isolamento RLS com usuario de aplicacao, identidade e sessao verificadas do fundador, membership OWNER/PLATFORM_ADMIN, tenant de teste, associacao Meta Phone Number ID/WABA sem webhook duplicado, e smoke real de painel/WhatsApp. Nenhum upgrade pago, merge em main, deploy, mudanca de DATABASE_URL ou envio Meta real.
 - Para eventual autorizacao de producao, apresentar **commit exato do #257, ambiente destino, operacoes de migracao/binding/publicacao, rollback e evidencias das validacoes faltantes**, e aguardar autorizacao humana explicita antes de qualquer acao. Orca fica reservado para desenvolvimento de funcoes; nao foi utilizado nesta preparacao. Astra nao foi utilizado.
+
+## Follow-up: idle quota and Auth, 21 Oct 2026
+
+- Run 39635085334 for fddc135: engineering and preflight SUCCESS.
+- Free target usage 0.44 CU-h / 34.47 MB, scale-to-zero after 5 minutes, inactive periods observed in Neon UI; no backend connected, so savings under load are unproven.
+- Exactly one Better Auth user exists but EMAIL VERIFIED=false. Founder action required before admin/owner grants.
+- Visible dashboard/conversation/metrics/settings still query every 3 seconds, workers wake every 15 minutes and /readiness probes query SQL. Monthly compute cap may be exhausted even if worker scheduler tests pass.
+- Full finding and estimates: docs/audits/2026-10-21-neon-idle-auth-followup.md. Prioritize polling improvement through Orca; then measure with isolated candidate and request explicit production authorization. No cutover or deploy.
