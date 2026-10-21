@@ -52,7 +52,7 @@ Identifique as fronteiras e os modos de falha da mudança. Corrija problemas com
 
 - Resolva o tenant a partir de identidade, membership e contexto autorizados. Verifique autorização por objeto e operação; um identificador recebido do cliente não é prova de acesso.
 - Inclua tenant nos acessos, relacionamentos e chaves de deduplicação que exijam isolamento. Teste tentativas de acesso cruzado e as exceções explícitas de suporte.
-- Use parâmetros SQL; mantenha atualização de estado, auditoria e efeitos associados consistentes por transação ou pelo mecanismo já adotado. Avalie disputa, repetição e recuperação após falha.
+- Use parâmetros SQL para valores e allowlists para identificadores dinâmicos que não possam ser parametrizados; mantenha atualização de estado, auditoria e efeitos associados consistentes por transação ou pelo mecanismo já adotado. Avalie disputa, repetição e recuperação após falha; uma transação de banco não torna efeitos externos automaticamente únicos.
 - Para webhooks, confira assinatura, corpo usado na validação, deduplicação e efeitos observáveis. Retries e eventos concorrentes não podem duplicar ações críticas.
 - Proteja segredos, sessões, dados pessoais e mídia. Redija logs de diagnóstico sem credenciais nem conteúdo privado desnecessário. Use fixtures sintéticas nos testes.
 - Preserve silêncio e controle humano conforme o estado da conversa e as regras aprovadas. Revalide autorização e geração antes de efeitos comerciais quando o fluxo exigir.

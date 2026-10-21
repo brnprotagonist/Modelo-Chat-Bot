@@ -24,6 +24,36 @@ Fonte: [Rules — custom instructions](https://opencode.ai/docs/rules/#custom-in
 4. **Instruções não são barreiras técnicas:** o perfil orienta o trabalho; controle de ferramentas é configurado separadamente. Não foi ampliada a política de permissões global nem criado bloqueio técnico novo de deploy/merge. O perfil preserva as autorizações definidas para cada tarefa e não promete impedir todos os comandos por palavras-chave. [Permissions](https://docs.opencode.ai/docs/permissions/).
 5. **Fontes voláteis permanecem canônicas:** arquitetura, modelos, endpoints e Playbook ficam nos documentos atuais. O Markdown adapta a estrutura do modelo fornecido pelo operador sem copiar publicidade, reivindicações de precedência absoluta ou domínios alheios à engenharia do produto.
 
+## Segurança e qualidade para a Pulso
+
+### Recomendações de segurança incorporadas
+
+A pesquisa complementar confrontou os riscos com os documentos da Pulso consultados na branch principal. Seu estado operacional estava datado de 29/09/2026; esta pesquisa não verificou o ambiente de produção. As recomendações orientam trabalho futuro e não afirmam a existência de vulnerabilidades específicas.
+
+| Fronteira | Orientação para o agente e evidência esperada |
+|---|---|
+| Contratos | Relacionar mudança, Issue, requisito e critério de aceitação; conferir fontes na branch em uso. |
+| Tenant | Testar acesso cruzado a conversas, oportunidades, registros e arquivos usando identificadores conhecidos. |
+| Permissões | Testar operações permitidas e negadas por papel; permissão de aprovar pagamento não implica alterar destino financeiro. |
+| Webhook | Conferir assinatura e corpo original; testar payload alterado, assinatura inválida, repetição e erro de formato. Não pressupor timestamp assinado inexistente. |
+| Idempotência | Testar concorrência e repetição, constraints adequadas e consistência de efeitos externos; transação de banco sozinha não garante envio externo único. |
+| Controle humano | Testar takeover durante inferência e invalidar decisão antiga antes de envio conforme o mecanismo de geração existente. |
+| Integridade comercial | Testar orçamento vencido, mudança de escopo e confirmação sem autoridade; preservar critérios de WON e pagamento. |
+| SQL | Parametrizar valores e validar por allowlist identificadores dinâmicos; testar entradas tratadas como dados. |
+| Mídia e filas | Reestabelecer tenant e autorização nos caminhos alternativos; avaliar RLS apenas conforme o desenho e os papéis efetivos. |
+| Conclusão | Reportar verificações executadas e cobertura; testes aprovados não constituem garantia absoluta de segurança. |
+
+Fontes externas da pesquisa complementar:
+
+- [OWASP — Multi-Tenant Security](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html): tenant, mídia, filas, autorização e testes negativos.
+- [OWASP — Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html): autorização por operação e privilégio mínimo.
+- [OWASP — SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html): parâmetros e allowlist para partes não parametrizáveis.
+- [OWASP — Webhook Security](https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html): assinatura, payload e tratamento de repetição conforme protocolo.
+- [PostgreSQL — Transactions](https://www.postgresql.org/docs/current/tutorial-transactions.html) e [Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html): atomicidade e restrições de integridade.
+- [PostgreSQL — Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html): concorrência e consistência; a política de controle humano vem dos contratos da Pulso.
+
+Os limites comerciais vêm de `AGENTS.md`, `CONTEXT.md` e dos contratos de produto, não das recomendações genéricas das fontes externas.
+
 ## Verificação realizada
 
 - `opencode debug agent pulso-engineer` reconheceu o perfil como `primary` no repositório e fora dele.
