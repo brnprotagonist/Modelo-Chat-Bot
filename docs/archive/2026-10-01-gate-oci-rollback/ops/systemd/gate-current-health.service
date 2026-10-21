@@ -1,0 +1,10 @@
+[Unit]
+Description=Verifica resposta HTTP do Gate atual e recupera travamento
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl --user is-active --quiet gate-current.service
+ExecStart=/bin/bash %h/gate/runtime/check-health.sh
+TimeoutStartSec=45
+StandardOutput=journal
+StandardError=journal
