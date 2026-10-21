@@ -1,6 +1,6 @@
 ---
 name: gate-assistente
-description: "Use quando o usuario invocar Gate ou @gate para planejar tarefas, montar estrategias de jogos, consultar ferramentas locais ou observar e interagir com a tela pelo Gate pessoal."
+description: 'Use quando o usuario invocar Gate ou @gate para planejar tarefas, montar estrategias de jogos, consultar ferramentas locais ou observar e interagir com a tela pelo Gate pessoal.'
 ---
 
 # Gate pessoal

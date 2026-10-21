@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "author": {"email": "bgznx77@gmail.com", "name": "b"},
+  "author": { "email": "bgznx77@gmail.com", "name": "b" },
   "description": "Assistente pessoal conectado ao Gate local para planejar, montar estrategias de jogos e usar ferramentas, tela, mouse e teclado sob demanda.",
   "extensions": {
     "com.openai": {

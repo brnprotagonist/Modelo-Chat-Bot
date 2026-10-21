@@ -1,9 +1,10 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "pulso-engineer",
-  "instructions": [
-    "CONTEXT.md",
-    "docs/CURRENT-STATE.md",
-    "docs/engineering/ORCA-CONTEXT.md"
-  ]
+  "mcp": {
+    "rea": {
+      "enabled": false
+    }
+  },
+  "instructions": ["CONTEXT.md", "docs/CURRENT-STATE.md", "docs/engineering/ORCA-CONTEXT.md"]
 }

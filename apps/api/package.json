@@ -17,7 +17,7 @@
     "@fastify/cors": "11.1.0",
     "@neondatabase/auth": "0.5.0-beta",
     "@pulso/database": "workspace:*",
-    "fastify": "5.12.1",
+    "fastify": "5.12.2",
     "openai": "7.5.0",
     "zod": "4.4.3",
     "eve": "0.64.0"

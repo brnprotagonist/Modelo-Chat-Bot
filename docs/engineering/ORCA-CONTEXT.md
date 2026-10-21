@@ -74,6 +74,12 @@ Em um repasse entre agentes, registre branch/HEAD, alterações e commits existe
 
 ## Manutenção do contexto
 
+### Ferramentas opcionais do OpenCode
+
+O MCP REA fica desativado pelo `opencode.json` deste projeto: suas ferramentas de engenharia reversa não são necessárias para desenvolver a Pulso e ampliam o contexto enviado ao modelo. A configuração global e o uso do REA em outros projetos são preservados. Ative-o aqui somente para uma tarefa que realmente exija engenharia reversa, com escopo explícito.
+
+No computador do operador, o modelo auxiliar (`small_model`) precisa apontar para um modelo disponível na conta. Um erro de saldo no modelo auxiliar não é um erro dos checks do GitHub. Após mudar configurações de modelo ou MCP, inicie uma sessão nova para validar; sessões abertas podem manter a configuração anterior.
+
 Atualize regras em `AGENTS.md`, termos em `CONTEXT.md`, estado operacional em `docs/CURRENT-STATE.md` e contratos/Playbook nos respectivos documentos. Referencie esses arquivos nos presets do Orca; mantenha arquitetura, endpoints e modelos em suas fontes oficiais.
 
 Estado documentado é evidência datada. Verificar produção, enviar mensagens de WhatsApp, migrar banco, fazer deploy ou merge continua sujeito ao escopo e às autorizações da tarefa. Carregar contexto não exige executar essas operações.
