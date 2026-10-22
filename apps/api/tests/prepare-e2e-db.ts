@@ -6,6 +6,7 @@ if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required');
 
 const tenantId = '60606060-6060-4060-8060-606060606060';
 const otherTenantId = '60606060-6060-4060-8060-606060606061';
+const platformOwnedTenantId = '60606060-6060-4060-8060-606060606062';
 
 await migrate(databaseUrl);
 const pool = new Pool({ connectionString: databaseUrl });
@@ -37,6 +38,15 @@ await pool.query(
    VALUES ($1, 'auth-e2e-owner', 'OWNER', true)
    ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
   [tenantId],
+);
+
+await pool.query(
+  "INSERT INTO tenants (id, slug, name) VALUES ($1, 'e2e-platform-owned', 'Empresa do fundador') ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name",
+  [platformOwnedTenantId],
+);
+await pool.query(
+  "INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES ($1, 'auth-platform-e2e', 'OWNER', true) ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true",
+  [platformOwnedTenantId],
 );
 
 await configureWhatsAppIntegration(databaseUrl, {

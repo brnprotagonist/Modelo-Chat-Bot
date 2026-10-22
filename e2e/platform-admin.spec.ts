@@ -46,6 +46,31 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
 });
 
+test('founder switches to their own company with OWNER access and returns to platform', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+  await page.getByRole('button', { name: 'Acessar painel Empresa do fundador' }).click();
+  await expect(page.locator('.support-banner')).toContainText('Minha empresa · Proprietário');
+  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await expect(page.getByRole('heading', { name: 'Meu Assistente' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar à administração' }).click();
+  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+});
+
+test('Meu Assistente explains permission denial instead of appearing blank in support mode', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Este acesso não tem permissão para configurar a IA.',
+  );
+  await expect(page.getByRole('button', { name: 'Sair do modo suporte' })).toBeVisible();
+});
+
 test('platform admin suspends a tenant and the owner sees the suspended state until reactivation', async ({
   page,
 }) => {

@@ -16,6 +16,7 @@ export type PlatformTenantSummary = {
     deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
   } | null;
   activePlaybookVersion: string | null;
+  ownedByActor?: boolean;
 };
 
 type PlatformTenantRow = {
@@ -31,6 +32,7 @@ type PlatformTenantRow = {
   invite_expires_at: Date | null;
   invite_delivery_status: 'PENDING' | 'SENT' | 'FAILED' | null;
   active_playbook_version: string | null;
+  owned_by_actor?: boolean;
 };
 
 async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -77,6 +79,7 @@ function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
           }
         : null,
     activePlaybookVersion: row.active_playbook_version,
+    ...(row.owned_by_actor ? { ownedByActor: true } : {}),
   };
 }
 
@@ -227,11 +230,18 @@ export function createPlatformStore(pool: Pool) {
       return transaction(pool, async (client) => {
         await setPlatformPrincipal(client, authSubject);
         const result = await client.query<PlatformTenantRow>(
-          `SELECT ${platformTenantProjection}
+          `SELECT ${platformTenantProjection},
+             EXISTS (
+               SELECT 1 FROM memberships m
+               WHERE m.tenant_id = tenants.id
+                 AND m.auth_subject = $2
+                 AND m.role = 'OWNER'
+                 AND m.is_active
+             ) AS owned_by_actor
            FROM tenants
            ${platformTenantJoins}
            WHERE tenants.id = $1`,
-          [tenantId],
+          [tenantId, authSubject],
         );
         return result.rows[0] ? mapTenant(result.rows[0]) : null;
       });
