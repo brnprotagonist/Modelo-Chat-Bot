@@ -8,6 +8,8 @@ Status: implementação em rascunho; sem merge, deploy ou conexão de número re
 
 Resultado local atualizado após integração com main `8160076`: **327 testes passaram, sem skips**, com PostgreSQL 18.4 descartável; **8 cenários de navegador** passaram em desktop/mobile. ESLint, typechecks de API/banco/web, build web e preflight passaram. Python foi resolvido pelo runtime local, sem instalar ferramentas no sistema.
 
+Core Evals: **10/10**; Client Evals: **27/27**, em base descartável separada. `release:migrate-and-check` confirmou **29 migrations**. Preparação e bloqueios de produção: [roteiro de liberação](../engineering/COMPANY-ONBOARDING-RELEASE.md).
+
 - Testes novos de API e integração Meta: autorização, origem, nonce, criptografia vinculada a tenant/número e rejeição de números sem coexistência.
 - PostgreSQL embarcado PGlite, papel sem bypass de RLS: 17 casos, incluindo isolamento, convites pendentes, revogação de acesso, cadastro repetido, bloqueio de reassociação de número, ativação, pausa/reconexão, retomada pelo worker após 15 minutos e protocolo inicial de coexistência.
 - Sincronização: solicitações de contatos/histórico de uso único, confirmação recebida antes da resposta HTTP, duplicatas, recusa de consentimento, prazo expirado e resultado incerto. Nenhum texto histórico ou conteúdo de contato é importado; somente comprovantes técnicos e progresso são persistidos.
