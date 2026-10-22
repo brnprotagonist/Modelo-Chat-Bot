@@ -194,15 +194,26 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
   const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const reply = normalize(replyText);
   return matches.every((match) => {
+    // A price needs its approved item in the same clause, not elsewhere in the reply.
+    const clause = normalize(
+      replyText
+        .slice(0, match.index)
+        .split(/[.!?;\n]|\s*,\s+/iu)
+        .at(-1) ?? '',
+    );
     const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
     const cents = Math.round(Number(raw) * 100);
     if (!Number.isSafeInteger(cents)) return false;
-    return (context.approved_catalog ?? []).some(
-      (item) =>
+    return (context.approved_catalog ?? []).some((item) => {
+      const name = normalize(item.name);
+      const position = clause.lastIndexOf(name);
+      return (
         item.priceCents === cents &&
-        reply.includes(normalize(item.name)) &&
-        (item.unit !== 'UNSPECIFIED' || !/\bpor\s+(?:sessao|unidade)\b/u.test(reply)),
-    );
+        position >= 0 &&
+        !/\s+(?:e|mas)\s+/u.test(clause.slice(position + name.length)) &&
+        (item.unit !== 'UNSPECIFIED' || !/\bpor\s+(?:sessao|unidade)\b/u.test(reply))
+      );
+    });
   });
 }
 

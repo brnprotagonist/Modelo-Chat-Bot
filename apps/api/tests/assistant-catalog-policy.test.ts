@@ -75,6 +75,25 @@ describe('Motor protege valores do catálogo do proprietário', () => {
       ),
     ).toThrow(/unapproved price/);
   });
+  it('rejeita preço de outro serviço mesmo com valor igual ao aprovado', () => {
+    for (const reply of [
+      'A depilação a laser custa R$ 150,00 e a limpeza de pele custa R$ 150,00.',
+      'A depilação a laser existe, mas outro serviço custa R$ 150,00.',
+    ]) {
+      expect(() => validateSalesDecision({ ...base, reply_parts: [reply] }, context(true))).toThrow(
+        /unapproved price/,
+      );
+    }
+  });
+  it('permite nomes de serviços que possuem a conjunção e', () => {
+    const pack = {
+      ...context(true),
+      approved_catalog: [{ ...item, name: 'corte e escova' }],
+    };
+    expect(
+      validateSalesDecision({ ...base, reply_parts: ['Corte e escova custa R$ 150,00.'] }, pack),
+    ).toBeTruthy();
+  });
   it('não inventa base por sessão, desconto ou parcelamento', () => {
     expect(() =>
       validateSalesDecision(
