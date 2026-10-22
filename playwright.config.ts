@@ -34,6 +34,8 @@ export default defineConfig({
             META_WEBHOOK_VERIFY_TOKEN: 'e2e-meta-verify-token',
             SALES_WORKER_ENABLED: 'false',
             ASSISTANT_DRAFT_ENABLED: 'true',
+            ASSISTANT_CATALOG_ENABLED: 'true',
+            ASSISTANT_CATALOG_TENANT_SLUG: 'e2e-robinson',
             ASSISTANT_SIMULATION_ENABLED: 'true',
           },
         },

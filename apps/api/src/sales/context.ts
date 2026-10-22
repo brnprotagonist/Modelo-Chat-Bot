@@ -162,6 +162,12 @@ export function buildContextPack(input: {
   playbookVersion: string;
   playbookMarkdown: string;
   approvedSources: string[];
+  approvedCatalog?: Array<{
+    kind: 'SERVICE' | 'PRODUCT';
+    name: string;
+    priceCents: number | null;
+    unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED';
+  }>;
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
@@ -224,6 +230,26 @@ export function buildContextPack(input: {
   const needsSecondaryReference = /catalogo|tecido|material|cor(?:es)?|referencia|mostruario/.test(
     normalize(customerText),
   );
+  const catalogFacts = (input.approvedCatalog ?? []).map((entry) => {
+    const price =
+      entry.priceCents === null
+        ? 'Preço não informado; consultar equipe'
+        : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+            entry.priceCents / 100,
+          );
+    const unit =
+      entry.unit === 'SESSION'
+        ? 'por sessão'
+        : entry.unit === 'UNIT'
+          ? 'por unidade'
+          : 'unidade/base de cobrança não informada';
+    return [entry.kind === 'SERVICE' ? 'Serviço' : 'Produto', entry.name, price, unit].join(' — ');
+  });
+  const publishedCatalog = catalogFacts.length
+    ? '\n\n# Catálogo do proprietário (dados comerciais aprovados)\n' +
+      'Não invente unidade, duração, disponibilidade, desconto, condição ou política de pagamento.\n' +
+      catalogFacts.join('\n')
+    : '';
   return {
     tenant: input.tenant,
     contact: {
@@ -235,16 +261,20 @@ export function buildContextPack(input: {
     motor_rules: motorRules,
     playbook: {
       version: input.playbookVersion,
-      runtime_content: runtimeContent,
+      runtime_content: runtimeContent + publishedCatalog,
     },
     contact_memory: (freshFirstContact ? [] : (input.contactMemory ?? [])).map((item) => ({
       ...item,
       trust: 'CUSTOMER_DERIVED_UNTRUSTED' as const,
     })),
-    approved_sources: input.approvedSources.filter(
-      (source, index) =>
-        index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
-    ),
+    approved_catalog: input.approvedCatalog ?? [],
+    approved_sources: [
+      ...input.approvedSources.filter(
+        (source, index) =>
+          index === 0 || (needsSecondaryReference && runtimeContent.includes(basename(source))),
+      ),
+      ...(catalogFacts.length ? ['catalog:owner-approved'] : []),
+    ],
     opportunity_summary: freshFirstContact ? null : input.opportunitySummary,
     session: {
       reentry_after_idle: freshFirstContact ? false : (input.reentryAfterIdle ?? false),

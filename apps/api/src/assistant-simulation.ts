@@ -44,6 +44,12 @@ export async function simulateAssistant(input: {
     revision: number;
   };
   playbook: { version: string; contentMarkdown: string; sourceRefs: string[] } | null;
+  approvedCatalog?: Array<{
+    kind: 'SERVICE' | 'PRODUCT';
+    name: string;
+    priceCents: number | null;
+    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+  }>;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   decider: SimulationDecider;
 }): Promise<string[]> {
@@ -55,6 +61,7 @@ export async function simulateAssistant(input: {
       input.playbook?.contentMarkdown ??
       '# Conhecimento\nNão há conhecimento aprovado. Colete a necessidade e encaminhe para a equipe, sem inventar informações.',
     approvedSources: input.playbook?.sourceRefs ?? [],
+    approvedCatalog: input.approvedCatalog ?? [],
     opportunitySummary: null,
     contactMemory: [],
     paymentPix: null,

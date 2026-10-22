@@ -79,6 +79,8 @@ const mediaAdapters = providerEnv
 
 const app = await buildApp({
   databaseUrl: env.DATABASE_URL,
+  assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
+  assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
   assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,
   assistantSimulationEnabled: env.ASSISTANT_SIMULATION_ENABLED,
   ...(salesAdapters && env.ASSISTANT_SIMULATION_ENABLED

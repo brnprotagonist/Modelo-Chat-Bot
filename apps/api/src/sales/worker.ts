@@ -104,6 +104,7 @@ async function processJob(
   allowedWhatsappUserIds?: ReadonlySet<string>,
   firstContactSince?: Date,
   logger?: SalesWorkerLogger,
+  catalogTenantSlug?: string,
 ): Promise<void> {
   if (allowedWhatsappUserIds?.size) {
     try {
@@ -217,11 +218,15 @@ async function processJob(
     } else {
       const data = await database.loadSalesContextData(job);
       context = buildContextPack({
-        tenant: data.tenant,
+        tenant: { id: data.tenant.id, name: data.tenant.name },
         contact: { name: data.contact.name, relationship: data.contact.relationship },
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
+        approvedCatalog:
+          catalogTenantSlug && data.tenant.slug === catalogTenantSlug
+            ? (data.catalog?.entries ?? [])
+            : [],
         opportunitySummary: data.opportunitySummary,
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
@@ -413,6 +418,7 @@ export function startSalesWorker(
   firstContactSince?: Date,
   logger?: SalesWorkerLogger,
   onProcessed?: () => void,
+  catalogTenantSlug?: string,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -482,6 +488,7 @@ export function startSalesWorker(
           allowedWhatsappUserIds,
           firstContactSince,
           logger,
+          catalogTenantSlug,
         );
       } finally {
         clearInterval(leaseTimer);
