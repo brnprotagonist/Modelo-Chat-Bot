@@ -10,6 +10,23 @@ export const metaOnboardingConfigSchema = z.object({
 });
 export type MetaOnboardingConfig = z.infer<typeof metaOnboardingConfigSchema>;
 
+export function parseMetaOnboardingEnv(source: Record<string, string | undefined>) {
+  // Closing registration must not remove credentials used by connected companies.
+  if (
+    !source.META_ONBOARDING_APP_ID &&
+    !source.META_ONBOARDING_CONFIG_ID &&
+    !source.META_ONBOARDING_ENCRYPTION_KEY
+  )
+    return undefined;
+  return metaOnboardingConfigSchema.parse({
+    appId: source.META_ONBOARDING_APP_ID,
+    appSecret: source.META_APP_SECRET,
+    configId: source.META_ONBOARDING_CONFIG_ID,
+    graphApiVersion: source.META_ONBOARDING_GRAPH_API_VERSION,
+    encryptionKey: source.META_ONBOARDING_ENCRYPTION_KEY,
+  });
+}
+
 export function encryptCredential(token: string, key: string, context: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'hex'), iv);

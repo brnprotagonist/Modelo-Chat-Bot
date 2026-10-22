@@ -205,18 +205,30 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
     return () => controller.abort();
   }, []);
 
+  async function cancelAttempt(state: string) {
+    const response = await apiFetch('/api/onboarding/connection/cancel', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ state }),
+    });
+    if (!response.ok) throw new Error('cancellation_unconfirmed');
+  }
+
   async function prepare() {
     setBusy(true);
     setFeedback('');
+    let preparedState: string | undefined;
     try {
+      const sdk = await loadFacebookSdk();
       const response = await apiFetch('/api/onboarding/connection/start', { method: 'POST' });
       if (!response.ok) throw new Error('setup_unavailable');
       const value = (await response.json()) as NonNullable<typeof attempt>;
-      const sdk = await loadFacebookSdk();
+      preparedState = value.state;
       sdk.init({ appId: value.appId, version: value.graphApiVersion, cookie: false, xfbml: false });
       setFacebook(sdk);
       setAttempt(value);
     } catch {
+      if (preparedState) await cancelAttempt(preparedState).catch(() => {});
       setFeedback(
         'A conexão não está disponível agora. Atualize as verificações e tente novamente.',
       );
@@ -251,9 +263,16 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
     function finish(message: string) {
       cleanup();
       if (!active) return;
-      setBusy(false);
-      setAttempt(null);
-      setFeedback(message);
+      active = false;
+      void (finishing ? Promise.resolve() : cancelAttempt(attempt!.state))
+        .then(() => setFeedback(message))
+        .catch(() =>
+          setFeedback('Não foi possível confirmar o cancelamento. Atualize as verificações.'),
+        )
+        .finally(() => {
+          setBusy(false);
+          setAttempt(null);
+        });
     }
     async function complete() {
       if (!active || !code || !assets || finishing) return;
@@ -427,6 +446,29 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
               onClick={() => (attempt ? connect() : void prepare())}
             >
               {busy ? 'Aguarde…' : attempt ? 'Continuar na Meta' : 'Preparar conexão'}
+            </button>
+          )}
+          {!connected && attempt && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void cancelAttempt(attempt.state)
+                  .then(() => {
+                    setAttempt(null);
+                    setFeedback('Autorização cancelada. Você pode preparar uma nova conexão.');
+                  })
+                  .catch(() =>
+                    setFeedback(
+                      'Não foi possível confirmar o cancelamento. Atualize as verificações.',
+                    ),
+                  )
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Cancelar preparação
             </button>
           )}
           <p>

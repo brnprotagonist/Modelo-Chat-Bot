@@ -72,6 +72,9 @@ const testAllowedWhatsappUserIdsSchema = z
   .pipe(z.array(notificationPhoneSchema).min(1).max(5));
 
 const notificationEnvSchema = z.object({
+  META_NOTIFICATION_TENANT_ID: z
+    .string()
+    .regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i),
   META_NOTIFICATION_TEMPLATE_NAME: z.string().min(1),
   META_NOTIFICATION_TEMPLATE_LANGUAGE: z.string().min(1).default('pt_BR'),
   META_NOTIFICATION_RECIPIENTS_JSON: notificationRecipientsSchema,
@@ -161,6 +164,7 @@ export function parseNotificationEnv(
   const recipients = input.META_NOTIFICATION_RECIPIENTS_JSON?.trim();
   if (!template && !recipients) return null;
   return notificationEnvSchema.parse({
+    META_NOTIFICATION_TENANT_ID: input.META_NOTIFICATION_TENANT_ID,
     META_NOTIFICATION_TEMPLATE_NAME: template,
     META_NOTIFICATION_TEMPLATE_LANGUAGE:
       input.META_NOTIFICATION_TEMPLATE_LANGUAGE?.trim() || undefined,

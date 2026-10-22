@@ -91,6 +91,22 @@ export function registerCompanyOnboardingRoutes(
       graphApiVersion: input.meta.graphApiVersion,
     };
   });
+  app.post('/api/onboarding/connection/cancel', async (request, reply) => {
+    const context = await owner(request, reply);
+    if (!context) return;
+    const parsed = z
+      .object({ state: z.string().min(40).max(64) })
+      .strict()
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_connection_attempt' });
+    const cancelled = await database.cancelCompanyConnection(
+      context.actor.id,
+      context.tenant.id,
+      parsed.data.state,
+    );
+    if (!cancelled) return reply.code(409).send({ error: 'connection_not_pending' });
+    return { cancelled: true };
+  });
   app.post('/api/onboarding/connection/complete', async (request, reply) => {
     const context = await owner(request, reply);
     if (!context) return;

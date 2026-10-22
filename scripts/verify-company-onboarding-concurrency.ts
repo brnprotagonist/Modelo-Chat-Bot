@@ -71,6 +71,21 @@ try {
   const tenantId = [...tenantIds][0]!;
   console.log('PASS: 10 simultaneous provisions create exactly one company under RLS');
 
+  assert(await onboarding.beginCompanyConnection(owner.id, tenantId, 'cancel-me'));
+  const cancellations = await Promise.all(
+    Array.from({ length: 10 }, () =>
+      onboarding.cancelCompanyConnection(owner.id, tenantId, 'cancel-me'),
+    ),
+  );
+  assert.equal(cancellations.filter(Boolean).length, 1);
+  assert.equal(
+    await onboarding.consumeCompanyConnectionNonce(owner.id, tenantId, 'cancel-me'),
+    false,
+  );
+  console.log(
+    'PASS: 10 simultaneous cancellations release only the pending nonce and allow immediate retry',
+  );
+
   const nonces = await Promise.all(
     Array.from({ length: 10 }, (_, index) =>
       onboarding.beginCompanyConnection(owner.id, tenantId, `nonce-${index}`),
@@ -84,6 +99,7 @@ try {
     ),
   );
   assert.equal(consumptions.filter(Boolean).length, 1);
+  assert.equal(await onboarding.cancelCompanyConnection(owner.id, tenantId, nonce), false);
   assert(
     await onboarding.saveCompanyConnection(owner.id, tenantId, {
       phoneNumberId: '2670001',

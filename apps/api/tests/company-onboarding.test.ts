@@ -3,6 +3,7 @@ import {
   createMetaCoexistenceConnector,
   decryptCredential,
   encryptCredential,
+  parseMetaOnboardingEnv,
 } from '../src/onboarding/meta.js';
 
 const config = {
@@ -15,6 +16,20 @@ const config = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('coexistence connection trust boundary', () => {
+  it('keeps operational credentials available when new company onboarding is disabled', () => {
+    expect(
+      parseMetaOnboardingEnv({
+        COMPANY_ONBOARDING_ENABLED: 'false',
+        META_ONBOARDING_APP_ID: config.appId,
+        META_ONBOARDING_CONFIG_ID: config.configId,
+        META_ONBOARDING_GRAPH_API_VERSION: config.graphApiVersion,
+        META_ONBOARDING_ENCRYPTION_KEY: config.encryptionKey,
+        META_APP_SECRET: config.appSecret,
+      }),
+    ).toEqual(config);
+    expect(parseMetaOnboardingEnv({ COMPANY_ONBOARDING_ENABLED: 'false' })).toBeUndefined();
+    expect(() => parseMetaOnboardingEnv({ META_ONBOARDING_APP_ID: '123' })).toThrow();
+  });
   it('resolves a unique coexistence number when Meta only returns the WABA at completion', async () => {
     vi.stubGlobal(
       'fetch',

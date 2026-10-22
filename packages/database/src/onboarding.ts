@@ -146,7 +146,24 @@ export function createOnboardingStore(pool: Pool) {
           nonce_auth_subject = $2, nonce_expires_at = now() + interval '10 minutes',
           connection_state = 'CONNECTING', updated_at = now()
           WHERE tenant_id = $1 AND NOT ai_enabled
-            AND (connection_state <> 'CONNECTING' OR updated_at < now() - interval '15 minutes') RETURNING tenant_id`,
+            AND (connection_state <> 'CONNECTING' OR nonce_expires_at <= now()
+              OR updated_at < now() - interval '15 minutes') RETURNING tenant_id`,
+          [tenantId, authSubject, createHash('sha256').update(nonce).digest('hex')],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async cancelCompanyConnection(authSubject: string, tenantId: string, nonce: string) {
+      return transaction(pool, async (client) => {
+        if (!(await owner(client, authSubject, tenantId))) return false;
+        const result = await client.query(
+          `UPDATE company_onboarding SET nonce_sha256 = NULL, nonce_expires_at = NULL,
+          nonce_auth_subject = NULL,
+          connection_state = CASE WHEN phone_number_id IS NULL THEN 'NOT_CONNECTED' ELSE 'NEEDS_ATTENTION' END,
+          updated_at = now()
+          WHERE tenant_id = $1 AND nonce_auth_subject = $2 AND nonce_sha256 = $3
+            AND connection_state = 'CONNECTING' AND NOT ai_enabled RETURNING tenant_id`,
           [tenantId, authSubject, createHash('sha256').update(nonce).digest('hex')],
         );
         return result.rowCount === 1;
@@ -197,6 +214,8 @@ export function createOnboardingStore(pool: Pool) {
           [input.phoneNumberId, tenantId],
         );
         if (integration.rowCount !== 1) return false;
+        // History webhooks have no request ID. After partner removal, an unseen old
+        // receipt cannot safely prove completion of a new cycle for the same phone.
         await client.query(
           `UPDATE company_onboarding SET connection_state = 'CONNECTED', phone_number_id = $2,
           display_phone_number = $3, waba_id = $4, credential_ciphertext = $5,
@@ -211,7 +230,7 @@ export function createOnboardingStore(pool: Pool) {
           sync_progress = CASE WHEN sync_failure = 'DISCONNECTED' THEN 0 ELSE sync_progress END,
           sync_started_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN now() ELSE COALESCE(sync_started_at, now()) END,
           sync_deadline_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN now() + interval '23 hours' ELSE COALESCE(sync_deadline_at, now() + interval '23 hours') END,
-          sync_failure = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE sync_failure END,
+          sync_failure = CASE WHEN sync_failure = 'DISCONNECTED' THEN 'RECONNECTION_REVIEW_REQUIRED' ELSE sync_failure END,
           updated_at = now() WHERE tenant_id = $1`,
           [
             tenantId,

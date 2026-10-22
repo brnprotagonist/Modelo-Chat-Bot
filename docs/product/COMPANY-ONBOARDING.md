@@ -1,5 +1,7 @@
 # Cadastro de empresas e WhatsApp coexistente
 
+Limites de liberação atualizados após revisão independente: uma remoção de parceria exige revisão da reconexão e mantém a IA pausada; eventos antigos não podem concluir o novo ciclo. O canal externo de notificações legado fica limitado à empresa explicitamente configurada, com pendências das demais empresas no painel. Esses limites não representam entrega pronta para produção; consultar `docs/engineering/COMPANY-ONBOARDING-RELEASE.md`.
+
 Issue: #267. Escopo aprovado pelo responsável em 22/10/2026, derivado de #244.
 
 ## Contrato

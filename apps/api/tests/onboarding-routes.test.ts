@@ -17,6 +17,7 @@ async function fixture(
     }),
     provisionCompany: vi.fn().mockResolvedValue({ status: 'created', tenantId: 'company' }),
     consumeCompanyConnectionNonce: vi.fn().mockResolvedValue(false),
+    cancelCompanyConnection: vi.fn().mockResolvedValue(true),
     activateCompanyAI: vi.fn().mockResolvedValue(true),
   };
   registerCompanyOnboardingRoutes(app, {
@@ -43,6 +44,33 @@ async function fixture(
   return { app, db };
 }
 describe('company onboarding API authorization', () => {
+  it('cancels only the owner-bound pending authorization and rejects cross-origin cancellation', async () => {
+    const { app, db } = await fixture();
+    const state = 'a'.repeat(43);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/onboarding/connection/cancel',
+          headers: { origin: 'https://evil.test' },
+          payload: { state },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(db.cancelCompanyConnection).not.toHaveBeenCalled();
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/onboarding/connection/cancel',
+          headers: { origin: 'https://panel.test' },
+          payload: { state },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(db.cancelCompanyConnection).toHaveBeenCalledWith('owner', 'company', state);
+    await app.close();
+  });
   it('rejects anonymous signup provisioning', async () => {
     const { app, db } = await fixture({ authenticated: false });
     const response = await app.inject({

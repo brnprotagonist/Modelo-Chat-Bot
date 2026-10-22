@@ -2,6 +2,7 @@ import type { NotificationExternalAdapter } from './worker.js';
 import { createMetaWhatsAppTemplateSender } from '../sales/meta.js';
 
 export function createMetaNotificationAdapter(input: {
+  tenantId: string;
   accessToken: string;
   graphApiVersion: string;
   phoneNumberId: string;
@@ -15,7 +16,9 @@ export function createMetaNotificationAdapter(input: {
   });
 
   return {
-    async send({ recipientAuthSubject }) {
+    async send({ recipientAuthSubject, tenantId }) {
+      if (tenantId !== input.tenantId)
+        throw new Error('External notification channel is not configured for this company');
       const to = input.recipients[recipientAuthSubject];
       if (!to) throw new Error('External notification recipient is not configured');
       await sendTemplate({

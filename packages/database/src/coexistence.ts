@@ -64,7 +64,7 @@ export function createCoexistenceStore(pool: Pool) {
           `UPDATE company_onboarding SET ${column}_sync_state = 'REQUESTING', ${column}_sync_requested_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND connection_state = 'CONNECTED' AND NOT ai_enabled
              AND ${column}_sync_state = 'NOT_REQUESTED' AND credential_ciphertext IS NOT NULL
-             AND sync_deadline_at > now() AND sync_failure IS DISTINCT FROM 'DISCONNECTED'
+             AND sync_deadline_at > now() AND sync_failure IS NULL
            RETURNING sync_generation, phone_number_id, credential_ciphertext`,
           [tenantId],
         );
@@ -179,7 +179,7 @@ export function createCoexistenceStore(pool: Pool) {
             sync_failure = CASE WHEN $2 = 'ERROR' THEN 'HISTORY_ERROR' ELSE sync_failure END, updated_at = now()
             WHERE tenant_id = $1 AND history_sync_state IN ('REQUESTING', 'ACCEPTED', 'UNCERTAIN')
               AND sync_completed_at IS NULL
-              AND sync_deadline_at > now() AND sync_failure IS DISTINCT FROM 'DISCONNECTED'`,
+              AND sync_deadline_at > now() AND sync_failure IS NULL`,
             [tenantId, result, event.progress ?? 0],
           );
           await finishIfReady(client, tenantId);

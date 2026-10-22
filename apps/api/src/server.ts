@@ -12,25 +12,11 @@ import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
-import { metaOnboardingConfigSchema } from './onboarding/meta.js';
+import { parseMetaOnboardingEnv } from './onboarding/meta.js';
 
 const env = parseEnv();
 const companyOnboardingEnabled = process.env.COMPANY_ONBOARDING_ENABLED === 'true';
-const hasMetaOnboarding = Boolean(
-  process.env.META_ONBOARDING_APP_ID ||
-  process.env.META_ONBOARDING_CONFIG_ID ||
-  process.env.META_ONBOARDING_ENCRYPTION_KEY,
-);
-const metaOnboarding =
-  companyOnboardingEnabled && hasMetaOnboarding
-    ? metaOnboardingConfigSchema.parse({
-        appId: process.env.META_ONBOARDING_APP_ID,
-        appSecret: env.META_APP_SECRET,
-        configId: process.env.META_ONBOARDING_CONFIG_ID,
-        graphApiVersion: process.env.META_ONBOARDING_GRAPH_API_VERSION,
-        encryptionKey: process.env.META_ONBOARDING_ENCRYPTION_KEY,
-      })
-    : undefined;
+const metaOnboarding = parseMetaOnboardingEnv(process.env);
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
@@ -70,6 +56,7 @@ const salesAdapters = providerEnv
 const notificationAdapter =
   providerEnv && notificationEnv
     ? createMetaNotificationAdapter({
+        tenantId: notificationEnv.META_NOTIFICATION_TENANT_ID,
         accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
         graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
         phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,

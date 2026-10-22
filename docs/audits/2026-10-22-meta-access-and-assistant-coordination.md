@@ -28,6 +28,8 @@ Não houve atribuição de pessoas/parceiros, geração ou leitura de tokens, mu
 
 ## Limites
 
+Confirmação humana posterior em 22/10/2026: o número escolhido é o final **4565** e ainda não está no WhatsApp Business do celular. O fluxo oficial exige uma conta Business App existente. Conferir a vinculação atual do número antes de orientar sua ativação no dispositivo, sem excluir/desregistrar o ativo operacional como atalho. O final 8544 observado não deve substituir o alvo.
+
 Ainda é necessário corresponder o número de atendimento, WABA, Phone Number ID e app operacional com os ativos observados e confirmar Business App no dispositivo. Não presumir que o número final 8544 é o número operacional previamente citado nos documentos, nem concluir que o bot foi desconectado. A habilitação de Embedded Signup e o ensaio real continuam sem comprovação.
 
 CI do PR #269 na revisão `221b555`: ambas as execuções de engineering e preflight passaram. Isso não substitui as provas externas acima.

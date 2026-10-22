@@ -76,6 +76,13 @@ describe('company onboarding with PostgreSQL RLS', () => {
     ).toEqual({ status: 'platform_account' });
   });
   it('requires owner-bound one-time connection nonce', async () => {
+    expect(await store.beginCompanyConnection('new-owner', tenantId, 'cancelled')).toBe(true);
+    expect(await store.cancelCompanyConnection('second-owner', tenantId, 'cancelled')).toBe(false);
+    expect(await store.cancelCompanyConnection('new-owner', tenantId, 'wrong')).toBe(false);
+    expect(await store.cancelCompanyConnection('new-owner', tenantId, 'cancelled')).toBe(true);
+    expect(await store.consumeCompanyConnectionNonce('new-owner', tenantId, 'cancelled')).toBe(
+      false,
+    );
     expect(await store.beginCompanyConnection('new-owner', tenantId, 'nonce')).toBe(true);
     expect(await store.beginCompanyConnection('new-owner', tenantId, 'competing-nonce')).toBe(
       false,
@@ -85,6 +92,7 @@ describe('company onboarding with PostgreSQL RLS', () => {
       false,
     );
     expect(await store.consumeCompanyConnectionNonce('new-owner', tenantId, 'nonce')).toBe(true);
+    expect(await store.cancelCompanyConnection('new-owner', tenantId, 'nonce')).toBe(false);
     expect(await store.consumeCompanyConnectionNonce('new-owner', tenantId, 'nonce')).toBe(false);
     expect(await store.beginCompanyConnection('new-owner', tenantId, 'second-attempt')).toBe(false);
   });
@@ -123,7 +131,7 @@ describe('company onboarding with PostgreSQL RLS', () => {
       wabaId: '267',
       phoneNumberId: '2670001',
       digest: 'c'.repeat(64),
-      phase: 2,
+      phase: 0, // Empty later phases do not emit webhooks; progress is overall completion.
       chunkOrder: 1,
       progress: 100,
       errorCode: null,
@@ -323,7 +331,7 @@ describe('company onboarding with PostgreSQL RLS', () => {
     ).toEqual([{ onboarding_ai_enabled: false }]);
     await db.exec('SET ROLE onboarding_runtime');
   });
-  it('invalidates credentials on signed account removal and requires a fresh protocol cycle', async () => {
+  it('invalidates removed credentials and blocks uncorrelated history on reauthorization', async () => {
     const database = createDatabase('memory');
     expect(
       await database.recordCoexistenceEvent({
@@ -357,27 +365,66 @@ describe('company onboarding with PostgreSQL RLS', () => {
     ).toBe(true);
     expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
       aiEnabled: false,
-      syncState: 'PENDING',
+      syncState: 'NEEDS_ATTENTION',
       syncProgress: 0,
-      syncCanStart: true,
+      syncCanStart: false,
+    });
+    expect(await database.claimCompanyDataSync('new-owner', tenantId, 'HISTORY')).toBeNull();
+    expect(await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS')).toBeNull();
+    await database.recordCoexistenceEvent({
+      kind: 'HISTORY',
+      wabaId: '267',
+      phoneNumberId: '2670001',
+      digest: '9'.repeat(64),
+      phase: 0,
+      chunkOrder: 9,
+      progress: 100,
+      errorCode: null,
+    });
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      syncState: 'NEEDS_ATTENTION',
+      syncProgress: 0,
     });
     expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(false);
   });
   it('does not repeat an uncertain one-shot request even after the browser retries', async () => {
+    await db.exec('RESET ROLE');
+    await db.exec(
+      `INSERT INTO admin_identities (auth_subject, email) VALUES ('uncertain-owner', 'uncertain@example.test')`,
+    );
+    await db.exec('SET ROLE onboarding_runtime');
+    const company = await store.provisionCompany(
+      { id: 'uncertain-owner', email: 'uncertain@example.test' },
+      'Resultado incerto',
+    );
+    if (!('tenantId' in company)) throw new Error('missing_company');
+    const uncertainTenant = company.tenantId;
+    await store.saveCompanyConnection('uncertain-owner', uncertainTenant, {
+      phoneNumberId: '2670004',
+      wabaId: '270',
+      displayPhoneNumber: '+5511666666666',
+      credentialCiphertext: 'encrypted',
+    });
     const database = createDatabase('memory');
-    const claim = await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS');
+    const claim = await database.claimCompanyDataSync(
+      'uncertain-owner',
+      uncertainTenant,
+      'CONTACTS',
+    );
     expect(claim).not.toBeNull();
-    await database.completeCompanyDataSync('new-owner', tenantId, {
+    await database.completeCompanyDataSync('uncertain-owner', uncertainTenant, {
       kind: 'CONTACTS',
       generation: claim!.generation,
       outcome: 'UNCERTAIN',
       requestId: null,
     });
-    expect(await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS')).toBeNull();
-    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+    expect(
+      await database.claimCompanyDataSync('uncertain-owner', uncertainTenant, 'CONTACTS'),
+    ).toBeNull();
+    expect(await store.getCompanyOnboarding('uncertain-owner', uncertainTenant)).toMatchObject({
       syncState: 'NEEDS_ATTENTION',
     });
-    expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(false);
+    expect(await store.activateCompanyAI('uncertain-owner', uncertainTenant)).toBe(false);
   });
   it('accepts the Meta history-declined event without importing history or bypassing other requirements', async () => {
     await db.exec('RESET ROLE');

@@ -1,5 +1,87 @@
 import { expect, test } from '@playwright/test';
 
+test('cancelled Meta authorization releases its nonce and allows an immediate fresh attempt', async ({
+  page,
+}) => {
+  let starts = 0;
+  const cancelled: string[] = [];
+  let completions = 0;
+  await page.addInitScript(() => {
+    (window as unknown as { FB: unknown }).FB = {
+      init() {},
+      login(callback: (result: unknown) => void) {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://www.facebook.com',
+            data: { type: 'WA_EMBEDDED_SIGNUP', event: 'CANCEL' },
+          }),
+        );
+        callback({});
+      },
+    };
+  });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/onboarding/config') return route.fulfill({ json: { enabled: true } });
+    if (path === '/api/me')
+      return route.fulfill({
+        json: {
+          user: { id: 'owner', name: 'Maria', email: 'maria@example.test' },
+          scope: 'TENANT',
+          onboardingPending: true,
+          tenant: {
+            id: 'tenant',
+            name: 'Clínica Maria',
+            slug: 'clinica',
+            role: 'OWNER',
+            operationalStatus: 'ACTIVE',
+          },
+        },
+      });
+    if (path === '/api/onboarding')
+      return route.fulfill({
+        json: {
+          status: {
+            connectionState: 'NOT_CONNECTED',
+            displayPhoneNumber: null,
+            aiEnabled: false,
+            assistantReady: false,
+          },
+          connectionAvailable: true,
+          runtimeReady: false,
+        },
+      });
+    if (path === '/api/onboarding/connection/start') {
+      starts++;
+      return route.fulfill({
+        json: {
+          state: String(starts).repeat(43),
+          appId: '123',
+          configId: '456',
+          graphApiVersion: 'v25.0',
+        },
+      });
+    }
+    if (path === '/api/onboarding/connection/cancel') {
+      cancelled.push(route.request().postDataJSON().state as string);
+      return route.fulfill({ json: { cancelled: true } });
+    }
+    if (path === '/api/onboarding/connection/complete') completions++;
+    return route.fulfill({ status: 404, json: { error: 'unexpected_request' } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Preparar conexão' }).click();
+  await page.getByRole('button', { name: 'Continuar na Meta' }).click();
+  await expect(page.getByRole('button', { name: 'Preparar conexão' })).toBeEnabled();
+  expect(cancelled).toEqual(['1'.repeat(43)]);
+  await page.getByRole('button', { name: 'Preparar conexão' }).click();
+  await page.getByRole('button', { name: 'Cancelar preparação' }).click();
+  await expect(page.getByRole('button', { name: 'Preparar conexão' })).toBeEnabled();
+  expect(starts).toBe(2);
+  expect(cancelled).toEqual(['1'.repeat(43), '2'.repeat(43)]);
+  expect(completions).toBe(0);
+});
+
 test('new company can open the merged assistant and preview without enabling live AI', async ({
   page,
   isMobile,
