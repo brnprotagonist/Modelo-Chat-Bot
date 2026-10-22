@@ -12,8 +12,25 @@ import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
+import { metaOnboardingConfigSchema } from './onboarding/meta.js';
 
 const env = parseEnv();
+const companyOnboardingEnabled = process.env.COMPANY_ONBOARDING_ENABLED === 'true';
+const hasMetaOnboarding = Boolean(
+  process.env.META_ONBOARDING_APP_ID ||
+  process.env.META_ONBOARDING_CONFIG_ID ||
+  process.env.META_ONBOARDING_ENCRYPTION_KEY,
+);
+const metaOnboarding =
+  companyOnboardingEnabled && hasMetaOnboarding
+    ? metaOnboardingConfigSchema.parse({
+        appId: process.env.META_ONBOARDING_APP_ID,
+        appSecret: env.META_APP_SECRET,
+        configId: process.env.META_ONBOARDING_CONFIG_ID,
+        graphApiVersion: process.env.META_ONBOARDING_GRAPH_API_VERSION,
+        encryptionKey: process.env.META_ONBOARDING_ENCRYPTION_KEY,
+      })
+    : undefined;
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
@@ -87,6 +104,8 @@ const app = await buildApp({
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
   logger: true,
   dataLifecycleWorker: true,
+  companyOnboardingEnabled,
+  ...(metaOnboarding ? { metaOnboarding } : {}),
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(providerEnv?.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON
     ? {

@@ -115,7 +115,7 @@ Qualquer falha crítica interrompe a autorização do piloto.
 
 ## 7. Coexistence
 
-Coexistence com o WhatsApp Business App está fora das dependências do MVP. Não atrasar o piloto para implementar esse caminho. Se for avaliado no futuro, precisa preservar autorização do backend e Conversation Lock.
+Coexistence não era dependência do piloto original. Para o cadastro self-service P1, o responsável aprovou coexistência obrigatória em 22/10/2026: seguir [Cadastro de empresas](../product/COMPANY-ONBOARDING.md), preservando autorização do backend e Conversation Lock. Essa entrega não migra nem reconecta o número do piloto automaticamente.
 
 ## 8. O que não pode ficar para descobrir no dia do go-live
 

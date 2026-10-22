@@ -12,11 +12,18 @@ import {
   type NotificationExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
-import { MetaSendError } from './sales/meta.js';
+import {
+  MetaSendError,
+  createMetaWhatsAppSender,
+  createMetaWhatsAppReplyButtonsSender,
+} from './sales/meta.js';
+import { registerCompanyOnboardingRoutes } from './onboarding/routes.js';
+import { decryptCredential, type MetaOnboardingConfig } from './onboarding/meta.js';
 import { startSalesWorker } from './sales/worker.js';
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
   parseWhatsAppStatuses,
+  parseWhatsAppEchoes,
   parseWhatsAppWebhook,
   validMetaSignature,
 } from './whatsapp/webhook.js';
@@ -57,6 +64,8 @@ export type BuildAppOptions = {
   invitationEmailAdapter?: InvitationEmailAdapter;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
+  companyOnboardingEnabled?: boolean;
+  metaOnboarding?: MetaOnboardingConfig;
 };
 
 type TenantRequestActor = {
@@ -109,11 +118,66 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     cookieSecret: options.authCookieSecret,
     sameSite: authCookieSameSite,
   };
+  async function connectionToken(phoneNumberId: string) {
+    const credential = await database.getCompanyCredential(phoneNumberId);
+    if (!credential) return null;
+    if (!options.metaOnboarding) throw new Error('company_credentials_unavailable');
+    return decryptCredential(
+      credential.ciphertext,
+      options.metaOnboarding.encryptionKey,
+      `${credential.tenantId}:${phoneNumberId}`,
+    );
+  }
+  const fallbackSender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+  const whatsappSender: WhatsAppTextSender | undefined = fallbackSender
+    ? async (input) => {
+        const token = await connectionToken(input.phoneNumberId);
+        return token && options.metaOnboarding
+          ? createMetaWhatsAppSender({
+              accessToken: token,
+              graphApiVersion: options.metaOnboarding.graphApiVersion,
+            })(input)
+          : fallbackSender(input);
+      }
+    : undefined;
+  const mediaAdapters = options.mediaAdapters
+    ? {
+        ...options.mediaAdapters,
+        downloadWhatsAppMedia: async (input: { mediaId: string; phoneNumberId: string }) =>
+          options.mediaAdapters!.downloadWhatsAppMedia(
+            input,
+            (await connectionToken(input.phoneNumberId)) ?? undefined,
+          ),
+      }
+    : undefined;
+  const salesAdapters = options.salesAdapters
+    ? {
+        ...options.salesAdapters,
+        sendWhatsAppText: whatsappSender!,
+        ...(options.salesAdapters.sendWhatsAppReplyButtons
+          ? {
+              sendWhatsAppReplyButtons: async (
+                input: Parameters<
+                  NonNullable<SalesExternalAdapters['sendWhatsAppReplyButtons']>
+                >[0],
+              ) => {
+                const token = await connectionToken(input.phoneNumberId);
+                return token && options.metaOnboarding
+                  ? createMetaWhatsAppReplyButtonsSender({
+                      accessToken: token,
+                      graphApiVersion: options.metaOnboarding.graphApiVersion,
+                    })(input)
+                  : options.salesAdapters!.sendWhatsAppReplyButtons!(input);
+              },
+            }
+          : {}),
+      }
+    : undefined;
   const salesWorker = options.salesAdapters
     ? startSalesWorker(
         database,
-        options.salesAdapters,
-        options.mediaAdapters,
+        salesAdapters!,
+        mediaAdapters,
         options.salesAllowedWhatsappUserIds,
         options.salesFirstContactSince,
         app.log,
@@ -190,9 +254,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
       let batches: ReturnType<typeof parseWhatsAppWebhook>;
       let statuses: ReturnType<typeof parseWhatsAppStatuses>;
+      let echoes: ReturnType<typeof parseWhatsAppEchoes>;
       try {
         batches = parseWhatsAppWebhook(rawBody);
         statuses = parseWhatsAppStatuses(rawBody);
+        echoes = parseWhatsAppEchoes(rawBody);
       } catch {
         return reply.code(400).send('Invalid payload');
       }
@@ -211,6 +277,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         return reply.code(422).send('Unknown phone number integration');
       }
 
+      for (const echo of echoes) {
+        if (!(await database.ingestWhatsAppAppEcho(echo)))
+          return reply.code(422).send('Unknown phone number integration');
+      }
       for (const [phoneNumberId, messages] of batches) {
         if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
           return reply.code(422).send('Unknown phone number integration');
@@ -333,8 +403,28 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return { user, scope: 'PLATFORM' as const, tenant: null };
     }
     const tenant = await database.resolveTenantForAuthSubject(user.id);
-    if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return { user, scope: 'TENANT' as const, tenant };
+    if (!tenant)
+      return options.companyOnboardingEnabled
+        ? { user, scope: 'ONBOARDING' as const, tenant: null }
+        : reply.code(403).send({ error: 'no_membership' });
+    const onboarding = options.companyOnboardingEnabled
+      ? await database.getCompanyOnboarding(user.id, tenant.id)
+      : null;
+    return {
+      user,
+      scope: 'TENANT' as const,
+      tenant,
+      ...(onboarding ? { onboardingPending: !onboarding.aiEnabled } : {}),
+    };
+  });
+
+  registerCompanyOnboardingRoutes(app, {
+    database,
+    authenticate: (request, reply) => getAuthenticatedUser(request, reply, authConfig),
+    enabled: options.companyOnboardingEnabled ?? false,
+    webOrigin,
+    runtimeReady: Boolean(options.salesAdapters && options.mediaAdapters),
+    ...(options.metaOnboarding ? { meta: options.metaOnboarding } : {}),
   });
 
   const platformTenantCreateSchema = z
@@ -969,7 +1059,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const { user, tenant, scope } = actor;
     const parsed = quoteApprovalSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_quote_approval' });
-    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    const sender = whatsappSender;
     if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const requestId = (request.params as { requestId: string }).requestId;
     const prepared = await database.prepareQuoteApproval(
@@ -1199,7 +1289,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const { user, tenant, scope } = actor;
     const parsed = humanMessageSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_message' });
-    const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+    const sender = whatsappSender;
     if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
     const prepared = await database.prepareHumanMessage(

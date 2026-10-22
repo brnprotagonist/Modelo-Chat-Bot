@@ -1,0 +1,52 @@
+# Cadastro de empresas e WhatsApp coexistente
+
+Issue: #267. Escopo aprovado pelo responsável em 22/10/2026, derivado de #244.
+
+## Contrato
+
+Criar conta → cadastrar empresa → conectar WhatsApp Business por coexistência oficial → configurar no Meu Assistente → testar no simulador → ativar explicitamente.
+
+Login existente e convite mantêm seus vínculos; nunca criar empresa no login. Cadastro repetido da mesma identidade retorna a empresa existente. Proprietário é resolvido pela sessão e pelo backend. Operador e suporte não usam o cadastro self-service.
+
+Coexistência é obrigatória nesta entrega, substituindo a exclusão histórica para novos cadastros. Não migrar números para API exclusiva. Conferir na Meta que o número pertence à WABA autorizada e continua no Business App. Conexão não ativa IA. Segredos ficam cifrados no backend, vinculados à empresa e ao número.
+
+Mensagens do aplicativo entram como OUTBOUND/HUMAN, sem enfileirar resposta. Reconhecer duplicatas e preservar handoffs definitivos. Pausar a IA sob o mesmo lock da conversa; um envio já entregue à Meta não pode ser cancelado retroativamente. A regra de 15 minutos aplica-se somente ao takeover manual recuperável.
+
+## Painel
+
+Reaproveitar Hoje, Conversas, Oportunidades, Clientes, Métricas, equipe, Pix e retenção. Evoluir o card de WhatsApp para configuração/recuperação de conexão. Não duplicar conhecimento, editor de Playbook ou simulador. Empresas em preparação veem etapas e pendências; empresas existentes mantêm atendimento e dados.
+
+## Execução e validação
+
+1. Cadastro autenticado/idempotente e progresso persistido, com isolamento RLS.
+2. Autorização Meta com nonce de uso único, credenciais cifradas e validação de coexistência.
+3. Recepção de echoes, pausa humana, proteção de geração e credenciais por conexão.
+4. Interface de onboarding e ativação controlada; integrações com Meu Assistente/simulador sem alterar seus PRs.
+5. Testes de identidade, isolamento, repetição, falhas da Meta, ausência de coexistência, echoes e ativação prematura.
+
+Sem merge/deploy nesta tarefa. Habilitação de Embedded Signup, App Review, permissões e número elegível devem ser comprovados em ambiente controlado antes de liberar a função. Histórico anterior à conexão não é prometido na primeira entrega.
+
+## Progresso
+
+- Preflight: main limpa em 2667a53; worktrees existentes do Meu Assistente e simulador preservados.
+- Worktree exclusivo: feat/company-onboarding-coexistence.
+- Ruling: configuração Meta incompleta deve bloquear conexão/ativação com mensagem clara; nunca simular conexão ou usar uma migração exclusiva como fallback.
+
+## Liberação controlada
+
+Por padrão `COMPANY_ONBOARDING_ENABLED=false`. Habilitar somente após aplicar migrations em ambiente de teste e configurar `META_ONBOARDING_APP_ID`, `META_ONBOARDING_CONFIG_ID`, `META_ONBOARDING_GRAPH_API_VERSION` e `META_ONBOARDING_ENCRYPTION_KEY` (AES-256, 64 caracteres hexadecimais). O segredo do aplicativo continua em `META_APP_SECRET`; nunca colocá-lo no frontend. Preservar a chave de criptografia em backup seguro: a perda impede recuperar as credenciais salvas.
+
+A configuração de Facebook Login for Business deve habilitar o produto de coexistência na versão vigente do Embedded Signup. Conferir App Review, permissões e assinaturas `messages` e `smb_message_echoes`. O backend confirma WABA, número, `is_on_biz_app` e `platform_type` antes de persistir conexão; não faz registro/migração exclusiva. Referências: [onboarding coexistente](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users) e [echoes do aplicativo](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/smb_message_echoes).
+
+Meu Assistente e simulador dependem dos PRs #262 e #264. Esta branch não os incorpora nem duplica. A ativação verifica configuração publicada e exige declaração explícita do proprietário de que revisou e testou; não representa um resultado automatizado de simulação. Antes de liberar P1, validar o percurso completo após integração desses PRs.
+
+Testes locais: PostgreSQL embarcado PGlite com papel sem bypass de RLS; não substitui ensaio de concorrência em PostgreSQL de produção. Navegador isolado usa porta 5186 e respostas de API controladas. Não foi utilizado número real nem alterado o ambiente do piloto.
+
+### Pendências para tirar o PR de rascunho
+
+- Confirmar versão atual e eventos finais do Embedded Signup na configuração Meta real; a documentação pública retornou HTTP 429 durante a pesquisa.
+- Comprovar habilitação/permissões e concluir conexão coexistente real, incluindo retorno de mensagens do aplicativo.
+- Confirmar e implementar eventuais obrigações de sincronização inicial e seu prazo na versão Meta habilitada; não liberar a conexão real antes dessa verificação. A ausência de promessa de importar histórico na interface não dispensa requisitos técnicos de onboarding.
+- Integrar Meu Assistente/simulador e verificar publicação e ativação com uma empresa de teste.
+- Ensaiar concorrência e retomada por 15 minutos em PostgreSQL multi-conexão, inclusive eventos atrasados e envio já iniciado.
+- Revisão independente com o apoio autorizado quando disponível; até aqui, revisão do próprio autor.

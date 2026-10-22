@@ -302,6 +302,7 @@ export function createSalesStore(pool: Pool) {
              FROM conversation_jobs AS jobs
              JOIN tenants ON tenants.id = jobs.tenant_id
              WHERE tenants.operational_status = 'ACTIVE'
+               AND tenants.onboarding_ai_enabled
                AND jobs.processed_generation < jobs.generation
                AND jobs.available_at <= now()
                AND (jobs.processing_generation IS NULL OR jobs.lease_until < now())
@@ -1002,11 +1003,16 @@ export function createSalesStore(pool: Pool) {
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
       return withWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
-          `SELECT operational_status FROM tenants WHERE id = $1`,
-          [job.tenantId],
-        );
-        if (tenant.rows[0]?.operational_status !== 'ACTIVE') {
+        const tenant = await client.query<{
+          operational_status: 'ACTIVE' | 'SUSPENDED';
+          onboarding_ai_enabled: boolean;
+        }>(`SELECT operational_status, onboarding_ai_enabled FROM tenants WHERE id = $1`, [
+          job.tenantId,
+        ]);
+        if (
+          tenant.rows[0]?.operational_status !== 'ACTIVE' ||
+          !tenant.rows[0]?.onboarding_ai_enabled
+        ) {
           await client.query(
             `UPDATE conversation_jobs
              SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,

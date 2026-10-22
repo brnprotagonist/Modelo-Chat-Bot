@@ -14,7 +14,7 @@ function result(rows: unknown[] = [], rowCount = rows.length): QueryResult {
   return { rows, rowCount } as QueryResult;
 }
 
-function fakePool(state: JobState): Pool {
+function fakePool(state: JobState, onboardingAIEnabled = true): Pool {
   const client = {
     async query(sql: string, params: unknown[] = []) {
       if (
@@ -26,8 +26,16 @@ function fakePool(state: JobState): Pool {
       ) {
         return result();
       }
-      if (sql.includes('SELECT operational_status FROM tenants')) {
-        return result([{ operational_status: 'ACTIVE' }]);
+      if (sql.includes('SELECT operational_status, onboarding_ai_enabled FROM tenants')) {
+        return result([
+          { operational_status: 'ACTIVE', onboarding_ai_enabled: onboardingAIEnabled },
+        ]);
+      }
+      if (sql.includes("last_error = 'Tenant is SUSPENDED'")) {
+        state.processingGeneration = null;
+        state.claimToken = null;
+        state.sendState = 'NONE';
+        return result([], 1);
       }
       if (sql.includes('SELECT control_state FROM conversations')) {
         return result([{ control_state: 'AI_ACTIVE' }]);
@@ -96,6 +104,19 @@ function claimedJob(): ClaimedSalesJob {
 }
 
 describe('sales generation race guards', () => {
+  it('does not start a send for a company whose owner has not activated AI', async () => {
+    const state: JobState = {
+      generation: 1,
+      processingGeneration: 1,
+      decisionGeneration: 1,
+      claimToken: 'claim-1',
+      sendState: 'NONE',
+    };
+    const sales = createSalesStore(fakePool(state, false));
+    expect(await sales.beginSalesSend(claimedJob())).toBe(false);
+    expect(state.sendState).toBe('NONE');
+    expect(state.processingGeneration).toBeNull();
+  });
   it('rejects a generated decision when a newer inbound generation already exists', async () => {
     const state: JobState = {
       generation: 2,
