@@ -11,7 +11,6 @@ Entregar ao proprietario a configuracao do proprio assistente no painel, com pub
 - [ ] Catalogo: somente OWNER publica dados revisados (nome/tipo/unidade/preco aprovado), sem precos implicitos; versao otimista, historico e reversao com nova versao e auditoria.
 - [ ] Dados comerciais do catalogo publicado, nunca do rascunho, chegam ao Context Pack somente no tenant habilitado; controle de preco, desconto, pagamento, orcamento, WON e HUMAN_ACTIVE permanecem no Motor.
 - [ ] Perfil publicado entra no runtime como intencao nao privilegiada do OWNER, sem substituir regras de Motor/Playbook; troca de versao atinge novas decisoes, nao envia mensagem retroativa.
-- [ ] Sem Playbook ativo: preparacao inicial da base e opt-in explicito do OWNER, com perfil e catalogo ja publicados, sem sobrescrever Playbook existente ou conferir autoridade adicional ao texto livre.
 - [ ] Simulador do painel permite comparar rascunho sem publicar; pre-visualizacao deterministica sem custo de IA e teste real somente se flag/limite/precondicoes liberarem; nunca envia WhatsApp real nem grava oportunidades.
 - [ ] Autenticacao, isolamento entre empresas, RLS forca, conflito concorrente, auditoria e idempotencia nas operacoes sensiveis verificados; nao ha referencia cruzada a dados de outros tenants.
 - [ ] Interface clara em desktop e mobile, preserva dados locais em falha/conflito, diferencia rascunho, ativo, historico, publicacao e reversao e evita clique duplicado.

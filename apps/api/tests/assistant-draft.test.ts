@@ -610,7 +610,7 @@ withDatabase('Meu Assistente draft API and persistence', () => {
     expect(snapshots.rows).toHaveLength(3);
   });
 
-  it('prepares an approved neutral playbook for an onboarded tenant without activating AI', async () => {
+  it('does not expose owner Playbook bootstrap or change active Playbooks', async () => {
     const wildcard = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: auth.baseUrl,
@@ -624,10 +624,6 @@ withDatabase('Meu Assistente draft API and persistence', () => {
     });
     try {
       const other = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
-      const post = (url: string, data: object) =>
-        wildcard.inject({ method: 'POST', url, headers: other, payload: data });
-      const command = { confirmed: true };
-      expect((await post('/api/settings/assistant/prepare-base', command)).statusCode).toBe(409);
       const current = (
         await wildcard.inject({ url: '/api/settings/assistant', headers: other })
       ).json();
@@ -638,52 +634,35 @@ withDatabase('Meu Assistente draft API and persistence', () => {
         payload: { ...payload, revision: current.draft?.revision ?? 0 },
       });
       expect(saved.statusCode).toBe(200);
-      const draftRevision = saved.json().draft.revision as number;
-      const approved = await post('/api/settings/assistant/publish', {
-        expectedVersion: 0,
-        draftRevision,
-        confirmed: true,
-      });
-      expect(approved.statusCode).toBe(200);
-      expect((await post('/api/settings/assistant/prepare-base', command)).statusCode).toBe(409);
-      const catalog = await wildcard.inject({
-        method: 'PUT',
-        url: '/api/settings/assistant/catalog',
-        headers: other,
-        payload: {
-          expectedVersion: 0,
-          confirmed: true,
-          entries: [
-            {
-              kind: 'SERVICE',
-              name: 'Depilação a laser',
-              priceCents: 15000,
-              unit: 'UNSPECIFIED',
-            },
-          ],
-        },
-      });
-      expect(catalog.statusCode).toBe(200);
-      const ready = await post('/api/settings/assistant/prepare-base', command);
-      expect(ready.statusCode).toBe(200);
-      expect(ready.json()).toMatchObject({ ready: true, alreadyPrepared: false });
-      const repeated = await post('/api/settings/assistant/prepare-base', command);
-      expect(repeated.json()).toMatchObject({ ready: true, alreadyPrepared: true });
-      const playbook = await pool.query(
-        `SELECT pv.content_markdown FROM active_playbooks ap
-          JOIN playbook_versions pv ON pv.id=ap.playbook_version_id AND pv.tenant_id=ap.tenant_id
-          WHERE ap.tenant_id=$1`,
-        [otherTenantId],
-      );
-      expect(playbook.rows).toHaveLength(1);
-      expect(playbook.rows[0].content_markdown).not.toContain('Depilação');
       expect(
         (
-          await pool.query('SELECT count(*)::int AS n FROM active_playbooks WHERE tenant_id=$1', [
-            tenantId,
-          ])
-        ).rows[0].n,
-      ).toBe(1);
+          await wildcard.inject({
+            method: 'POST',
+            url: '/api/settings/assistant/publish',
+            headers: other,
+            payload: {
+              expectedVersion: 0,
+              draftRevision: saved.json().draft.revision,
+              confirmed: true,
+            },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await wildcard.inject({
+            method: 'POST',
+            url: '/api/settings/assistant/prepare-base',
+            headers: other,
+            payload: { confirmed: true },
+          })
+        ).statusCode,
+      ).toBe(404);
+      const playbook = await pool.query(
+        'SELECT count(*)::int AS count FROM active_playbooks WHERE tenant_id=$1',
+        [otherTenantId],
+      );
+      expect(playbook.rows[0].count).toBe(0);
     } finally {
       await wildcard.close();
     }
