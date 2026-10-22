@@ -1,6 +1,48 @@
 # Estado atual da Pulso
 
-Atualizado em: **29/09/2026**.
+Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
+
+## Verificação operacional de 21/10/2026
+
+### Ferramentas de desenvolvimento vigentes
+
+Por decisão posterior do usuário, o desenvolvimento passa a usar Gate para operações e Codex para programação. Orca e OpenCode/OpenCoach estão retirados do workflow; configurações e skills dedicadas foram desativadas. Referências abaixo a esses executores são históricas, não instruções para retomá-los. O modelo de produção da Eve, o banco e o WhatsApp não mudam nesta alteração. Protocolo vigente: `docs/WORKFLOW.md`.
+
+### Estado vigente após publicação às 17h18
+
+A troca autorizada foi publicada na OCI: release `20261021-d50abdc`, commit `d50abdcd9f8756d38798e9a2638d541f67cd8252`, banco Neon Free do projeto `Modelo-Chat-Bot`. API `/health`, `/readiness` e painel públicos retornaram HTTP 200 após o corte. O worker de WhatsApp está habilitado, restrito ao testador autorizado, na empresa `Pulso - Homolog`. O Playbook neutro `homolog-20261021` está publicado, sem dados comerciais da Robinson. O teste real de recebimento e resposta pelo WhatsApp ainda aguarda mensagem do usuário.
+
+CI da candidata aprovada no run `39666882215`. A restauração independente conferiu 27 tabelas e 23 migrations. A configuração privada anterior e a release `20261006-6c5624c` foram preservadas para rollback. Painel e worker ocioso usam intervalo de 15 minutos; webhooks acordam o processamento sem esperar esse intervalo. Economia efetiva de CU-h ainda não foi medida, e a gratuidade não é garantida. Detalhes: [registro do corte](audits/2026-10-21-neon-homolog-cutover.md).
+
+Teste real concluído às 17h22: recebimento persistido, job processado sem erro e resposta em duas partes com status `DELIVERED` confirmado pela Meta. Isso substitui a pendência de teste descrita no parágrafo de publicação.
+
+As subseções seguintes são histórico anterior ao corte; suas pendências de publicação, ausência de tenants e readiness 503 foram superadas pelo estado vigente acima.
+
+### Pulso - Homolog: empresa de testes
+
+Às 17h00 (America/Sao_Paulo), por solicitação explícita do usuário, foi criada a empresa **Pulso - Homolog**, slug `pulso-homolog`, com status `ACTIVE`, na base Neon Free nova. O número padrão da Pulso, final **4656**, foi confirmado pela Graph API (HTTP 200, nome verificado Pulso, qualidade GREEN) e associado exclusivamente a essa empresa na tabela `whatsapp_integrations`. Assertions em transação somente leitura confirmaram exatamente uma empresa com esse slug e o vínculo correto. O provisionamento ficou auditado e não concedeu `OWNER` automaticamente ao administrador da plataforma; o acesso de administração continua pelo suporte explícito ao tenant.
+
+O número pessoal de teste informado pelo usuário, final **7588**, já está na allowlist do runtime existente. Uma configuração local protegida do operador preserva os números completos e a allowlist para o próximo corte autorizado; dados pessoais e credenciais não foram incluídos no Git. `scripts/provision-homologation.ts` reproduz o cadastro a partir de `DATABASE_URL` e `META_WHATSAPP_PHONE_NUMBER_ID`, exige administrador com e-mail verificado e recusa reassociar número pertencente a outra empresa.
+
+Isso prepara o cadastro, mas **não ativa o atendimento público da homologação**: não houve troca de `DATABASE_URL` na OCI, deploy, mudança de webhook/WABA, publicação de Playbook ou envio de mensagem de WhatsApp. A candidata `859fc3c` ainda falhou no E2E de 401 tardio, com 48 cenários aprovados e uma instabilidade no teste de scroll. Essa validação e os gates operacionais continuam impedindo a publicação. Um ajuste adicional de refresh em `apps/web/src/app.tsx`, pertencente ao executor anterior, permanece separado do registro de provisionamento até revisão.
+
+### Continuação: economia e acesso do fundador
+
+Em 21/10/2026, aproximadamente 16h40 (America/Sao_Paulo), o reenvio do código pelo Managed Better Auth retornou HTTP 200. Uma transação somente leitura confirmou depois `emailVerified=true` para a identidade do fundador. O bootstrap oficial vinculou essa identidade verificada ao `PLATFORM_ADMIN`; isso não cria membership `OWNER`. Às 16h42, o usuário confirmou nesta conversa que fez login e estava tudo certo. A base nova ainda tem zero tenants. Não foram copiados dados das conversas antigas nem vinculados números Meta.
+
+A API de validação está somente em `127.0.0.1:3001`, com `/health` e `/readiness` HTTP 200, sem adapters de WhatsApp/IA e com lifecycle desativado. O painel local está em `http://127.0.0.1:5173/`. Foi solicitado um link de definição de senha, com retorno HTTP 200, seguido da confirmação humana de login. A tela temporária de verificação foi encerrada depois da confirmação. Os auxiliares locais estão em `scripts/verify-founder-email.mjs` e `scripts/start-founder-preview.ts`; o primeiro exige `NEON_AUTH_BASE_URL`, e o segundo exige também `DATABASE_URL`, fornecidas somente ao processo, sem persistir credenciais no Git.
+
+Os commits `ba70d63` e `a5a3509`, no PR #257, substituem os quatro pollers de três segundos por atualização automática de 15 minutos, preservando carregamento e ações explícitas. OpenCode usa `opencode/deepseek-v4.1-flash-free` como modelo principal e auxiliar do projeto. O coordenador repetiu os três testes de `auto-refresh`, o typecheck web e a verificação de whitespace, todos aprovados. O plano e suas limitações ficam em `engineering/2026-10-21-painel-15min-neon-free.md`.
+
+**Produção pública não foi alterada:** a OCI continua na release `20261006-6c5624c`; `/health` retornou 200, `/readiness` retornou 503 com `database:error`, e `/api/me` retornou 401 sem sessão. Restam provisionamento de empresa/Meta, gates de release, backup/rollback e medição operacional de CU-h. Não tratar a API local pronta como recuperação da produção.
+
+Orientação humana posterior nesta tarefa: as conversas existentes eram de teste e sua recuperação/backup não é requisito para a retomada. Está autorizado preparar uma base nova no Neon Free, aproveitando o projeto existente quando adequado. Isso substitui o bloqueio de continuidade das conversas registrado abaixo; login, tenant, configuração Meta, validações e autorização da versão antes da troca operacional continuam necessários. A prioridade é reduzir chamadas ociosas e comprovar o consumo.
+
+O endpoint público `/readiness` continua HTTP 503 (`not-ready`, `database:error`). O console autenticado confirma `pulso-controlled` pausado pela franquia mensal; a organização exibe 110,54 CU-h e 0,14 GB agregados. O projeto separado `Modelo-Chat-Bot` permanece Free e exibe 0,44 CU-h / 34,47 MB. Consultas em transações somente leitura confirmaram 23 migrations, 27 tabelas públicas e RLS em 26; a única exceção é `schema_migrations`. As contagens de tenants, memberships, conversas e mensagens são zero, verificadas com papel que possui BYPASSRLS. Portanto, a continuidade dos dados ainda não foi restaurada. A porta local 3001 não aceita conexão nesta verificação. O destino não possui snapshots no console; backup independente e restauração continuam pendentes. Não houve corte, merge ou deploy. Evidências e critérios restantes: [auditoria de prontidão](audits/2026-10-21-neon-pr-readiness.md).
+
+## Verificação operacional de 20/10/2026
+
+A OCI executa a release `20261006-6c5624c`, com serviços ativos, mas readiness indisponível: o banco legado recebe erro PostgreSQL `53000` por quota excedida. O console confirma `pulso-controlled` pausado. O projeto `Modelo-Chat-Bot` possui uma branch, Better Auth configurado e registra 34,29 MB / 0,11 CU-h; isso não comprova migração do histórico. A API local na porta 3001 responde pronta, mas seu destino ainda precisa ser demonstrado. A candidata integrada está no PR #254, fora do runtime observado. Nenhum corte ou deploy foi feito nesta auditoria. Evidências e pendências: [validação Neon](audits/2026-10-20-neon-live-state.md).
 
 Este arquivo responde à pergunta "o que vale agora?". Atualize-o quando runtime, modelo, ambiente controlado, Playbook ativo ou prioridade de produto mudarem.
 
@@ -97,11 +139,22 @@ As afirmações abaixo aparecem em documentos históricos, mas não descrevem o 
 - "os provedores de IA ainda não foram ativados";
 - "o worker controlado permanece desligado em todos os testes";
 - "o backend/webhook operacional ainda está no Railway";
-- "o backend/webhook operacional permanece na OCI gratuita";
 - "Eve está apenas como experimento/rollback e não está ativo";
 - "Cloudflare R2 é o storage atual de mídia".
 
 Quando essas frases aparecerem em pesquisa, audit, plano, PR antigo ou registro de smoke, leia-as como estado da data daquele documento.
+
+## Desenvolvimento isolado da Pulso 2.0 — 20/10/2026
+
+A issue #247 inicia Meu Assistente conforme #244 e PRs #245/#246: nome, três personalidades e objetivo livre persistidos como rascunho por empresa. A implementação usa `ASSISTANT_DRAFT_ENABLED=false` por padrão e não modifica o Playbook publicado nem o runtime comercial. Contrato e instruções de validação em `engineering/MEU-ASSISTENTE-DRAFT.md`. Simulador, publicação, versões e conhecimento editável continuam fora desta entrega. Nenhuma ativação, migration de produção, merge ou deploy está autorizada por esta entrega.
+
+## Candidato de painel 15 min — 21/10/2026
+
+A branch `integration/neon-free-ready-20261021` (PR draft #257) contém um candidato **não implantado** que remove os quatro pollers de 3 segundos do painel e agenda atualização automática a cada 15 minutos. O carregamento ao abrir/trocar telas, após mutações e o refresh explícito continuam; não há SSE, push ou polling curto por atividade/mouse. Plano e estimativa ilustrativa em [painel 15 min e Neon Free](engineering/2026-10-21-painel-15min-neon-free.md).
+
+O `opencode.json` da mesma branch fixa `opencode/deepseek-v4.1-flash-free` como modelo principal e auxiliar do OpenCode para desenvolvimento. Isso é ferramenta de desenvolvimento, não o modelo comercial da Eve (`deepseek/deepseek-v4.1-flash`). A estimativa de 60 CU-h/30 dias é apenas aritmética com wakes de 15 minutos e autosuspensão de 5 minutos; **nenhuma economia foi medida** e não há garantia de scale-to-zero.
+
+Continuam pendentes identidade/auth, tenant e configuração da base nova, consumo operacional em CU-h, backup/rollback, CI/E2E verdes e smoke real. O CI do HEAD pai `06272b0` já falhava em `e2e/platform-admin.spec.ts` na entrada de suporte (`pulso-support-tenant` nulo); esse caminho não foi alterado pelo candidato. Typecheck web, lint focado, Prettier e os testes de fake timers do painel e do scheduler passaram localmente. Não houve merge em `main`, deploy, cutover, mudança de WABA ou envio de WhatsApp.
 
 ## Prioridades atuais
 

@@ -47,9 +47,9 @@ describeWithDatabase('tenant payment method settings', () => {
     pool = new Pool({ connectionString: databaseUrl });
     await pool.query(
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
-       ('auth-team-owner', 'team-owner@example.test', 'Owner Equipe'),
-       ('auth-team-member', 'team-member@example.test', 'Membro Equipe'),
-       ('auth-team-cross', 'team-cross@example.test', 'Owner Outro Equipe'),
+       ('auth-payments-owner', 'payments-owner@example.test', 'Owner Equipe'),
+       ('auth-payments-member', 'payments-member@example.test', 'Membro Equipe'),
+       ('auth-payments-cross', 'payments-cross@example.test', 'Owner Outro Equipe'),
        ('auth-platform-admin', 'platform@example.test', 'Pulso Platform')
        ON CONFLICT (auth_subject) DO UPDATE
        SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
@@ -66,15 +66,15 @@ describeWithDatabase('tenant payment method settings', () => {
     );
     await pool.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
-       ($1, 'auth-team-owner', 'OWNER', true),
-       ($1, 'auth-team-member', 'MEMBER', true),
-       ($2, 'auth-team-cross', 'OWNER', true)
+       ($1, 'auth-payments-owner', 'OWNER', true),
+       ($1, 'auth-payments-member', 'MEMBER', true),
+       ($2, 'auth-payments-cross', 'OWNER', true)
        ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
       [tenantId, otherTenantId],
     );
     await pool.query(
       `INSERT INTO membership_permissions (tenant_id, auth_subject, permission, is_active)
-       VALUES ($1, 'auth-team-member', 'APROVAR_PAGAMENTOS', true)
+       VALUES ($1, 'auth-payments-member', 'APROVAR_PAGAMENTOS', true)
        ON CONFLICT (tenant_id, auth_subject, permission) DO UPDATE SET is_active = true`,
       [tenantId],
     );
@@ -126,7 +126,7 @@ describeWithDatabase('tenant payment method settings', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await authServer.close();
+    if (authServer) await authServer.close();
     await pool.end();
   });
 
@@ -139,8 +139,8 @@ describeWithDatabase('tenant payment method settings', () => {
       metaAppSecret: 'payment-method-app-secret',
       metaWebhookVerifyToken: 'payment-method-verify-token',
     });
-    const ownerCookie = fakeNeonSessionCookie('auth-team-owner');
-    const memberCookie = fakeNeonSessionCookie('auth-team-member');
+    const ownerCookie = fakeNeonSessionCookie('auth-payments-owner');
+    const memberCookie = fakeNeonSessionCookie('auth-payments-member');
 
     const saved = await app.inject({
       method: 'PUT',

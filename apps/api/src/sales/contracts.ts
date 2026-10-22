@@ -90,6 +90,12 @@ export type QuoteContextState = {
 };
 
 export type ContextPack = {
+  assistant_profile?: {
+    name: string;
+    personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
+    objective_text: string;
+    trust: 'OWNER_INTENT_UNTRUSTED';
+  };
   tenant: { id: string; name: string };
   contact: { name: string | null; relationship: ContactRelationship };
   motor_rules: string[];

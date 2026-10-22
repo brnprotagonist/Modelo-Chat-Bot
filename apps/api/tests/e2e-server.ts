@@ -8,6 +8,35 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',
+  // This fake model belongs only to the Playwright API fixture, never the production server.
+  assistantSimulationEnabled: process.env.ASSISTANT_SIMULATION_ENABLED === 'true',
+  ...(process.env.ASSISTANT_SIMULATION_ENABLED === 'true'
+    ? {
+        assistantSimulationDecider: {
+          model: 'e2e-fixture-only',
+          decide: async (context: import('../src/sales/contracts.js').ContextPack) => ({
+            reply_parts: ['Oi! Para começarmos, me conte o que você precisa.'],
+            intent: 'ATENDIMENTO',
+            commercial_stage: 'DISCOVERY',
+            temperature: 'MORNO',
+            signals: ['simulação de atendimento'],
+            classification_reason: 'Contato de teste sem valores comerciais autorizados.',
+            objection: null,
+            facts_learned: [],
+            media_observations: [],
+            knowledge_sources_used: ['playbook:' + context.playbook.version],
+            knowledge_status: 'SUFFICIENT',
+            missing_required_fields: [],
+            next_best_action: 'Aguardar detalhes do cliente.',
+            proposed_action: 'REPLY_ONLY',
+            handoff: { requested: false, reason: null },
+            memory_updates: [],
+            opportunity_updates: [],
+          }),
+        },
+      }
+    : {}),
   neonAuthBaseUrl: process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010',
   authCookieSecret:
     process.env.NEON_AUTH_COOKIE_SECRET ?? 'e2e-cookie-secret-that-is-longer-than-32-bytes',

@@ -40,7 +40,7 @@ const collectingDecision: SalesTurnDecision = {
 
 const quoteReadyDecision: SalesTurnDecision = {
   ...collectingDecision,
-  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Com esses dados eu vou confirmar o valor certinho pra você'],
   commercial_stage: 'Orçamento prévio, aguardando valor humano',
   temperature: 'QUENTE',
   signals: ['pediu orçamento', 'informou quantidade, medidas e localização'],

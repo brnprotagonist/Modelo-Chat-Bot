@@ -4,6 +4,10 @@ Este documento define como o projeto deve evoluir da ideia até produção usand
 
 ## Princípio central
 
+O usuário define as funções com o assistente conectado ao Gate; o Codex programa e valida, usando o Gate para operações locais e no repositório. Não usar Orca, OpenCode ou OpenCoach, nem delegar tarefas a esses executores. Não criar sessões, coordenadores, workers ou repasses nesses sistemas. Essa decisão substitui instruções anteriores, inclusive em handoffs e pesquisas históricas.
+
+Trabalhos rotineiros seguem diretamente para a menor alteração verificável, sem planejamento ou agentes adicionais obrigatórios. Preserve Issue, branch, alterações existentes e segredos. Registre commits e PR no GitHub. Apresente resultado, testes e pendências ao usuário; deploy, migrations reais, mensagens de teste e merge compartilhado continuam exigindo autorização humana explícita para as ações correspondentes. A retirada das ferramentas de desenvolvimento não muda o modelo comercial da Eve nem a produção.
+
 **Decidir primeiro. Especificar depois. Programar por último.**
 
 Nenhuma funcionalidade entra em implementação apenas porque parece útil. Antes do código, precisamos saber:

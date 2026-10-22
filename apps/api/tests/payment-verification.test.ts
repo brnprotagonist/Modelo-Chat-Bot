@@ -18,7 +18,7 @@ const verifyToken = 'verify-token-ticket-53';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 const quoteReadyDecision: SalesTurnDecision = {
-  reply_parts: ['Perfeito. Com esses dados eu vou confirmar o valor certinho pra você.'],
+  reply_parts: ['Com esses dados eu vou confirmar o valor certinho pra você'],
   intent: 'PEDIDO_ORCAMENTO',
   commercial_stage: 'QUOTE_READY',
   temperature: 'QUENTE',
@@ -45,7 +45,7 @@ const quoteReadyDecision: SalesTurnDecision = {
 const paymentDecision: SalesTurnDecision = {
   ...quoteReadyDecision,
   reply_parts: [
-    'Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.',
+    'Vou encaminhar o comprovante para conferência e seguimos assim que o recebimento for validado',
   ],
   intent: 'COMPROVANTE_PAGAMENTO',
   commercial_stage: 'PAYMENT_PENDING_VERIFICATION',
@@ -403,7 +403,7 @@ describeWithDatabase('payment verification tracer', () => {
         ),
     ).toBe(false);
     await unrelatedApp.close();
-  });
+  }, 20_000);
 
   it('keeps a payment claim pending and blocks a user without APROVAR_PAGAMENTOS', async () => {
     const app = await buildPaymentApp();

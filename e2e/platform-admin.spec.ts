@@ -156,10 +156,10 @@ test('support entry is exclusive while tenant validation is pending', async ({ p
   await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeDisabled();
   releaseMe();
 
-  await expect(page.getByText(/Admin Pulso.*Robinson & Robinson Tapeçaria/)).toBeVisible();
-  expect(
-    await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
-  ).not.toBeNull();
+  await expect(page.locator('.support-banner')).toContainText('Robinson & Robinson Tapeçaria');
+  await expect
+    .poll(() => page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')))
+    .not.toBeNull();
 });
 
 test('expired platform session cannot be restored by delayed support validation', async ({

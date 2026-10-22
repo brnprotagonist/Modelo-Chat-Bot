@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import {
   createDatabase,
@@ -10,7 +10,7 @@ import {
   publishPlaybookVersion,
   type PlaybookEntryFlow,
 } from '@pulso/database';
-import { buildApp } from '../src/app.js';
+import { buildApp as buildProductionApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
 import {
   acceptSalesDecision,
@@ -30,6 +30,22 @@ const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 const phoneNumberId = 'phone-robinson-sales';
 const playbookPath = 'docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md';
 const catalogPath = 'docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md';
+
+const buildApp: typeof buildProductionApp = async (options) => {
+  const app = await buildProductionApp(options);
+  onTestFinished(() => app.close());
+  return app;
+};
+
+async function clearPendingSalesJobs() {
+  const pool = new Pool({ connectionString: databaseUrl! });
+  try {
+    // Every worker claims persisted jobs, including retries left by an earlier case.
+    await pool.query('DELETE FROM conversation_jobs WHERE tenant_id = $1', [tenantId]);
+  } finally {
+    await pool.end();
+  }
+}
 
 const validDecision: SalesTurnDecision = {
   reply_parts: [
@@ -419,9 +435,52 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 
   }
 }
 
+async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
+  await waitFor(() => sends.length === 1);
+  expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+  const pool = new Pool({ connectionString: databaseUrl! });
+  try {
+    await waitFor(async () => {
+      const result = await pool.query(
+        `SELECT 1 FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = $2
+           AND processed_generation = generation AND send_state = 'SENT'`,
+        [tenantId, externalMessageId],
+      );
+      return result.rowCount === 1;
+    });
+    const result = await pool.query(
+      `SELECT conversations.control_state, opportunities.result,
+         EXISTS (
+           SELECT 1 FROM actionable_pendencies
+           WHERE actionable_pendencies.tenant_id = conversation_jobs.tenant_id
+             AND actionable_pendencies.conversation_id = conversation_jobs.conversation_id
+             AND actionable_pendencies.kind = 'HUMAN_REQUEST'
+             AND actionable_pendencies.status = 'OPEN'
+         ) AS human_pending
+       FROM conversation_jobs
+       JOIN conversations ON conversations.id = conversation_jobs.conversation_id
+                         AND conversations.tenant_id = conversation_jobs.tenant_id
+       LEFT JOIN opportunities ON opportunities.conversation_id = conversations.id
+                         AND opportunities.tenant_id = conversations.tenant_id
+       WHERE conversation_jobs.tenant_id = $1
+         AND conversation_jobs.latest_external_message_id = $2`,
+      [tenantId, externalMessageId],
+    );
+    // A human request is queued; only an operator can activate manual control.
+    expect(result.rows).toEqual([
+      { control_state: 'AI_ACTIVE', result: null, human_pending: true },
+    ]);
+  } finally {
+    await pool.end();
+  }
+}
+
 describeWithDatabase('sales worker tracer', () => {
   let playbookMarkdown = '';
   let playbookId = '';
+
+  beforeEach(clearPendingSalesJobs);
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -871,7 +930,7 @@ describeWithDatabase('sales worker tracer', () => {
       salesAdapters: {
         decide: async () => ({
           ...validDecision,
-          reply_parts: ['Sim. A gente reforma poltrona existente.'],
+          reply_parts: ['Sim, a gente reforma poltrona existente'],
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           recoveredSends.push(reply);
@@ -880,7 +939,7 @@ describeWithDatabase('sales worker tracer', () => {
       },
     });
     await waitFor(() => recoveredSends.length === 1);
-    expect(recoveredSends).toEqual(['Sim. A gente reforma poltrona existente.']);
+    expect(recoveredSends).toEqual(['Sim, a gente reforma poltrona existente']);
     await recovered.close();
   });
 
@@ -1160,6 +1219,7 @@ describeWithDatabase('sales worker tracer', () => {
 
   it('does not let the model confirm a payment', async () => {
     const sends: string[] = [];
+    let decideCalls = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: 'http://127.0.0.1:1',
@@ -1168,10 +1228,10 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => ({
-          ...validDecision,
-          reply_parts: ['Pagamento confirmado. Pode ficar tranquilo.'],
-        }),
+        decide: async () => {
+          decideCalls += 1;
+          return { ...validDecision, reply_parts: ['Pagamento confirmado. Pode ficar tranquilo.'] };
+        },
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);
           return { messageId: 'should-not-confirm-payment' };
@@ -1182,8 +1242,9 @@ describeWithDatabase('sales worker tracer', () => {
       { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(sends).toHaveLength(0);
+    await expectSafeGuardrailHandoff(sends, 'wamid.ticket53.invalid-confirmation');
+    expect(decideCalls).toBe(1);
+    expect(sends.join(' ')).not.toMatch(/pagamento\s+confirmado/i);
     await app.close();
   });
 
@@ -1206,7 +1267,7 @@ describeWithDatabase('sales worker tracer', () => {
             reply_parts:
               contexts.length === 1
                 ? ['Me fala o que você quer resolver no seu atendimento.']
-                : ['Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.'],
+                : ['Me conta o que você quer fazer nas cadeiras que a gente segue por aí?'],
           };
         },
         sendWhatsAppText: async ({ body }) => {
@@ -1278,9 +1339,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect(contexts[1]?.session.reentry_after_idle).toBe(true);
     expect(contexts[1]?.session.playbook_changed_since_opportunity_started).toBe(true);
     expect(contexts[1]?.contact.relationship).toBe('KNOWN_CONTACT');
-    expect(sends[1]).toBe(
-      'Dá sim. Me conta o que você quer fazer nas cadeiras que a gente segue por aí.',
-    );
+    expect(sends[1]).toBe('Me conta o que você quer fazer nas cadeiras que a gente segue por aí?');
     expect(sends[1]).not.toContain('continuar de onde');
     await pool.end();
     await app.close();
@@ -1304,7 +1363,7 @@ describeWithDatabase('sales worker tracer', () => {
             ...validDecision,
             reply_parts:
               contexts.length === 1
-                ? ['Pode deixar. Vou organizar isso com você por aqui.']
+                ? ['Vou organizar isso com você por aqui']
                 : ['Oi! Tudo bem? É sobre o último serviço ou tem algo novo que você quer ver?'],
           };
         },
@@ -1375,6 +1434,7 @@ describeWithDatabase('sales worker tracer', () => {
 
   it('blocks internal SalesTurnDecision field names from leaking to the customer', async () => {
     const sends: string[] = [];
+    let decideCalls = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: 'http://127.0.0.1:1',
@@ -1383,10 +1443,10 @@ describeWithDatabase('sales worker tracer', () => {
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
       salesAdapters: {
-        decide: async () => ({
-          ...validDecision,
-          reply_parts: ['intent: nope'],
-        }),
+        decide: async () => {
+          decideCalls += 1;
+          return { ...validDecision, reply_parts: ['intent: nope'] };
+        },
         sendWhatsAppText: async ({ body }) => {
           sends.push(body);
           return { messageId: 'should-not-leak-internal-fields' };
@@ -1404,13 +1464,15 @@ describeWithDatabase('sales worker tracer', () => {
         )
       ).statusCode,
     ).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 1_800));
-    expect(sends).toHaveLength(0);
+    await expectSafeGuardrailHandoff(sends, 'wamid.internal-field-leak');
+    expect(decideCalls).toBe(1);
+    expect(sends.join(' ')).not.toMatch(/intent|nope/);
     await app.close();
   });
 });
 
 describeWithDatabase('guided first contact entry flow', () => {
+  beforeEach(clearPendingSalesJobs);
   const entryFlow: PlaybookEntryFlow = {
     messages: [
       {
@@ -1464,7 +1526,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           decideCalls += 1;
           return {
             ...validDecision,
-            reply_parts: ['Agora seguimos por aqui. Me conta o que você quer entender primeiro.'],
+            reply_parts: ['Me conta o que você quer entender primeiro?'],
             knowledge_sources_used: ['playbook:entry-test-1'],
           };
         },
@@ -1533,7 +1595,7 @@ describeWithDatabase('guided first contact entry flow', () => {
     await waitFor(() => decideCalls === 1 && sends.length === 4);
     expect(sends[3]).toEqual({
       type: 'text',
-      body: 'Agora seguimos por aqui. Me conta o que você quer entender primeiro.',
+      body: 'Me conta o que você quer entender primeiro?',
     });
     expect(sends.filter((send) => send.type === 'reply_buttons')).toHaveLength(1);
 
