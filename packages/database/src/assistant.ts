@@ -36,6 +36,83 @@ export function createAssistantStore(pool: Pool) {
   }
 
   return {
+    async getAssistantCatalog(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const member = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+          WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active
+          AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (member.rowCount !== 1) return { status: 'forbidden' as const };
+        const result = await client.query<{
+          version: number;
+          entries: Array<{
+            kind: 'SERVICE' | 'PRODUCT';
+            name: string;
+            priceCents: number | null;
+            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+          }>;
+        }>(
+          `SELECT a.version, v.entries FROM assistant_catalog_active a
+          JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
+          WHERE a.tenant_id=$1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          version: result.rows[0]?.version ?? 0,
+          entries: result.rows[0]?.entries ?? [],
+        };
+      });
+    },
+    async publishAssistantCatalog(
+      authSubject: string,
+      tenantId: string,
+      expectedVersion: number,
+      entries: Array<{
+        kind: 'SERVICE' | 'PRODUCT';
+        name: string;
+        priceCents: number | null;
+        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+      }>,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const actor = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
+            AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (actor.rowCount !== 1) return { status: 'forbidden' as const };
+        // Serialize concurrent publications, including the first one.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [tenantId]);
+        const current = await client.query<{ version: number }>(
+          `SELECT version FROM assistant_catalog_active WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        if ((current.rows[0]?.version ?? 0) !== expectedVersion)
+          return { status: 'conflict' as const };
+        const version = expectedVersion + 1;
+        await client.query(
+          `INSERT INTO assistant_catalog_versions (tenant_id,version,entries,published_by_auth_subject)
+           VALUES ($1,$2,$3::jsonb,$4)`,
+          [tenantId, version, JSON.stringify(entries), authSubject],
+        );
+        await client.query(
+          `INSERT INTO assistant_catalog_active (tenant_id,version) VALUES ($1,$2)
+           ON CONFLICT (tenant_id) DO UPDATE SET version=EXCLUDED.version,activated_at=now()`,
+          [tenantId, version],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,'ASSISTANT_CATALOG_PUBLISHED','ASSISTANT_CATALOG',$1,$3)`,
+          [tenantId, authSubject, correlationId],
+        );
+        return { status: 'ok' as const, version, entries };
+      });
+    },
     async reserveAssistantSimulation(authSubject: string, tenantId: string, revision: number) {
       return transaction(authSubject, tenantId, async (client) => {
         const owner = await client.query(
@@ -80,6 +157,20 @@ export function createAssistantStore(pool: Pool) {
           WHERE a.tenant_id=$1`,
           [tenantId],
         );
+        const catalog = await client.query<{
+          version: number;
+          entries: Array<{
+            kind: 'SERVICE' | 'PRODUCT';
+            name: string;
+            priceCents: number | null;
+            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+          }>;
+        }>(
+          `SELECT a.version,v.entries FROM assistant_catalog_active a
+            JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
+            WHERE a.tenant_id=$1`,
+          [tenantId],
+        );
         await client.query(
           `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
           VALUES ($1,$2,'ASSISTANT_SIMULATION_STARTED','ASSISTANT_DRAFT',$1,$3)`,
@@ -89,6 +180,7 @@ export function createAssistantStore(pool: Pool) {
           status: 'ok' as const,
           draft: draft.rows[0],
           playbook: playbook.rows[0] ?? null,
+          catalog: catalog.rows[0] ?? null,
           runId: lease.rows[0].runId,
           remaining: 30 - lease.rows[0].attempts,
         };

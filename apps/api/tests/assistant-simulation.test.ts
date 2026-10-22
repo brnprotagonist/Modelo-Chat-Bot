@@ -64,6 +64,9 @@ withDatabase('assistant isolated simulation API', () => {
   beforeAll(async () => {
     await migrate(databaseUrl!);
     pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query('DELETE FROM assistant_catalog_active WHERE tenant_id=$1', [tenant]);
+    await pool.query('DELETE FROM assistant_catalog_versions WHERE tenant_id=$1', [tenant]);
+
     await pool.query(
       `INSERT INTO admin_identities (auth_subject,email) VALUES
         ($1,'sim-owner@example.test'),($2,'sim-member@example.test')
@@ -104,6 +107,8 @@ withDatabase('assistant isolated simulation API', () => {
       metaAppSecret: 'test',
       metaWebhookVerifyToken: 'test',
       assistantDraftEnabled: true,
+      assistantCatalogEnabled: true,
+      assistantCatalogTenantSlug: 'simulator-test',
       assistantSimulationEnabled: true,
       assistantSimulationDecider: {
         model: 'fake-provider-in-test-only',
@@ -174,6 +179,30 @@ withDatabase('assistant isolated simulation API', () => {
       [tenant],
     );
     expect(audit.rows[0].n).toBe(1);
+  });
+
+  it('includes only OWNER-published commercial knowledge in simulated Eve context', async () => {
+    const item = {
+      kind: 'SERVICE',
+      name: 'depilação a laser',
+      priceCents: 15000,
+      unit: 'UNSPECIFIED',
+    };
+    const published = await app.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant/catalog',
+      headers: { cookie },
+      payload: { expectedVersion: 0, entries: [item], confirmed: true },
+    });
+    expect(published.statusCode, JSON.stringify(published.json())).toBe(200);
+    const reply = await send(cookie, [
+      { role: 'user', content: 'Quanto custa a depilação a laser?' },
+    ]);
+    expect(reply.statusCode).toBe(200);
+    expect(captured?.approved_catalog).toEqual([item]);
+    expect(captured?.playbook.runtime_content).toContain('depilação a laser');
+    expect(captured?.playbook.runtime_content).toContain('150,00');
+    expect(captured?.playbook.runtime_content).toContain('base de cobrança não informada');
   });
 
   it('allows only one in-flight attempt and releases a failed-provider lease', async () => {

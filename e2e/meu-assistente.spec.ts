@@ -368,3 +368,39 @@ test('mobile supports keyboard editing without horizontal overflow', async ({ pa
     ),
   ).toBe(false);
 });
+
+test('owner teaches a service and publishes the verified price without spending AI credits', async ({
+  page,
+}) => {
+  await signIn(page);
+  await openAssistant(page);
+  const catalog = page.locator('.assistant-catalog');
+  await expect(
+    catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
+  ).toBeVisible();
+  const inferenceRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/settings/assistant/simulations'))
+      inferenceRequests.push(request.url());
+  });
+  await catalog
+    .getByLabel('Conte a novidade em suas palavras')
+    .fill('Eu agora estou fazendo depilação a laser por 150R$');
+  await catalog.getByRole('button', { name: 'Interpretar sem IA' }).click();
+  await expect(catalog.getByLabel('Nome', { exact: true })).toHaveValue('depilação a laser');
+  await expect(
+    catalog.getByLabel('Preço em reais (deixe vazio se precisar de orçamento)'),
+  ).toHaveValue('150,00');
+  await expect(catalog.getByLabel('Base do preço')).toHaveValue('UNSPECIFIED');
+  await catalog.getByRole('button', { name: 'Adicionar à prévia do catálogo' }).click();
+  await expect(catalog).toContainText('depilação a laser');
+  await expect(catalog).toContainText('R$');
+  await catalog.getByRole('checkbox', { name: /Confirmo os preços/ }).check();
+  await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
+  await expect(catalog).toContainText('publicado para esta empresa.');
+  expect(inferenceRequests).toHaveLength(0);
+  await page.reload();
+  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
+});

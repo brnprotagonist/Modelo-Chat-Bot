@@ -107,6 +107,12 @@ export type ContextPack = {
     trust: 'CUSTOMER_DERIVED_UNTRUSTED';
   }>;
   approved_sources: string[];
+  approved_catalog?: Array<{
+    kind: 'SERVICE' | 'PRODUCT';
+    name: string;
+    priceCents: number | null;
+    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+  }>;
   opportunity_summary: string | null;
   session: {
     reentry_after_idle: boolean;

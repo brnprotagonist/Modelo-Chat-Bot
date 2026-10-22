@@ -183,6 +183,29 @@ function sanitizePersistentMemoryUpdates(
   return safe;
 }
 
+// A fixed advertised catalog price is different from a negotiated quote.
+function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
+  if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
+  const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
+  const matches = [...replyText.matchAll(prices)];
+  if (!matches.length) return false;
+  const remainder = replyText.replace(prices, '');
+  if (/(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d)/i.test(remainder)) return false;
+  const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const reply = normalize(replyText);
+  return matches.every((match) => {
+    const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
+    const cents = Math.round(Number(raw) * 100);
+    if (!Number.isSafeInteger(cents)) return false;
+    return (context.approved_catalog ?? []).some(
+      (item) =>
+        item.priceCents === cents &&
+        reply.includes(normalize(item.name)) &&
+        (item.unit !== 'UNSPECIFIED' || !/\bpor\s+(?:sessao|unidade)\b/u.test(reply)),
+    );
+  });
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(input);
   if (!parsed.success)
@@ -198,7 +221,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }
 
-  if (unapprovedCommercialValue.test(replyText)) {
+  if (
+    unapprovedCommercialValue.test(replyText) &&
+    !usesOnlyOwnerApprovedCatalogPrices(replyText, context)
+  ) {
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 

@@ -15,6 +15,11 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  ASSISTANT_CATALOG_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  ASSISTANT_CATALOG_TENANT_SLUG: z.string().default(''),
   ASSISTANT_DRAFT_ENABLED: z
     .enum(['true', 'false'])
     .default('false')

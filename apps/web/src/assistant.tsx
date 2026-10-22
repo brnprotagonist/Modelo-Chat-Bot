@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantSimulator } from './assistant-simulator.js';
+import { AssistantCatalog } from './assistant-catalog.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type AssistantDraft = {
@@ -503,6 +504,7 @@ export function AssistantSettingsCard() {
           ) : null}
         </section>
       ) : null}
+      {opened ? <AssistantCatalog key={getSessionGeneration()} /> : null}
     </section>
   );
 }

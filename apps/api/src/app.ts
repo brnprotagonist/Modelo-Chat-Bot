@@ -6,6 +6,7 @@ import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
+import { publishCatalogSchema } from './assistant-catalog.js';
 import {
   simulateAssistant,
   simulationSchema,
@@ -65,6 +66,8 @@ export type BuildAppOptions = {
   invitationEmailAdapter?: InvitationEmailAdapter;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
+  assistantCatalogEnabled?: boolean;
+  assistantCatalogTenantSlug?: string;
   assistantDraftEnabled?: boolean;
   assistantSimulationEnabled?: boolean;
   assistantSimulationDecider?: SimulationDecider;
@@ -132,6 +135,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesFirstContactSince,
         app.log,
         () => notificationWorker?.wake(),
+        options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
@@ -767,6 +771,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         tenant: actor.tenant,
         draft: reservation.draft,
         playbook: reservation.playbook,
+        approvedCatalog:
+          options.assistantCatalogEnabled &&
+          actor.tenant.slug === options.assistantCatalogTenantSlug
+            ? (reservation.catalog?.entries ?? [])
+            : [],
         messages: parsed.data.messages,
         decider: options.assistantSimulationDecider,
       });
@@ -811,6 +820,60 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           outcome,
         );
     }
+  });
+
+  app.get('/api/settings/assistant/catalog', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (
+      !options.assistantCatalogEnabled ||
+      !options.assistantCatalogTenantSlug ||
+      actor.tenant.slug !== options.assistantCatalogTenantSlug
+    )
+      return reply.code(404).send({ error: 'assistant_catalog_disabled' });
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    if (Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_catalog_query' });
+    const catalog = await database.getAssistantCatalog(actor.authSubject, actor.tenant.id);
+    if (catalog.status === 'forbidden')
+      return reply.code(403).send({ error: 'missing_permission' });
+    return {
+      version: catalog.version,
+      entries: catalog.entries,
+      canEdit: actor.tenant.role === 'OWNER',
+    };
+  });
+
+  app.put('/api/settings/assistant/catalog', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (
+      !options.assistantCatalogEnabled ||
+      !options.assistantCatalogTenantSlug ||
+      actor.tenant.slug !== options.assistantCatalogTenantSlug
+    )
+      return reply.code(404).send({ error: 'assistant_catalog_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = publishCatalogSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_catalog' });
+    // A catalog contains factual names/prices, never free-form instructions.
+    if (parsed.data.entries.some((e) => assistantObjectiveIssue(e.name)))
+      return reply.code(400).send({ error: 'invalid_assistant_catalog' });
+    const saved = await database.publishAssistantCatalog(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.expectedVersion,
+      parsed.data.entries,
+      request.id,
+    );
+    if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (saved.status === 'conflict')
+      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+    return { version: saved.version, entries: saved.entries };
   });
 
   app.put('/api/settings/assistant', async (request, reply) => {
