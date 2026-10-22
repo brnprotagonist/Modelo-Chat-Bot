@@ -18,11 +18,13 @@ O proprietário concluiu o login diretamente no Brave. Consulta apenas de leitur
 - A lista atual de contas WhatsApp mostra o número Pulso de final **8544**, status **Não verificado**, qualidade e limite de mensagens indisponíveis, e um número de teste de final **0009**.
 - A área **Linked WhatsApp accounts** do número Pulso exibiu o estado vazio, convidando a vincular uma conta. Essa tela não comprova coexistência com Business App.
 - Em Apps aparece **Pulso Web**, ID `1418593162986259`, de propriedade do portfólio, com o proprietário atribuído e acesso total.
+- A lista **Meus apps → Todos os apps (1)**, sem filtro de portfólio, mostrou somente esse app em desenvolvimento. O app histórico citado em documentos anteriores não apareceu nessa lista da conta autenticada; isso não comprova exclusão ou desconexão do ativo histórico.
 - O painel desse app está acessível no Meta for Developers, com o caso de uso **Conectar-se com clientes pelo WhatsApp**, Login do Facebook para empresas e status **Não publicado**. Na página de publicação, o botão final estava desabilitado.
 - A tela de permissões do caso de uso mostrou permissões WhatsApp em **Pronto para teste**. Não foi demonstrada aprovação de acesso para onboarding público de empresas externas, nem habilitação do Embedded Signup coexistente.
+- Em Login do Facebook para Empresas → Configurações, a lista estava vazia. Abri o assistente para inspecionar a proposta com o nome `Pulso WhatsApp Coexistencia`, sem concluí-lo: a etapa de variação ofereceu somente **Geral**, sem a experiência WhatsApp esperada. O assistente foi cancelado antes de token, ativos, permissões ou criação final. Não foi gerado Config ID e não foi adotado login genérico como substituto de coexistência.
 - A apresentação da Meta anuncia uma nova estrutura em que conta WhatsApp gerencia o número e conta de mensagens gerencia templates/pagamento. Não equiparar essa estrutura à confirmação do protocolo de coexistência implementado.
 
-Não houve atribuição de pessoas/parceiros, geração ou leitura de tokens, mudança de permissões, vínculo de contas, registro/migração/exclusão de número, alteração de webhook, envio WhatsApp ou publicação. Somente login humano, navegação e fechamento de aviso informativo.
+Não houve atribuição de pessoas/parceiros, geração ou leitura de tokens, mudança de permissões, vínculo de contas, registro/migração/exclusão de número, alteração de webhook, envio WhatsApp ou publicação. Somente login humano, navegação, fechamento de aviso informativo e inspeção de um assistente de configuração cancelado antes de salvar.
 
 ## Limites
 
