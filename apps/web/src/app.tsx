@@ -2961,6 +2961,15 @@ export function App() {
             <button
               type="button"
               onClick={() => {
+                setPage('assistente');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Meu Assistente
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setPage('configuracoes');
                 setMobileMenuOpen(false);
               }}
