@@ -77,6 +77,9 @@ describe('company onboarding with PostgreSQL RLS', () => {
   });
   it('requires owner-bound one-time connection nonce', async () => {
     expect(await store.beginCompanyConnection('new-owner', tenantId, 'nonce')).toBe(true);
+    expect(await store.beginCompanyConnection('new-owner', tenantId, 'competing-nonce')).toBe(
+      false,
+    );
     expect(await store.consumeCompanyConnectionNonce('new-owner', tenantId, 'wrong')).toBe(false);
     expect(await store.consumeCompanyConnectionNonce('second-owner', tenantId, 'nonce')).toBe(
       false,

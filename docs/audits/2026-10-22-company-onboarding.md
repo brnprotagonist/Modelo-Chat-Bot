@@ -21,6 +21,19 @@ Antes: nenhuma jornada self-service e nenhum parser de echoes. Testes iniciais f
 
 Depois: cadastro idempotente, estado persistido com IA desligada, credenciais cifradas por conexão, rejeição de API exclusiva, retorno humano pelo aplicativo e recuperação explícita da conexão. Revisão do próprio autor; nenhum outro subagente foi acionado.
 
+## Ensaio de concorrência real
+
+Executado em PostgreSQL 18.4 local descartável, restrito a `127.0.0.1:55439`, com banco vazio e migrations completas. Cliente de runtime sem superuser nem bypass de RLS. Nenhuma conexão com o piloto ou chamada Meta. O processo foi encerrado após o ensaio.
+
+- Dez provisionamentos simultâneos criaram exatamente uma empresa.
+- Dez inícios/consumos de autorização e dez reivindicações de sincronização tiveram um vencedor por operação; dez eventos duplicados geraram um comprovante.
+- Worker de vendas não conseguiu bloquear ou atualizar conversa de outra empresa.
+- Conversa pronta passou pelo gate de envio sob RLS. Em disputa controlada por lock de linha, o echo do aplicativo entrou primeiro e impediu o envio de IA já preparado.
+
+O ensaio reproduziu dois defeitos antes das correções: o início de conexão não marcava `CONNECTING` e permitia sobrescrever o nonce; a política de UPDATE da conversa não autorizava o worker de vendas, necessária também para `SELECT FOR UPDATE`. Correções: reserva atômica no início e migration `0024_sales_conversation_lock.sql`, limitada ao worker e tenant corrente. O teste de regressão do nonce falhou antes e passou depois. A proteção existente de 15 minutos permite recuperar tentativas de conexão abandonadas.
+
+Script reproduzível: `scripts/verify-company-onboarding-concurrency.ts`. Execute com `ONBOARDING_DRILL_DATABASE_URL=postgresql://...@127.0.0.1:PORT/pulso_onboarding_NOME pnpm exec tsx scripts/verify-company-onboarding-concurrency.ts`, apontando para um banco local novo e vazio. O script recusa host remoto, nome fora do prefixo e opções de conexão; aplica migrations e deixa o banco como evidência descartável. PostgreSQL deve ser iniciado/encerrado separadamente. Binários usados somente no ensaio: `@embedded-postgres/windows-x64@18.4.0-beta.17`, sem alteração das dependências do produto.
+
 ## Interface
 
 ![Primeiros passos no desktop](assets/2026-10-22-onboarding-desktop.png)
@@ -31,6 +44,6 @@ Depois: cadastro idempotente, estado persistido com IA desligada, credenciais ci
 
 O check `engineering` dos runs 39814604269/39814591548 falhou em `pnpm audit --prod --audit-level high`: 41 vulnerabilidades (14 altas, 19 moderadas, 8 baixas). O diff de dependências desta entrega adiciona somente PGlite como dependência de desenvolvimento; não altera a resolução de produção. A falha herdada continua bloqueante e não foi contornada nem corrigida por atualização fora do escopo.
 
-Concluir as pendências do [contrato de onboarding](../product/COMPANY-ONBOARDING.md): validar Embedded Signup e permissões na Meta, ensaio real coexistente e multi-conexão, integrar os PRs #262/#264 e obter revisão independente autorizada. A declaração de teste feita pelo proprietário na ativação não é um registro automático de sucesso do simulador.
+Concluir as pendências do [contrato de onboarding](../product/COMPANY-ONBOARDING.md): validar Embedded Signup e permissões na Meta, ensaio real coexistente, integrar os PRs #262/#264 e obter revisão independente autorizada. A concorrência local foi ensaiada; não equivale a envio efetivamente iniciado na Meta nem a eventos reais atrasados. A declaração de teste feita pelo proprietário na ativação não é um registro automático de sucesso do simulador.
 
 Feature flag desativada por padrão. O rollback de aplicação pode desativar novos cadastros, mas não deve remover migrations, vínculos ou credenciais de empresas já provisionadas. Não apagar a chave de criptografia. As empresas antigas mantêm a credencial do piloto e o comportamento anterior.

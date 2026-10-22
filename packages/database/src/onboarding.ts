@@ -143,7 +143,8 @@ export function createOnboardingStore(pool: Pool) {
         if (!(await owner(client, authSubject, tenantId))) return false;
         const result = await client.query(
           `UPDATE company_onboarding SET nonce_sha256 = $3,
-          nonce_auth_subject = $2, nonce_expires_at = now() + interval '10 minutes', updated_at = now()
+          nonce_auth_subject = $2, nonce_expires_at = now() + interval '10 minutes',
+          connection_state = 'CONNECTING', updated_at = now()
           WHERE tenant_id = $1 AND NOT ai_enabled
             AND (connection_state <> 'CONNECTING' OR updated_at < now() - interval '15 minutes') RETURNING tenant_id`,
           [tenantId, authSubject, createHash('sha256').update(nonce).digest('hex')],

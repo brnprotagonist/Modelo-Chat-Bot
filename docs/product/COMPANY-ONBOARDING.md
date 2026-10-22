@@ -42,7 +42,7 @@ A documentação oficial foi acessada diretamente e confirmou a obrigação de i
 
 Meu Assistente e simulador dependem dos PRs #262 e #264. Esta branch não os incorpora nem duplica. A ativação verifica configuração publicada e exige declaração explícita do proprietário de que revisou e testou; não representa um resultado automatizado de simulação. Antes de liberar P1, validar o percurso completo após integração desses PRs.
 
-Testes locais: PostgreSQL embarcado PGlite com papel sem bypass de RLS; não substitui ensaio de concorrência em PostgreSQL de produção. Navegador isolado usa porta 5186 e respostas de API controladas. Não foi utilizado número real nem alterado o ambiente do piloto.
+Testes locais: PGlite para regressões e PostgreSQL 18.4 descartável com conexões simultâneas e papel sem bypass de RLS para concorrência. O ensaio confirmou cadastro único, autorização/sincronização de uso único, isolamento e echo anterior ao gate de envio. Navegador isolado usa porta 5186 e respostas de API controladas. Não foi utilizado número real nem alterado o ambiente do piloto.
 
 ### Pendências para tirar o PR de rascunho
 
@@ -50,5 +50,5 @@ Testes locais: PostgreSQL embarcado PGlite com papel sem bypass de RLS; não sub
 - Comprovar habilitação/permissões e concluir conexão coexistente real, incluindo retorno de mensagens do aplicativo.
 - Validar as solicitações iniciais e os webhooks de progresso/consentimento implementados com a versão Meta habilitada; não liberar antes desse ensaio real.
 - Integrar Meu Assistente/simulador e verificar publicação e ativação com uma empresa de teste.
-- Ensaiar concorrência e retomada por 15 minutos em PostgreSQL multi-conexão, inclusive eventos atrasados e envio já iniciado.
+- Validar retomada após 15 minutos e eventos reais atrasados, inclusive limite de envio já iniciado na Meta. A disputa local multi-conexão entre echo e gate de envio já passou.
 - Revisão independente com o apoio autorizado quando disponível; até aqui, revisão do próprio autor.
