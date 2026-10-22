@@ -1,0 +1,510 @@
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { apiFetch, getSessionGeneration } from './api.js';
+import { AssistantSimulator } from './assistant-simulator.js';
+import { AssistantCatalog } from './assistant-catalog.js';
+
+type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
+type AssistantDraft = {
+  assistantName: string;
+  personality: Personality;
+  objectiveText: string;
+  instructionsText: string;
+  revision: number;
+  updatedAt: string;
+};
+type GuidanceSuggestion = {
+  id: string;
+  instructionsText: string;
+  authoredBy: string;
+  createdAt: string;
+};
+type AssistantSettings = {
+  enabled: boolean;
+  canEdit: boolean;
+  draft: AssistantDraft | null;
+  suggestions?: GuidanceSuggestion[];
+  capabilities?: { simulation: boolean; publishing: boolean };
+};
+
+const personalities: Array<{ value: Personality; label: string }> = [
+  { value: 'FRIENDLY_CLOSE', label: 'simpático e próximo' },
+  { value: 'PROFESSIONAL_DIRECT', label: 'profissional e objetivo' },
+  { value: 'CASUAL_WELCOMING', label: 'descontraído e acolhedor' },
+];
+const suggestions = [
+  {
+    label: 'Orçamento',
+    text: 'Entender a necessidade do cliente e coletar os detalhes para solicitar um orçamento.',
+  },
+  {
+    label: 'Agendamento',
+    text: 'Entender a necessidade do cliente e coletar suas preferências para solicitar um agendamento.',
+  },
+  {
+    label: 'Atendimento',
+    text: 'Acolher o cliente, esclarecer dúvidas com as informações disponíveis e encaminhar o que precisar de atendimento humano.',
+  },
+];
+const endpoint = '/api/settings/assistant';
+
+export function AssistantSettingsCard() {
+  const [settings, setSettings] = useState<AssistantSettings | null>(null);
+  const [opened, setOpened] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [suggestion, setSuggestion] = useState('');
+  const [sendingSuggestion, setSendingSuggestion] = useState(false);
+  const [suggestionNotice, setSuggestionNotice] = useState('');
+  const [suggestionError, setSuggestionError] = useState('');
+  const [assistantName, setAssistantName] = useState('');
+  const [personality, setPersonality] = useState<Personality>('FRIENDLY_CLOSE');
+  const [objectiveText, setObjectiveText] = useState('');
+  const [instructionsText, setInstructionsText] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [conflicted, setConflicted] = useState(false);
+  const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const generation = useRef(getSessionGeneration());
+  const current = useCallback(
+    () =>
+      Boolean(controller.current && !controller.current.signal.aborted) &&
+      generation.current === getSessionGeneration(),
+    [],
+  );
+
+  const load = useCallback(
+    async (signal: AbortSignal, review = false) => {
+      setLoading(true);
+      setLoadError('');
+      try {
+        const response = await apiFetch(endpoint, { signal });
+        if (!current() || signal.aborted) return;
+        if (response.status === 403 || response.status === 404) {
+          setSettings(null);
+          return;
+        }
+        if (!response.ok) throw new Error('assistant_load_failed');
+        const next = (await response.json()) as AssistantSettings;
+        if (!current() || signal.aborted) return;
+        setSettings(next);
+        if (!next.enabled) return;
+        if (review) {
+          // Reviewing advances the revision only. The user's unsaved text stays intact.
+          setReviewed(next.draft);
+          setRevision(next.draft?.revision ?? 0);
+          setConflicted(false);
+          setError('');
+          setNotice('Confira a versão salva abaixo e seu texto antes de salvar novamente.');
+        } else {
+          setAssistantName(next.draft?.assistantName ?? '');
+          setPersonality(next.draft?.personality ?? 'FRIENDLY_CLOSE');
+          setObjectiveText(next.draft?.objectiveText ?? '');
+          setInstructionsText(next.draft?.instructionsText ?? '');
+          setRevision(next.draft?.revision ?? 0);
+        }
+      } catch {
+        if (current() && !signal.aborted) {
+          setLoadError(
+            'Não foi possível carregar todas as configurações. Verifique sua conexão e tente novamente.',
+          );
+        }
+      } finally {
+        if (current() && !signal.aborted) setLoading(false);
+      }
+    },
+    [current],
+  );
+
+  useEffect(() => {
+    const request = new AbortController();
+    controller.current = request;
+    void load(request.signal);
+    return () => request.abort();
+  }, [load]);
+
+  const valid =
+    assistantName.trim().length >= 1 &&
+    assistantName.length <= 60 &&
+    objectiveText.trim().length >= 1 &&
+    objectiveText.length <= 2000 &&
+    instructionsText.length <= 2000;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!settings?.canEdit || saving || loading || conflicted || !valid || !current()) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(endpoint, {
+        method: 'PUT',
+        signal: controller.current!.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          assistantName: assistantName.trim(),
+          personality,
+          objectiveText: objectiveText.trim(),
+          instructionsText: instructionsText.trim(),
+          revision,
+        }),
+      });
+      if (!current()) return;
+      if (response.status === 409) {
+        setConflicted(true);
+        setReviewed(null);
+        setError(
+          'Este rascunho foi alterado em outra sessão. Revise a versão salva antes de tentar novamente. Seu texto foi preservado.',
+        );
+        return;
+      }
+      if (response.status === 403) {
+        setSettings((previous) => (previous ? { ...previous, canEdit: false } : previous));
+        setError('Você não tem permissão para editar este rascunho. Seu texto foi preservado.');
+        return;
+      }
+      if (response.status === 404) {
+        setSettings(null);
+        return;
+      }
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+        if (current())
+          setError(failure?.message || 'Não foi possível salvar o rascunho. Tente novamente.');
+        return;
+      }
+      const result = (await response.json()) as { draft: AssistantDraft };
+      if (!current()) return;
+      setRevision(result.draft.revision);
+      setAssistantName(result.draft.assistantName);
+      setPersonality(result.draft.personality);
+      setObjectiveText(result.draft.objectiveText);
+      setInstructionsText(result.draft.instructionsText ?? '');
+      setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
+      setReviewed(null);
+      setNotice('Rascunho salvo. O assistente ativo continua igual.');
+    } catch {
+      if (current())
+        setError(
+          'Não foi possível salvar. Verifique sua conexão e tente novamente. Seu texto foi preservado.',
+        );
+    } finally {
+      if (current()) setSaving(false);
+    }
+  }
+
+  async function sendSuggestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!current() || sendingSuggestion || !suggestion.trim() || suggestion.length > 2000) return;
+    setSendingSuggestion(true);
+    setSuggestionError('');
+    setSuggestionNotice('');
+    try {
+      const response = await apiFetch('/api/settings/assistant/suggestions', {
+        method: 'POST',
+        signal: controller.current!.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ instructionsText: suggestion.trim() }),
+      });
+      if (!current()) return;
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        setSuggestionError(
+          body.message ||
+            (response.status === 429
+              ? 'Limite de 10 orientações por hora. Tente mais tarde.'
+              : 'Não foi possível enviar. Sua orientação foi preservada.'),
+        );
+        return;
+      }
+      setSuggestion('');
+      setSuggestionNotice('Orientação recebida para revisão. A IA ativa ainda não foi alterada.');
+      const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
+      if (updated.ok) {
+        const data = (await updated.json()) as AssistantSettings;
+        if (current())
+          setSettings((previous) =>
+            previous ? { ...previous, suggestions: data.suggestions ?? [] } : previous,
+          );
+      }
+    } catch {
+      if (current()) setSuggestionError('Falha de conexão. Sua orientação foi preservada.');
+    } finally {
+      if (current()) setSendingSuggestion(false);
+    }
+  }
+
+  if (!settings?.enabled) {
+    return loadError ? (
+      <div className="settings-feedback" role="alert">
+        <p>{loadError}</p>
+        <button
+          className="secondary"
+          type="button"
+          disabled={loading}
+          onClick={() => controller.current && void load(controller.current.signal)}
+        >
+          Tentar novamente
+        </button>
+      </div>
+    ) : loading || !settings ? null : (
+      <section className="settings-card" aria-label="Meu Assistente">
+        <h2>Meu Assistente</h2>
+        <p>Esta função está em preparação para sua empresa.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="settings-card assistant-card" aria-labelledby="assistant-title">
+      <div className="settings-section-heading">
+        <div>
+          <span className="eyebrow">Rascunho</span>
+          <h2 id="assistant-title">Meu Assistente</h2>
+          <p>Defina o nome, a personalidade e o objetivo do seu assistente.</p>
+        </div>
+        {!opened ? (
+          <button type="button" onClick={() => setOpened(true)}>
+            Abrir Meu Assistente
+          </button>
+        ) : null}
+      </div>
+      {opened ? (
+        <div className="assistant-workspace">
+          <div className="assistant-workspace-editor">
+            <form
+              className="assistant-form"
+              aria-label="Rascunho do assistente"
+              aria-busy={saving || loading}
+              onSubmit={save}
+            >
+              <p className="settings-feedback">
+                Salvar cria apenas um rascunho. Não publica nem altera o atendimento atual.
+              </p>
+              {!settings.canEdit ? <p>Somente o proprietário pode editar este rascunho.</p> : null}
+              <fieldset disabled={!settings.canEdit || saving || loading}>
+                <legend>Perfil do assistente</legend>
+                <label>
+                  Nome do assistente
+                  <input
+                    name="assistantName"
+                    value={assistantName}
+                    maxLength={60}
+                    minLength={1}
+                    required
+                    onChange={(event) => {
+                      setAssistantName(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                <fieldset className="assistant-personalities">
+                  <legend>Personalidade</legend>
+                  {personalities.map((item) => (
+                    <label key={item.value}>
+                      <input
+                        type="radio"
+                        name="personality"
+                        value={item.value}
+                        checked={personality === item.value}
+                        onChange={() => {
+                          setPersonality(item.value);
+                          setNotice('');
+                        }}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label>
+                  Objetivo do assistente
+                  <textarea
+                    name="objectiveText"
+                    value={objectiveText}
+                    maxLength={2000}
+                    minLength={1}
+                    required
+                    rows={6}
+                    aria-describedby="assistant-objective-help assistant-objective-count"
+                    onChange={(event) => {
+                      setObjectiveText(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                <small id="assistant-objective-count">{objectiveText.length}/2000 caracteres</small>
+                <p id="assistant-objective-help">
+                  Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As
+                  sugestões são editáveis.
+                </p>
+                <label>
+                  Orientações de atendimento (opcional)
+                  <textarea
+                    name="instructionsText"
+                    value={instructionsText}
+                    maxLength={2000}
+                    rows={5}
+                    placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
+                    onChange={(event) => {
+                      setInstructionsText(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                <small>{instructionsText.length}/2000 caracteres</small>
+                <p>
+                  São orientações de comportamento, não dados de preços ou horários. Elas entram
+                  somente na simulação até a publicação validada.
+                </p>
+                <div
+                  className="assistant-suggestions"
+                  role="group"
+                  aria-label="Sugestões de objetivo"
+                >
+                  {suggestions.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setObjectiveText(item.text);
+                        setNotice('');
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {error ? (
+                <p className="error settings-feedback" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {loadError ? (
+                <p className="error settings-feedback" role="alert">
+                  {loadError}
+                </p>
+              ) : null}
+              {notice || saving ? (
+                <p className="settings-feedback" role="status">
+                  {saving ? 'Salvando rascunho…' : notice}
+                </p>
+              ) : null}
+              {conflicted && settings.canEdit ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  disabled={loading}
+                  onClick={() => controller.current && void load(controller.current.signal, true)}
+                >
+                  {loading ? 'Carregando versão…' : 'Revisar versão salva'}
+                </button>
+              ) : null}
+              {reviewed ? (
+                <section className="settings-feedback" aria-label="Versão salva">
+                  <strong>Versão salva · revisão {reviewed.revision}</strong>
+                  <p>{reviewed.assistantName}</p>
+                  <p>{personalities.find((item) => item.value === reviewed.personality)?.label}</p>
+                  <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
+                  <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
+                </section>
+              ) : null}
+              {settings.canEdit ? (
+                <button type="submit" disabled={!valid || saving || loading || conflicted}>
+                  {saving ? 'Salvando…' : 'Salvar rascunho'}
+                </button>
+              ) : null}
+            </form>
+          </div>
+          <aside className="assistant-workspace-preview">
+            <AssistantSimulator
+              key={getSessionGeneration()}
+              revision={settings.draft?.revision ?? 0}
+              assistantName={assistantName.trim() || 'Seu assistente'}
+              personality={personality}
+              objectiveText={objectiveText}
+              canUseAi={Boolean(
+                settings.canEdit &&
+                settings.capabilities?.simulation &&
+                settings.draft &&
+                !saving &&
+                !loading &&
+                !conflicted &&
+                assistantName.trim() === settings.draft.assistantName &&
+                personality === settings.draft.personality &&
+                objectiveText.trim() === settings.draft.objectiveText &&
+                instructionsText.trim() === (settings.draft.instructionsText ?? ''),
+              )}
+            />
+          </aside>
+        </div>
+      ) : null}
+      {opened ? (
+        <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
+          <h3 id="assistant-guidance-title">Orientações da equipe</h3>
+          <p>
+            Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas ficam
+            pendentes de revisão e não mudam o bot automaticamente.
+          </p>
+          <form onSubmit={sendSuggestion}>
+            <label>
+              Nova orientação
+              <textarea
+                rows={4}
+                maxLength={2000}
+                value={suggestion}
+                placeholder="Ex.: Pergunte o tamanho do sofá antes de encaminhar orçamento."
+                onChange={(event) => setSuggestion(event.target.value)}
+              />
+            </label>
+            <small>{suggestion.length}/2000 caracteres</small>
+            <button type="submit" disabled={sendingSuggestion || !suggestion.trim() || loading}>
+              {sendingSuggestion ? 'Enviando…' : 'Enviar orientação'}
+            </button>
+          </form>
+          {suggestionError ? (
+            <p className="error" role="alert">
+              {suggestionError}
+            </p>
+          ) : null}
+          {suggestionNotice ? <p role="status">{suggestionNotice}</p> : null}
+          {settings.suggestions?.length ? (
+            <div aria-label="Orientações enviadas">
+              <h4>Orientações pendentes de revisão</h4>
+              <ul className="assistant-guidance-list">
+                {settings.suggestions.map((item) => (
+                  <li key={item.id}>
+                    <p>{item.instructionsText}</p>
+                    <small>
+                      {new Date(item.createdAt).toLocaleDateString('pt-BR')} ·{' '}
+                      {settings.canEdit ? item.authoredBy : 'Enviada por você'}
+                    </small>
+                    {settings.canEdit ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={instructionsText.length + item.instructionsText.length + 1 > 2000}
+                        onClick={() => {
+                          setInstructionsText((old) =>
+                            [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
+                          );
+                          setNotice('Revise as orientações e salve o rascunho.');
+                        }}
+                      >
+                        Usar no rascunho
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+      {opened ? <AssistantCatalog key={getSessionGeneration()} /> : null}
+    </section>
+  );
+}

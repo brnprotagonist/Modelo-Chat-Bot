@@ -96,6 +96,13 @@ const mediaAdapters = providerEnv
 
 const app = await buildApp({
   databaseUrl: env.DATABASE_URL,
+  assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
+  assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
+  assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,
+  assistantSimulationEnabled: env.ASSISTANT_SIMULATION_ENABLED,
+  ...(salesAdapters && env.ASSISTANT_SIMULATION_ENABLED
+    ? { assistantSimulationDecider: { decide: salesAdapters.decide, model: salesAdapters.model } }
+    : {}),
   neonAuthBaseUrl: env.NEON_AUTH_BASE_URL,
   authCookieSecret: env.NEON_AUTH_COOKIE_SECRET,
   authCookieSameSite: env.AUTH_COOKIE_SAME_SITE,

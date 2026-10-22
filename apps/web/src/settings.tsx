@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { startAutoRefresh } from './auto-refresh.js';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -117,11 +118,15 @@ export function SettingsPage({
       if (document.visibilityState === 'visible') void refresh();
     };
     poll();
-    const interval = window.setInterval(poll, 3_000);
-    document.addEventListener('visibilitychange', poll);
+    const autoRefresh = startAutoRefresh(poll);
+    const wake = () => {
+      autoRefresh.restart();
+      poll();
+    };
+    document.addEventListener('visibilitychange', wake);
     return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', poll);
+      autoRefresh.stop();
+      document.removeEventListener('visibilitychange', wake);
     };
   }, []);
 

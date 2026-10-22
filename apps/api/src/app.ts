@@ -5,6 +5,14 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
+import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
+import { publishCatalogSchema } from './assistant-catalog.js';
+import {
+  simulateAssistant,
+  simulationSchema,
+  type SimulationDecider,
+} from './assistant-simulation.js';
+import { RejectedDecisionError } from './sales/decision.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -21,6 +29,7 @@ import { registerCompanyOnboardingRoutes } from './onboarding/routes.js';
 import { operationalWebhookBody, parseCoexistenceEvents } from './onboarding/events.js';
 import { decryptCredential, type MetaOnboardingConfig } from './onboarding/meta.js';
 import { startSalesWorker } from './sales/worker.js';
+const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
   parseWhatsAppStatuses,
@@ -67,6 +76,11 @@ export type BuildAppOptions = {
   dataLifecycleWorker?: boolean;
   companyOnboardingEnabled?: boolean;
   metaOnboarding?: MetaOnboardingConfig;
+  assistantCatalogEnabled?: boolean;
+  assistantCatalogTenantSlug?: string;
+  assistantDraftEnabled?: boolean;
+  assistantSimulationEnabled?: boolean;
+  assistantSimulationDecider?: SimulationDecider;
 };
 
 type TenantRequestActor = {
@@ -129,18 +143,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       `${credential.tenantId}:${phoneNumberId}`,
     );
   }
+  function companySender(fallbackSender: WhatsAppTextSender): WhatsAppTextSender {
+    return async (input) => {
+      const token = await connectionToken(input.phoneNumberId);
+      return token && options.metaOnboarding
+        ? createMetaWhatsAppSender({
+            accessToken: token,
+            graphApiVersion: options.metaOnboarding.graphApiVersion,
+          })(input)
+        : fallbackSender(input);
+    };
+  }
   const fallbackSender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
-  const whatsappSender: WhatsAppTextSender | undefined = fallbackSender
-    ? async (input) => {
-        const token = await connectionToken(input.phoneNumberId);
-        return token && options.metaOnboarding
-          ? createMetaWhatsAppSender({
-              accessToken: token,
-              graphApiVersion: options.metaOnboarding.graphApiVersion,
-            })(input)
-          : fallbackSender(input);
-      }
-    : undefined;
+  const whatsappSender = fallbackSender ? companySender(fallbackSender) : undefined;
   const mediaAdapters = options.mediaAdapters
     ? {
         ...options.mediaAdapters,
@@ -154,7 +169,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const salesAdapters = options.salesAdapters
     ? {
         ...options.salesAdapters,
-        sendWhatsAppText: whatsappSender!,
+        sendWhatsAppText: companySender(options.salesAdapters.sendWhatsAppText),
         ...(options.salesAdapters.sendWhatsAppReplyButtons
           ? {
               sendWhatsAppReplyButtons: async (
@@ -174,6 +189,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           : {}),
       }
     : undefined;
+  const notificationWorker = options.notificationAdapter
+    ? startNotificationWorker(database, options.notificationAdapter)
+    : null;
   const salesWorker = options.salesAdapters
     ? startSalesWorker(
         database,
@@ -182,13 +200,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesAllowedWhatsappUserIds,
         options.salesFirstContactSince,
         app.log,
+        () => notificationWorker?.wake(),
+        options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
     ? startMediaRetentionWorker(database, options.mediaAdapters)
-    : null;
-  const notificationWorker = options.notificationAdapter
-    ? startNotificationWorker(database, options.notificationAdapter)
     : null;
   const dataLifecycleWorker = options.dataLifecycleWorker
     ? startDataLifecycleWorker(database)
@@ -199,6 +216,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
     exposedHeaders: ['x-correlation-id'],
+  });
+
+  // Every successful admin mutation may create or resolve a notification.
+  // Idle notifications remain on the durable database schedule.
+  app.addHook('onResponse', async (request, reply) => {
+    if (
+      request.method !== 'GET' &&
+      !['HEAD', 'OPTIONS'].includes(request.method) &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 300 &&
+      request.url.startsWith('/api/')
+    ) {
+      notificationWorker?.wake();
+      mediaRetentionWorker?.wake();
+    }
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -293,6 +325,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
             return reply.code(422).send('Unknown phone number integration');
           }
+          // Wake only after commit; historical protocol events never enqueue replies.
+          if (messages.length > 0) salesWorker?.wake(BURST_WINDOW_MS + 50);
         }
         return reply.code(200).send('EVENT_RECEIVED');
       },
@@ -767,6 +801,244 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       scope: actor.scope,
     } as const;
   }
+
+  app.get('/api/settings/assistant', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled) return { enabled: false, canEdit: false, draft: null };
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    if (Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_query' });
+    const result = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    return {
+      enabled: true,
+      canEdit: result.canEdit,
+      draft: result.draft,
+      suggestions: await database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
+      capabilities: {
+        simulation:
+          result.canEdit &&
+          options.assistantSimulationEnabled === true &&
+          Boolean(options.assistantSimulationDecider),
+        publishing: false,
+      },
+    };
+  });
+
+  app.post('/api/settings/assistant/simulations', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled || !options.assistantSimulationEnabled)
+      return reply.code(404).send({ error: 'simulation_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    if (!options.assistantSimulationDecider)
+      return reply.code(503).send({
+        error: 'simulation_unavailable',
+        message: 'O provedor de IA para testes ainda não está disponível.',
+      });
+    const parsed = simulationSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({
+        error: 'invalid_simulation',
+        message:
+          'Use a revisão salva e até 20 mensagens alternadas, de até 1000 caracteres, terminando com a mensagem do cliente.',
+      });
+    const reservation = await database.reserveAssistantSimulation(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.revision,
+    );
+    if (reservation.status === 'forbidden')
+      return reply.code(403).send({ error: 'missing_permission' });
+    if (reservation.status === 'stale')
+      return reply.code(409).send({
+        error: 'assistant_draft_conflict',
+        message: 'Salve e recarregue o rascunho atual antes de testar.',
+      });
+    if (reservation.status === 'limited')
+      return reply.header('Retry-After', '120').code(429).send({
+        error: 'simulation_limit',
+        message: 'Aguarde o teste atual ou a renovação do limite de 30 testes por hora.',
+      });
+    let outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE' = 'FAILED';
+    let releaseLease = true;
+    try {
+      const replyParts = await simulateAssistant({
+        tenant: actor.tenant,
+        draft: reservation.draft,
+        playbook: reservation.playbook,
+        approvedCatalog:
+          options.assistantCatalogEnabled &&
+          actor.tenant.slug === options.assistantCatalogTenantSlug
+            ? (reservation.catalog?.entries ?? [])
+            : [],
+        messages: parsed.data.messages,
+        decider: options.assistantSimulationDecider,
+      });
+      const current = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
+      if (current.status !== 'ok' || !current.canEdit)
+        return reply.code(403).send({ error: 'missing_permission' });
+      if (current.draft?.revision !== parsed.data.revision) {
+        outcome = 'STALE';
+        return reply.code(409).send({
+          error: 'assistant_draft_conflict',
+          message: 'O rascunho mudou durante o teste. Recarregue a revisão e teste novamente.',
+        });
+      }
+      outcome = 'SUCCESS';
+      return {
+        replyParts,
+        revision: parsed.data.revision,
+        remaining: reservation.remaining,
+        model: options.assistantSimulationDecider.model ?? 'current-sales-model',
+      };
+    } catch (error) {
+      // A timeout cannot cancel every provider adapter. Keep its lease until it
+      // expires instead of immediately allowing another expensive inference.
+      if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;
+      if (
+        error instanceof Error &&
+        (error.message === 'simulation_external_action_rejected' ||
+          error instanceof RejectedDecisionError)
+      )
+        outcome = 'REJECTED';
+      return reply.code(503).send({
+        error: 'simulation_failed',
+        message:
+          'Não foi possível concluir um teste seguro agora. Nenhuma mensagem foi enviada a clientes. Tente novamente mais tarde.',
+      });
+    } finally {
+      if (releaseLease)
+        await database.finishAssistantSimulation(
+          actor.authSubject,
+          actor.tenant.id,
+          reservation.runId,
+          outcome,
+        );
+    }
+  });
+
+  app.get('/api/settings/assistant/catalog', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (
+      !options.assistantCatalogEnabled ||
+      !options.assistantCatalogTenantSlug ||
+      actor.tenant.slug !== options.assistantCatalogTenantSlug
+    )
+      return reply.code(404).send({ error: 'assistant_catalog_disabled' });
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    if (Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_catalog_query' });
+    const catalog = await database.getAssistantCatalog(actor.authSubject, actor.tenant.id);
+    if (catalog.status === 'forbidden')
+      return reply.code(403).send({ error: 'missing_permission' });
+    return {
+      version: catalog.version,
+      entries: catalog.entries,
+      canEdit: actor.tenant.role === 'OWNER',
+    };
+  });
+
+  app.put('/api/settings/assistant/catalog', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (
+      !options.assistantCatalogEnabled ||
+      !options.assistantCatalogTenantSlug ||
+      actor.tenant.slug !== options.assistantCatalogTenantSlug
+    )
+      return reply.code(404).send({ error: 'assistant_catalog_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = publishCatalogSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_catalog' });
+    // A catalog contains factual names/prices, never free-form instructions.
+    if (parsed.data.entries.some((e) => assistantObjectiveIssue(e.name)))
+      return reply.code(400).send({ error: 'invalid_assistant_catalog' });
+    const saved = await database.publishAssistantCatalog(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.expectedVersion,
+      parsed.data.entries,
+      request.id,
+    );
+    if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (saved.status === 'conflict')
+      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+    return { version: saved.version, entries: saved.entries };
+  });
+
+  app.put('/api/settings/assistant', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled)
+      return reply.code(404).send({ error: 'assistant_draft_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = assistantDraftSchema.safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({
+        error: 'invalid_assistant_draft',
+        message:
+          'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
+      });
+    const issue = assistantObjectiveIssue(
+      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}`,
+    );
+    if (issue) return reply.code(400).send({ error: 'invalid_assistant_draft', message: issue });
+    const result = await database.saveAssistantDraft(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data,
+      request.id,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'conflict')
+      return reply.code(409).send({
+        error: 'assistant_draft_conflict',
+        message:
+          'O rascunho mudou em outra sessão. Recarregue a versão salva antes de tentar novamente.',
+      });
+    return { draft: result.draft };
+  });
+
+  app.post('/api/settings/assistant/suggestions', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (!options.assistantDraftEnabled)
+      return reply.code(404).send({ error: 'assistant_draft_disabled' });
+    if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = z
+      .object({
+        instructionsText: z.string().trim().min(1).max(2000),
+      })
+      .strict()
+      .safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_assistant_suggestion' });
+    const issue = assistantObjectiveIssue(parsed.data.instructionsText);
+    if (issue)
+      return reply.code(400).send({ error: 'invalid_assistant_suggestion', message: issue });
+    const result = await database.suggestAssistantGuidance(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.instructionsText,
+      request.id,
+    );
+    if (result.status === 'limited')
+      return reply.code(429).send({ error: 'assistant_suggestion_limit' });
+    return reply.code(201).send({ id: result.id, status: 'PENDING_REVIEW' });
+  });
 
   app.put('/api/settings/payment-methods', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);
@@ -1259,6 +1531,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'not_found')
       return reply.code(404).send({ error: 'conversation_not_found' });
     if (result.status === 'conflict') return reply.code(409).send({ error: 'conversation_busy' });
+    salesWorker?.scheduleHandoffSweep(conversationId);
     return result;
   });
 
@@ -1283,6 +1556,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'closed_lost') {
       return reply.code(409).send({ error: 'lost_opportunity_requires_new_opportunity' });
     }
+    salesWorker?.wake(BURST_WINDOW_MS + 50);
     return result;
   });
 
@@ -1368,6 +1642,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         parsed.data.body,
         scope,
       );
+      salesWorker?.scheduleHandoffSweep(conversationId);
     } catch (error) {
       await database
         .markHumanMessageAttemptUncertain(

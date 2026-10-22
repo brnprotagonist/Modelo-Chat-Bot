@@ -1,0 +1,348 @@
+import type { Pool, PoolClient } from 'pg';
+import { setTenantPrincipal } from './principal.js';
+
+export type AssistantDraftInput = {
+  assistantName: string;
+  personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
+  objectiveText: string;
+  instructionsText?: string | undefined;
+  revision: number;
+};
+
+export type AssistantDraft = AssistantDraftInput & { updatedAt: Date; state: 'DRAFT' };
+
+const fields = `assistant_name AS "assistantName", personality,
+  objective_text AS "objectiveText", instructions_text AS "instructionsText", revision, updated_at AS "updatedAt", state`;
+
+export function createAssistantStore(pool: Pool) {
+  async function transaction<T>(
+    authSubject: string,
+    tenantId: string,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await setTenantPrincipal(client, authSubject, tenantId);
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  return {
+    async getAssistantCatalog(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const member = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+          WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active
+          AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (member.rowCount !== 1) return { status: 'forbidden' as const };
+        const result = await client.query<{
+          version: number;
+          entries: Array<{
+            kind: 'SERVICE' | 'PRODUCT';
+            name: string;
+            priceCents: number | null;
+            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+          }>;
+        }>(
+          `SELECT a.version, v.entries FROM assistant_catalog_active a
+          JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
+          WHERE a.tenant_id=$1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          version: result.rows[0]?.version ?? 0,
+          entries: result.rows[0]?.entries ?? [],
+        };
+      });
+    },
+    async publishAssistantCatalog(
+      authSubject: string,
+      tenantId: string,
+      expectedVersion: number,
+      entries: Array<{
+        kind: 'SERVICE' | 'PRODUCT';
+        name: string;
+        priceCents: number | null;
+        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+      }>,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const actor = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
+            AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (actor.rowCount !== 1) return { status: 'forbidden' as const };
+        // Serialize concurrent publications, including the first one.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [tenantId]);
+        const current = await client.query<{ version: number }>(
+          `SELECT version FROM assistant_catalog_active WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        if ((current.rows[0]?.version ?? 0) !== expectedVersion)
+          return { status: 'conflict' as const };
+        const version = expectedVersion + 1;
+        await client.query(
+          `INSERT INTO assistant_catalog_versions (tenant_id,version,entries,published_by_auth_subject)
+           VALUES ($1,$2,$3::jsonb,$4)`,
+          [tenantId, version, JSON.stringify(entries), authSubject],
+        );
+        await client.query(
+          `INSERT INTO assistant_catalog_active (tenant_id,version) VALUES ($1,$2)
+           ON CONFLICT (tenant_id) DO UPDATE SET version=EXCLUDED.version,activated_at=now()`,
+          [tenantId, version],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,'ASSISTANT_CATALOG_PUBLISHED','ASSISTANT_CATALOG',$1,$3)`,
+          [tenantId, authSubject, correlationId],
+        );
+        return { status: 'ok' as const, version, entries };
+      });
+    },
+    async reserveAssistantSimulation(authSubject: string, tenantId: string, revision: number) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const owner = await client.query(
+          `SELECT 1 FROM memberships JOIN tenants ON tenants.id=memberships.tenant_id
+          WHERE memberships.tenant_id=$1 AND memberships.auth_subject=$2 AND memberships.is_active AND memberships.role='OWNER'
+            AND tenants.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (owner.rowCount !== 1) return { status: 'forbidden' as const };
+        const draft = await client.query<AssistantDraft>(
+          `SELECT ${fields} FROM assistant_drafts
+          WHERE tenant_id=$1 AND revision=$2`,
+          [tenantId, revision],
+        );
+        if (!draft.rows[0]) return { status: 'stale' as const };
+        const permission = `EXISTS (SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+          JOIN assistant_drafts d ON d.tenant_id=m.tenant_id
+          WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
+            AND t.operational_status='ACTIVE' AND d.revision=$3)`;
+        const lease = await client.query<{ runId: string; attempts: number }>(
+          `INSERT INTO assistant_simulation_usage
+          (tenant_id,window_started_at,attempts,active_run,lease_until)
+          SELECT $1,date_trunc('hour',now()),1,gen_random_uuid(),now()+interval '2 minutes' WHERE ${permission}
+          ON CONFLICT (tenant_id) DO UPDATE SET
+            window_started_at=date_trunc('hour',now()),
+            attempts=CASE WHEN assistant_simulation_usage.window_started_at < date_trunc('hour',now()) THEN 1 ELSE assistant_simulation_usage.attempts+1 END,
+            active_run=EXCLUDED.active_run,lease_until=EXCLUDED.lease_until,updated_at=now()
+          WHERE (assistant_simulation_usage.lease_until IS NULL OR assistant_simulation_usage.lease_until < now())
+            AND (assistant_simulation_usage.window_started_at < date_trunc('hour',now()) OR assistant_simulation_usage.attempts < 30)
+            AND ${permission}
+          RETURNING active_run AS "runId",attempts`,
+          [tenantId, authSubject, revision],
+        );
+        if (!lease.rows[0]) return { status: 'limited' as const };
+        const playbook = await client.query<{
+          version: string;
+          contentMarkdown: string;
+          sourceRefs: string[];
+        }>(
+          `SELECT p.version,p.content_markdown AS "contentMarkdown",p.source_refs AS "sourceRefs"
+          FROM active_playbooks a JOIN playbook_versions p ON p.tenant_id=a.tenant_id AND p.id=a.playbook_version_id
+          WHERE a.tenant_id=$1`,
+          [tenantId],
+        );
+        const catalog = await client.query<{
+          version: number;
+          entries: Array<{
+            kind: 'SERVICE' | 'PRODUCT';
+            name: string;
+            priceCents: number | null;
+            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+          }>;
+        }>(
+          `SELECT a.version,v.entries FROM assistant_catalog_active a
+            JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
+            WHERE a.tenant_id=$1`,
+          [tenantId],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+          VALUES ($1,$2,'ASSISTANT_SIMULATION_STARTED','ASSISTANT_DRAFT',$1,$3)`,
+          [tenantId, authSubject, lease.rows[0].runId],
+        );
+        return {
+          status: 'ok' as const,
+          draft: draft.rows[0],
+          playbook: playbook.rows[0] ?? null,
+          catalog: catalog.rows[0] ?? null,
+          runId: lease.rows[0].runId,
+          remaining: 30 - lease.rows[0].attempts,
+        };
+      });
+    },
+    async finishAssistantSimulation(
+      authSubject: string,
+      tenantId: string,
+      runId: string,
+      outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE',
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const result = await client.query(
+          `UPDATE assistant_simulation_usage SET active_run=NULL,lease_until=NULL,
+          last_outcome=$4,updated_at=now() WHERE tenant_id=$1 AND active_run=$3
+          AND EXISTS (SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER' AND t.operational_status='ACTIVE')`,
+          [tenantId, authSubject, runId, outcome],
+        );
+        if (result.rowCount !== 1) return false;
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+          VALUES ($1,$2,$3,'ASSISTANT_DRAFT',$1,$4)`,
+          [tenantId, authSubject, `ASSISTANT_SIMULATION_${outcome}`, runId],
+        );
+        return true;
+      });
+    },
+    async listAssistantSuggestions(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const result = await client.query<{
+          id: string;
+          instructionsText: string;
+          authoredBy: string;
+          createdAt: Date;
+        }>(
+          `SELECT s.id,s.instructions_text AS "instructionsText",
+             s.authored_by_auth_subject AS "authoredBy",s.created_at AS "createdAt"
+           FROM assistant_guidance_suggestions s
+           JOIN memberships m ON m.tenant_id=s.tenant_id AND m.auth_subject=$2
+           JOIN tenants t ON t.id=s.tenant_id
+           WHERE s.tenant_id=$1 AND m.is_active AND t.operational_status='ACTIVE'
+             AND (m.role='OWNER' OR s.authored_by_auth_subject=$2)
+           ORDER BY s.created_at DESC,s.id DESC LIMIT 30`,
+          [tenantId, authSubject],
+        );
+        return result.rows;
+      });
+    },
+    async suggestAssistantGuidance(
+      authSubject: string,
+      tenantId: string,
+      instructionsText: string,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const result = await client.query<{ id: string }>(
+          `INSERT INTO assistant_guidance_suggestions
+           (tenant_id,authored_by_auth_subject,instructions_text)
+           SELECT $1,$2,$3 WHERE EXISTS (
+             SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+             WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND t.operational_status='ACTIVE'
+           ) AND (
+             SELECT count(*) FROM assistant_guidance_suggestions
+             WHERE tenant_id=$1 AND authored_by_auth_subject=$2
+               AND created_at >= now()-interval '1 hour'
+           ) < 10 RETURNING id`,
+          [tenantId, authSubject, instructionsText],
+        );
+        if (!result.rows[0]) return { status: 'limited' as const };
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,'ASSISTANT_GUIDANCE_SUGGESTED','ASSISTANT_GUIDANCE_SUGGESTION',$3,$4)`,
+          [tenantId, authSubject, result.rows[0].id, correlationId],
+        );
+        return { status: 'ok' as const, id: result.rows[0].id };
+      });
+    },
+    async getAssistantDraft(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const actor = await client.query<{ role: string }>(
+          `SELECT memberships.role FROM memberships
+          JOIN tenants ON tenants.id=memberships.tenant_id
+          WHERE tenant_id=$1 AND auth_subject=$2 AND is_active AND tenants.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (!actor.rows[0]) return { status: 'forbidden' as const, draft: null, canEdit: false };
+        const result = await client.query<AssistantDraft>(
+          `SELECT ${fields} FROM assistant_drafts WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          draft: result.rows[0] ?? null,
+          canEdit: actor.rows[0].role === 'OWNER',
+        };
+      });
+    },
+    async saveAssistantDraft(
+      authSubject: string,
+      tenantId: string,
+      input: AssistantDraftInput,
+      correlationId: string | null = null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        // Do not row-lock membership/tenant here: PostgreSQL also applies their
+        // UPDATE policies to locking SELECTs, which would deny ordinary owners.
+        const actor = await client.query(
+          `SELECT 1 FROM memberships
+          JOIN tenants ON tenants.id=memberships.tenant_id
+          WHERE memberships.tenant_id=$1 AND memberships.auth_subject=$2 AND memberships.is_active AND memberships.role='OWNER'
+            AND tenants.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (actor.rowCount !== 1) return { status: 'forbidden' as const };
+        // Recheck authority in the actual write statement, even for connections
+        // with BYPASSRLS. No changes to membership or tenant policies are needed.
+        const ownerAtWrite = `EXISTS (SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+          WHERE m.tenant_id=$1 AND m.auth_subject=$5 AND m.is_active AND m.role='OWNER'
+            AND t.operational_status='ACTIVE')`;
+        // INSERT revision=0 and UPDATE expected revision use one atomic statement;
+        // a concurrent first save cannot overwrite the newly inserted revision.
+        const result =
+          input.revision === 0
+            ? await client.query<AssistantDraft>(
+                `INSERT INTO assistant_drafts
+              (tenant_id,assistant_name,personality,objective_text,instructions_text,updated_by_auth_subject)
+              SELECT $1,$2,$3,$4,COALESCE($6,''),$5 WHERE ${ownerAtWrite}
+              ON CONFLICT (tenant_id) DO NOTHING RETURNING ${fields}`,
+                [
+                  tenantId,
+                  input.assistantName,
+                  input.personality,
+                  input.objectiveText,
+                  authSubject,
+                  input.instructionsText ?? null,
+                ],
+              )
+            : await client.query<AssistantDraft>(
+                `UPDATE assistant_drafts
+              SET assistant_name=$2,personality=$3,objective_text=$4,instructions_text=COALESCE($7,instructions_text),updated_by_auth_subject=$5,
+                revision=revision+1,updated_at=now()
+              WHERE tenant_id=$1 AND revision=$6 AND ${ownerAtWrite} RETURNING ${fields}`,
+                [
+                  tenantId,
+                  input.assistantName,
+                  input.personality,
+                  input.objectiveText,
+                  authSubject,
+                  input.revision,
+                  input.instructionsText ?? null,
+                ],
+              );
+        if (!result.rows[0]) return { status: 'conflict' as const };
+        await client.query(
+          `INSERT INTO audit_events
+          (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+          VALUES ($1,$2,'ASSISTANT_DRAFT_SAVED','ASSISTANT_DRAFT',$1,$3)`,
+          [tenantId, authSubject, correlationId],
+        );
+        return { status: 'ok' as const, draft: result.rows[0] };
+      });
+    },
+  };
+}

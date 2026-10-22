@@ -15,6 +15,7 @@ import {
 } from '../apps/api/src/evals.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const vitestCli = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
 const clientEvalUrl = new URL(
   '../docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json',
   import.meta.url,
@@ -81,7 +82,9 @@ function parseProjectResults(
 
   for (const file of files) {
     const suffix = project === 'api' ? `/apps/api/${file}` : `/packages/database/${file}`;
-    const result = parsed.testResults?.find((candidate) => candidate.name.endsWith(suffix));
+    const result = parsed.testResults?.find((candidate) =>
+      candidate.name.replaceAll('\\', '/').endsWith(suffix),
+    );
     if (!result) {
       results.set(resultKey(project, file), {
         passed: false,
@@ -125,17 +128,8 @@ function parseProjectResults(
 function runProject(project: RuntimeEvalProject, files: readonly string[]): ProjectResults {
   if (files.length === 0) return { files: new Map(), scenarios: new Map() };
   const child = spawnSync(
-    'pnpm',
-    [
-      'exec',
-      'vitest',
-      'run',
-      '--project',
-      project,
-      '--no-file-parallelism',
-      ...files,
-      '--reporter=json',
-    ],
+    process.execPath,
+    [vitestCli, 'run', '--project', project, '--no-file-parallelism', ...files, '--reporter=json'],
     {
       cwd: root,
       env: evalEnvironment,

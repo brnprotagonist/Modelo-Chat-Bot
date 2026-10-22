@@ -47,12 +47,21 @@ export type ClaimedSalesJob = {
 };
 
 export type SalesContextData = {
-  tenant: { id: string; name: string };
+  tenant: { id: string; name: string; slug?: string };
   contact: {
     name: string | null;
     whatsappUserId: string;
     relationship: 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
   };
+  catalog?: {
+    version: number;
+    entries: Array<{
+      kind: 'SERVICE' | 'PRODUCT';
+      name: string;
+      priceCents: number | null;
+      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED';
+    }>;
+  } | null;
   playbook: {
     version: string;
     contentMarkdown: string;
@@ -282,6 +291,22 @@ async function releaseSupersededSalesClaim(
 
 export function createSalesStore(pool: Pool) {
   return {
+    async nextSalesWakeAt(): Promise<Date | null> {
+      return withWorker(pool, async (client) => {
+        const result = await client.query<{ wake_at: Date | null }>(
+          `SELECT MIN(GREATEST(jobs.available_at,
+                    CASE WHEN jobs.processing_generation IS NOT NULL
+                               AND jobs.lease_until > now()
+                         THEN jobs.lease_until ELSE jobs.available_at END)) AS wake_at
+           FROM conversation_jobs AS jobs
+           JOIN tenants ON tenants.id = jobs.tenant_id
+           WHERE tenants.operational_status = 'ACTIVE'
+             AND jobs.processed_generation < jobs.generation`,
+        );
+        return result.rows[0]?.wake_at ?? null;
+      });
+    },
+
     async claimSalesJob(): Promise<ClaimedSalesJob | null> {
       return withWorker(pool, async (client) => {
         const result = await client.query<{
@@ -460,6 +485,8 @@ export function createSalesStore(pool: Pool) {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const header = await client.query<{
           tenant_name: string;
+          tenant_slug: string;
+          published_catalog: SalesContextData['catalog'];
           display_name: string | null;
           whatsapp_user_id: string;
           version: string;
@@ -484,18 +511,25 @@ export function createSalesStore(pool: Pool) {
             'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED' | null;
         }>(
           `SELECT tenants.name AS tenant_name,
+                  tenants.slug AS tenant_slug,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
                   playbook_versions.entry_flow,
+                  (SELECT jsonb_build_object('version',v.version,'entries',v.entries)
+                   FROM assistant_catalog_active a
+                   JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
+                   WHERE a.tenant_id=conversations.tenant_id) AS published_catalog,
                   conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
                   previous_outbound.received_at IS NOT NULL
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
                     AS reentry_after_idle,
                   opportunities.started_at IS NOT NULL
-                    AND active_playbooks.activated_at > opportunities.started_at
+                    AND (active_playbooks.activated_at > opportunities.started_at
+                      OR EXISTS (SELECT 1 FROM assistant_catalog_active ca
+                        WHERE ca.tenant_id=conversations.tenant_id AND ca.activated_at > opportunities.started_at))
                     AS playbook_changed_since_opportunity_started,
                   EXISTS (
                     SELECT 1
@@ -651,7 +685,8 @@ export function createSalesStore(pool: Pool) {
           : null;
 
         return {
-          tenant: { id: job.tenantId, name: row.tenant_name },
+          tenant: { id: job.tenantId, name: row.tenant_name, slug: row.tenant_slug },
+          catalog: row.published_catalog ?? null,
           contact: {
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,

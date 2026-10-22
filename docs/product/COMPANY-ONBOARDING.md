@@ -40,7 +40,7 @@ A configuração de Facebook Login for Business deve habilitar o produto de coex
 
 A documentação oficial foi acessada diretamente e confirmou a obrigação de iniciar a sincronização de contatos e histórico em até 24 horas. A implementação reserva margem operacional com prazo interno de 23 horas. Cada solicitação é reivindicada no banco antes do envio e não é repetida quando o resultado é incerto. A ativação exige solicitações aceitas e conclusão do histórico ou recusa explícita de consentimento (2593109). Somente progresso, códigos e comprovantes técnicos são armazenados; mensagens antigas não geram atendimento nem configuram a IA. `PARTNER_REMOVED` pausa a IA e invalida a credencial.
 
-Meu Assistente e simulador dependem dos PRs #262 e #264. Esta branch não os incorpora nem duplica. A ativação verifica configuração publicada e exige declaração explícita do proprietário de que revisou e testou; não representa um resultado automatizado de simulação. Antes de liberar P1, validar o percurso completo após integração desses PRs.
+Esta branch foi compatibilizada com `origin/main` em `8160076`, que já contém os PRs #262, #264 e #268. Nenhum worktree de outro agente foi alterado. O navegador confirmou a navegação do cadastro ao Meu Assistente e à prévia em desktop/mobile. A ativação verifica configuração publicada e exige declaração explícita do proprietário de que revisou e testou; não representa um resultado automatizado de simulação. O contrato atual de Meu Assistente ainda expõe `capabilities.publishing=false`: salvar um rascunho ou publicar catálogo não cria um Playbook ativo. Para um tenant novo, a publicação aprovada continua sendo uma pendência real; não ativar com base apenas no rascunho.
 
 Testes locais: PGlite para regressões e PostgreSQL 18.4 descartável com conexões simultâneas e papel sem bypass de RLS para concorrência. O ensaio confirmou cadastro único, autorização/sincronização de uso único, isolamento e echo anterior ao gate de envio. Navegador isolado usa porta 5186 e respostas de API controladas. Não foi utilizado número real nem alterado o ambiente do piloto.
 
@@ -49,6 +49,6 @@ Testes locais: PGlite para regressões e PostgreSQL 18.4 descartável com conex�
 - Confirmar versão e eventos finais do Embedded Signup na configuração Meta real; a pesquisa da documentação oficial já foi concluída, incluindo callback específico de coexistência.
 - Comprovar habilitação/permissões e concluir conexão coexistente real, incluindo retorno de mensagens do aplicativo.
 - Validar as solicitações iniciais e os webhooks de progresso/consentimento implementados com a versão Meta habilitada; não liberar antes desse ensaio real.
-- Integrar Meu Assistente/simulador e verificar publicação e ativação com uma empresa de teste.
-- Validar retomada após 15 minutos e eventos reais atrasados, inclusive limite de envio já iniciado na Meta. A disputa local multi-conexão entre echo e gate de envio já passou.
+- Comprovar uma configuração aprovada publicada e ativação para empresa nova; a navegação integrada já foi testada, mas o Meu Assistente atual salva apenas rascunho.
+- Validar eventos reais atrasados e limite de envio já iniciado na Meta. Disputa local multi-conexão e retomada após 15 minutos já passaram.
 - Revisão independente com o apoio autorizado quando disponível; até aqui, revisão do próprio autor.

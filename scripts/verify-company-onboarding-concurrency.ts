@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { createOnboardingStore } from '../packages/database/src/onboarding.js';
 import { createCoexistenceStore } from '../packages/database/src/coexistence.js';
+import { createDatabase } from '../packages/database/src/index.js';
 import { createSalesStore, type ClaimedSalesJob } from '../packages/database/src/sales.js';
 
 // This drill migrates an EMPTY, disposable local database. Never accept the pilot URL.
@@ -233,6 +234,25 @@ try {
     await blocker.query('ROLLBACK');
     blocker.release();
     await Promise.allSettled(pending);
+  }
+  const lifecycle = createDatabase(connection.href);
+  try {
+    assert.equal(await lifecycle.autoReturnInactiveHumanConversations(), 0);
+    await admin.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes' WHERE id = $1`,
+      [conversationId],
+    );
+    assert.equal(await lifecycle.autoReturnInactiveHumanConversations(), 1);
+    const resumed = await admin.query(
+      `SELECT control_state, app_takeover_active FROM conversations WHERE id = $1`,
+      [conversationId],
+    );
+    assert.deepEqual(resumed.rows[0], { control_state: 'AI_ACTIVE', app_takeover_active: false });
+    console.log(
+      'PASS: lifecycle preserves recent human control and resumes the app takeover after 15 minutes',
+    );
+  } finally {
+    await lifecycle.close();
   }
   console.log(
     'PASS: PostgreSQL multi-connection drill completed; no Meta calls or production access',

@@ -16,6 +16,10 @@ async function expectTouchTarget(locator: import('@playwright/test').Locator) {
   expect(box!.height).toBeGreaterThanOrEqual(44);
 }
 
+async function refreshVisiblePanel(page: import('@playwright/test').Page) {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
 async function signIn(page: import('@playwright/test').Page) {
   page.on('pageerror', (error) =>
     console.error(`[browser:pageerror] ${error.stack ?? error.message}`),
@@ -50,6 +54,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     'Conversas',
     'Oportunidades',
     'Clientes',
+    'Meu Assistente',
     'Métricas',
     'Configurações',
   ]);
@@ -209,7 +214,7 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   expect(hasHorizontalOverflow).toBe(false);
 });
 
-test('opening a conversation starts at the latest message and polling does not hijack manual scroll', async ({
+test('opening a conversation starts at the latest message and refresh does not hijack manual scroll', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -268,8 +273,12 @@ test('opening a conversation starts at the latest message and polling does not h
   await history.evaluate((element) => {
     element.scrollTop = 0;
   });
-  await page.waitForTimeout(3_500);
-  expect(await history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+  const refreshedConversation = page.waitForResponse((response) =>
+    /\/api\/conversations\/[^/?]+$/.test(new URL(response.url()).pathname),
+  );
+  await refreshVisiblePanel(page);
+  await refreshedConversation;
+  await expect.poll(() => history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
 });
 
 test('Oportunidades and Clientes expose the approved commercial history without reusing old value', async ({
@@ -404,6 +413,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await expect(more.getByRole('button')).toHaveText([
     'Clientes',
     'Métricas',
+    'Meu Assistente',
     'Configurações',
     'Fechar',
   ]);
@@ -448,7 +458,12 @@ for (const width of [320, 360, 390, 430]) {
     await expect(page.getByRole('region', { name: 'Board de oportunidades' })).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    for (const destination of ['Clientes', 'Métricas', 'Configurações'] as const) {
+    for (const destination of [
+      'Clientes',
+      'Métricas',
+      'Meu Assistente',
+      'Configurações',
+    ] as const) {
       await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
       await page
         .getByRole('dialog', { name: 'Mais opções' })
@@ -459,6 +474,10 @@ for (const width of [320, 360, 390, 430]) {
         await expect(page.getByLabel('Buscar clientes')).toBeVisible();
       } else if (destination === 'Métricas') {
         await expect(page.getByLabel('Período das métricas')).toBeVisible();
+      } else if (destination === 'Meu Assistente') {
+        await expect(
+          page.getByRole('heading', { name: 'Meu Assistente', exact: true }),
+        ).toBeVisible();
       } else {
         await expect(page.getByLabel('Tema do painel')).toBeVisible();
       }
@@ -479,6 +498,8 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });
   });
 
+  await refreshVisiblePanel(page);
+
   await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
     'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
     { timeout: 7_000 },
@@ -494,7 +515,9 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   });
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
+    'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
+  );
   await expect(page.getByTestId('pending-card')).toHaveCount(4);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -508,7 +531,9 @@ test('late conversation detail cannot overwrite a newer selection', async ({ pag
   await page.getByRole('link', { name: 'Conversas' }).click();
 
   const conversations = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/conversations', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/conversations', {
+      credentials: 'include',
+    });
     return response.json();
   })) as Array<{ id: string; contact: { name: string | null; whatsappUserId: string } }>;
   expect(conversations.length).toBeGreaterThanOrEqual(2);
@@ -565,12 +590,14 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
   await quoteValue.fill('321.45');
   await paymentValue.fill('654.32');
 
-  await page.waitForTimeout(3_300);
+  await refreshVisiblePanel(page);
   await expect(quoteValue).toHaveValue('321.45');
   await expect(paymentValue).toHaveValue('654.32');
 
   const currentCenter = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/action-center', { credentials: 'include' });
+    const response = await fetch('http://localhost:3001/api/action-center', {
+      credentials: 'include',
+    });
     return response.json();
   })) as {
     quotesAwaitingValue: { items: Array<{ id: string }> };
@@ -590,6 +617,7 @@ test('quote and payment drafts stay with the pending item identity', async ({ pa
     });
   });
 
+  await refreshVisiblePanel(page);
   await expect(quoteValue).toHaveValue('', { timeout: 7_000 });
   await expect(paymentValue).not.toHaveValue('654.32', { timeout: 7_000 });
 });
@@ -607,6 +635,7 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
     });
   });
 
+  await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,
   });
@@ -629,9 +658,13 @@ test('protected 403 keeps the authenticated panel and loaded data visible', asyn
     });
   });
 
-  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText('Sem conexão com a API. Os dados exibidos podem estar desatualizados.', {
-    timeout: 7_000,
-  });
+  await refreshVisiblePanel(page);
+  await expect(page.getByRole('region', { name: 'Hoje' }).getByRole('alert')).toHaveText(
+    'Sem conexão com a API. Os dados exibidos podem estar desatualizados.',
+    {
+      timeout: 7_000,
+    },
+  );
   await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
   await expect(pendingCards).toHaveCount(4);
 });
@@ -675,6 +708,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
       body: '{"error":"session_expired"}',
     });
   });
+  await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,
   });

@@ -1,4 +1,4 @@
--- Separate from the in-flight assistant migrations. Existing tenants keep their behavior.
+-- Follows the merged assistant migrations. Existing tenants keep their behavior.
 ALTER TABLE tenants ADD COLUMN onboarding_ai_enabled boolean NOT NULL DEFAULT true;
 ALTER TABLE conversations ADD COLUMN app_takeover_active boolean NOT NULL DEFAULT false;
 ALTER TABLE messages ADD COLUMN origin text CHECK (origin IS NULL OR origin = 'WHATSAPP_APP');

@@ -65,7 +65,10 @@ test('an existing account can define a password from the login screen', async ({
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
 });
 
-test('a new WhatsApp message appears in Conversas through polling', async ({ page, request }) => {
+test('a new WhatsApp message appears when the operator reopens Conversas', async ({
+  page,
+  request,
+}) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Conversas' }).click();
   await expect(
@@ -112,6 +115,8 @@ test('a new WhatsApp message appears in Conversas through polling', async ({ pag
   });
   expect(webhook.ok()).toBeTruthy();
 
+  await page.getByRole('link', { name: 'Hoje' }).click();
+  await page.getByRole('link', { name: 'Conversas' }).click();
   await expect(page.getByText('Ana E2E')).toBeVisible({ timeout: 8_000 });
   await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });

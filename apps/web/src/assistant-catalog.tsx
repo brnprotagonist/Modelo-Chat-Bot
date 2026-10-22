@@ -1,0 +1,259 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { apiFetch, getSessionGeneration } from './api.js';
+
+type Item = {
+  kind: 'SERVICE' | 'PRODUCT';
+  name: string;
+  priceCents: number | null;
+  unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+};
+export function readCatalogExample(
+  text: string,
+): (Pick<Item, 'name' | 'unit'> & { priceCents: number }) | null {
+  const m = text
+    .trim()
+    .match(
+      /(?:estou fazendo|passamos a oferecer|oferecemos|comecei a vender|vendo|temos)\s+(.+?)\s+(?:por|a)\s*(?:r\$\s*)?(\d{1,6})(?:[,.](\d{2}))?\s*(?:r\$)?(?:\s*(?:por\s+)?(sess[aã]o|unidade))?\.?$/iu,
+    );
+  if (!m) return null;
+  const name = m[1]?.trim() ?? '';
+  const priceCents = Number(m[2]) * 100 + Number(m[3] ?? 0);
+  if (!/^[\p{L}\p{N} .,&/()-]{2,100}$/u.test(name) || priceCents < 100 || priceCents > 100_000_000)
+    return null;
+  return {
+    name,
+    priceCents,
+    unit: m[4] ? (/sess/iu.test(m[4]) ? 'SESSION' : 'UNIT') : 'UNSPECIFIED',
+  };
+}
+const endpoint = '/api/settings/assistant/catalog';
+const reais = (cents: number | null) =>
+  cents === null
+    ? 'Sob consulta'
+    : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+export function AssistantCatalog() {
+  const [visible, setVisible] = useState(false),
+    [canEdit, setCanEdit] = useState(false),
+    [version, setVersion] = useState(0);
+  const [entries, setEntries] = useState<Item[]>([]),
+    [published, setPublished] = useState<Item[]>([]);
+  const [sentence, setSentence] = useState(''),
+    [name, setName] = useState(''),
+    [price, setPrice] = useState('');
+  const [kind, setKind] = useState<Item['kind']>('SERVICE'),
+    [unit, setUnit] = useState<Item['unit']>('UNSPECIFIED');
+  const [confirmed, setConfirmed] = useState(false),
+    [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState(''),
+    [error, setError] = useState('');
+  useEffect(() => {
+    const c = new AbortController(),
+      generation = getSessionGeneration();
+    void (async () => {
+      try {
+        const response = await apiFetch(endpoint, { signal: c.signal });
+        if (!response.ok || c.signal.aborted || generation !== getSessionGeneration()) return;
+        const data = (await response.json()) as {
+          version: number;
+          entries: Item[];
+          canEdit: boolean;
+        };
+        if (c.signal.aborted || generation !== getSessionGeneration()) return;
+        setVisible(true);
+        setCanEdit(data.canEdit);
+        setVersion(data.version);
+        setEntries(data.entries);
+        setPublished(data.entries);
+      } catch {
+        /* Optional feature is hidden when unavailable. */
+      }
+    })();
+    return () => c.abort();
+  }, []);
+  function interpret() {
+    const v = readCatalogExample(sentence);
+    if (!v) {
+      setNotice('Preencha o nome e o preço abaixo.');
+      return;
+    }
+    setName(v.name);
+    setPrice((v.priceCents / 100).toFixed(2).replace('.', ','));
+    setUnit(v.unit);
+    setNotice('Confira o preço e a unidade antes de adicionar.');
+  }
+  function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const clean = name.trim(),
+      raw = price.trim();
+    const validCurrency = !raw || /^\d{1,7}(?:[,.]\d{1,2})?$/.test(raw);
+    const cents = raw && validCurrency ? Math.round(Number(raw.replace(',', '.')) * 100) : null;
+    if (
+      !/^[\p{L}\p{N} .,&/()-]{2,100}$/u.test(clean) ||
+      entries.length >= 20 ||
+      !validCurrency ||
+      (cents !== null && (!Number.isSafeInteger(cents) || cents < 100 || cents > 100_000_000)) ||
+      entries.some((x) => x.name.toLocaleLowerCase('pt-BR') === clean.toLocaleLowerCase('pt-BR'))
+    ) {
+      setError('Corrija nome, preço ou item duplicado.');
+      return;
+    }
+    setEntries((v) => [...v, { kind, name: clean, priceCents: cents, unit }]);
+    setName('');
+    setPrice('');
+    setSentence('');
+    setUnit('UNSPECIFIED');
+    setError('');
+    setNotice('Item preparado. Publique para que a IA possa usá-lo no WhatsApp.');
+    setConfirmed(false);
+  }
+  async function publish() {
+    if (!confirmed || busy || JSON.stringify(entries) === JSON.stringify(published)) return;
+    const generation = getSessionGeneration();
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiFetch(endpoint, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: version, entries, confirmed: true }),
+      });
+      if (generation !== getSessionGeneration()) return;
+      if (!response.ok) {
+        setError(
+          response.status === 409
+            ? 'Catálogo alterado em outra sessão. Recarregue o painel.'
+            : 'Publicação não confirmada. Seus dados permanecem nesta tela.',
+        );
+        return;
+      }
+      const data = (await response.json()) as { version: number; entries: Item[] };
+      setVersion(data.version);
+      setEntries(data.entries);
+      setPublished(data.entries);
+      setConfirmed(false);
+      setNotice('Catálogo versão ' + data.version + ' publicado para esta empresa.');
+    } catch {
+      if (generation === getSessionGeneration())
+        setError('Falha de conexão. Nenhuma publicação confirmada.');
+    } finally {
+      if (generation === getSessionGeneration()) setBusy(false);
+    }
+  }
+  if (!visible) return null;
+  const changed = JSON.stringify(entries) !== JSON.stringify(published);
+  return (
+    <section className="settings-card assistant-catalog" aria-labelledby="assistant-catalog-title">
+      <h3 id="assistant-catalog-title">Produtos e serviços da empresa</h3>
+      <p>
+        Ensine à IA o que sua empresa oferece. Confira preço e unidade; apenas o catálogo confirmado
+        vai para o WhatsApp.
+      </p>
+      <small role="status">Versão ativa: {version || 'nenhuma'}</small>
+      {canEdit ? (
+        <>
+          <label>
+            Conte a novidade em suas palavras
+            <textarea
+              rows={2}
+              maxLength={250}
+              value={sentence}
+              placeholder="Eu agora estou fazendo depilação a laser por 150R$"
+              onChange={(e) => setSentence(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!sentence.trim()}
+            onClick={interpret}
+          >
+            Interpretar sem IA
+          </button>
+          <form onSubmit={add}>
+            <label>
+              Tipo
+              <select value={kind} onChange={(e) => setKind(e.target.value as Item['kind'])}>
+                <option value="SERVICE">Serviço</option>
+                <option value="PRODUCT">Produto</option>
+              </select>
+            </label>
+            <label>
+              Nome
+              <input
+                required
+                maxLength={100}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label>
+              Preço em reais (deixe vazio se precisar de orçamento)
+              <input
+                inputMode="decimal"
+                placeholder="150,00"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
+            </label>
+            <label>
+              Base do preço
+              <select value={unit} onChange={(e) => setUnit(e.target.value as Item['unit'])}>
+                <option value="UNSPECIFIED">Não informada</option>
+                <option value="SESSION">Por sessão</option>
+                <option value="UNIT">Por unidade</option>
+              </select>
+            </label>
+            <button type="submit">Adicionar à prévia do catálogo</button>
+          </form>
+        </>
+      ) : null}
+      <h4>Catálogo {changed ? '(alterações não publicadas)' : 'atual'}</h4>
+      <ul className="assistant-guidance-list">
+        {entries.map((item, i) => (
+          <li key={item.name + '-' + i}>
+            <strong>{item.name}</strong> — {reais(item.priceCents)}{' '}
+            {item.unit === 'SESSION'
+              ? 'por sessão'
+              : item.unit === 'UNIT'
+                ? 'por unidade'
+                : '(base não informada)'}{' '}
+            {canEdit ? (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setEntries((old) => old.filter((_, index) => index !== i));
+                  setConfirmed(false);
+                }}
+              >
+                Remover
+              </button>
+            ) : null}
+          </li>
+        ))}
+        {!entries.length ? <li>Nenhum item cadastrado.</li> : null}
+      </ul>
+      {canEdit && changed ? (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+            Confirmo os preços e autorizo a publicação deste catálogo no WhatsApp desta empresa.
+          </label>
+          <button type="button" disabled={!confirmed || busy} onClick={publish}>
+            {busy ? 'Publicando...' : 'Publicar catálogo no WhatsApp'}
+          </button>
+        </>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
+      {error ? (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

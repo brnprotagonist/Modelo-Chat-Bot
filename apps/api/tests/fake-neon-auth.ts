@@ -7,6 +7,23 @@ type FakeUser = {
 };
 
 const fakeUsers: FakeUser[] = [
+  {
+    subject: 'auth-assistant-owner',
+    email: 'assistant-owner@example.test',
+    name: 'Owner Assistente',
+  },
+  {
+    subject: 'auth-assistant-member',
+    email: 'assistant-member@example.test',
+    name: 'Membro Assistente',
+  },
+  {
+    subject: 'auth-assistant-other',
+    email: 'assistant-other@example.test',
+    name: 'Owner Outro Assistente',
+  },
+  { subject: 'auth-simulator-owner', email: 'sim-owner@example.test', name: 'Sim Owner' },
+  { subject: 'auth-simulator-member', email: 'sim-member@example.test', name: 'Sim Member' },
   { subject: 'auth-daniel', email: 'daniel@example.test', name: 'Daniel Prado' },
   { subject: 'auth-platform-admin', email: 'platform@example.test', name: 'Pulso Platform' },
   { subject: 'auth-platform-owner-a', email: 'owner-a@example.test', name: 'Owner A' },
@@ -43,6 +60,21 @@ const fakeUsers: FakeUser[] = [
   { subject: 'auth-team-member', email: 'team-member@example.test', name: 'Membro Equipe' },
   { subject: 'auth-team-helper', email: 'team-helper@example.test', name: 'Ajudante Equipe' },
   { subject: 'auth-team-cross', email: 'team-cross@example.test', name: 'Owner Outro Equipe' },
+  {
+    subject: 'auth-payments-owner',
+    email: 'payments-owner@example.test',
+    name: 'Owner Pagamentos',
+  },
+  {
+    subject: 'auth-payments-member',
+    email: 'payments-member@example.test',
+    name: 'Membro Pagamentos',
+  },
+  {
+    subject: 'auth-payments-cross',
+    email: 'payments-cross@example.test',
+    name: 'Owner Outro Pagamentos',
+  },
   { subject: 'auth-privacy-owner', email: 'privacy-owner@example.test', name: 'Owner Privacidade' },
   {
     subject: 'auth-privacy-member',

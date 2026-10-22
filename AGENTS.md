@@ -2,6 +2,10 @@
 
 Estas regras valem para qualquer trabalho de produto ou engenharia neste repositório.
 
+## Desenvolvimento
+
+Siga `docs/WORKFLOW.md`. Conclua as alterações com validação, evidências e prévia ao usuário antes de solicitar autorização explícita para ações em produção.
+
 ## Ordem de leitura
 
 Antes de alterar o projeto:

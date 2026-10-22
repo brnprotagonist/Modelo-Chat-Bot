@@ -1,4 +1,5 @@
 import type { createDatabase, NotificationDispatch } from '@pulso/database';
+import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -47,14 +48,30 @@ export function startNotificationWorker(database: Database, adapter: Notificatio
     await activeTick;
   }
 
-  const timer = setInterval(() => void tick(), 250);
-  timer.unref();
-  void tick();
+  let warmUntil = Date.now() + 60_000;
+  const scheduler = createIdleWorkerScheduler(
+    async () => {
+      await tick();
+      const next = await database.nextNotificationWakeAt();
+      const dueIn = next ? Math.max(250, next.getTime() - Date.now() + 50) : Infinity;
+      return Math.min(dueIn, Date.now() < warmUntil ? 250 : 15 * 60_000);
+    },
+    (error) => {
+      console.error(
+        'notification worker schedule failed:',
+        error instanceof Error ? error.message : 'unknown error',
+      );
+    },
+  );
 
   return {
+    wake(delayMs = 0) {
+      warmUntil = Date.now() + 60_000;
+      scheduler.wake(delayMs);
+    },
     async stop() {
       stopped = true;
-      clearInterval(timer);
+      scheduler.stop();
       await activeTick;
     },
   };

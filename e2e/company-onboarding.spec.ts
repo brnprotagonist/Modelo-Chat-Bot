@@ -1,5 +1,73 @@
 import { expect, test } from '@playwright/test';
 
+test('new company can open the merged assistant and preview without enabling live AI', async ({
+  page,
+  isMobile,
+}) => {
+  let activated = false;
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/onboarding/config') return route.fulfill({ json: { enabled: true } });
+    if (path === '/api/me')
+      return route.fulfill({
+        json: {
+          user: { id: 'owner', name: 'Maria', email: 'maria@example.test' },
+          scope: 'TENANT',
+          onboardingPending: true,
+          tenant: {
+            id: 'tenant',
+            name: 'Clínica Maria',
+            slug: 'clinica',
+            role: 'OWNER',
+            operationalStatus: 'ACTIVE',
+          },
+        },
+      });
+    if (path === '/api/onboarding')
+      return route.fulfill({
+        json: {
+          status: {
+            connectionState: 'CONNECTED',
+            displayPhoneNumber: '+5511999999999',
+            aiEnabled: false,
+            assistantReady: false,
+            syncState: 'COMPLETE',
+            syncProgress: 100,
+            syncCanStart: false,
+          },
+          connectionAvailable: true,
+          runtimeReady: true,
+        },
+      });
+    if (path === '/api/settings/assistant')
+      return route.fulfill({
+        json: {
+          enabled: true,
+          canEdit: true,
+          draft: null,
+          suggestions: [],
+          capabilities: { simulation: false, publishing: false },
+        },
+      });
+    if (path === '/api/onboarding/activate') activated = true;
+    return route.fulfill({ status: 404, json: { error: 'unexpected_request' } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Ativar atendimento da IA' })).toBeDisabled();
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Mais', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Meu Assistente' }).click();
+  } else {
+    await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  }
+  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toBeVisible();
+  await page.getByPlaceholder('Mensagem', { exact: true }).fill('Olá');
+  await page.getByRole('button', { name: 'Enviar teste' }).click();
+  await expect(page.getByRole('log', { name: 'Conversa de teste' })).toContainText('Olá');
+  expect(activated).toBe(false);
+});
+
 test('does not offer activation until protocol synchronization is complete', async ({ page }) => {
   let complete = false;
   await page.route('**/api/**', async (route) => {

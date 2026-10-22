@@ -12,6 +12,7 @@ import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createOnboardingStore } from './onboarding.js';
 import { createCoexistenceStore } from './coexistence.js';
+import { createAssistantStore } from './assistant.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -215,6 +216,7 @@ export function createDatabase(connectionString: string) {
   const settings = createSettingsStore(pool);
   const onboarding = createOnboardingStore(pool);
   const coexistence = createCoexistenceStore(pool);
+  const assistant = createAssistantStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -1971,6 +1973,7 @@ export function createDatabase(connectionString: string) {
     ...settings,
     ...onboarding,
     ...coexistence,
+    ...assistant,
     async close() {
       await pool.end();
     },

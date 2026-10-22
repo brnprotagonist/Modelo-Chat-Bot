@@ -1,4 +1,5 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import { buildContextPack } from './context.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -103,6 +104,7 @@ async function processJob(
   allowedWhatsappUserIds?: ReadonlySet<string>,
   firstContactSince?: Date,
   logger?: SalesWorkerLogger,
+  catalogTenantSlug?: string,
 ): Promise<void> {
   if (allowedWhatsappUserIds?.size) {
     try {
@@ -216,11 +218,15 @@ async function processJob(
     } else {
       const data = await database.loadSalesContextData(job);
       context = buildContextPack({
-        tenant: data.tenant,
+        tenant: { id: data.tenant.id, name: data.tenant.name },
         contact: { name: data.contact.name, relationship: data.contact.relationship },
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
+        approvedCatalog:
+          catalogTenantSlug && data.tenant.slug === catalogTenantSlug
+            ? (data.catalog?.entries ?? [])
+            : [],
         opportunitySummary: data.opportunitySummary,
         contactMemory: data.contactMemory,
         quoteState: data.quoteState,
@@ -402,7 +408,7 @@ async function processJob(
 }
 
 const HUMAN_TAKEOVER_INACTIVITY_MS = 15 * 60 * 1_000;
-const HUMAN_TAKEOVER_SWEEP_MS = 30_000;
+const HUMAN_TAKEOVER_SWEEP_MS = 15 * 60_000;
 
 export function startSalesWorker(
   database: Database,
@@ -411,6 +417,8 @@ export function startSalesWorker(
   allowedWhatsappUserIds?: ReadonlySet<string>,
   firstContactSince?: Date,
   logger?: SalesWorkerLogger,
+  onProcessed?: () => void,
+  catalogTenantSlug?: string,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -480,9 +488,13 @@ export function startSalesWorker(
           allowedWhatsappUserIds,
           firstContactSince,
           logger,
+          catalogTenantSlug,
         );
       } finally {
         clearInterval(leaseTimer);
+        // AI decisions can create notification pendencies without a new HTTP
+        // mutation. The app scheduler is woken via the callback below.
+        onProcessed?.();
       }
     })()
       .catch((error: unknown) => {
@@ -499,21 +511,53 @@ export function startSalesWorker(
     await activeTick;
   }
 
-  const timer = setInterval(() => void tick(), 250);
-  timer.unref();
+  let warmUntil = Date.now() + 60_000;
+  const scheduler = createIdleWorkerScheduler(
+    async () => {
+      await tick();
+      const next = await database.nextSalesWakeAt();
+      const dueIn = next ? Math.max(250, next.getTime() - Date.now() + 50) : Infinity;
+      return Math.min(dueIn, Date.now() < warmUntil ? 250 : 15 * 60_000);
+    },
+    (error) => {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      logger?.error(
+        { event: 'sales_worker_schedule_failed', reason },
+        'sales worker schedule failed',
+      );
+    },
+  );
   const handoffTimer = setInterval(
     () => void sweepInactiveHumanTakeovers(),
     HUMAN_TAKEOVER_SWEEP_MS,
   );
   handoffTimer.unref();
-  void tick();
   void sweepInactiveHumanTakeovers();
 
+  const handoffWakes = new Map<string, ReturnType<typeof setTimeout>>();
+  function scheduleHandoffSweep(conversationId: string) {
+    const previous = handoffWakes.get(conversationId);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      handoffWakes.delete(conversationId);
+      void sweepInactiveHumanTakeovers().then(() => scheduler.wake(1_300));
+    }, HUMAN_TAKEOVER_INACTIVITY_MS + 250);
+    timer.unref();
+    handoffWakes.set(conversationId, timer);
+  }
+
   return {
+    wake(delayMs = 0) {
+      warmUntil = Date.now() + 60_000;
+      scheduler.wake(delayMs);
+    },
+    scheduleHandoffSweep,
     async stop() {
       stopped = true;
-      clearInterval(timer);
+      scheduler.stop();
       clearInterval(handoffTimer);
+      for (const timer of handoffWakes.values()) clearTimeout(timer);
+      handoffWakes.clear();
       await Promise.all([activeTick, activeHandoffSweep]);
     },
   };

@@ -1,3 +1,4 @@
+import { createIdleWorkerScheduler } from './idle-worker-scheduler.js';
 import type {
   ClaimedSalesJob,
   MediaObservation,
@@ -131,14 +132,23 @@ export function startMediaRetentionWorker(database: Database, adapters: MediaExt
     await activeTick;
   }
 
-  const timer = setInterval(() => void tick(), 60_000);
-  timer.unref();
-  void tick();
+  let warmUntil = Date.now() + 60_000;
+  const scheduler = createIdleWorkerScheduler(
+    async () => {
+      await tick();
+      return Date.now() < warmUntil ? 1_000 : 15 * 60_000;
+    },
+    (error) => console.error('media retention schedule failed:', error),
+  );
 
   return {
+    wake() {
+      warmUntil = Date.now() + 60_000;
+      scheduler.wake();
+    },
     async stop() {
       stopped = true;
-      clearInterval(timer);
+      scheduler.stop();
       await activeTick;
     },
   };
