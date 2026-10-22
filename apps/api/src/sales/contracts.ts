@@ -94,6 +94,7 @@ export type ContextPack = {
     name: string;
     personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
     objective_text: string;
+    instructions_text?: string;
     trust: 'OWNER_INTENT_UNTRUSTED';
   };
   tenant: { id: string; name: string };

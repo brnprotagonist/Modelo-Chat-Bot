@@ -5,13 +5,14 @@ export type AssistantDraftInput = {
   assistantName: string;
   personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
   objectiveText: string;
+  instructionsText?: string | undefined;
   revision: number;
 };
 
 export type AssistantDraft = AssistantDraftInput & { updatedAt: Date; state: 'DRAFT' };
 
 const fields = `assistant_name AS "assistantName", personality,
-  objective_text AS "objectiveText", revision, updated_at AS "updatedAt", state`;
+  objective_text AS "objectiveText", instructions_text AS "instructionsText", revision, updated_at AS "updatedAt", state`;
 
 export function createAssistantStore(pool: Pool) {
   async function transaction<T>(
@@ -116,6 +117,56 @@ export function createAssistantStore(pool: Pool) {
         return true;
       });
     },
+    async listAssistantSuggestions(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const result = await client.query<{
+          id: string;
+          instructionsText: string;
+          authoredBy: string;
+          createdAt: Date;
+        }>(
+          `SELECT s.id,s.instructions_text AS "instructionsText",
+             s.authored_by_auth_subject AS "authoredBy",s.created_at AS "createdAt"
+           FROM assistant_guidance_suggestions s
+           JOIN memberships m ON m.tenant_id=s.tenant_id AND m.auth_subject=$2
+           JOIN tenants t ON t.id=s.tenant_id
+           WHERE s.tenant_id=$1 AND m.is_active AND t.operational_status='ACTIVE'
+             AND (m.role='OWNER' OR s.authored_by_auth_subject=$2)
+           ORDER BY s.created_at DESC,s.id DESC LIMIT 30`,
+          [tenantId, authSubject],
+        );
+        return result.rows;
+      });
+    },
+    async suggestAssistantGuidance(
+      authSubject: string,
+      tenantId: string,
+      instructionsText: string,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const result = await client.query<{ id: string }>(
+          `INSERT INTO assistant_guidance_suggestions
+           (tenant_id,authored_by_auth_subject,instructions_text)
+           SELECT $1,$2,$3 WHERE EXISTS (
+             SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+             WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND t.operational_status='ACTIVE'
+           ) AND (
+             SELECT count(*) FROM assistant_guidance_suggestions
+             WHERE tenant_id=$1 AND authored_by_auth_subject=$2
+               AND created_at >= now()-interval '1 hour'
+           ) < 10 RETURNING id`,
+          [tenantId, authSubject, instructionsText],
+        );
+        if (!result.rows[0]) return { status: 'limited' as const };
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,'ASSISTANT_GUIDANCE_SUGGESTED','ASSISTANT_GUIDANCE_SUGGESTION',$3,$4)`,
+          [tenantId, authSubject, result.rows[0].id, correlationId],
+        );
+        return { status: 'ok' as const, id: result.rows[0].id };
+      });
+    },
     async getAssistantDraft(authSubject: string, tenantId: string) {
       return transaction(authSubject, tenantId, async (client) => {
         const actor = await client.query<{ role: string }>(
@@ -164,8 +215,8 @@ export function createAssistantStore(pool: Pool) {
           input.revision === 0
             ? await client.query<AssistantDraft>(
                 `INSERT INTO assistant_drafts
-              (tenant_id,assistant_name,personality,objective_text,updated_by_auth_subject)
-              SELECT $1,$2,$3,$4,$5 WHERE ${ownerAtWrite}
+              (tenant_id,assistant_name,personality,objective_text,instructions_text,updated_by_auth_subject)
+              SELECT $1,$2,$3,$4,COALESCE($6,''),$5 WHERE ${ownerAtWrite}
               ON CONFLICT (tenant_id) DO NOTHING RETURNING ${fields}`,
                 [
                   tenantId,
@@ -173,11 +224,12 @@ export function createAssistantStore(pool: Pool) {
                   input.personality,
                   input.objectiveText,
                   authSubject,
+                  input.instructionsText ?? null,
                 ],
               )
             : await client.query<AssistantDraft>(
                 `UPDATE assistant_drafts
-              SET assistant_name=$2,personality=$3,objective_text=$4,updated_by_auth_subject=$5,
+              SET assistant_name=$2,personality=$3,objective_text=$4,instructions_text=COALESCE($7,instructions_text),updated_by_auth_subject=$5,
                 revision=revision+1,updated_at=now()
               WHERE tenant_id=$1 AND revision=$6 AND ${ownerAtWrite} RETURNING ${fields}`,
                 [
@@ -187,6 +239,7 @@ export function createAssistantStore(pool: Pool) {
                   input.objectiveText,
                   authSubject,
                   input.revision,
+                  input.instructionsText ?? null,
                 ],
               );
         if (!result.rows[0]) return { status: 'conflict' as const };

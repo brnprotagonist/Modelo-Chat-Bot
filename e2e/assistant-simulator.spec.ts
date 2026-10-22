@@ -23,7 +23,7 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
     },
   });
   expect(saved.status(), JSON.stringify(await saved.json())).toBe(200);
-  await page.getByRole('link', { name: 'Configurações' }).click();
+  await page.getByRole('link', { name: 'Meu Assistente' }).click();
   await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
   const form = page.getByRole('form', { name: 'Rascunho do assistente' });
   await expect(form.getByLabel('Nome do assistente')).toHaveValue('Lia Simulador');

@@ -54,6 +54,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     'Conversas',
     'Oportunidades',
     'Clientes',
+    'Meu Assistente',
     'Métricas',
     'Configurações',
   ]);
@@ -412,6 +413,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await expect(more.getByRole('button')).toHaveText([
     'Clientes',
     'Métricas',
+    'Meu Assistente',
     'Configurações',
     'Fechar',
   ]);
@@ -456,7 +458,12 @@ for (const width of [320, 360, 390, 430]) {
     await expect(page.getByRole('region', { name: 'Board de oportunidades' })).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    for (const destination of ['Clientes', 'Métricas', 'Configurações'] as const) {
+    for (const destination of [
+      'Clientes',
+      'Métricas',
+      'Meu Assistente',
+      'Configurações',
+    ] as const) {
       await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
       await page
         .getByRole('dialog', { name: 'Mais opções' })
@@ -467,6 +474,10 @@ for (const width of [320, 360, 390, 430]) {
         await expect(page.getByLabel('Buscar clientes')).toBeVisible();
       } else if (destination === 'Métricas') {
         await expect(page.getByLabel('Período das métricas')).toBeVisible();
+      } else if (destination === 'Meu Assistente') {
+        await expect(
+          page.getByRole('heading', { name: 'Meu Assistente', exact: true }),
+        ).toBeVisible();
       } else {
         await expect(page.getByLabel('Tema do painel')).toBeVisible();
       }
