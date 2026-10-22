@@ -162,6 +162,7 @@ export function buildContextPack(input: {
   playbookVersion: string;
   playbookMarkdown: string;
   approvedSources: string[];
+  assistantProfile?: ContextPack['assistant_profile'];
   approvedCatalog?: Array<{
     kind: 'SERVICE' | 'PRODUCT';
     name: string;
@@ -259,6 +260,7 @@ export function buildContextPack(input: {
         : (input.contact.relationship ?? 'FIRST_CONTACT'),
     },
     motor_rules: motorRules,
+    ...(input.assistantProfile ? { assistant_profile: input.assistantProfile } : {}),
     playbook: {
       version: input.playbookVersion,
       runtime_content: runtimeContent + publishedCatalog,

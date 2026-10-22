@@ -40,6 +40,14 @@ withDatabase('Meu Assistente draft API and persistence', () => {
   beforeAll(async () => {
     await migrate(databaseUrl!);
     pool = new Pool({ connectionString: databaseUrl });
+    await pool.query('DELETE FROM assistant_profile_active WHERE tenant_id IN ($1,$2)', [
+      tenantId,
+      otherTenantId,
+    ]);
+    await pool.query('DELETE FROM assistant_profile_versions WHERE tenant_id IN ($1,$2)', [
+      tenantId,
+      otherTenantId,
+    ]);
     await pool.query('DELETE FROM assistant_catalog_active WHERE tenant_id IN ($1,$2)', [
       tenantId,
       otherTenantId,
@@ -194,6 +202,30 @@ withDatabase('Meu Assistente draft API and persistence', () => {
         })
       ).statusCode,
     ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/catalog/rollback',
+          headers: member,
+          payload: { expectedVersion: 2, restoreVersion: 1, confirmed: true },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const rollback = await app.inject({
+      method: 'POST',
+      url: '/api/settings/assistant/catalog/rollback',
+      headers: owner,
+      payload: { expectedVersion: 2, restoreVersion: 1, confirmed: true },
+    });
+    expect(rollback.statusCode).toBe(200);
+    expect(rollback.json()).toMatchObject({ version: 3, entries: [item] });
+    const restored = (
+      await app.inject({ url: '/api/settings/assistant/catalog', headers: owner })
+    ).json();
+    expect(restored.version).toBe(3);
+    expect(restored.history).toHaveLength(3);
+    expect(restored.entries).toEqual([item]);
   });
 
   it('saves an owner draft and reopens it through a new authenticated app session', async () => {
@@ -506,6 +538,154 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       ).toBe('ok');
     } finally {
       await restricted.close();
+    }
+  });
+
+  it('publishes profile only after owner confirmation, rejects stale versions and restores history', async () => {
+    const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
+    const member = { cookie: fakeNeonSessionCookie('auth-assistant-member') };
+    const read = await app.inject({ url: '/api/settings/assistant', headers: owner });
+    const revision = read.json().draft.revision as number;
+    expect(read.json().publishedVersion).toBe(0);
+    const body = { expectedVersion: 0, draftRevision: revision, confirmed: true };
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/publish',
+          headers: member,
+          payload: body,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/publish',
+          headers: owner,
+          payload: { expectedVersion: 0, draftRevision: revision },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/settings/assistant/publish',
+      headers: owner,
+      payload: body,
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().version).toBe(1);
+    expect(
+      (await app.inject({ url: '/api/settings/assistant', headers: member })).json()
+        .publishedVersion,
+    ).toBe(1);
+    const attempts = await Promise.all(
+      [0, 1].map(() =>
+        app.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/publish',
+          headers: owner,
+          payload: { expectedVersion: 1, draftRevision: revision, confirmed: true },
+        }),
+      ),
+    );
+    expect(attempts.map((x) => x.statusCode).sort()).toEqual([200, 409]);
+    const restore = await app.inject({
+      method: 'POST',
+      url: '/api/settings/assistant/rollback',
+      headers: owner,
+      payload: { expectedVersion: 2, restoreVersion: 1, confirmed: true },
+    });
+    expect(restore.statusCode).toBe(200);
+    expect(restore.json().version).toBe(3);
+    const history = (await app.inject({ url: '/api/settings/assistant', headers: owner })).json();
+    expect(history.publishedHistory).toHaveLength(3);
+    expect(history.publishedVersion).toBe(3);
+    expect(history.publishedProfile.assistantName).toBe(history.publishedHistory[2].assistantName);
+    const snapshots = await pool.query(
+      'SELECT version FROM assistant_profile_versions WHERE tenant_id=$1',
+      [tenantId],
+    );
+    expect(snapshots.rows).toHaveLength(3);
+  });
+
+  it('prepares an approved neutral playbook for an onboarded tenant without activating AI', async () => {
+    const wildcard = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: auth.baseUrl,
+      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
+      webOrigin: 'http://localhost:5173',
+      metaAppSecret: 'test',
+      metaWebhookVerifyToken: 'test',
+      assistantDraftEnabled: true,
+      assistantCatalogEnabled: true,
+      assistantCatalogTenantSlug: '*',
+    });
+    try {
+      const other = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
+      const post = (url: string, data: object) =>
+        wildcard.inject({ method: 'POST', url, headers: other, payload: data });
+      const command = { confirmed: true };
+      expect((await post('/api/settings/assistant/prepare-base', command)).statusCode).toBe(409);
+      const current = (
+        await wildcard.inject({ url: '/api/settings/assistant', headers: other })
+      ).json();
+      const saved = await wildcard.inject({
+        method: 'PUT',
+        url: '/api/settings/assistant',
+        headers: other,
+        payload: { ...payload, revision: current.draft?.revision ?? 0 },
+      });
+      expect(saved.statusCode).toBe(200);
+      const draftRevision = saved.json().draft.revision as number;
+      const approved = await post('/api/settings/assistant/publish', {
+        expectedVersion: 0,
+        draftRevision,
+        confirmed: true,
+      });
+      expect(approved.statusCode).toBe(200);
+      expect((await post('/api/settings/assistant/prepare-base', command)).statusCode).toBe(409);
+      const catalog = await wildcard.inject({
+        method: 'PUT',
+        url: '/api/settings/assistant/catalog',
+        headers: other,
+        payload: {
+          expectedVersion: 0,
+          confirmed: true,
+          entries: [
+            {
+              kind: 'SERVICE',
+              name: 'Depilação a laser',
+              priceCents: 15000,
+              unit: 'UNSPECIFIED',
+            },
+          ],
+        },
+      });
+      expect(catalog.statusCode).toBe(200);
+      const ready = await post('/api/settings/assistant/prepare-base', command);
+      expect(ready.statusCode).toBe(200);
+      expect(ready.json()).toMatchObject({ ready: true, alreadyPrepared: false });
+      const repeated = await post('/api/settings/assistant/prepare-base', command);
+      expect(repeated.json()).toMatchObject({ ready: true, alreadyPrepared: true });
+      const playbook = await pool.query(
+        `SELECT pv.content_markdown FROM active_playbooks ap
+          JOIN playbook_versions pv ON pv.id=ap.playbook_version_id AND pv.tenant_id=ap.tenant_id
+          WHERE ap.tenant_id=$1`,
+        [otherTenantId],
+      );
+      expect(playbook.rows).toHaveLength(1);
+      expect(playbook.rows[0].content_markdown).not.toContain('Depilação');
+      expect(
+        (
+          await pool.query('SELECT count(*)::int AS n FROM active_playbooks WHERE tenant_id=$1', [
+            tenantId,
+          ])
+        ).rows[0].n,
+      ).toBe(1);
+    } finally {
+      await wildcard.close();
     }
   });
 

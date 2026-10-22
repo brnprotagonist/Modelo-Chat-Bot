@@ -223,8 +223,12 @@ async function processJob(
         playbookVersion: data.playbook.version,
         playbookMarkdown: data.playbook.contentMarkdown,
         approvedSources: data.playbook.sourceRefs,
+        assistantProfile:
+          catalogTenantSlug && (catalogTenantSlug === '*' || data.tenant.slug === catalogTenantSlug)
+            ? (data.profile ?? undefined)
+            : undefined,
         approvedCatalog:
-          catalogTenantSlug && data.tenant.slug === catalogTenantSlug
+          catalogTenantSlug && (catalogTenantSlug === '*' || data.tenant.slug === catalogTenantSlug)
             ? (data.catalog?.entries ?? [])
             : [],
         opportunitySummary: data.opportunitySummary,

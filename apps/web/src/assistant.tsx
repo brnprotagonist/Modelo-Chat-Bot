@@ -18,10 +18,18 @@ type GuidanceSuggestion = {
   authoredBy: string;
   createdAt: string;
 };
+type PublishedProfile = Omit<AssistantDraft, 'revision' | 'updatedAt'> & {
+  version: number;
+  draftRevision: number;
+  publishedAt: string;
+};
 type AssistantSettings = {
   enabled: boolean;
   canEdit: boolean;
   draft: AssistantDraft | null;
+  publishedProfile?: PublishedProfile | null;
+  publishedVersion?: number;
+  publishedHistory?: PublishedProfile[];
   suggestions?: GuidanceSuggestion[];
   capabilities?: { simulation: boolean; publishing: boolean };
 };
@@ -66,6 +74,12 @@ export function AssistantSettingsCard() {
   const [revision, setRevision] = useState(0);
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishApproved, setPublishApproved] = useState(false);
+  const [restoreVersion, setRestoreVersion] = useState(0);
+  const [restoreApproved, setRestoreApproved] = useState(false);
+  const [publicationMessage, setPublicationMessage] = useState('');
+
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(getSessionGeneration());
   const current = useCallback(
@@ -192,6 +206,81 @@ export function AssistantSettingsCard() {
         );
     } finally {
       if (current()) setSaving(false);
+    }
+  }
+
+  const savedMatchesEditor = Boolean(
+    settings?.draft &&
+    assistantName.trim() === settings.draft.assistantName &&
+    personality === settings.draft.personality &&
+    objectiveText.trim() === settings.draft.objectiveText &&
+    instructionsText.trim() === (settings.draft.instructionsText ?? ''),
+  );
+
+  async function submitPublication(action: 'publish' | 'rollback') {
+    if (!settings?.canEdit || !settings.capabilities?.publishing || publishing || !current())
+      return;
+    if (action === 'publish' && (!publishApproved || !savedMatchesEditor || !settings.draft))
+      return;
+    if (
+      action === 'rollback' &&
+      (!restoreApproved || !restoreVersion || restoreVersion === settings.publishedVersion)
+    )
+      return;
+    setPublishing(true);
+    setPublicationMessage('');
+    try {
+      const response = await apiFetch(endpoint + '/' + action, {
+        method: 'POST',
+        signal: controller.current!.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(
+          action === 'publish'
+            ? {
+                expectedVersion: settings.publishedVersion ?? 0,
+                draftRevision: settings.draft!.revision,
+                confirmed: true,
+              }
+            : { expectedVersion: settings.publishedVersion ?? 0, restoreVersion, confirmed: true },
+        ),
+      });
+      if (!current()) return;
+      if (!response.ok) {
+        setPublicationMessage(
+          response.status === 409
+            ? 'Versão alterada em outra sessão. Recarregue antes de publicar.'
+            : 'Publicação não realizada. Confira suas permissões e tente novamente.',
+        );
+        return;
+      }
+      const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
+      if (!updated.ok || !current()) throw new Error('reload');
+      const data = (await updated.json()) as AssistantSettings;
+      if (!current()) return;
+      setSettings((previous) =>
+        previous
+          ? {
+              ...previous,
+              publishedProfile: data.publishedProfile,
+              publishedVersion: data.publishedVersion,
+              publishedHistory: data.publishedHistory,
+            }
+          : previous,
+      );
+      setPublishApproved(false);
+      setRestoreApproved(false);
+      setRestoreVersion(0);
+      setPublicationMessage(
+        'Versão ' +
+          data.publishedVersion +
+          (action === 'publish'
+            ? ' publicada para o atendimento.'
+            : ' restaurada com histórico preservado.'),
+      );
+    } catch {
+      if (current()) setPublicationMessage('Confira a versão publicada recarregando o painel.');
+    } finally {
+      if (current()) setPublishing(false);
     }
   }
 
@@ -355,8 +444,8 @@ export function AssistantSettingsCard() {
                 </label>
                 <small>{instructionsText.length}/2000 caracteres</small>
                 <p>
-                  São orientações de comportamento, não dados de preços ou horários. Elas entram
-                  somente na simulação até a publicação validada.
+                  São orientações de comportamento, não dados de preços ou horários. Elas entram no
+                  atendimento apenas após publicação explícita do proprietário.
                 </p>
                 <div
                   className="assistant-suggestions"
@@ -418,6 +507,88 @@ export function AssistantSettingsCard() {
                 </button>
               ) : null}
             </form>
+            {settings.capabilities?.publishing ? (
+              <section className="assistant-guidance" aria-label="Publicação do perfil">
+                <h3>Publicar perfil e orientações</h3>
+                <p>
+                  Versão ativa: {settings.publishedVersion || 'nenhuma'}. Salvar o rascunho não
+                  altera o WhatsApp; apenas uma publicação confirmada passa a valer.
+                </p>
+                {settings.publishedProfile ? (
+                  <div className="settings-feedback">
+                    <strong>{settings.publishedProfile.assistantName}</strong>
+                    <p>{settings.publishedProfile.objectiveText}</p>
+                    <p>{settings.publishedProfile.instructionsText}</p>
+                  </div>
+                ) : null}
+                {settings.canEdit ? (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={publishApproved}
+                        onChange={(e) => setPublishApproved(e.target.checked)}
+                      />
+                      Conferi o rascunho salvo e autorizo este perfil no atendimento WhatsApp.
+                    </label>
+                    <button
+                      type="button"
+                      disabled={
+                        !publishApproved ||
+                        !savedMatchesEditor ||
+                        !settings.draft ||
+                        publishing ||
+                        loading ||
+                        conflicted
+                      }
+                      onClick={() => void submitPublication('publish')}
+                    >
+                      {publishing ? 'Publicando…' : 'Publicar perfil no WhatsApp'}
+                    </button>
+                    {settings.publishedHistory?.length ? (
+                      <>
+                        <label>
+                          Recuperar versão anterior
+                          <select
+                            value={restoreVersion}
+                            onChange={(e) => {
+                              setRestoreVersion(Number(e.target.value));
+                              setRestoreApproved(false);
+                            }}
+                          >
+                            <option value={0}>Selecione uma versão</option>
+                            {settings.publishedHistory
+                              .filter((x) => x.version !== settings.publishedVersion)
+                              .map((x) => (
+                                <option value={x.version} key={x.version}>
+                                  Versão {x.version} — {x.assistantName}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={restoreApproved}
+                            onChange={(e) => setRestoreApproved(e.target.checked)}
+                          />
+                          Confirmo restaurar a versão selecionada no atendimento.
+                        </label>
+                        <button
+                          className="secondary"
+                          type="button"
+                          disabled={!restoreApproved || !restoreVersion || publishing}
+                          onClick={() => void submitPublication('rollback')}
+                        >
+                          Restaurar versão aprovada
+                        </button>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+                {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
+              </section>
+            ) : null}
           </div>
           <aside className="assistant-workspace-preview">
             <AssistantSimulator

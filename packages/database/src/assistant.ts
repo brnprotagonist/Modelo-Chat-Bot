@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { setTenantPrincipal } from './principal.js';
 
@@ -10,6 +11,11 @@ export type AssistantDraftInput = {
 };
 
 export type AssistantDraft = AssistantDraftInput & { updatedAt: Date; state: 'DRAFT' };
+export type PublishedAssistantProfile = Omit<AssistantDraftInput, 'revision'> & {
+  version: number;
+  draftRevision: number;
+  publishedAt: Date;
+};
 
 const fields = `assistant_name AS "assistantName", personality,
   objective_text AS "objectiveText", instructions_text AS "instructionsText", revision, updated_at AS "updatedAt", state`;
@@ -36,6 +42,107 @@ export function createAssistantStore(pool: Pool) {
   }
 
   return {
+    async getPublishedAssistantProfile(authSubject: string, tenantId: string) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const member = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+           WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active
+           AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (member.rowCount !== 1) return { status: 'forbidden' as const };
+        const active = await client.query<{ version: number }>(
+          `SELECT version FROM assistant_profile_active WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        const history = await client.query<PublishedAssistantProfile>(
+          `SELECT version,draft_revision AS "draftRevision",assistant_name AS "assistantName",
+           personality,objective_text AS "objectiveText",instructions_text AS "instructionsText",
+           published_at AS "publishedAt"
+           FROM assistant_profile_versions WHERE tenant_id=$1 ORDER BY version DESC LIMIT 30`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          version: active.rows[0]?.version ?? 0,
+          profile: history.rows.find((row) => row.version === active.rows[0]?.version) ?? null,
+          history: history.rows,
+        };
+      });
+    },
+    async publishAssistantProfile(
+      authSubject: string,
+      tenantId: string,
+      expectedVersion: number,
+      draftRevision: number | null,
+      restoreVersion: number | null,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const owner = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+           WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
+           AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (owner.rowCount !== 1) return { status: 'forbidden' as const };
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [tenantId]);
+        const active = await client.query<{ version: number }>(
+          `SELECT version FROM assistant_profile_active WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        if ((active.rows[0]?.version ?? 0) !== expectedVersion)
+          return { status: 'conflict' as const };
+        const source =
+          restoreVersion === null
+            ? await client.query<AssistantDraft>(
+                `SELECT ${fields} FROM assistant_drafts WHERE tenant_id=$1 AND revision=$2`,
+                [tenantId, draftRevision],
+              )
+            : await client.query<AssistantDraft>(
+                `SELECT assistant_name AS "assistantName",personality,objective_text AS "objectiveText",
+               instructions_text AS "instructionsText",draft_revision AS revision
+               FROM assistant_profile_versions WHERE tenant_id=$1 AND version=$2`,
+                [tenantId, restoreVersion],
+              );
+        const draft = source.rows[0];
+        if (!draft) return { status: 'conflict' as const };
+        const version = expectedVersion + 1;
+        await client.query(
+          `INSERT INTO assistant_profile_versions
+           (tenant_id,version,draft_revision,assistant_name,personality,objective_text,instructions_text,published_by_auth_subject)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            tenantId,
+            version,
+            draft.revision,
+            draft.assistantName,
+            draft.personality,
+            draft.objectiveText,
+            draft.instructionsText ?? '',
+            authSubject,
+          ],
+        );
+        await client.query(
+          `INSERT INTO assistant_profile_active (tenant_id,version) VALUES ($1,$2)
+           ON CONFLICT (tenant_id) DO UPDATE SET version=EXCLUDED.version,activated_at=now()`,
+          [tenantId, version],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,$3,'ASSISTANT_PROFILE',$1,$4)`,
+          [
+            tenantId,
+            authSubject,
+            restoreVersion === null
+              ? 'ASSISTANT_PROFILE_PUBLISHED'
+              : 'ASSISTANT_PROFILE_ROLLED_BACK',
+            correlationId,
+          ],
+        );
+        return { status: 'ok' as const, version };
+      });
+    },
     async getAssistantCatalog(authSubject: string, tenantId: string) {
       return transaction(authSubject, tenantId, async (client) => {
         const member = await client.query(
@@ -59,10 +166,19 @@ export function createAssistantStore(pool: Pool) {
           WHERE a.tenant_id=$1`,
           [tenantId],
         );
+        const history = await client.query<{
+          version: number;
+          entries: (typeof result.rows)[number]['entries'];
+        }>(
+          `SELECT version,entries FROM assistant_catalog_versions
+           WHERE tenant_id=$1 ORDER BY version DESC LIMIT 30`,
+          [tenantId],
+        );
         return {
           status: 'ok' as const,
           version: result.rows[0]?.version ?? 0,
           entries: result.rows[0]?.entries ?? [],
+          history: history.rows,
         };
       });
     },
@@ -111,6 +227,58 @@ export function createAssistantStore(pool: Pool) {
           [tenantId, authSubject, correlationId],
         );
         return { status: 'ok' as const, version, entries };
+      });
+    },
+    async restoreAssistantCatalog(
+      authSubject: string,
+      tenantId: string,
+      expectedVersion: number,
+      restoreVersion: number,
+      correlationId: string | null,
+    ) {
+      return transaction(authSubject, tenantId, async (client) => {
+        const owner = await client.query(
+          `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
+           WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
+             AND t.operational_status='ACTIVE'`,
+          [tenantId, authSubject],
+        );
+        if (owner.rowCount !== 1) return { status: 'forbidden' as const };
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [tenantId]);
+        const active = await client.query<{ version: number }>(
+          `SELECT version FROM assistant_catalog_active WHERE tenant_id=$1`,
+          [tenantId],
+        );
+        if ((active.rows[0]?.version ?? 0) !== expectedVersion)
+          return { status: 'conflict' as const };
+        const original = await client.query<{
+          entries: Array<{
+            kind: 'SERVICE' | 'PRODUCT';
+            name: string;
+            priceCents: number | null;
+            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+          }>;
+        }>(`SELECT entries FROM assistant_catalog_versions WHERE tenant_id=$1 AND version=$2`, [
+          tenantId,
+          restoreVersion,
+        ]);
+        if (!original.rows[0]) return { status: 'conflict' as const };
+        const version = expectedVersion + 1;
+        await client.query(
+          `INSERT INTO assistant_catalog_versions(tenant_id,version,entries,published_by_auth_subject)
+           VALUES ($1,$2,$3::jsonb,$4)`,
+          [tenantId, version, JSON.stringify(original.rows[0].entries), authSubject],
+        );
+        await client.query(
+          `UPDATE assistant_catalog_active SET version=$2,activated_at=now() WHERE tenant_id=$1`,
+          [tenantId, version],
+        );
+        await client.query(
+          `INSERT INTO audit_events(tenant_id,actor_auth_subject,action,target_type,target_id,correlation_id)
+           VALUES ($1,$2,'ASSISTANT_CATALOG_ROLLED_BACK','ASSISTANT_CATALOG',$1,$3)`,
+          [tenantId, authSubject, correlationId],
+        );
+        return { status: 'ok' as const, version, entries: original.rows[0].entries };
       });
     },
     async reserveAssistantSimulation(authSubject: string, tenantId: string, revision: number) {
