@@ -1,6 +1,12 @@
 # Estado atual da Pulso
 
-Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
+Atualizado em: **22/10/2026** (publicacao Meu Assistente; demais descricoes historicas preservadas).
+
+## Publicacao do Meu Assistente em 22/10/2026
+
+A Issue [#273](https://github.com/brnprotagonist/Modelo-Chat-Bot/issues/273) foi publicada pelo PR [#274](https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/274), commit `3c4ec76`. A OCI opera a release **`20261022-3c4ec76`**, e o Neon Free possui **27 migrations** apos `0025_assistant_published_profile`, precedida de backup validado. API, readiness, painel e autenticacao negativa (401) passaram no smoke publico. OWNER, Playbook, RLS e flags do `pulso-homolog` foram conferidos em leitura; a primeira publicacao autenticada de perfil/catalogo depende de teste do proprietario. A Meta, webhook e numero final 4565 nao foram alterados.
+
+Registro e rollback: [corte da Issue #273](audits/2026-10-22-meu-assistente-issue273-deploy.md). Release anterior `20261022-8160076` preservada.
 
 ## Verificação operacional de 21/10/2026
 
