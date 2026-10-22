@@ -1,6 +1,10 @@
 # Estado atual da Pulso
 
-Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
+Atualizado em: **22/10/2026** (publicação controlada do Meu Assistente).
+
+## Verificação operacional de 22/10/2026
+
+**Meu Assistente publicado na OCI**, release `20261022-8160076`, commit `8160076`, após merges #257, #262, #264 e #268. API/readiness/painel HTTP 200. Neon com 26 migrations, backup persistente e restore drill validados. Único OWNER verificado associado apenas a `Pulso - Homolog`; catálogo do proprietário limitado a esse tenant via flag. Login e publicação de produto/serviço pelo proprietário, bem como teste WhatsApp do preço real, ainda precisam de aceitação humana. Registros e rollback em [auditoria de 22/10](audits/2026-10-22-meu-assistente-homolog-cutover.md).
 
 ## Verificação operacional de 21/10/2026
 
