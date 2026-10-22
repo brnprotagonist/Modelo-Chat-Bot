@@ -82,8 +82,16 @@ export function AssistantSettingsCard() {
       try {
         const response = await apiFetch(endpoint, { signal });
         if (!current() || signal.aborted) return;
-        if (response.status === 403 || response.status === 404) {
+        if (response.status === 403) {
           setSettings(null);
+          setLoadError(
+            'Este acesso não tem permissão para configurar a IA. Volte à administração e abra a empresa com seu perfil de proprietário.',
+          );
+          return;
+        }
+        if (response.status === 404) {
+          setSettings(null);
+          setLoadError('Meu Assistente ainda não está disponível para esta empresa.');
           return;
         }
         if (!response.ok) throw new Error('assistant_load_failed');
@@ -249,7 +257,12 @@ export function AssistantSettingsCard() {
           Tentar novamente
         </button>
       </div>
-    ) : loading || !settings ? null : (
+    ) : loading ? (
+      <section className="settings-card" role="status" aria-label="Meu Assistente">
+        <h2>Meu Assistente</h2>
+        <p>Carregando as configurações…</p>
+      </section>
+    ) : !settings ? null : (
       <section className="settings-card" aria-label="Meu Assistente">
         <h2>Meu Assistente</h2>
         <p>Esta função está em preparação para sua empresa.</p>

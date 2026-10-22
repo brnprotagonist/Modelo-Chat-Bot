@@ -8,6 +8,7 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'c1000000-0000-4000-8000-000000000001';
 const tenantB = 'c2000000-0000-4000-8000-000000000002';
+const tenantOwned = 'c2000000-0000-4000-8000-000000000003';
 const supportCookie = fakeNeonSessionCookie('auth-platform-admin');
 const metricQuery = '?from=2000-01-01T00%3A00%3A00.000Z&to=2100-01-01T00%3A00%3A00.000Z';
 
@@ -83,6 +84,14 @@ describeWithDatabase('platform admin support', () => {
       [tenantA, tenantB],
     );
 
+    await pool.query(
+      "INSERT INTO tenants (id, slug, name) VALUES ($1, 'support-platform-owned', 'Empresa do fundador') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, operational_status = 'ACTIVE'",
+      [tenantOwned],
+    );
+    await pool.query(
+      "INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES ($1, 'auth-platform-admin', 'OWNER', true) ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true",
+      [tenantOwned],
+    );
     authServer = await startFakeNeonAuth();
     app = await buildApp({
       databaseUrl,
@@ -91,6 +100,9 @@ describeWithDatabase('platform admin support', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
+      assistantDraftEnabled: true,
+      assistantCatalogEnabled: true,
+      assistantCatalogTenantSlug: 'support-platform-owned',
       invitationEmailAdapter: {
         async sendInvitation(input) {
           inviteDeliveries.push({ to: input.to, url: input.url });
@@ -175,6 +187,61 @@ describeWithDatabase('platform admin support', () => {
       scope: 'PLATFORM_SUPPORT',
       tenant: { id: tenantA, name: 'Support Tenant A', role: 'PLATFORM_ADMIN' },
     });
+  });
+
+  it('gives platform admin OWNER access only in the tenant they own', async () => {
+    const ownedHeaders = { cookie: supportCookie, 'x-pulso-support-tenant': tenantOwned };
+    const platform = await app.inject({ url: '/api/me', headers: { cookie: supportCookie } });
+    expect(platform.json()).toMatchObject({ scope: 'PLATFORM', tenant: null });
+
+    const ownSession = await app.inject({ url: '/api/me', headers: ownedHeaders });
+    expect(ownSession.statusCode).toBe(200);
+    expect(ownSession.json()).toMatchObject({
+      scope: 'TENANT',
+      platformAdminAccess: true,
+      tenant: { id: tenantOwned, role: 'OWNER' },
+    });
+
+    const draft = await app.inject({ url: '/api/settings/assistant', headers: ownedHeaders });
+    expect(draft.statusCode).toBe(200);
+    expect(draft.json()).toMatchObject({ enabled: true, canEdit: true });
+
+    const catalog = await app.inject({
+      url: '/api/settings/assistant/catalog',
+      headers: ownedHeaders,
+    });
+    expect(catalog.statusCode).toBe(200);
+    expect(catalog.json()).toMatchObject({ version: 0, canEdit: true, entries: [] });
+
+    const published = await app.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant/catalog',
+      headers: ownedHeaders,
+      payload: {
+        expectedVersion: 0,
+        confirmed: true,
+        entries: [
+          { kind: 'SERVICE', name: 'depilação a laser', priceCents: 15000, unit: 'UNSPECIFIED' },
+        ],
+      },
+    });
+    expect(published.statusCode).toBe(200);
+    expect(published.json().version).toBe(1);
+
+    const outside = { cookie: supportCookie, 'x-pulso-support-tenant': tenantA };
+    const support = await app.inject({ url: '/api/me', headers: outside });
+    expect(support.json()).toMatchObject({
+      scope: 'PLATFORM_SUPPORT',
+      tenant: { id: tenantA, role: 'PLATFORM_ADMIN' },
+    });
+    const denied = await app.inject({ url: '/api/settings/assistant', headers: outside });
+    expect(denied.statusCode).toBe(403);
+
+    const restoredPlatform = await app.inject({
+      url: '/api/me',
+      headers: { cookie: supportCookie },
+    });
+    expect(restoredPlatform.json().scope).toBe('PLATFORM');
   });
 
   it('keeps conversations, settings and metrics pinned to the selected support tenant', async () => {

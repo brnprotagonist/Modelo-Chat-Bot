@@ -25,6 +25,7 @@ type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
   user: UserView;
   scope: 'TENANT' | 'PLATFORM_SUPPORT';
+  platformAdminAccess?: boolean;
   tenant: {
     id: string;
     slug: string;
@@ -2345,7 +2346,12 @@ export function App() {
       }
       if (
         !nextSession ||
-        nextSession.scope !== 'PLATFORM_SUPPORT' ||
+        (nextSession.scope !== 'PLATFORM_SUPPORT' &&
+          !(
+            nextSession.scope === 'TENANT' &&
+            nextSession.platformAdminAccess &&
+            nextSession.tenant.role === 'OWNER'
+          )) ||
         nextSession.tenant.id !== tenantId
       ) {
         throw new Error('support_session_failed');
@@ -2361,7 +2367,13 @@ export function App() {
   }
 
   async function exitSupport() {
-    if (!session || session.scope !== 'PLATFORM_SUPPORT' || supportTransitionRef.current) return;
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      (session.scope !== 'PLATFORM_SUPPORT' && !session.platformAdminAccess) ||
+      supportTransitionRef.current
+    )
+      return;
     const tenantId = session.tenant.id;
     const contextKey = sessionContextKey(session);
     const transitionGeneration = getSessionGeneration();
@@ -2726,10 +2738,12 @@ export function App() {
       </aside>
 
       <main className="app-main" id={page}>
-        {session.scope === 'PLATFORM_SUPPORT' ? (
+        {session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
-              <strong>Admin Pulso</strong>
+              <strong>
+                {session.platformAdminAccess ? 'Minha empresa · Proprietário' : 'Admin Pulso'}
+              </strong>
               <span>{session.tenant.name}</span>
             </div>
             <button
@@ -2738,11 +2752,15 @@ export function App() {
               disabled={supportTransitioning}
               onClick={() => void exitSupport()}
             >
-              {supportTransitioning ? 'Saindo…' : 'Sair do modo suporte'}
+              {supportTransitioning
+                ? 'Saindo…'
+                : session.platformAdminAccess
+                  ? 'Voltar à administração'
+                  : 'Sair do modo suporte'}
             </button>
           </div>
         ) : null}
-        {session.scope === 'PLATFORM_SUPPORT' && supportError ? (
+        {(session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess) && supportError ? (
           <p className="page-feedback error" role="alert">
             {supportError}
           </p>

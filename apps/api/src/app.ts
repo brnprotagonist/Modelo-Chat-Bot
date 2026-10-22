@@ -302,6 +302,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         reply.code(404).send({ error: 'tenant_not_found' });
         return null;
       }
+      // Ownership comes from the selected tenant query without an extra Neon roundtrip.
+      if (tenant.ownedByActor) {
+        return enforceOperationalStatus({
+          user,
+          authSubject: user.id,
+          tenant: {
+            id: tenant.id,
+            slug: tenant.slug,
+            name: tenant.name,
+            role: 'OWNER',
+            operationalStatus: tenant.operationalStatus,
+          },
+          scope: 'TENANT',
+        });
+      }
       return enforceOperationalStatus({
         user,
         authSubject: user.id,
@@ -349,6 +364,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       const tenant = await database.getPlatformTenant(user.id, supportTenant);
       if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+      if (tenant.ownedByActor) {
+        return {
+          user,
+          scope: 'TENANT' as const,
+          tenant: {
+            id: tenant.id,
+            slug: tenant.slug,
+            name: tenant.name,
+            role: 'OWNER' as const,
+            operationalStatus: tenant.operationalStatus,
+          },
+          platformAdminAccess: true,
+        };
+      }
       return {
         user,
         scope: 'PLATFORM_SUPPORT' as const,
