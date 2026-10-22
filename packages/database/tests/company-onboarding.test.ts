@@ -101,6 +101,55 @@ describe('company onboarding with PostgreSQL RLS', () => {
     });
     await expect(store.getCompanyCredential('2670001')).rejects.toThrow('company_not_ready');
   });
+  it('requires accepted sync requests and a signed protocol result without importing old messages', async () => {
+    const database = createDatabase('memory');
+    expect(await database.claimCompanyDataSync('second-owner', tenantId, 'CONTACTS')).toBeNull();
+    const contacts = await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS');
+    expect(contacts).not.toBeNull();
+    expect(await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS')).toBeNull();
+    await database.completeCompanyDataSync('new-owner', tenantId, {
+      kind: 'CONTACTS',
+      generation: contacts!.generation,
+      outcome: 'ACCEPTED',
+      requestId: 'contacts-receipt',
+    });
+    const history = await database.claimCompanyDataSync('new-owner', tenantId, 'HISTORY');
+    expect(history).not.toBeNull();
+    const event = {
+      kind: 'HISTORY' as const,
+      wabaId: '267',
+      phoneNumberId: '2670001',
+      digest: 'c'.repeat(64),
+      phase: 2,
+      chunkOrder: 1,
+      progress: 100,
+      errorCode: null,
+    };
+    expect(await database.recordCoexistenceEvent(event)).toBe(true);
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      syncState: 'PENDING',
+    });
+    await database.completeCompanyDataSync('new-owner', tenantId, {
+      kind: 'HISTORY',
+      generation: history!.generation,
+      outcome: 'ACCEPTED',
+      requestId: 'history-receipt',
+    });
+    expect(await database.recordCoexistenceEvent(event)).toBe(true);
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      syncState: 'COMPLETE',
+      syncProgress: 100,
+      aiEnabled: false,
+    });
+    await db.exec('RESET ROLE');
+    expect(
+      (await db.query('SELECT count(*)::int AS count FROM coexistence_sync_events')).rows,
+    ).toEqual([{ count: 1 }]);
+    expect((await db.query('SELECT count(*)::int AS count FROM messages')).rows).toEqual([
+      { count: 0 },
+    ]);
+    await db.exec('SET ROLE onboarding_runtime');
+  });
   it('persists an app response only once and pauses AI without claiming a panel user sent it', async () => {
     const message = {
       phoneNumberId: '2670001',
@@ -270,5 +319,116 @@ describe('company onboarding with PostgreSQL RLS', () => {
       (await db.query(`SELECT onboarding_ai_enabled FROM tenants WHERE id = $1`, [tenantId])).rows,
     ).toEqual([{ onboarding_ai_enabled: false }]);
     await db.exec('SET ROLE onboarding_runtime');
+  });
+  it('invalidates credentials on signed account removal and requires a fresh protocol cycle', async () => {
+    const database = createDatabase('memory');
+    expect(
+      await database.recordCoexistenceEvent({
+        kind: 'DISCONNECTED',
+        wabaId: 'wrong-waba',
+        displayPhoneNumber: '5511999999999',
+        digest: 'd'.repeat(64),
+      }),
+    ).toBe(false);
+    expect(
+      await database.recordCoexistenceEvent({
+        kind: 'DISCONNECTED',
+        wabaId: '267',
+        displayPhoneNumber: '5511999999999',
+        digest: 'e'.repeat(64),
+      }),
+    ).toBe(true);
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      aiEnabled: false,
+      connectionState: 'NEEDS_ATTENTION',
+      syncState: 'NEEDS_ATTENTION',
+    });
+    await expect(store.getCompanyCredential('2670001')).rejects.toThrow('company_not_ready');
+    expect(
+      await store.saveCompanyConnection('new-owner', tenantId, {
+        phoneNumberId: '2670001',
+        wabaId: '267',
+        displayPhoneNumber: '+5511999999999',
+        credentialCiphertext: 'new-ciphertext',
+      }),
+    ).toBe(true);
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      aiEnabled: false,
+      syncState: 'PENDING',
+      syncProgress: 0,
+      syncCanStart: true,
+    });
+    expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(false);
+  });
+  it('does not repeat an uncertain one-shot request even after the browser retries', async () => {
+    const database = createDatabase('memory');
+    const claim = await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS');
+    expect(claim).not.toBeNull();
+    await database.completeCompanyDataSync('new-owner', tenantId, {
+      kind: 'CONTACTS',
+      generation: claim!.generation,
+      outcome: 'UNCERTAIN',
+      requestId: null,
+    });
+    expect(await database.claimCompanyDataSync('new-owner', tenantId, 'CONTACTS')).toBeNull();
+    expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+      syncState: 'NEEDS_ATTENTION',
+    });
+    expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(false);
+  });
+  it('accepts the Meta history-declined event without importing history or bypassing other requirements', async () => {
+    await db.exec('RESET ROLE');
+    await db.query(
+      `INSERT INTO admin_identities (auth_subject, email) VALUES ('consent-owner', 'consent@example.test')`,
+    );
+    await db.exec('SET ROLE onboarding_runtime');
+    const company = await store.provisionCompany(
+      { id: 'consent-owner', email: 'consent@example.test' },
+      'Empresa sem histórico',
+    );
+    if (!('tenantId' in company)) throw new Error('missing_company');
+    await store.saveCompanyConnection('consent-owner', company.tenantId, {
+      phoneNumberId: '2670003',
+      wabaId: '269',
+      displayPhoneNumber: '+5511777777777',
+      credentialCiphertext: 'encrypted',
+    });
+    const database = createDatabase('memory');
+    for (const kind of ['CONTACTS', 'HISTORY'] as const) {
+      const claim = await database.claimCompanyDataSync('consent-owner', company.tenantId, kind);
+      await database.completeCompanyDataSync('consent-owner', company.tenantId, {
+        kind,
+        generation: claim!.generation,
+        outcome: 'ACCEPTED',
+        requestId: `${kind}-receipt`,
+      });
+    }
+    await database.recordCoexistenceEvent({
+      kind: 'HISTORY',
+      wabaId: '269',
+      phoneNumberId: '2670003',
+      digest: 'f'.repeat(64),
+      phase: null,
+      chunkOrder: null,
+      progress: null,
+      errorCode: 2593109,
+    });
+    expect(await store.getCompanyOnboarding('consent-owner', company.tenantId)).toMatchObject({
+      aiEnabled: false,
+      syncState: 'DECLINED',
+    });
+    expect(await store.activateCompanyAI('consent-owner', company.tenantId)).toBe(false); // No published assistant.
+    await db.exec('RESET ROLE');
+    await db.query(
+      `UPDATE company_onboarding SET sync_completed_at = NULL, sync_deadline_at = now() - interval '1 minute' WHERE tenant_id = $1`,
+      [company.tenantId],
+    );
+    await db.exec('SET ROLE onboarding_runtime');
+    expect(await store.getCompanyOnboarding('consent-owner', company.tenantId)).toMatchObject({
+      syncState: 'NEEDS_ATTENTION',
+    });
+    expect(
+      await database.claimCompanyDataSync('consent-owner', company.tenantId, 'HISTORY'),
+    ).toBeNull();
   });
 });

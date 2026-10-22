@@ -43,6 +43,35 @@ export function createMetaCoexistenceConnector(config: MetaOnboardingConfig) {
     return response.json() as Promise<unknown>;
   }
   return {
+    async requestDataSync(input: {
+      phoneNumberId: string;
+      accessToken: string;
+      kind: 'CONTACTS' | 'HISTORY';
+    }) {
+      if (!/^\d+$/.test(input.phoneNumberId)) throw new Error('invalid_meta_asset');
+      let response: Response;
+      try {
+        response = await fetch(`${base}/${input.phoneNumberId}/smb_app_data`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${input.accessToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            sync_type: input.kind === 'CONTACTS' ? 'smb_app_state_sync' : 'history',
+          }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch {
+        throw new Error('sync_outcome_uncertain');
+      }
+      if (!response.ok) throw new Error('sync_request_rejected');
+      const body = await response.json().catch(() => null);
+      const parsed = z.object({ request_id: z.string().min(1).max(512) }).safeParse(body);
+      if (!parsed.success) throw new Error('sync_outcome_uncertain');
+      return { requestId: parsed.data.request_id };
+    },
     async connect(input: { code: string; wabaId: string; phoneNumberId?: string | undefined }) {
       if (
         !/^\d+$/.test(input.wabaId) ||

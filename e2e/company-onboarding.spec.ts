@@ -1,5 +1,53 @@
 import { expect, test } from '@playwright/test';
 
+test('does not offer activation until protocol synchronization is complete', async ({ page }) => {
+  let complete = false;
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/onboarding/config') return route.fulfill({ json: { enabled: true } });
+    if (path === '/api/me')
+      return route.fulfill({
+        json: {
+          user: { id: 'owner', name: 'Maria', email: 'maria@example.test' },
+          scope: 'TENANT',
+          onboardingPending: true,
+          tenant: {
+            id: 'tenant',
+            name: 'Clínica Maria',
+            slug: 'clinica',
+            role: 'OWNER',
+            operationalStatus: 'ACTIVE',
+          },
+        },
+      });
+    if (path === '/api/onboarding')
+      return route.fulfill({
+        json: {
+          status: {
+            connectionState: 'CONNECTED',
+            displayPhoneNumber: '+5511999999999',
+            aiEnabled: false,
+            assistantReady: true,
+            syncState: complete ? 'COMPLETE' : 'PENDING',
+            syncProgress: complete ? 100 : 55,
+            syncCanStart: false,
+          },
+          connectionAvailable: true,
+          runtimeReady: true,
+        },
+      });
+    return route.fulfill({ status: 404, json: { error: 'unexpected_request' } });
+  });
+  await page.goto('/');
+  await page.getByLabel('Revisei a configuração, fiz o teste e quero ativar a IA.').check();
+  await expect(page.getByRole('button', { name: 'Ativar atendimento da IA' })).toBeDisabled();
+  await expect(page.getByText(/Preparando a conexão: 55%/)).toBeVisible();
+  complete = true;
+  await page.getByRole('button', { name: 'Atualizar verificações' }).click();
+  await expect(page.getByText('Preparação da conexão concluída.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ativar atendimento da IA' })).toBeEnabled();
+});
+
 test('completes the Business App event without a browser-supplied phone number', async ({
   page,
 }) => {

@@ -22,6 +22,10 @@ type OnboardingRow = {
   phone_number_id: string | null;
   display_phone_number: string | null;
   ai_enabled: boolean;
+  sync_state: 'NOT_STARTED' | 'PENDING' | 'COMPLETE' | 'DECLINED' | 'NEEDS_ATTENTION';
+  sync_progress: number;
+  contacts_sync_state: string;
+  history_sync_state: string;
 };
 
 export function createOnboardingStore(pool: Pool) {
@@ -104,6 +108,13 @@ export function createOnboardingStore(pool: Pool) {
         await setTenantPrincipal(client, authSubject, tenantId);
         const result = await client.query<OnboardingRow & { assistant_ready: boolean }>(
           `SELECT connection_state, phone_number_id, display_phone_number, ai_enabled,
+             sync_progress, contacts_sync_state, history_sync_state,
+             CASE WHEN sync_failure IS NOT NULL
+               OR (sync_completed_at IS NULL AND sync_deadline_at <= now())
+               OR (contacts_sync_state = 'REQUESTING' AND contacts_sync_requested_at < now() - interval '1 minute')
+               OR (history_sync_state = 'REQUESTING' AND history_sync_requested_at < now() - interval '1 minute')
+               THEN 'NEEDS_ATTENTION' WHEN sync_completed_at IS NOT NULL THEN history_result
+               WHEN sync_started_at IS NULL THEN 'NOT_STARTED' ELSE 'PENDING' END AS sync_state,
              EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1) AS assistant_ready
            FROM company_onboarding WHERE tenant_id = $1`,
           [tenantId],
@@ -116,6 +127,12 @@ export function createOnboardingStore(pool: Pool) {
               displayPhoneNumber: row.display_phone_number,
               aiEnabled: row.ai_enabled,
               assistantReady: row.assistant_ready,
+              syncState: row.sync_state,
+              syncProgress: row.sync_progress,
+              syncCanStart:
+                row.sync_state === 'PENDING' &&
+                (row.contacts_sync_state === 'NOT_REQUESTED' ||
+                  row.history_sync_state === 'NOT_REQUESTED'),
             }
           : null;
       });
@@ -181,7 +198,20 @@ export function createOnboardingStore(pool: Pool) {
         if (integration.rowCount !== 1) return false;
         await client.query(
           `UPDATE company_onboarding SET connection_state = 'CONNECTED', phone_number_id = $2,
-          display_phone_number = $3, waba_id = $4, credential_ciphertext = $5, updated_at = now() WHERE tenant_id = $1`,
+          display_phone_number = $3, waba_id = $4, credential_ciphertext = $5,
+          sync_generation = CASE WHEN sync_failure = 'DISCONNECTED' THEN gen_random_uuid() ELSE sync_generation END,
+          contacts_sync_state = CASE WHEN sync_failure = 'DISCONNECTED' THEN 'NOT_REQUESTED' ELSE contacts_sync_state END,
+          history_sync_state = CASE WHEN sync_failure = 'DISCONNECTED' THEN 'NOT_REQUESTED' ELSE history_sync_state END,
+          history_result = CASE WHEN sync_failure = 'DISCONNECTED' THEN 'PENDING' ELSE history_result END,
+          contacts_sync_request_id = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE contacts_sync_request_id END,
+          history_sync_request_id = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE history_sync_request_id END,
+          contacts_sync_requested_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE contacts_sync_requested_at END,
+          history_sync_requested_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE history_sync_requested_at END,
+          sync_progress = CASE WHEN sync_failure = 'DISCONNECTED' THEN 0 ELSE sync_progress END,
+          sync_started_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN now() ELSE COALESCE(sync_started_at, now()) END,
+          sync_deadline_at = CASE WHEN sync_failure = 'DISCONNECTED' THEN now() + interval '23 hours' ELSE COALESCE(sync_deadline_at, now() + interval '23 hours') END,
+          sync_failure = CASE WHEN sync_failure = 'DISCONNECTED' THEN NULL ELSE sync_failure END,
+          updated_at = now() WHERE tenant_id = $1`,
           [
             tenantId,
             input.phoneNumberId,
@@ -239,6 +269,7 @@ export function createOnboardingStore(pool: Pool) {
           `UPDATE company_onboarding SET ai_enabled = true,
           activated_at = COALESCE(activated_at, now()), updated_at = now()
           WHERE tenant_id = $1 AND connection_state = 'CONNECTED' AND credential_ciphertext IS NOT NULL
+            AND sync_completed_at IS NOT NULL AND sync_failure IS NULL
             AND EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1) RETURNING tenant_id`,
           [tenantId],
         );
@@ -325,14 +356,18 @@ export function createOnboardingStore(pool: Pool) {
           phone_number_id: string | null;
           ai_enabled: boolean;
           connection_state: string;
+          sync_completed_at: Date | null;
+          sync_failure: string | null;
         }>(
-          `SELECT credential_ciphertext, phone_number_id, ai_enabled, connection_state FROM company_onboarding WHERE tenant_id = $1`,
+          `SELECT credential_ciphertext, phone_number_id, ai_enabled, connection_state, sync_completed_at, sync_failure FROM company_onboarding WHERE tenant_id = $1`,
           [tenantId],
         );
         const row = result.rows[0];
         if (!row) return null; // Legacy pilot uses its existing credential.
         if (
           !row.credential_ciphertext ||
+          !row.sync_completed_at ||
+          row.sync_failure !== null ||
           row.phone_number_id !== phoneNumberId ||
           !row.ai_enabled ||
           row.connection_state !== 'CONNECTED'

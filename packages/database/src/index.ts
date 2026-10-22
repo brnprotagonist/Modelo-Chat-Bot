@@ -11,6 +11,7 @@ import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createOnboardingStore } from './onboarding.js';
+import { createCoexistenceStore } from './coexistence.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -213,6 +214,7 @@ export function createDatabase(connectionString: string) {
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
   const onboarding = createOnboardingStore(pool);
+  const coexistence = createCoexistenceStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -1968,6 +1970,7 @@ export function createDatabase(connectionString: string) {
     ...metrics,
     ...settings,
     ...onboarding,
+    ...coexistence,
     async close() {
       await pool.end();
     },
@@ -2034,6 +2037,7 @@ export async function configureWhatsAppIntegration(
 }
 
 export { publishPlaybookVersion } from './sales.js';
+export type { CoexistenceProtocolEvent } from './coexistence.js';
 export type {
   ClaimedSalesJob,
   PlaybookEntryButton,

@@ -36,7 +36,9 @@ Sem merge/deploy nesta tarefa. Habilitação de Embedded Signup, App Review, per
 
 Por padrão `COMPANY_ONBOARDING_ENABLED=false`. Habilitar somente após aplicar migrations em ambiente de teste e configurar `META_ONBOARDING_APP_ID`, `META_ONBOARDING_CONFIG_ID`, `META_ONBOARDING_GRAPH_API_VERSION` e `META_ONBOARDING_ENCRYPTION_KEY` (AES-256, 64 caracteres hexadecimais). O segredo do aplicativo continua em `META_APP_SECRET`; nunca colocá-lo no frontend. Preservar a chave de criptografia em backup seguro: a perda impede recuperar as credenciais salvas.
 
-A configuração de Facebook Login for Business deve habilitar o produto de coexistência na versão vigente do Embedded Signup. Conferir App Review, permissões e assinaturas `messages` e `smb_message_echoes`. O backend confirma WABA, número, `is_on_biz_app` e `platform_type` antes de persistir conexão; não faz registro/migração exclusiva. Referências: [onboarding coexistente](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users) e [echoes do aplicativo](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/smb_message_echoes).
+A configuração de Facebook Login for Business deve habilitar o produto de coexistência na versão vigente do Embedded Signup. Conferir App Review, permissões e assinaturas `messages`, `smb_message_echoes`, `history`, `smb_app_state_sync` e `account_update`. O backend confirma WABA, número, `is_on_biz_app` e `platform_type` antes de persistir conexão; não faz registro/migração exclusiva. Referências: [onboarding coexistente](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users) e [echoes do aplicativo](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/smb_message_echoes).
+
+A documentação oficial foi acessada diretamente e confirmou a obrigação de iniciar a sincronização de contatos e histórico em até 24 horas. A implementação reserva margem operacional com prazo interno de 23 horas. Cada solicitação é reivindicada no banco antes do envio e não é repetida quando o resultado é incerto. A ativação exige solicitações aceitas e conclusão do histórico ou recusa explícita de consentimento (2593109). Somente progresso, códigos e comprovantes técnicos são armazenados; mensagens antigas não geram atendimento nem configuram a IA. `PARTNER_REMOVED` pausa a IA e invalida a credencial.
 
 Meu Assistente e simulador dependem dos PRs #262 e #264. Esta branch não os incorpora nem duplica. A ativação verifica configuração publicada e exige declaração explícita do proprietário de que revisou e testou; não representa um resultado automatizado de simulação. Antes de liberar P1, validar o percurso completo após integração desses PRs.
 
@@ -44,9 +46,9 @@ Testes locais: PostgreSQL embarcado PGlite com papel sem bypass de RLS; não sub
 
 ### Pendências para tirar o PR de rascunho
 
-- Confirmar versão atual e eventos finais do Embedded Signup na configuração Meta real; a documentação pública retornou HTTP 429 durante a pesquisa.
+- Confirmar versão e eventos finais do Embedded Signup na configuração Meta real; a pesquisa da documentação oficial já foi concluída, incluindo callback específico de coexistência.
 - Comprovar habilitação/permissões e concluir conexão coexistente real, incluindo retorno de mensagens do aplicativo.
-- Confirmar e implementar eventuais obrigações de sincronização inicial e seu prazo na versão Meta habilitada; não liberar a conexão real antes dessa verificação. A ausência de promessa de importar histórico na interface não dispensa requisitos técnicos de onboarding.
+- Validar as solicitações iniciais e os webhooks de progresso/consentimento implementados com a versão Meta habilitada; não liberar antes desse ensaio real.
 - Integrar Meu Assistente/simulador e verificar publicação e ativação com uma empresa de teste.
 - Ensaiar concorrência e retomada por 15 minutos em PostgreSQL multi-conexão, inclusive eventos atrasados e envio já iniciado.
 - Revisão independente com o apoio autorizado quando disponível; até aqui, revisão do próprio autor.

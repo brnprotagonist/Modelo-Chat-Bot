@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { createDatabase } from '@pulso/database';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { initiateCompanySynchronization } from './sync.js';
 import {
   createMetaCoexistenceConnector,
   encryptCredential,
@@ -128,6 +129,12 @@ export function registerCompanyOnboardingRoutes(
         ),
       });
       if (!saved) throw new Error('connection_conflict');
+      await initiateCompanySynchronization(
+        database,
+        input.meta,
+        context.actor.id,
+        context.tenant.id,
+      );
       return { connected: true, coexistence: true };
     } catch (error) {
       await database.failCompanyConnection(context.actor.id, context.tenant.id);
@@ -153,6 +160,13 @@ export function registerCompanyOnboardingRoutes(
     if (!(await database.activateCompanyAI(context.actor.id, context.tenant.id)))
       return reply.code(409).send({ error: 'configuration_incomplete' });
     return { activated: true };
+  });
+  app.post('/api/onboarding/synchronization', async (request, reply) => {
+    const context = await owner(request, reply);
+    if (!context) return;
+    if (!input.meta) return reply.code(503).send({ error: 'meta_setup_pending' });
+    await initiateCompanySynchronization(database, input.meta, context.actor.id, context.tenant.id);
+    return { status: await database.getCompanyOnboarding(context.actor.id, context.tenant.id) };
   });
   app.post('/api/onboarding/pause', async (request, reply) => {
     const context = await owner(request, reply);

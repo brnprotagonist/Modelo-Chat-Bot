@@ -18,6 +18,7 @@ import {
   createMetaWhatsAppReplyButtonsSender,
 } from './sales/meta.js';
 import { registerCompanyOnboardingRoutes } from './onboarding/routes.js';
+import { operationalWebhookBody, parseCoexistenceEvents } from './onboarding/events.js';
 import { decryptCredential, type MetaOnboardingConfig } from './onboarding/meta.js';
 import { startSalesWorker } from './sales/worker.js';
 import { startDataLifecycleWorker } from './privacy/worker.js';
@@ -239,55 +240,63 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     metaRoutes.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
       done(null, body),
     );
-    metaRoutes.post('/webhooks/meta/whatsapp', async (request, reply) => {
-      const rawBody = request.body as Buffer;
-      const signature = request.headers['x-hub-signature-256'];
-      if (
-        !validMetaSignature(
-          rawBody,
-          Array.isArray(signature) ? signature[0] : signature,
-          options.metaAppSecret,
-        )
-      ) {
-        return reply.code(401).send('Invalid signature');
-      }
+    metaRoutes.post(
+      '/webhooks/meta/whatsapp',
+      { bodyLimit: 10 * 1024 * 1024 },
+      async (request, reply) => {
+        const rawBody = request.body as Buffer;
+        const signature = request.headers['x-hub-signature-256'];
+        if (
+          !validMetaSignature(
+            rawBody,
+            Array.isArray(signature) ? signature[0] : signature,
+            options.metaAppSecret,
+          )
+        ) {
+          return reply.code(401).send('Invalid signature');
+        }
 
-      let batches: ReturnType<typeof parseWhatsAppWebhook>;
-      let statuses: ReturnType<typeof parseWhatsAppStatuses>;
-      let echoes: ReturnType<typeof parseWhatsAppEchoes>;
-      try {
-        batches = parseWhatsAppWebhook(rawBody);
-        statuses = parseWhatsAppStatuses(rawBody);
-        echoes = parseWhatsAppEchoes(rawBody);
-      } catch {
-        return reply.code(400).send('Invalid payload');
-      }
+        let batches: ReturnType<typeof parseWhatsAppWebhook>;
+        let statuses: ReturnType<typeof parseWhatsAppStatuses>;
+        let echoes: ReturnType<typeof parseWhatsAppEchoes>;
+        let protocolEvents: ReturnType<typeof parseCoexistenceEvents>;
+        try {
+          const operationalBody = operationalWebhookBody(rawBody);
+          batches = parseWhatsAppWebhook(operationalBody);
+          statuses = parseWhatsAppStatuses(operationalBody);
+          echoes = parseWhatsAppEchoes(operationalBody);
+          protocolEvents = parseCoexistenceEvents(rawBody);
+        } catch {
+          return reply.code(400).send('Invalid payload');
+        }
 
-      for (const status of statuses) {
-        request.log.info(
-          {
-            whatsappMessageId: status.externalMessageId,
-            whatsappStatus: status.status,
-            errorCodes: status.errorCodes,
-          },
-          'whatsapp delivery status',
-        );
-      }
-      if (!(await database.recordWhatsAppDeliveryStatuses(statuses))) {
-        return reply.code(422).send('Unknown phone number integration');
-      }
-
-      for (const echo of echoes) {
-        if (!(await database.ingestWhatsAppAppEcho(echo)))
-          return reply.code(422).send('Unknown phone number integration');
-      }
-      for (const [phoneNumberId, messages] of batches) {
-        if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
+        for (const event of protocolEvents) await database.recordCoexistenceEvent(event);
+        for (const status of statuses) {
+          request.log.info(
+            {
+              whatsappMessageId: status.externalMessageId,
+              whatsappStatus: status.status,
+              errorCodes: status.errorCodes,
+            },
+            'whatsapp delivery status',
+          );
+        }
+        if (!(await database.recordWhatsAppDeliveryStatuses(statuses))) {
           return reply.code(422).send('Unknown phone number integration');
         }
-      }
-      return reply.code(200).send('EVENT_RECEIVED');
-    });
+
+        for (const echo of echoes) {
+          if (!(await database.ingestWhatsAppAppEcho(echo)))
+            return reply.code(422).send('Unknown phone number integration');
+        }
+        for (const [phoneNumberId, messages] of batches) {
+          if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {
+            return reply.code(422).send('Unknown phone number integration');
+          }
+        }
+        return reply.code(200).send('EVENT_RECEIVED');
+      },
+    );
   });
 
   await app.register(async (authRoutes) => {

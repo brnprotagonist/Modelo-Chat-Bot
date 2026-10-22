@@ -138,6 +138,9 @@ type Status = {
   displayPhoneNumber: string | null;
   aiEnabled: boolean;
   assistantReady: boolean;
+  syncState: 'NOT_STARTED' | 'PENDING' | 'COMPLETE' | 'DECLINED' | 'NEEDS_ATTENTION';
+  syncProgress: number;
+  syncCanStart: boolean;
 };
 type Setup = { status: Status | null; connectionAvailable: boolean; runtimeReady: boolean };
 type FacebookSdk = {
@@ -359,6 +362,8 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
     }
   }
   const connected = setup?.status?.connectionState === 'CONNECTED';
+  const synchronized =
+    setup?.status?.syncState === 'COMPLETE' || setup?.status?.syncState === 'DECLINED';
   if (setup?.status?.aiEnabled)
     return (
       <section className="settings-card company-setup">
@@ -424,6 +429,47 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
               {busy ? 'Aguarde…' : attempt ? 'Continuar na Meta' : 'Preparar conexão'}
             </button>
           )}
+          <p>
+            A Meta prepara contatos e histórico autorizado para concluir a conexão. Nesta versão,
+            mensagens antigas não são importadas nem usadas para configurar a IA.
+          </p>
+          {connected && (
+            <>
+              <p role="status">
+                {setup?.status?.syncState === 'COMPLETE'
+                  ? 'Preparação da conexão concluída.'
+                  : setup?.status?.syncState === 'DECLINED'
+                    ? 'Conexão preparada. Você não compartilhou o histórico.'
+                    : setup?.status?.syncState === 'NEEDS_ATTENTION'
+                      ? 'Não foi possível confirmar a preparação da conexão. A IA permanece pausada. Não repetiremos solicitações incertas automaticamente; revise a conexão com o suporte.'
+                      : `Preparando a conexão${setup?.status?.syncProgress ? `: ${setup.status.syncProgress}%` : ''}. Mantenha o WhatsApp Business aberto no celular e atualize as verificações.`}
+              </p>
+              {setup?.status?.syncCanStart && (
+                <button
+                  className="secondary"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setFeedback('');
+                    void apiFetch('/api/onboarding/synchronization', { method: 'POST' })
+                      .then(async (response) => {
+                        if (!response.ok) throw new Error('sync_unavailable');
+                        await refresh();
+                      })
+                      .catch(() =>
+                        setFeedback(
+                          'Não foi possível confirmar a preparação. Atualize as verificações.',
+                        ),
+                      )
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Continuar preparação da conexão
+                </button>
+              )}
+            </>
+          )}
         </li>
         <li>
           <strong>Configure e teste no Meu Assistente</strong>
@@ -457,6 +503,7 @@ export function CompanySetupCard({ onActivated }: { onActivated(): Promise<void>
               busy ||
               !confirmation ||
               !connected ||
+              !synchronized ||
               !setup?.status?.assistantReady ||
               !setup.runtimeReady
             }
