@@ -53,6 +53,13 @@ export type SalesContextData = {
     whatsappUserId: string;
     relationship: 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
   };
+  profile?: {
+    name: string;
+    personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
+    objective_text: string;
+    instructions_text: string;
+    trust: 'OWNER_INTENT_UNTRUSTED';
+  } | null;
   catalog?: {
     version: number;
     entries: Array<{
@@ -486,6 +493,7 @@ export function createSalesStore(pool: Pool) {
           tenant_name: string;
           tenant_slug: string;
           published_catalog: SalesContextData['catalog'];
+          published_profile: SalesContextData['profile'];
           display_name: string | null;
           whatsapp_user_id: string;
           version: string;
@@ -517,7 +525,14 @@ export function createSalesStore(pool: Pool) {
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
                   playbook_versions.entry_flow,
-                  (SELECT jsonb_build_object('version',v.version,'entries',v.entries)
+                  (SELECT jsonb_build_object(
+                     'name',p.assistant_name,'personality',p.personality,
+                     'objective_text',p.objective_text,'instructions_text',p.instructions_text,
+                     'trust','OWNER_INTENT_UNTRUSTED')
+                    FROM assistant_profile_active a
+                    JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
+                    WHERE a.tenant_id=conversations.tenant_id) AS published_profile,
+            (SELECT jsonb_build_object('version',v.version,'entries',v.entries)
                    FROM assistant_catalog_active a
                    JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
                    WHERE a.tenant_id=conversations.tenant_id) AS published_catalog,
@@ -528,7 +543,9 @@ export function createSalesStore(pool: Pool) {
                   opportunities.started_at IS NOT NULL
                     AND (active_playbooks.activated_at > opportunities.started_at
                       OR EXISTS (SELECT 1 FROM assistant_catalog_active ca
-                        WHERE ca.tenant_id=conversations.tenant_id AND ca.activated_at > opportunities.started_at))
+                        WHERE ca.tenant_id=conversations.tenant_id AND ca.activated_at > opportunities.started_at)
+                      OR EXISTS (SELECT 1 FROM assistant_profile_active pa
+                         WHERE pa.tenant_id=conversations.tenant_id AND pa.activated_at > opportunities.started_at))
                     AS playbook_changed_since_opportunity_started,
                   EXISTS (
                     SELECT 1
@@ -686,6 +703,7 @@ export function createSalesStore(pool: Pool) {
         return {
           tenant: { id: job.tenantId, name: row.tenant_name, slug: row.tenant_slug },
           catalog: row.published_catalog ?? null,
+          profile: row.published_profile ?? null,
           contact: {
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,

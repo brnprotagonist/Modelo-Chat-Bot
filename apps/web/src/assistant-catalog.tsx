@@ -37,6 +37,11 @@ export function AssistantCatalog() {
     [version, setVersion] = useState(0);
   const [entries, setEntries] = useState<Item[]>([]),
     [published, setPublished] = useState<Item[]>([]);
+  const [history, setHistory] = useState<Array<{ version: number; entries: Item[] }>>([]);
+  const [restoreVersion, setRestoreVersion] = useState(0);
+  const [restoreApproved, setRestoreApproved] = useState(false);
+  const [prepareConfirmed, setPrepareConfirmed] = useState(false);
+  const [prepareMessage, setPrepareMessage] = useState('');
   const [sentence, setSentence] = useState(''),
     [name, setName] = useState(''),
     [price, setPrice] = useState('');
@@ -56,6 +61,7 @@ export function AssistantCatalog() {
         const data = (await response.json()) as {
           version: number;
           entries: Item[];
+          history: Array<{ version: number; entries: Item[] }>;
           canEdit: boolean;
         };
         if (c.signal.aborted || generation !== getSessionGeneration()) return;
@@ -64,6 +70,7 @@ export function AssistantCatalog() {
         setVersion(data.version);
         setEntries(data.entries);
         setPublished(data.entries);
+        setHistory(data.history ?? []);
       } catch {
         /* Optional feature is hidden when unavailable. */
       }
@@ -130,11 +137,74 @@ export function AssistantCatalog() {
       setVersion(data.version);
       setEntries(data.entries);
       setPublished(data.entries);
+      setHistory((old) => [{ version: data.version, entries: data.entries }, ...old]);
       setConfirmed(false);
       setNotice('Catálogo versão ' + data.version + ' publicado para esta empresa.');
     } catch {
       if (generation === getSessionGeneration())
         setError('Falha de conexão. Nenhuma publicação confirmada.');
+    } finally {
+      if (generation === getSessionGeneration()) setBusy(false);
+    }
+  }
+  async function restore() {
+    if (!canEdit || !restoreApproved || !restoreVersion || busy || restoreVersion === version)
+      return;
+    const generation = getSessionGeneration();
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiFetch(endpoint + '/rollback', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: version, restoreVersion, confirmed: true }),
+      });
+      if (generation !== getSessionGeneration()) return;
+      if (!response.ok) {
+        setError(
+          response.status === 409
+            ? 'Catálogo alterado. Recarregue o painel.'
+            : 'Falha ao restaurar catálogo.',
+        );
+        return;
+      }
+      const data = (await response.json()) as { version: number; entries: Item[] };
+      setVersion(data.version);
+      setEntries(data.entries);
+      setPublished(data.entries);
+      setHistory((old) => [{ version: data.version, entries: data.entries }, ...old]);
+      setConfirmed(false);
+      setRestoreApproved(false);
+      setRestoreVersion(0);
+      setNotice('Catálogo restaurado: versão ' + data.version);
+    } catch {
+      if (generation === getSessionGeneration()) setError('Confira a versão ativa ao recarregar.');
+    } finally {
+      if (generation === getSessionGeneration()) setBusy(false);
+    }
+  }
+  async function prepareAssistant() {
+    if (!prepareConfirmed || busy || !canEdit || changed || !published.length) return;
+    const generation = getSessionGeneration();
+    setBusy(true);
+    setPrepareMessage('');
+    try {
+      const response = await apiFetch('/api/settings/assistant/prepare-base', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ confirmed: true }),
+      });
+      if (generation !== getSessionGeneration()) return;
+      setPrepareMessage(
+        response.ok
+          ? 'Atendimento preparado. A IA só será ativada depois dos demais requisitos da conexão.'
+          : response.status === 409
+            ? 'Publique também o perfil do assistente antes de preparar o atendimento.'
+            : 'Não foi possível preparar o atendimento. Verifique suas permissões.',
+      );
+    } catch {
+      if (generation === getSessionGeneration())
+        setPrepareMessage('Falha de conexão. Confira o estado.');
     } finally {
       if (generation === getSessionGeneration()) setBusy(false);
     }
@@ -247,6 +317,72 @@ export function AssistantCatalog() {
             {busy ? 'Publicando...' : 'Publicar catálogo no WhatsApp'}
           </button>
         </>
+      ) : null}
+      {canEdit && history.some((x) => x.version !== version) ? (
+        <section aria-label="Histórico do catálogo">
+          <h4>Restaurar catálogo anterior</h4>
+          <label>
+            Versão aprovada
+            <select
+              value={restoreVersion}
+              onChange={(e) => {
+                setRestoreVersion(Number(e.target.value));
+                setRestoreApproved(false);
+              }}
+            >
+              <option value={0}>Selecione uma versão</option>
+              {history
+                .filter((x) => x.version !== version)
+                .map((x) => (
+                  <option key={x.version} value={x.version}>
+                    Versão {x.version} ({x.entries.length} itens)
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={restoreApproved}
+              onChange={(e) => setRestoreApproved(e.target.checked)}
+            />
+            Confirmo recuperar os preços e serviços desta versão para o WhatsApp.
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!restoreApproved || !restoreVersion || busy}
+            onClick={() => void restore()}
+          >
+            Recuperar versão anterior
+          </button>
+        </section>
+      ) : null}
+      {canEdit && version > 0 && published.length > 0 ? (
+        <section aria-label="Preparar atendimento da empresa">
+          <h4>Preparar meu atendimento</h4>
+          <p>
+            Após publicar perfil e serviços, prepare a base segura. Isso não conecta o WhatsApp nem
+            ativa a IA automaticamente.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={prepareConfirmed}
+              onChange={(e) => setPrepareConfirmed(e.target.checked)}
+            />
+            Confirmo que revisei o perfil e o catálogo publicados desta empresa.
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!prepareConfirmed || busy || changed}
+            onClick={() => void prepareAssistant()}
+          >
+            Preparar atendimento seguro
+          </button>
+          {prepareMessage ? <p role="status">{prepareMessage}</p> : null}
+        </section>
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
       {error ? (

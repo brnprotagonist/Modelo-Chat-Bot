@@ -741,20 +741,80 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply.code(400).send({ error: 'invalid_assistant_query' });
     const result = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    const profilePublishingEnabled =
+      options.assistantCatalogEnabled === true &&
+      (options.assistantCatalogTenantSlug === '*' ||
+        actor.tenant.slug === options.assistantCatalogTenantSlug);
+    const published = profilePublishingEnabled
+      ? await database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id)
+      : null;
     return {
       enabled: true,
       canEdit: result.canEdit,
       draft: result.draft,
+      publishedProfile: published?.status === 'ok' ? published.profile : null,
+      publishedVersion: published?.status === 'ok' ? published.version : 0,
+      publishedHistory: published?.status === 'ok' ? published.history : [],
       suggestions: await database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
       capabilities: {
         simulation:
           result.canEdit &&
           options.assistantSimulationEnabled === true &&
           Boolean(options.assistantSimulationDecider),
-        publishing: false,
+        publishing: result.canEdit && profilePublishingEnabled,
       },
     };
   });
+
+  const profilePublishSchema = z
+    .object({
+      expectedVersion: z.number().int().min(0).max(2147483646),
+      draftRevision: z.number().int().min(1).max(2147483646),
+      confirmed: z.literal(true),
+    })
+    .strict();
+  const profileRollbackSchema = z
+    .object({
+      expectedVersion: z.number().int().min(1).max(2147483646),
+      restoreVersion: z.number().int().min(1).max(2147483646),
+      confirmed: z.literal(true),
+    })
+    .strict();
+  for (const action of ['publish', 'rollback'] as const) {
+    app.post(`/api/settings/assistant/${action}`, async (request, reply) => {
+      const actor = await resolveTenantRequestActor(request, reply);
+      if (!actor) return;
+      reply.header('Cache-Control', 'no-store');
+      if (
+        !options.assistantDraftEnabled ||
+        !options.assistantCatalogEnabled ||
+        (options.assistantCatalogTenantSlug !== '*' &&
+          actor.tenant.slug !== options.assistantCatalogTenantSlug)
+      )
+        return reply.code(404).send({ error: 'assistant_profile_disabled' });
+      if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+        return reply.code(403).send({ error: 'missing_permission' });
+      const parsed = (
+        action === 'publish' ? profilePublishSchema : profileRollbackSchema
+      ).safeParse(request.body);
+      if (!parsed.success || Object.keys(request.query as object).length)
+        return reply.code(400).send({ error: 'invalid_assistant_publication' });
+      const data = parsed.data;
+      const result = await database.publishAssistantProfile(
+        actor.authSubject,
+        actor.tenant.id,
+        data.expectedVersion,
+        action === 'publish' ? (data as { draftRevision: number }).draftRevision : null,
+        action === 'rollback' ? (data as { restoreVersion: number }).restoreVersion : null,
+        request.id,
+      );
+      if (result.status === 'forbidden')
+        return reply.code(403).send({ error: 'missing_permission' });
+      if (result.status === 'conflict')
+        return reply.code(409).send({ error: 'assistant_publication_conflict' });
+      return { version: result.version };
+    });
+  }
 
   app.post('/api/settings/assistant/simulations', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);
@@ -802,7 +862,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         playbook: reservation.playbook,
         approvedCatalog:
           options.assistantCatalogEnabled &&
-          actor.tenant.slug === options.assistantCatalogTenantSlug
+          (options.assistantCatalogTenantSlug === '*' ||
+            actor.tenant.slug === options.assistantCatalogTenantSlug)
             ? (reservation.catalog?.entries ?? [])
             : [],
         messages: parsed.data.messages,
@@ -858,7 +919,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (
       !options.assistantCatalogEnabled ||
       !options.assistantCatalogTenantSlug ||
-      actor.tenant.slug !== options.assistantCatalogTenantSlug
+      (options.assistantCatalogTenantSlug !== '*' &&
+        actor.tenant.slug !== options.assistantCatalogTenantSlug)
     )
       return reply.code(404).send({ error: 'assistant_catalog_disabled' });
     if (actor.scope !== 'TENANT') return reply.code(403).send({ error: 'missing_permission' });
@@ -870,8 +932,44 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return {
       version: catalog.version,
       entries: catalog.entries,
+      history: catalog.history,
       canEdit: actor.tenant.role === 'OWNER',
     };
+  });
+
+  app.post('/api/settings/assistant/catalog/rollback', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    reply.header('Cache-Control', 'no-store');
+    if (
+      !options.assistantCatalogEnabled ||
+      (options.assistantCatalogTenantSlug !== '*' &&
+        actor.tenant.slug !== options.assistantCatalogTenantSlug)
+    )
+      return reply.code(404).send({ error: 'assistant_catalog_disabled' });
+    if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
+      return reply.code(403).send({ error: 'missing_permission' });
+    const parsed = z
+      .object({
+        expectedVersion: z.number().int().min(1).max(2147483646),
+        restoreVersion: z.number().int().min(1).max(2147483646),
+        confirmed: z.literal(true),
+      })
+      .strict()
+      .safeParse(request.body);
+    if (!parsed.success || Object.keys(request.query as object).length)
+      return reply.code(400).send({ error: 'invalid_catalog_rollback' });
+    const saved = await database.restoreAssistantCatalog(
+      actor.authSubject,
+      actor.tenant.id,
+      parsed.data.expectedVersion,
+      parsed.data.restoreVersion,
+      request.id,
+    );
+    if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (saved.status === 'conflict')
+      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+    return { version: saved.version, entries: saved.entries };
   });
 
   app.put('/api/settings/assistant/catalog', async (request, reply) => {
@@ -881,7 +979,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (
       !options.assistantCatalogEnabled ||
       !options.assistantCatalogTenantSlug ||
-      actor.tenant.slug !== options.assistantCatalogTenantSlug
+      (options.assistantCatalogTenantSlug !== '*' &&
+        actor.tenant.slug !== options.assistantCatalogTenantSlug)
     )
       return reply.code(404).send({ error: 'assistant_catalog_disabled' });
     if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')

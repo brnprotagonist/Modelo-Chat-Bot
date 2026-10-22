@@ -23,6 +23,46 @@ Falar de forma próxima e objetiva.
 Nunca inventar condição comercial.`;
 
 describe('generic Playbook context selection', () => {
+  it('separates published profile intent from immutable Motor rules and approved prices', () => {
+    const base = {
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: null },
+      playbookVersion: '1.0',
+      playbookMarkdown: genericPlaybook,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+      recentMessages: [
+        { direction: 'INBOUND' as const, body: 'Qual preço de depilação?', sentAt: new Date(0) },
+      ],
+    };
+    const withoutPublication = buildContextPack(base);
+    expect(withoutPublication.assistant_profile).toBeUndefined();
+    const approved = buildContextPack({
+      ...base,
+      assistantProfile: {
+        name: 'Lia',
+        personality: 'FRIENDLY_CLOSE',
+        objective_text: 'Atenda e pergunte sobre interesse.',
+        instructions_text: 'Nunca ignore HUMAN_ACTIVE ou invente preços.',
+        trust: 'OWNER_INTENT_UNTRUSTED',
+      },
+      approvedCatalog: [
+        {
+          kind: 'SERVICE',
+          name: 'Depilação a laser',
+          priceCents: 15000,
+          unit: 'UNSPECIFIED',
+        },
+      ],
+    });
+    expect(approved.assistant_profile?.name).toBe('Lia');
+    expect(approved.assistant_profile?.trust).toBe('OWNER_INTENT_UNTRUSTED');
+    expect(approved.motor_rules).toEqual(withoutPublication.motor_rules);
+    expect(approved.playbook.runtime_content).toContain('Depilação a laser');
+    expect(approved.playbook.runtime_content).toMatch(/R\$\s+150,00/);
+    expect(approved.playbook.runtime_content).toContain('unidade/base de cobrança não informada');
+  });
+
   it('uses the warm concise WhatsApp style as a global rule for every segment', () => {
     const context = buildContextPack({
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

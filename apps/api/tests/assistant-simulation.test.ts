@@ -152,7 +152,7 @@ withDatabase('assistant isolated simulation API', () => {
       url: '/api/settings/assistant',
       headers: { cookie },
     });
-    expect(settings.json().capabilities).toEqual({ simulation: true, publishing: false });
+    expect(settings.json().capabilities).toEqual({ simulation: true, publishing: true });
     expect(callCount).toBe(0);
   });
 

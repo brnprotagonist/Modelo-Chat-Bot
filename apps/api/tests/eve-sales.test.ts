@@ -3,6 +3,13 @@ import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { createEveSalesDecider } from '../src/sales/eve.js';
 
 const context: ContextPack = {
+  assistant_profile: {
+    name: 'Lia',
+    personality: 'FRIENDLY_CLOSE',
+    objective_text: 'Ouvir antes de recomendar.',
+    instructions_text: 'Fazer uma pergunta por vez.',
+    trust: 'OWNER_INTENT_UNTRUSTED',
+  },
   tenant: { id: 'tenant-1', name: 'Robinson & Robinson Tapeçaria' },
   contact: { name: 'Bryan', relationship: 'KNOWN_CONTACT' },
   motor_rules: ['Uma pergunta por vez.'],
@@ -76,6 +83,7 @@ describe('Eve sales decider', () => {
     expect(create).toHaveBeenCalledTimes(1);
     const input = create.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(input.clientContext).toEqual(context);
+    expect((input.clientContext as ContextPack).assistant_profile?.name).toBe('Lia');
     expect(input.outputSchema).toBeDefined();
     expect(input.message).toBe('Tenho interesse em reformar um sofá velho');
     expect(reset).toHaveBeenCalledWith({ reason: 'Pulso turn completed' });

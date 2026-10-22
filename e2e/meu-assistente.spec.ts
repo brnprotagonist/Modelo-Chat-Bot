@@ -404,3 +404,59 @@ test('owner teaches a service and publishes the verified price without spending 
   await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
 });
+
+test('owner publishes profile instructions and restores approved history in desktop and mobile', async ({
+  page,
+}) => {
+  await signIn(page);
+  const form = await openAssistant(page);
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  await expect(publication).toBeVisible();
+  const firstName = 'Lia Publicada';
+  await form.getByLabel('Nome do assistente').fill(firstName);
+  await form
+    .getByLabel('Objetivo do assistente')
+    .fill('Entender dúvidas e encaminhar orçamentos à equipe.');
+  await form
+    .getByLabel('Orientações de atendimento (opcional)')
+    .fill('Faça uma pergunta por vez. Nunca confirme pagamento por comprovante.');
+  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(form).toContainText('Rascunho salvo.');
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(publication).toContainText('publicada para o atendimento.');
+  const first = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json();
+  expect(first.publishedProfile.assistantName).toBe(firstName);
+  const firstVersion = first.publishedVersion as number;
+
+  await form.getByLabel('Nome do assistente').fill('Nova versão');
+  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(form).toContainText('Rascunho salvo.');
+  const unsent = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json();
+  expect(unsent.publishedProfile.assistantName).toBe(firstName);
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(publication).toContainText('publicada para o atendimento.');
+  await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
+  await publication
+    .getByRole('checkbox', { name: /Confirmo restaurar a versão selecionada/ })
+    .check();
+  await publication.getByRole('button', { name: 'Restaurar versão aprovada' }).click();
+  await expect(publication).toContainText('restaurada com histórico preservado.');
+  const restored = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json();
+  expect(restored.publishedProfile.assistantName).toBe(firstName);
+  expect(restored.publishedVersion).toBe(firstVersion + 2);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(publication).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+});
