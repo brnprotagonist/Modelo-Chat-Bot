@@ -51,6 +51,13 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(
       configurationSchema.safeParse({
         ...c,
+        pricingPolicy: 'QUOTE_REQUIRED',
+        proposedCatalogEntries: [{ ...item, priceCents: null, unit: 'UNSPECIFIED' }],
+      }).success,
+    ).toBe(true);
+    expect(
+      configurationSchema.safeParse({
+        ...c,
         pricingPolicy: 'FIXED',
         proposedCatalogEntries: [item],
       }).success,

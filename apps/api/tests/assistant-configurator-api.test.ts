@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
-import { migrate } from '@pulso/database';
+import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import {
   initialConfiguratorState,
@@ -227,6 +227,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       payload: { expectedRevision: state.revision },
     });
     expect(reset.statusCode).toBe(200);
+    expect(reset.json().usage).toEqual(state.usage);
     expect((await post(reset.json().revision)).statusCode).toBe(429);
     expect(configure).toHaveBeenCalledTimes(calls);
   });
@@ -245,6 +246,23 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     ).rows[0];
     expect(row.session).toBeNull();
     expect(row.reserved_micro_usd).toBe(250000);
+    await pool.query(
+      `UPDATE assistant_configurator_sessions SET session=$2::jsonb,expires_at=now()-interval '1 day' WHERE tenant_id=$1`,
+      [tenant, JSON.stringify(initialConfiguratorState('Privado'))],
+    );
+    const database = createDatabase(url!);
+    try {
+      await database.runDataLifecycle();
+    } finally {
+      await database.close();
+    }
+    expect(
+      (
+        await pool.query('SELECT session FROM assistant_configurator_sessions WHERE tenant_id=$1', [
+          tenant,
+        ])
+      ).rows[0].session,
+    ).toBeNull();
   });
   it('enforces FORCE RLS for owners, members, other tenants and lifecycle cleanup', async () => {
     await pool.query(

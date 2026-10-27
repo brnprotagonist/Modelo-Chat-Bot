@@ -55,4 +55,6 @@ Referências de tarifa, sem pressupor créditos disponíveis: [Luna no Gateway](
 
 ## Limites para uma futura ativação
 
+O PR permanece em rascunho porque o CI para em `pnpm audit --prod --audit-level high`: três alertas altos em dependências já presentes na base ([Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) e [Undici 7/8](https://github.com/advisories/GHSA-xjj6-f33q-929c)). Lockfile e manifests estão inalterados contra `origin/main`. A correção das dependências e uma nova execução completa do CI são gates pendentes; a auditoria não foi suprimida nesta Issue.
+
 Não foi realizado smoke pago com credenciais reais de Luna/transcrição, nem gravação física em dispositivos iOS/Android. Esses testes não são substituídos pelos fixtures. A disponibilidade e o custo faturado do provedor devem ser conferidos antes da ativação. Merge, deploy e migration em banco real permanecem fora desta entrega.
