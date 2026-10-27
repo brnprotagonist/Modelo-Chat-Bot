@@ -3,6 +3,9 @@ import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import {
   applyConfiguratorResult,
+  configurationSchema,
+  normalizeConfiguration,
+  nextCompanyQuestion,
   initialConfiguratorState,
   type ConfiguratorProvider,
   type ConfiguratorState,
@@ -40,8 +43,33 @@ export function registerConfiguratorRoutes(
   },
 ) {
   const endpoint = '/api/settings/assistant/configurator';
+  const timings = new WeakMap<FastifyRequest, { start: number; last: number; values: string[] }>();
+  app.addHook('onSend', async (request, reply, payload) => {
+    const value = timings.get(request);
+    if (value)
+      reply.header(
+        'Server-Timing',
+        [...value.values, `total;dur=${(performance.now() - value.start).toFixed(1)}`].join(', '),
+      );
+    return payload;
+  });
+  function timing(request: FastifyRequest, reply: FastifyReply, phase: string) {
+    const value = timings.get(request);
+    if (!value) return;
+    if (value.values.some((item) => item.startsWith(phase + ';'))) return;
+    const now = performance.now();
+    value.values.push(`${phase};dur=${(now - value.last).toFixed(1)}`);
+    value.last = now;
+    reply.header(
+      'Server-Timing',
+      [...value.values, `total;dur=${(now - value.start).toFixed(1)}`].join(', '),
+    );
+  }
   async function owner(request: FastifyRequest, reply: FastifyReply) {
+    const start = performance.now();
+    timings.set(request, { start, last: start, values: [] });
     const actor = await input.resolveActor(request, reply);
+    timing(request, reply, 'auth');
     if (!actor) return null;
     reply.header('Cache-Control', 'no-store');
     if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER') {
@@ -63,8 +91,13 @@ export function registerConfiguratorRoutes(
     company: string,
   ): ConfiguratorState {
     const result = row.session as ConfiguratorState | null;
+    const configuration = configurationSchema.parse(
+      result?.configuration ?? initialConfiguratorState(company).configuration,
+    );
     return {
       ...(result ?? initialConfiguratorState(company)),
+      ...normalizeConfiguration(configuration, company),
+      nextQuestion: nextCompanyQuestion(configuration) ?? result?.nextQuestion ?? null,
       revision: row.revision,
       usage: {
         ...initialConfiguratorState(company).usage,
@@ -75,10 +108,12 @@ export function registerConfiguratorRoutes(
   app.get(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
     if (!actor) return;
-    return state(
+    const result = state(
       await input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
       actor.tenant.name,
     );
+    timing(request, reply, 'database');
+    return result;
   });
   app.delete(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
@@ -113,6 +148,7 @@ export function registerConfiguratorRoutes(
       parsed.data.expectedRevision,
       false,
     );
+    timing(request, reply, 'reservation');
     if (reserved.status !== 'ok')
       return reply.code(reserved.status === 'conflict' ? 409 : 429).send({
         error: reserved.status,
@@ -130,6 +166,7 @@ export function registerConfiguratorRoutes(
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
       ]);
+      timing(request, reply, 'provider');
       const next = applyConfiguratorResult(
         previous,
         parsed.data.message,
@@ -143,9 +180,11 @@ export function registerConfiguratorRoutes(
         next,
         true,
       );
+      timing(request, reply, 'persist');
       if (!saved) return reply.code(409).send({ error: 'configurator_conflict' });
       return { ...next, revision: saved.revision };
     } catch (error) {
+      timing(request, reply, 'provider');
       if (error instanceof Error && error.message === 'configurator_forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
       try {
@@ -156,6 +195,7 @@ export function registerConfiguratorRoutes(
           null,
           false,
         );
+        timing(request, reply, 'persist');
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
@@ -197,6 +237,7 @@ export function registerConfiguratorRoutes(
       null,
       true,
     );
+    timing(request, reply, 'reservation');
     if (reserved.status !== 'ok') {
       bytes.fill(0);
       return reply.code(429).send({
@@ -212,6 +253,7 @@ export function registerConfiguratorRoutes(
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
       ]);
+      timing(request, reply, 'provider');
       const text = z.string().trim().min(1).max(2000).parse(result.text);
       const previous = state(reserved.current, actor.tenant.name);
       const usage = {
@@ -236,6 +278,7 @@ export function registerConfiguratorRoutes(
         { ...previous, usage },
         false,
       );
+      timing(request, reply, 'persist');
       if (!saved) return reply.code(409).send({ error: 'configurator_conflict' });
       return {
         text,
@@ -247,6 +290,7 @@ export function registerConfiguratorRoutes(
         },
       };
     } catch (error) {
+      timing(request, reply, 'provider');
       if (error instanceof Error && error.message === 'configurator_forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
       try {
@@ -257,6 +301,7 @@ export function registerConfiguratorRoutes(
           null,
           false,
         );
+        timing(request, reply, 'persist');
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
