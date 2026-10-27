@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente — studio publicado em 27/10/2026
+
+O redesenho aprovado da Issue #280 / PR #281 está ativo na OCI desde 18h18 de Brasília, release `20261027-assistant-studio-280`, artefato `b6b1014a140ebe146bb133621112582b34b4ce93`. Tela principal com chat, coleta empresarial inicial e prévia local; catálogo, resumo, ajustes e publicação em painéis laterais. CI integral, smoke real de Luna/transcrição e restauração do backup aprovados antes do corte. Saúde interna e acesso autenticado pelo Brave verificados após publicação. Eve permanece em DeepSeek; nenhuma configuração comercial foi publicada pelo smoke. Release anterior preservada para rollback. Detalhes: [registro do studio](audits/2026-10-27-assistant-studio-production.md).
+
 ## Meu Assistente publicado em 27/10/2026
 
 A configuradora do PR #278 foi publicada com autorização na OCI, release `20261027-configurator-276`. Chat com Luna isolada e transcrição real foram verificados no painel canônico como OWNER. Backup/restauração e migration candidata na cópia foram aprovados antes do corte. Eve continua em DeepSeek e Meta/Playbook não mudaram. Evidências e ajuste do smoke: [registro de publicação](audits/2026-10-27-assistant-configurator-production.md).

@@ -42,3 +42,5 @@ A extração dos grupos respondidos, inclusive respostas explicitamente pendente
 A suíte completa de navegador final passou com 65 cenários: 64 direto e um após retry no teste preexistente de rolagem do painel (`panel.spec.ts:217`, asserção na linha 271). O roteiro novo do simulador foi corrigido para navegar de Hoje a Meu Assistente depois de recarregar; a falha era do teste, que procurava o simulador na página Hoje. Os novos cenários passaram sem retry.
 
 Auditoria final: 0 vulnerabilidades altas/críticas, 7 moderadas e 5 baixas. Atualização focada de `brace-expansion` para 5.0.11 elimina dois novos alertas altos na cadeia do lint; lint e instalação congelada aprovados após o ajuste.
+
+Publicação autorizada concluída e verificada no painel canônico; [registro operacional e smoke real](../audits/2026-10-27-assistant-studio-production.md). O PR permanece aberto, sem merge.
