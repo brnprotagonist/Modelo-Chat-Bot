@@ -55,8 +55,14 @@ Referências de tarifa, sem pressupor créditos disponíveis: [Luna no Gateway](
 
 Revisão independente dos patches identificou um P2: o reset da conversa deixava propostas de preço no componente pai. O E2E novo reproduziu a falha antes da correção. O callback de atualização da sessão agora invalida propostas antigas, sem alterar o catálogo editado/publicado. Após a correção, **sete E2E da configuradora passaram**, incluindo a regressão que confirma preços descartados e catálogo preservado. Os Core/Client Evals foram reexecutados na implementação final, com saída zero e 27 Client Evals aprovados.
 
+## Revalidação final em 27/10/2026
+
+- Suíte completa: **310 testes aprovados em 45 arquivos**; **10 Core Evals e 27 Client Evals aprovados**.
+- E2E completo: saída zero, **60 cenários aprovados na primeira tentativa e um aprovado no retry**. O cenário preexistente de scroll do histórico (`panel.spec.ts:217`) apresentou intermitência. O teste antigo do simulador foi adaptado para abrir as configurações avançadas e selecionar a aba mobile.
+- Typecheck completo, lint, formatação e preflight aprovados. `release:migrate-and-check` aprovou as **28 migrations** no PostgreSQL local descartável. Bases finais usam o prefixo `pulso_276_ready_`.
+- Zod atualizado para 4.6.6; overrides de Undici preservam as versões principais em 7.30.1/8.12.2. `pnpm audit --prod --audit-level high` passou: cinco alertas baixos, seis moderados e nenhum alto/crítico. Revisão independente do diff não encontrou bloqueadores; auditoria não foi suprimida.
+- Smoke real aprovado com `scripts/smoke-assistant-configurator.ts --from-clipboard`: `openai/gpt-6-luna`, resposta validada pelo schema, 895 tokens de entrada e 386 de saída; `google/gemini-3.5-transcribe`, WAV sintético de 3,89 segundos e transcrição recebida. Custos faturados não informados pelo provedor (`null`). Não houve acesso ao banco, Meta ou publicação nesse smoke. A chave autorizada foi copiada pelo Brave, consumida em memória e removida da área de transferência; nenhum segredo foi salvo no repositório.
+
 ## Limites para uma futura ativação
 
-O PR permanece em rascunho porque o CI para em `pnpm audit --prod --audit-level high`: três alertas altos em dependências já presentes na base ([Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) e [Undici 7/8](https://github.com/advisories/GHSA-xjj6-f33q-929c)). Lockfile e manifests estão inalterados contra `origin/main`. A correção das dependências e uma nova execução completa do CI são gates pendentes; a auditoria não foi suprimida nesta Issue.
-
-Não foi realizado smoke pago com credenciais reais de Luna/transcrição, nem gravação física em dispositivos iOS/Android. Esses testes não são substituídos pelos fixtures. A disponibilidade e o custo faturado do provedor devem ser conferidos antes da ativação. Merge, deploy e migration em banco real permanecem fora desta entrega.
+O procedimento de ativação, teste humano no painel e rollback está em `MEU-ASSISTENTE-CONVERSACIONAL-276-ROLLOUT.md`. Não houve gravação física em dispositivos iOS/Android. Conferir faturamento antes de escalar e aguardar todos os gates remotos do PR. Merge, deploy, configuração de credenciais em produção e migration em banco real permanecem fora desta entrega.
