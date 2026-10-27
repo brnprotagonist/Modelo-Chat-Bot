@@ -19,11 +19,164 @@ async function openConfigurator(page: Page, mobile = false) {
   } else {
     await page.getByRole('link', { name: 'Meu Assistente' }).click();
   }
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
   const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
   return chat;
 }
+
+test('studio starts with the essential brief and keeps editors behind accessible panels', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 1024 });
+  await signIn(page);
+  const current = await (await page.request.get(endpoint)).json();
+  await page.request.delete(endpoint, { data: { expectedRevision: current.revision } });
+  const chat = await openConfigurator(page);
+  await expect(chat).toContainText('Vamos configurar sua empresa');
+  await expect(chat).toContainText('Preços fixos ou sob orçamento');
+  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
+  await expect(page.locator('.assistant-catalog')).toHaveCount(0);
+  await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toHaveCount(0);
+  const company = page.getByRole('button', { name: 'Dados da empresa', exact: true });
+  await company.click();
+  const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Fechar painel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(company).toBeFocused();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await page.getByRole('button', { name: 'Editar rascunho', exact: true }).click();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Mais ajustes' })
+      .getByRole('button', { name: 'Fechar painel' }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill(
+      'Dados da empresa: somos uma tapeçaria. Queremos encaminhar orçamentos. Não sei os preços, os dados nem os limites ainda.',
+    );
+  await page.waitForTimeout(1100);
+  const response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(page.locator('[aria-current="step"]')).toContainText('Personalização');
+  await expect(chat).toContainText('qual tom prefere');
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.screenshot({
+    path: 'test-results/assistant-studio-desktop.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
+test('sent text appears immediately while a slow response is pending, without retry', async ({
+  page,
+}) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  await page.route('**/api/settings/assistant/configurator/messages', async (route) => {
+    calls++;
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await chat
+      .getByLabel('Mensagem para a configuradora')
+      .fill('Mensagem com resposta controladamente lenta');
+    await page.waitForTimeout(1100);
+    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+    await expect(chat.getByRole('log')).toContainText(
+      'Mensagem com resposta controladamente lenta',
+    );
+    await expect(
+      chat.getByRole('status').filter({ hasText: 'Preparando sua resposta' }),
+    ).toBeVisible();
+    await expect(chat.getByRole('button', { name: 'Enviar mensagem', exact: true })).toBeDisabled();
+    await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('');
+    expect(calls).toBe(1);
+    const response = page.waitForResponse(endpoint + '/messages');
+    release();
+    expect((await response).status()).toBe(200);
+    await expect(chat).not.toContainText('Preparando sua resposta');
+    expect(calls).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test('manual edits survive a new proposal until the owner explicitly applies it', async ({
+  page,
+}) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await page.getByLabel('Nome do assistente', { exact: true }).fill('Nome manual preservado');
+  await page.keyboard.press('Escape');
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('O nome do assistente deve ser Clara');
+  await page.waitForTimeout(1100);
+  const response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(chat).toContainText('Sua edição manual foi preservada');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue(
+    'Nome manual preservado',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
+});
+
+test('mobile panels respect reduced motion and preserve the two-view workspace', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await signIn(page);
+  const chat = await openConfigurator(page, true);
+  await expect(chat).toBeVisible();
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
+  expect(
+    await chat
+      .locator('.assistant-chat-row')
+      .first()
+      .evaluate((node) => getComputedStyle(node).animationName),
+  ).toBe('none');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toBeVisible();
+  await page
+    .getByLabel('Conte a novidade em suas palavras')
+    .fill('Rascunho de serviço preservado ao fechar');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await expect(page.getByLabel('Conte a novidade em suas palavras')).toHaveValue(
+    'Rascunho de serviço preservado ao fechar',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/assistant-studio-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
 
 test('one message creates a resumable proposal and a correction without publishing', async ({
   page,
@@ -197,13 +350,16 @@ test('reset discards pending price proposals while preserving the published cata
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
   const importProposals = page.getByRole('button', { name: 'Preparar propostas para revisão' });
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(importProposals).toBeVisible();
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
   page.once('dialog', (dialog) => dialog.accept());
   const reset = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'DELETE',
   );
   await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
   expect((await reset).status()).toBe(200);
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(importProposals).toHaveCount(0);
   const after = await (
     await page.request.get('http://localhost:3001/api/settings/assistant/catalog')

@@ -7,6 +7,8 @@ import {
   configuratorOutputSchema,
   createConfiguratorProvider,
   initialConfiguratorState,
+  applyConfiguratorResult,
+  companyBriefComplete,
 } from '../apps/api/src/assistant-configurator.js';
 import { createGatewayTranscriber } from '../apps/api/src/media-providers.js';
 import { audioDuration } from '../apps/api/src/assistant-audio.js';
@@ -51,10 +53,23 @@ try {
   const textResult = await provider.configure({
     state: initialConfiguratorState('Empresa sintética de validação'),
     message:
-      'Quero chamar meu assistente de Lia. A empresa faz limpeza de estofados. Não sei o público ainda; deixe isso pendente. Faça a próxima pergunta sem inventar valores.',
+      'Dados da empresa: fazemos limpeza de estofados para residências. O objetivo é entender o pedido e encaminhar para orçamento humano. Não há preços fixos, tudo sob orçamento. Pedir nome, cidade e o tipo de estofado. Encaminhar ao humano quando pedir preço; nunca prometer valor, prazo ou disponibilidade.',
     signal: AbortSignal.timeout(30_000),
   });
-  const parsed = configuratorOutputSchema.parse(textResult.output);
+  const state = applyConfiguratorResult(
+    initialConfiguratorState('Empresa sintética de validação'),
+    'Dados sintéticos da empresa informados.',
+    textResult,
+    'Empresa sintética de validação',
+  );
+  if (!companyBriefComplete(state.configuration)) throw new Error('company_brief_not_complete');
+  const personalized = await provider.configure({
+    state,
+    message:
+      'O assistente deve se chamar Lia e ter tom profissional e objetivo, com respostas curtas.',
+    signal: AbortSignal.timeout(30_000),
+  });
+  const parsed = configuratorOutputSchema.parse(personalized.output);
   if (
     parsed.configuration.assistantName !== 'Lia' ||
     parsed.configuration.proposedCatalogEntries.some((item) => item.priceCents !== null)
@@ -66,39 +81,45 @@ try {
       status: 'passed',
       model: CONFIGURATOR_MODEL,
       schemaValidated: true,
+      companyBeforePersonalization: true,
       inputTokens: textResult.inputTokens,
       outputTokens: textResult.outputTokens,
       actualCostUsd: textResult.actualCostUsd ?? null,
     }),
   );
 
-  if (process.platform !== 'win32') throw new Error('provide_synthetic_audio_on_windows');
-  directory = await mkdtemp(join(tmpdir(), 'pulso-configurator-smoke-'));
-  audioPath = join(directory, 'synthetic.wav');
-  const speech = `Add-Type -AssemblyName System.Speech; $speech = New-Object System.Speech.Synthesis.SpeechSynthesizer; try { $speech.SetOutputToWaveFile($env:ASSISTANT_SMOKE_AUDIO_PATH); $speech.Speak('I would like to name my assistant Lia.'); } finally { $speech.Dispose() }`;
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      Buffer.from(speech, 'utf16le').toString('base64'),
-    ],
-    {
-      windowsHide: true,
-      stdio: 'ignore',
-      timeout: 20_000,
-      env: {
-        SystemRoot: process.env.SystemRoot,
-        WINDIR: process.env.WINDIR,
-        PATH: process.env.PATH,
-        TEMP: process.env.TEMP,
-        TMP: process.env.TMP,
-        ASSISTANT_SMOKE_AUDIO_PATH: audioPath,
+  const audioFileIndex = process.argv.indexOf('--audio-file');
+  const suppliedAudio = audioFileIndex >= 0 ? process.argv[audioFileIndex + 1] : undefined;
+  if (!suppliedAudio && process.platform !== 'win32')
+    throw new Error('provide_synthetic_audio_on_windows');
+  if (!suppliedAudio) {
+    directory = await mkdtemp(join(tmpdir(), 'pulso-configurator-smoke-'));
+    audioPath = join(directory, 'synthetic.wav');
+    const speech = `Add-Type -AssemblyName System.Speech; $speech = New-Object System.Speech.Synthesis.SpeechSynthesizer; try { $speech.SetOutputToWaveFile($env:ASSISTANT_SMOKE_AUDIO_PATH); $speech.Speak('I would like to name my assistant Lia.'); } finally { $speech.Dispose() }`;
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(speech, 'utf16le').toString('base64'),
+      ],
+      {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 20_000,
+        env: {
+          SystemRoot: process.env.SystemRoot,
+          WINDIR: process.env.WINDIR,
+          PATH: process.env.PATH,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP,
+          ASSISTANT_SMOKE_AUDIO_PATH: audioPath,
+        },
       },
-    },
-  );
-  const bytes = await readFile(audioPath);
+    );
+  }
+  const bytes = await readFile(suppliedAudio ?? audioPath!);
   try {
     const seconds = audioDuration(bytes, 'audio/wav');
     const result = await provider.transcribe({

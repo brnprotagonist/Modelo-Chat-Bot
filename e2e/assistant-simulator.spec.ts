@@ -24,13 +24,14 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   });
   expect(saved.status(), JSON.stringify(await saved.json())).toBe(200);
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
-  await page.locator('summary').filter({ hasText: 'Configurações avançadas' }).click();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   const form = page.getByRole('form', { name: 'Rascunho do assistente' });
   await expect(form.getByLabel('Nome do assistente')).toHaveValue('Lia Simulador');
-  const simulator = page.getByRole('region', { name: 'Simular atendimento' });
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator).toBeVisible();
-  await expect(simulator).toContainText('Nenhuma mensagem vai para o WhatsApp.');
+  await expect(simulator).toContainText('não envia mensagens reais');
+  await simulator.getByText('Opções de teste', { exact: true }).click();
 
   const messages = page.getByRole('log', { name: 'Conversa de teste' });
   const inferenceRequests: string[] = [];
@@ -46,6 +47,38 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   await page.getByRole('button', { name: 'Enviar teste' }).click();
   await expect(messages).toContainText('confirmar os valores');
   expect(inferenceRequests).toHaveLength(0);
+  await page.route(
+    '**/api/settings/assistant/simulations',
+    (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'revision_conflict' }),
+      }),
+    { times: 1 },
+  );
+  await simulator.getByRole('button', { name: 'Teste com IA' }).click();
+  await page.getByLabel('Mensagem do cliente fictício').fill('Teste com revisão antiga');
+  await page.getByRole('button', { name: 'Enviar teste' }).click();
+  await expect(simulator).toContainText('A prévia gratuita continua disponível');
+  await simulator.getByRole('button', { name: 'Prévia gratuita' }).click();
+  await page.getByLabel('Mensagem do cliente fictício').fill('Quanto custa?');
+  await page.getByRole('button', { name: 'Enviar teste' }).click();
+  await expect(messages).toContainText('confirmar os valores');
+  expect(inferenceRequests).toHaveLength(1);
+  // A saved new revision enables paid tests again.
+  const beforeRefresh = await (await page.request.get(endpoint)).json();
+  await page.request.put(endpoint, {
+    data: {
+      assistantName: 'Lia Simulador',
+      personality: 'FRIENDLY_CLOSE',
+      objectiveText: 'Entender o pedido do cliente e encaminhar para atendimento.',
+      revision: beforeRefresh.draft.revision,
+    },
+  });
+  await page.reload();
+  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await simulator.getByText('Opções de teste', { exact: true }).click();
   await simulator.getByRole('button', { name: 'Teste com IA' }).click();
   await expect(messages).not.toContainText('confirmar os valores');
   await page.getByLabel('Mensagem do cliente fictício').fill('Olá, posso pedir um orçamento?');
@@ -63,9 +96,15 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
 
   await page.getByRole('button', { name: 'Nova conversa' }).click();
   await expect(messages).not.toContainText('Cliente fictício');
+  const previousPreview = await messages.textContent();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await form.getByRole('radio', { name: 'profissional e objetivo', exact: true }).check();
   await form
     .getByLabel('Objetivo do assistente')
     .fill('Este rascunho contém edições ainda não salvas.');
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await expect(messages).toContainText('Olá. Como posso ajudar?');
+  expect(await messages.textContent()).not.toBe(previousPreview);
   await expect(simulator).toBeVisible();
   await expect(simulator.getByRole('button', { name: 'Teste com IA' })).toBeDisabled();
 

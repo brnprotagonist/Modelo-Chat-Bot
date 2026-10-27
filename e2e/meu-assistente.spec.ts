@@ -25,14 +25,11 @@ async function settings(page: Page, mobile = false) {
 
 async function openAssistant(page: Page, mobile = false) {
   await settings(page, mobile);
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
-  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
-  if (
-    (await advanced.count()) &&
-    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
-  )
-    await advanced.click();
-  return page.getByRole('form', { name: 'Rascunho do assistente' });
+  const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
+  await expect(advanced).toBeVisible();
+  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  if (!(await form.isVisible())) await advanced.click();
+  return form;
 }
 
 test('owner edits suggestions and persists only a draft across a new session', async ({ page }) => {
@@ -206,13 +203,7 @@ test('failed initial loading can be retried without exposing an unchecked entry'
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
   await page.unroute('**/api/settings/assistant');
   await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
-  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
-  if (
-    (await advanced.count()) &&
-    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
-  )
-    await advanced.click();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toBeVisible();
 });
 
@@ -386,6 +377,8 @@ test('owner teaches a service and publishes the verified price without spending 
 }) => {
   await signIn(page);
   await openAssistant(page);
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   const catalog = page.locator('.assistant-catalog');
   await expect(
     catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
@@ -413,7 +406,7 @@ test('owner teaches a service and publishes the verified price without spending 
   expect(inferenceRequests).toHaveLength(0);
   await page.reload();
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
 });
 

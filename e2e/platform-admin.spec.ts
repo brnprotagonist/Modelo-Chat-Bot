@@ -54,7 +54,7 @@ test('founder switches to their own company with OWNER access and returns to pla
   await expect(page.locator('.support-banner')).toContainText('Minha empresa · Proprietário');
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
   await expect(page.getByRole('heading', { name: 'Meu Assistente' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
 });

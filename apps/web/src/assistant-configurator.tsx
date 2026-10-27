@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { AssistantIcon } from './assistant-panel.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -19,17 +20,39 @@ export type ConfiguratorConfiguration = {
   requiredCustomerData: string;
   handoffRules: string;
   pendingFields: string[];
+  companyFieldsReviewed?: string[];
 };
-type State = {
+export type ConfiguratorState = {
   revision: number;
   configuration: ConfiguratorConfiguration;
-  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; createdAt?: string }>;
   missingFields: string[];
   readiness: string;
   nextQuestion: string | null;
   usage: { inputTokens: number; outputTokens: number; estimatedCostUsd: number };
 };
 const endpoint = '/api/settings/assistant/configurator';
+export const companyBriefItems = [
+  'Empresa e atividade',
+  'Produtos, serviços e público',
+  'Objetivo do atendimento',
+  'Preços fixos ou sob orçamento',
+  'Dados que pedir ao cliente',
+  'Encaminhamento humano e limites',
+];
+export function companyBriefComplete(c: ConfiguratorConfiguration) {
+  const reviewed = c.companyFieldsReviewed ?? [];
+  return [
+    ['business', Boolean(c.businessSummary)],
+    ['objective', Boolean(c.objectiveText)],
+    ['pricing', c.pricingPolicy !== 'PENDING'],
+    ['customerData', Boolean(c.requiredCustomerData)],
+    ['handoff', Boolean(c.handoffRules)],
+  ].every(
+    ([key, answered]) =>
+      (answered && !c.pendingFields.includes(String(key))) || reviewed.includes(String(key)),
+  );
+}
 const labels: Record<string, string> = {
   identity: 'Nome do assistente e empresa',
   business: 'Negócio e público',
@@ -48,12 +71,15 @@ const tones = {
 export function AssistantConfigurator(props: {
   canSave: boolean;
   saveNotice: string;
-  onConfiguration: (c: ConfiguratorConfiguration, missing: string[]) => void;
+  onConfiguration: (c: ConfiguratorConfiguration, missing: string[], resumedAt?: string) => void;
   onOpenAdvanced: () => void;
   onTest: () => void;
-  onSession: (revision: number, gaps: string[]) => void;
+  onSession: (state: ConfiguratorState) => void;
+  onReset: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
-  const [state, setState] = useState<State | null>(null);
+  const [state, setState] = useState<ConfiguratorState | null>(null);
+  const [pendingMessage, setPendingMessage] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -66,6 +92,11 @@ export function AssistantConfigurator(props: {
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const startingRecording = useRef(false);
+  const inFlight = useRef(false);
+  const log = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const attachment = useRef<HTMLInputElement>(null);
+  const initialLoad = useRef(true);
   const active = useCallback(
     () =>
       Boolean(controller.current && !controller.current.signal.aborted) &&
@@ -78,10 +109,17 @@ export function AssistantConfigurator(props: {
       const response = await apiFetch(endpoint, { signal: controller.current!.signal });
       if (!active()) return;
       if (!response.ok) throw new Error('load');
-      const result = (await response.json()) as State;
+      const result = (await response.json()) as ConfiguratorState;
       if (!active()) return;
       setState(result);
-      props.onSession(result.revision, result.missingFields);
+      props.onSession(result);
+      if (initialLoad.current && result.messages.length > 1)
+        props.onConfiguration(
+          result.configuration,
+          result.missingFields,
+          result.messages.at(-1)?.createdAt ?? '1970-01-01',
+        );
+      initialLoad.current = false;
       setConflict(false);
       setError('');
     } catch {
@@ -103,12 +141,27 @@ export function AssistantConfigurator(props: {
     };
   }, [refresh]);
 
-  function apply(result: State) {
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'instant' });
+  }, [state?.messages.length, pendingMessage, busy]);
+  useEffect(() => {
+    props.onBusyChange(busy || recording);
+  }, [busy, recording, props.onBusyChange]);
+
+  function apply(result: ConfiguratorState) {
     props.onConfiguration(result.configuration, result.missingFields);
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!state || busy || recording || conflict || !message.trim() || !active()) return;
+    await sendText(message);
+  }
+  async function sendText(value: string) {
+    const content = value.trim();
+    if (!state || busy || inFlight.current || recording || conflict || !content || !active())
+      return;
+    inFlight.current = true;
+    setPendingMessage(content);
+    setMessage('');
     setBusy(true);
     setError('');
     setNotice('');
@@ -117,11 +170,12 @@ export function AssistantConfigurator(props: {
         method: 'POST',
         signal: controller.current!.signal,
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ expectedRevision: state.revision, message: message.trim() }),
+        body: JSON.stringify({ expectedRevision: state.revision, message: content }),
       });
       if (!active()) return;
       if (response.status === 409) setConflict(true);
       if (!response.ok) {
+        setMessage(content);
         const data = (await response.json().catch(() => ({}))) as { message?: string };
         if (active())
           setError(
@@ -132,17 +186,24 @@ export function AssistantConfigurator(props: {
           );
         return;
       }
-      const result = (await response.json()) as State;
+      const result = (await response.json()) as ConfiguratorState;
       if (!active()) return;
       setState(result);
-      props.onSession(result.revision, result.missingFields);
+      props.onSession(result);
       apply(result);
-      setMessage('');
-      setNotice('Proposta atualizada. Revise antes de salvar ou publicar.');
+      setNotice('Conversa salva. A prévia foi atualizada.');
     } catch {
-      if (active()) setError('Falha de conexão. Sua mensagem foi preservada.');
+      if (active()) {
+        setMessage(content);
+        setError('Falha de conexão. Sua mensagem foi preservada.');
+      }
     } finally {
-      if (active()) setBusy(false);
+      inFlight.current = false;
+      if (active()) {
+        setBusy(false);
+        setPendingMessage('');
+        requestAnimationFrame(() => composer.current?.focus());
+      }
     }
   }
 
@@ -277,12 +338,14 @@ export function AssistantConfigurator(props: {
         return;
       }
       if (!response.ok) throw new Error('reset');
-      const result = (await response.json()) as State;
+      const result = (await response.json()) as ConfiguratorState;
       if (active()) {
         setState(result);
-        props.onSession(result.revision, result.missingFields);
+        props.onSession(result);
+        props.onReset();
         setMessage('');
         setError('');
+        setNotice('Conversa reiniciada. O rascunho salvo foi preservado.');
       }
     } catch {
       if (active()) setError('Não foi possível reiniciar a conversa.');
@@ -297,184 +360,273 @@ export function AssistantConfigurator(props: {
       aria-label="Configuradora do assistente"
       aria-busy={busy}
     >
-      <h3>Vamos preparar seu atendimento</h3>
-      <p>Converse por texto ou áudio. Nada muda no atendimento sem sua revisão e publicação.</p>
+      <header className="assistant-chat-heading">
+        <h3>Converse com a configuradora</h3>
+        <span className="assistant-chat-saved">
+          <i aria-hidden="true" />
+          {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
+        </span>
+      </header>
       <div
+        ref={log}
         className="assistant-configurator-messages"
         role="log"
         aria-label="Histórico da configuradora"
         aria-live="polite"
       >
-        {state?.messages.map((m) => (
-          <div
-            className={'assistant-configurator-message ' + (m.role === 'user' ? 'is-user' : '')}
-            key={m.id}
-          >
-            <strong>{m.role === 'user' ? 'Você' : 'Configuradora'}</strong>
-            <p>{m.content}</p>
+        {(state?.messages ?? [{ id: 'welcome', role: 'assistant', content: '' }]).map((m) => (
+          <div className={'assistant-chat-row ' + (m.role === 'user' ? 'is-user' : '')} key={m.id}>
+            {m.role === 'assistant' ? (
+              <span className="assistant-chat-avatar">
+                <AssistantIcon name="bot" />
+              </span>
+            ) : null}
+            <div
+              className={'assistant-configurator-message ' + (m.role === 'user' ? 'is-user' : '')}
+            >
+              {m.id === 'welcome' ? (
+                <>
+                  <h4>Vamos configurar sua empresa</h4>
+                  <p>Antes de personalizar o assistente, envie estas informações:</p>
+                  <ul className="assistant-company-checklist">
+                    {companyBriefItems.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                  <p className="assistant-brief-help">
+                    Pode responder tudo por texto ou áudio. Se não souber algo, diga “não sei”.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <span className="sr-only">{m.role === 'user' ? 'Você' : 'Configuradora'}</span>
+                  <p>{m.content}</p>
+                </>
+              )}
+            </div>
           </div>
         ))}
-        {!state && !error ? <p>Carregando a conversa…</p> : null}
+        {pendingMessage ? (
+          <>
+            <div className="assistant-chat-row is-user">
+              <div className="assistant-configurator-message is-user">
+                <p>{pendingMessage}</p>
+              </div>
+            </div>
+            <div className="assistant-chat-row">
+              <span className="assistant-chat-avatar">
+                <AssistantIcon name="bot" />
+              </span>
+              <div className="assistant-typing" role="status">
+                <span aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>{' '}
+                Preparando sua resposta…
+              </div>
+            </div>
+          </>
+        ) : null}
+        {c && companyBriefComplete(c) && state?.missingFields.includes('personality') && !busy ? (
+          <div className="assistant-tone-choices" role="group" aria-label="Escolher tom">
+            {Object.entries(tones).map(([key, label]) => (
+              <button
+                key={key}
+                className="secondary"
+                type="button"
+                onClick={() => void sendText('Prefiro um tom ' + label.toLowerCase() + '.')}
+              >
+                {key === 'FRIENDLY_CLOSE'
+                  ? 'Próximo'
+                  : key === 'PROFESSIONAL_DIRECT'
+                    ? 'Objetivo'
+                    : 'Descontraído'}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-      <form onSubmit={(event) => void send(event)}>
-        <label>
-          Mensagem para a configuradora
-          <textarea
-            rows={3}
-            maxLength={2000}
-            value={message}
-            disabled={busy}
-            onChange={(e) => setMessage(e.target.value)}
-          />
-        </label>
-        <div className="assistant-configurator-actions">
-          <button
-            type="submit"
-            disabled={!state || busy || recording || conflict || !message.trim()}
-          >
-            Enviar mensagem
-          </button>
+      <div className="assistant-chat-feedback">
+        {!state && !error ? <span role="status">Recuperando sua conversa…</span> : null}
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p role="status">{notice}</p> : null}
+        {props.saveNotice ? <p role="status">{props.saveNotice}</p> : null}
+        {conflict || (!state && error) ? (
           <button
             type="button"
             className="secondary"
-            disabled={!state || busy}
-            onClick={recording ? () => recorder.current?.stop() : () => void record()}
+            onClick={() => void refresh()}
+            disabled={busy}
           >
-            {recording ? 'Parar gravação' : 'Gravar áudio'}
+            Atualizar conversa mantendo minha mensagem
           </button>
-          <label>
-            Anexar áudio
-            <input
-              type="file"
-              aria-label="Anexar áudio"
-              accept="audio/wav,audio/webm,audio/ogg,audio/mp4"
-              disabled={!state || busy || recording}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) void transcribe(file);
-              }}
-            />
-          </label>
-        </div>
-        <small>Até 4 MB e 2 minutos. A transcrição fica editável antes do envio.</small>
-      </form>
-      {error ? (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
-      {conflict || (!state && error) ? (
-        <button type="button" className="secondary" onClick={() => void refresh()} disabled={busy}>
-          Atualizar conversa mantendo minha mensagem
+        ) : null}
+      </div>
+      <form className="assistant-chat-composer" onSubmit={(event) => void send(event)}>
+        <input
+          ref={attachment}
+          type="file"
+          className="sr-only"
+          aria-label="Anexar áudio"
+          accept="audio/wav,audio/webm,audio/ogg,audio/mp4"
+          disabled={!state || busy || recording}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void transcribe(file);
+          }}
+        />
+        <button
+          type="button"
+          className="secondary assistant-icon-button"
+          aria-label="Anexar arquivo de áudio"
+          disabled={!state || busy || recording}
+          onClick={() => attachment.current?.click()}
+        >
+          <AssistantIcon name="attach" />
         </button>
-      ) : null}
-      {state && c ? (
-        <section className="assistant-configurator-summary" aria-label="Resumo da configuração">
-          <h4>Resumo · {7 - state.missingFields.length}/7 informações</h4>
-          <p>
-            <strong>Assistente:</strong> {c.assistantName || 'Pendente'} · <strong>Empresa:</strong>{' '}
-            {c.companyName}
-          </p>
-          <p>
-            <strong>Negócio:</strong> {c.businessSummary || 'Pendente'}
-          </p>
-          <p>
-            <strong>Objetivo:</strong> {c.objectiveText || 'Pendente'}
-          </p>
-          <p>
-            <strong>Personalidade:</strong> {tones[c.personality]}
-          </p>
-          <p>
-            <strong>Orientações:</strong> {c.instructionsText || 'Pendente'}
-          </p>
-          <p>
-            <strong>Preços:</strong>{' '}
+        <label className="assistant-chat-input">
+          <span className="sr-only">Mensagem para a configuradora</span>
+          <textarea
+            ref={composer}
+            rows={2}
+            maxLength={2000}
+            value={message}
+            disabled={busy || recording}
+            placeholder="Escreva ou envie um áudio…"
+            onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void sendText(message);
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className={'secondary assistant-icon-button ' + (recording ? 'is-recording' : '')}
+          aria-label={recording ? 'Parar gravação' : 'Gravar áudio'}
+          disabled={!state || busy}
+          onClick={recording ? () => recorder.current?.stop() : () => void record()}
+        >
+          <AssistantIcon name="mic" />
+        </button>
+        <button
+          type="submit"
+          className="assistant-send-button assistant-icon-button"
+          aria-label="Enviar mensagem"
+          disabled={!state || busy || recording || conflict || !message.trim()}
+        >
+          <AssistantIcon name="send" />
+        </button>
+      </form>
+      <footer className="assistant-chat-footer">
+        <small>
+          {recording
+            ? 'Gravando áudio. Toque no microfone para parar.'
+            : 'Suas alterações ficam em rascunho até você publicar.'}
+        </small>
+        {state ? (
+          <button
+            type="button"
+            className="assistant-text-button"
+            disabled={busy || recording}
+            onClick={() => void reset()}
+          >
+            Reiniciar conversa
+          </button>
+        ) : null}
+      </footer>
+    </section>
+  );
+}
+
+export function AssistantConfigurationSummary({ state }: { state: ConfiguratorState | null }) {
+  const c = state?.configuration;
+  if (!state || !c) return <p>Abra a conversa para recuperar os dados da empresa.</p>;
+  return (
+    <section className="assistant-configurator-summary" aria-label="Resumo da configuração">
+      <h3>Resumo · {7 - state.missingFields.length}/7 informações</h3>
+      <dl>
+        <div>
+          <dt>Empresa</dt>
+          <dd>{c.companyName}</dd>
+        </div>
+        <div>
+          <dt>Assistente</dt>
+          <dd>{c.assistantName || 'Pendente'}</dd>
+        </div>
+        <div>
+          <dt>Negócio e público</dt>
+          <dd>{c.businessSummary || 'Pendente'}</dd>
+        </div>
+        <div>
+          <dt>Objetivo</dt>
+          <dd>{c.objectiveText || 'Pendente'}</dd>
+        </div>
+        <div>
+          <dt>Personalidade</dt>
+          <dd>{state.missingFields.includes('personality') ? 'Pendente' : tones[c.personality]}</dd>
+        </div>
+        <div>
+          <dt>Preços</dt>
+          <dd>
             {c.pricingPolicy === 'QUOTE_REQUIRED'
               ? 'Dependem de orçamento'
               : c.pricingPolicy === 'FIXED'
                 ? 'Propostas de preço fixo, ainda não aprovadas'
                 : 'Pendente'}
-          </p>
-          {c.proposedCatalogEntries.length ? (
-            <ul>
-              {c.proposedCatalogEntries.map((item) => (
-                <li key={item.name}>
-                  {item.name}:{' '}
-                  {item.priceCents === null
-                    ? 'Sob orçamento'
-                    : (item.priceCents / 100).toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: item.currency,
-                      })}{' '}
-                  {item.unit === 'UNSPECIFIED'
-                    ? ''
-                    : 'por ' + (item.unit === 'SESSION' ? 'sessão' : 'unidade')}
-                  . Confirme no catálogo abaixo.
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p>
-            <strong>Dados para atender:</strong> {c.requiredCustomerData || 'Pendente'}
-          </p>
-          <p>
-            <strong>Handoff e limites:</strong> {c.handoffRules || 'Pendente'}
-          </p>
-          {state.missingFields.length ? (
-            <p role="note">
-              Pendências para revisão antes de publicar:{' '}
-              {state.missingFields.map((k) => labels[k] ?? k).join(', ')}.
-            </p>
-          ) : (
-            <p>Pronto para revisão humana.</p>
-          )}
-          <div className="assistant-configurator-actions">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                document
-                  .querySelector<HTMLTextAreaElement>(
-                    '[aria-label="Configuradora do assistente"] textarea',
-                  )
-                  ?.focus();
-              }}
-            >
-              Corrigir
-            </button>
-            <button type="button" className="secondary" onClick={() => apply(state)}>
-              Usar proposta no rascunho
-            </button>
-            <button type="submit" form="assistant-draft-form" disabled={!props.canSave || busy}>
-              Salvar rascunho
-            </button>
-            <button type="button" className="secondary" onClick={props.onTest}>
-              Testar atendimento
-            </button>
-            <button type="button" className="secondary" onClick={props.onOpenAdvanced}>
-              Revisar e publicar
-            </button>
-          </div>
-          {props.saveNotice ? <p role="status">{props.saveNotice}</p> : null}
-          <small>
-            Uso de texto: {state.usage.inputTokens} tokens de entrada, {state.usage.outputTokens} de
-            saída. Estimativa: US$ {state.usage.estimatedCostUsd.toFixed(6)}. Transcrição e testes
-            com IA são cobrados separadamente; o valor faturado depende do provedor.
-          </small>
-        </section>
+          </dd>
+        </div>
+        <div>
+          <dt>Dados para atender</dt>
+          <dd>{c.requiredCustomerData || 'Pendente'}</dd>
+        </div>
+        <div>
+          <dt>Encaminhamento humano e limites</dt>
+          <dd>{c.handoffRules || 'Pendente'}</dd>
+        </div>
+        <div>
+          <dt>Orientações</dt>
+          <dd>{c.instructionsText || 'Pendente'}</dd>
+        </div>
+      </dl>
+      {c.proposedCatalogEntries.length ? (
+        <>
+          <h4>Serviços e produtos propostos</h4>
+          <ul>
+            {c.proposedCatalogEntries.map((item) => (
+              <li key={item.name}>
+                {item.name}:{' '}
+                {item.priceCents === null
+                  ? 'Sob orçamento'
+                  : (item.priceCents / 100).toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: item.currency,
+                    })}{' '}
+                {item.unit === 'UNSPECIFIED'
+                  ? ''
+                  : 'por ' + (item.unit === 'SESSION' ? 'sessão' : 'unidade')}
+                . Confirme em Adicionar serviço.
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
-      {state ? (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || recording}
-          onClick={() => void reset()}
-        >
-          Reiniciar conversa
-        </button>
-      ) : null}
+      {state.missingFields.length ? (
+        <p role="note">
+          Pendências para revisão antes de publicar:{' '}
+          {state.missingFields.map((key) => labels[key] ?? key).join(', ')}.
+        </p>
+      ) : (
+        <p>Pronto para revisão humana.</p>
+      )}
     </section>
   );
 }

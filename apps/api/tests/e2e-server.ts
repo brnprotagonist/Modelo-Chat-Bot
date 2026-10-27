@@ -24,7 +24,22 @@ const app = await buildApp({
               output: {
                 configuration: {
                   ...state.configuration,
-                  assistantName: message.includes('Clara') ? 'Clara' : 'Lia',
+                  assistantName: message.includes('Clara')
+                    ? 'Clara'
+                    : message.includes('Lia')
+                      ? 'Lia'
+                      : state.configuration.assistantName,
+                  ...(message.startsWith('Dados da empresa:')
+                    ? {
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                      }
+                    : {}),
                   ...(message.includes('preço fixo')
                     ? {
                         pricingPolicy: 'FIXED',
@@ -41,10 +56,12 @@ const app = await buildApp({
                     : {}),
                   businessSummary: 'Tapeçaria',
                   objectiveText: 'Entender a necessidade e encaminhar orçamento.',
-                  pendingFields: ['pricing', 'customerData', 'handoff'],
+                  pendingFields: ['personality', 'pricing', 'customerData', 'handoff'],
                 },
                 reply: 'Anotei sua preferência.',
-                nextQuestion: 'O que sua empresa faz?',
+                nextQuestion: message.startsWith('Dados da empresa:')
+                  ? 'Como quer chamar seu assistente e qual tom prefere?'
+                  : 'O que sua empresa faz?',
               },
             };
           },
