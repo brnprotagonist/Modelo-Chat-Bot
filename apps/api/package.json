@@ -19,7 +19,7 @@
     "@pulso/database": "workspace:*",
     "fastify": "5.12.5",
     "openai": "7.5.0",
-    "zod": "4.4.3",
+    "zod": "4.6.6",
     "eve": "0.64.0"
   },
   "devDependencies": {

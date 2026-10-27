@@ -7,6 +7,9 @@ type FakeUser = {
 };
 
 const fakeUsers: FakeUser[] = [
+  { subject: 'config-owner', email: 'config-owner@example.test', name: 'Config Owner' },
+  { subject: 'config-member', email: 'config-member@example.test', name: 'Config Member' },
+  { subject: 'config-other', email: 'config-other@example.test', name: 'Config Other' },
   {
     subject: 'auth-assistant-owner',
     email: 'assistant-owner@example.test',

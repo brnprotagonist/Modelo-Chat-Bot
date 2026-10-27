@@ -563,11 +563,19 @@ async function expireCriticalAudit(client: PoolClient, limit: number) {
 export function createPrivacyStore(pool: Pool) {
   return {
     async runDataLifecycle(limit = 200) {
-      return withLifecycle(pool, async (client) => ({
-        messageContentExpired: await expireMessageContent(client, limit),
-        commercialMemoryExpired: await expireCommercialMemory(client, limit),
-        criticalAuditExpired: await expireCriticalAudit(client, limit),
-      }));
+      return withLifecycle(pool, async (client) => {
+        await client.query(
+          `UPDATE assistant_configurator_sessions SET session=NULL,revision=revision+1
+          WHERE tenant_id IN (SELECT tenant_id FROM assistant_configurator_sessions
+            WHERE expires_at<now() AND session IS NOT NULL LIMIT $1)`,
+          [limit],
+        );
+        return {
+          messageContentExpired: await expireMessageContent(client, limit),
+          commercialMemoryExpired: await expireCommercialMemory(client, limit),
+          criticalAuditExpired: await expireCriticalAudit(client, limit),
+        };
+      });
     },
 
     async createPrivacyRequest(

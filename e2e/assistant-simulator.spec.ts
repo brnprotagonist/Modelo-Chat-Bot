@@ -25,6 +25,7 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   expect(saved.status(), JSON.stringify(await saved.json())).toBe(200);
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
   await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  await page.locator('summary').filter({ hasText: 'Configurações avançadas' }).click();
   const form = page.getByRole('form', { name: 'Rascunho do assistente' });
   await expect(form.getByLabel('Nome do assistente')).toHaveValue('Lia Simulador');
   const simulator = page.getByRole('region', { name: 'Simular atendimento' });
@@ -69,6 +70,8 @@ test('owner simulates a saved assistant draft without sending to WhatsApp and in
   await expect(simulator.getByRole('button', { name: 'Teste com IA' })).toBeDisabled();
 
   await page.setViewportSize({ width: 375, height: 800 });
+  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await expect(simulator).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

@@ -56,6 +56,61 @@ async function transcriptionErrorDetail(response: Response): Promise<string | nu
   }
 }
 
+// Panel uploads and WhatsApp share only this provider adapter, never transport or storage.
+export function createGatewayTranscriber(input: {
+  aiGatewayApiKey: string;
+  aiGatewayBaseUrl: string;
+  transcriptionModel: string;
+}) {
+  return async ({
+    bytes,
+    mimeType,
+    signal,
+  }: {
+    bytes: Buffer;
+    mimeType: string;
+    signal?: AbortSignal;
+  }) => {
+    const response = await fetch(new URL('/v4/ai/transcription-model', input.aiGatewayBaseUrl), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${input.aiGatewayApiKey}`,
+        'ai-gateway-protocol-version': '0.0.1',
+        'ai-gateway-auth-method': 'api-key',
+        'ai-model-id': input.transcriptionModel,
+        'ai-transcription-model-specification-version': '4',
+        'Content-Type': 'application/json',
+      },
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS)])
+        : AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
+      body: JSON.stringify({ audio: bytes.toString('base64'), mediaType: mimeType }),
+    });
+    if (!response.ok) {
+      const detail = await transcriptionErrorDetail(response);
+      throw new Error(
+        `AI Gateway transcription failed with HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+      );
+    }
+    const raw: unknown = await response.json();
+    const usage = z
+      .object({
+        usage: z
+          .object({
+            inputTokens: z.number().nonnegative().optional(),
+            outputTokens: z.number().nonnegative().optional(),
+          })
+          .optional(),
+      })
+      .parse(raw).usage;
+    return {
+      text: transcriptionResponseSchema.parse(raw).text.trim(),
+      ...(usage?.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
+      ...(usage?.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
+    };
+  };
+}
+
 const mediaObservationSchema = z
   .object({
     visibleFacts: z.array(z.string().max(500)).max(20),
@@ -189,26 +244,7 @@ export function createProductionMediaAdapters(input: {
     },
 
     async transcribeAudio({ bytes, mimeType }) {
-      const response = await fetch(new URL('/v4/ai/transcription-model', input.aiGatewayBaseUrl), {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${input.aiGatewayApiKey}`,
-          'ai-gateway-protocol-version': '0.0.1',
-          'ai-gateway-auth-method': 'api-key',
-          'ai-model-id': input.transcriptionModel,
-          'ai-transcription-model-specification-version': '4',
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
-        body: JSON.stringify({ audio: bytes.toString('base64'), mediaType: mimeType }),
-      });
-      if (!response.ok) {
-        const detail = await transcriptionErrorDetail(response);
-        throw new Error(
-          `AI Gateway transcription failed with HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
-        );
-      }
-      return transcriptionResponseSchema.parse(await response.json()).text.trim();
+      return (await createGatewayTranscriber(input)({ bytes, mimeType })).text;
     },
 
     async interpretMedia({ kind, bytes, mimeType, filename }): Promise<MediaObservation> {

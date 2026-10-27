@@ -76,6 +76,7 @@ export function createAssistantStore(pool: Pool) {
       draftRevision: number | null,
       restoreVersion: number | null,
       correlationId: string | null,
+      configuratorRevision?: number,
     ) {
       return transaction(authSubject, tenantId, async (client) => {
         const owner = await client.query(
@@ -86,6 +87,17 @@ export function createAssistantStore(pool: Pool) {
         );
         if (owner.rowCount !== 1) return { status: 'forbidden' as const };
         await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [tenantId]);
+        if (configuratorRevision !== undefined) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            tenantId + ':configurator',
+          ]);
+          const session = await client.query<{ revision: number }>(
+            'SELECT revision FROM assistant_configurator_sessions WHERE tenant_id=$1',
+            [tenantId],
+          );
+          if (session.rows[0]?.revision !== configuratorRevision)
+            return { status: 'conflict' as const };
+        }
         const active = await client.query<{ version: number }>(
           `SELECT version FROM assistant_profile_active WHERE tenant_id=$1`,
           [tenantId],

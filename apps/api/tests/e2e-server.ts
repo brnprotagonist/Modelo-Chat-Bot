@@ -8,6 +8,52 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  assistantConfiguratorEnabled: process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true',
+  ...(process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true'
+    ? {
+        assistantConfiguratorProvider: {
+          async configure({
+            state,
+            message,
+          }: Parameters<
+            import('../src/assistant-configurator.js').ConfiguratorProvider['configure']
+          >[0]) {
+            return {
+              inputTokens: 100,
+              outputTokens: 100,
+              output: {
+                configuration: {
+                  ...state.configuration,
+                  assistantName: message.includes('Clara') ? 'Clara' : 'Lia',
+                  ...(message.includes('preço fixo')
+                    ? {
+                        pricingPolicy: 'FIXED',
+                        proposedCatalogEntries: [
+                          {
+                            kind: 'SERVICE',
+                            name: 'Serviço de teste',
+                            priceCents: 15000,
+                            currency: 'BRL',
+                            unit: 'SESSION',
+                          },
+                        ],
+                      }
+                    : {}),
+                  businessSummary: 'Tapeçaria',
+                  objectiveText: 'Entender a necessidade e encaminhar orçamento.',
+                  pendingFields: ['pricing', 'customerData', 'handoff'],
+                },
+                reply: 'Anotei sua preferência.',
+                nextQuestion: 'O que sua empresa faz?',
+              },
+            };
+          },
+          async transcribe() {
+            return { text: 'Quero chamar de Lia', inputTokens: 10, outputTokens: 10 };
+          },
+        },
+      }
+    : {}),
   assistantCatalogEnabled: process.env.ASSISTANT_CATALOG_ENABLED === 'true',
   assistantCatalogTenantSlug: process.env.ASSISTANT_CATALOG_TENANT_SLUG ?? '',
   assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',

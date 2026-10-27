@@ -1,0 +1,213 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
+
+const endpoint = 'http://localhost:3001/api/settings/assistant/configurator';
+
+async function signIn(page: Page, email = 'daniel-e2e@example.test') {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+}
+
+async function openConfigurator(page: Page, mobile = false) {
+  if (mobile) {
+    await page.getByRole('button', { name: 'Mais', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Meu Assistente' }).click();
+  } else {
+    await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  }
+  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
+  return chat;
+}
+
+test('one message creates a resumable proposal and a correction without publishing', async ({
+  page,
+}) => {
+  await signIn(page);
+  const before = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json();
+  const chat = await openConfigurator(page);
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url() === endpoint + '/messages') calls.push(request.postData() ?? '');
+  });
+  await chat.getByLabel('Mensagem para a configuradora').fill('Quero chamar de Lia');
+  const sent = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await sent).status()).toBe(200);
+  await expect(chat).toContainText('Lia');
+  expect(calls).toHaveLength(1);
+  const state = await (await page.request.get(endpoint)).json();
+  expect(state.configuration.assistantName).toBe('Lia');
+  await page.reload();
+  const resumed = await openConfigurator(page);
+  await expect(resumed).toContainText('Quero chamar de Lia');
+  await resumed.getByLabel('Mensagem para a configuradora').fill('Troque o nome para Clara');
+  // Respect the persistent one-second tenant throttle before this second inference.
+  await page.waitForTimeout(1100);
+  const corrected = page.waitForResponse(endpoint + '/messages');
+  await resumed.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await corrected).status()).toBe(200);
+  expect((await (await page.request.get(endpoint)).json()).configuration.assistantName).toBe(
+    'Clara',
+  );
+  expect(calls).toHaveLength(2);
+  const after = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json();
+  expect(after.publishedVersion).toBe(before.publishedVersion);
+  expect(after.publishedProfile).toEqual(before.publishedProfile);
+});
+
+test('conflict preserves the unsent message and never retries automatically', async ({ page }) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  let requests = 0;
+  await page.route('**/api/settings/assistant/configurator/messages', async (route) => {
+    requests += 1;
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'conflict',
+        message: 'A sessão foi alterada. Revise a versão salva.',
+      }),
+    });
+  });
+  const message = chat.getByLabel('Mensagem para a configuradora');
+  await message.fill('Minha correção ainda não enviada');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  await expect(chat.getByRole('alert')).toBeVisible();
+  await expect(message).toHaveValue('Minha correção ainda não enviada');
+  expect(requests).toBe(1);
+});
+
+test('audio is transcribed into editable text without calling the configurator', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('Denied', 'NotAllowedError');
+    };
+  });
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  await chat.getByRole('button', { name: 'Gravar áudio', exact: true }).click();
+  await expect(chat.getByRole('alert')).toContainText('permissão negada');
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url() === endpoint + '/messages') calls.push(request.url());
+  });
+  const wav = Buffer.alloc(16044);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(16000, 40);
+  const transcribed = page.waitForResponse(endpoint + '/transcriptions');
+  await chat
+    .getByLabel('Anexar áudio')
+    .setInputFiles({ name: 'resposta.wav', mimeType: 'audio/wav', buffer: wav });
+  expect((await transcribed).status()).toBe(200);
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('Quero chamar de Lia');
+  await chat.getByLabel('Mensagem para a configuradora').fill('Texto corrigido por mim');
+  expect(calls).toHaveLength(0);
+});
+
+test('quota error keeps the message and does not retry a paid request', async ({ page }) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  let requests = 0;
+  await page.route('**/api/settings/assistant/configurator/messages', async (route) => {
+    requests++;
+    await route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'quota', message: 'Limite de uso atingido.' }),
+    });
+  });
+  await chat.getByLabel('Mensagem para a configuradora').fill('Texto preservado ao atingir a cota');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  await expect(chat.getByRole('alert')).toContainText('Limite');
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(
+    'Texto preservado ao atingir a cota',
+  );
+  expect(requests).toBe(1);
+});
+
+test('records browser WebM and validates its duration on the real API', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['microphone']);
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  await chat.getByRole('button', { name: 'Gravar áudio', exact: true }).click();
+  await expect(chat.getByRole('button', { name: 'Parar gravação' })).toBeVisible();
+  await page.waitForTimeout(400);
+  const transcribed = page.waitForResponse(endpoint + '/transcriptions');
+  await chat.getByRole('button', { name: 'Parar gravação' }).click();
+  expect((await transcribed).status()).toBe(200);
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('Quero chamar de Lia');
+});
+
+test('mobile starts with chat and keeps unsent text private after an account change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signIn(page);
+  const chat = await openConfigurator(page, true);
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('Informação privada ainda não enviada');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(
+    false,
+  );
+  await page.context().clearCookies();
+  await signIn(page, 'other@example.test');
+  const other = await openConfigurator(page, true);
+  await expect(other.getByLabel('Mensagem para a configuradora')).toHaveValue('');
+  await expect(other).not.toContainText('Informação privada ainda não enviada');
+});
+
+test('reset discards pending price proposals while preserving the published catalog', async ({
+  page,
+}) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  const before = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
+  ).json();
+  await chat.getByLabel('Mensagem para a configuradora').fill('Tenho um serviço com preço fixo');
+  await page.waitForTimeout(1100);
+  const proposed = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await proposed).status()).toBe(200);
+  const importProposals = page.getByRole('button', { name: 'Preparar propostas para revisão' });
+  await expect(importProposals).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  const reset = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'DELETE',
+  );
+  await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
+  expect((await reset).status()).toBe(200);
+  await expect(importProposals).toHaveCount(0);
+  const after = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
+  ).json();
+  expect(after.entries).toEqual(before.entries);
+  expect(after.version).toBe(before.version);
+});

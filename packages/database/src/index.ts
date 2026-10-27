@@ -11,6 +11,7 @@ import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
+import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
@@ -213,6 +214,7 @@ export function createDatabase(connectionString: string) {
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(pool);
+  const configurator = createConfiguratorStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -1960,6 +1962,7 @@ export function createDatabase(connectionString: string) {
     ...metrics,
     ...settings,
     ...assistant,
+    ...configurator,
     async close() {
       await pool.end();
     },

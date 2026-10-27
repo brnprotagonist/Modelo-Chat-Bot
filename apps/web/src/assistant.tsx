@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantSimulator } from './assistant-simulator.js';
 import { AssistantCatalog } from './assistant-catalog.js';
+import { AssistantConfigurator, type ConfiguratorConfiguration } from './assistant-configurator.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type AssistantDraft = {
@@ -31,7 +32,7 @@ type AssistantSettings = {
   publishedVersion?: number;
   publishedHistory?: PublishedProfile[];
   suggestions?: GuidanceSuggestion[];
-  capabilities?: { simulation: boolean; publishing: boolean };
+  capabilities?: { simulation: boolean; publishing: boolean; configurator?: boolean };
 };
 
 const personalities: Array<{ value: Personality; label: string }> = [
@@ -79,6 +80,48 @@ export function AssistantSettingsCard() {
   const [restoreVersion, setRestoreVersion] = useState(0);
   const [restoreApproved, setRestoreApproved] = useState(false);
   const [publicationMessage, setPublicationMessage] = useState('');
+  const [mobileView, setMobileView] = useState<'chat' | 'simulator'>('chat');
+  const [proposals, setProposals] = useState<ConfiguratorConfiguration['proposedCatalogEntries']>(
+    [],
+  );
+  const [configurationGaps, setConfigurationGaps] = useState<string[]>([]);
+  const [configurationRevision, setConfigurationRevision] = useState<number | null>(null);
+  const reviewConfiguratorSession = useCallback((revision: number, gaps: string[]) => {
+    setProposals([]);
+    setConfigurationRevision(revision);
+    setConfigurationGaps(gaps);
+    setPublishApproved(false);
+  }, []);
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const simulatorRef = useRef<HTMLElement>(null);
+
+  function applyConfiguration(config: ConfiguratorConfiguration, missing: string[]) {
+    setAssistantName(config.assistantName || 'Assistente');
+    setPersonality(config.personality);
+    setObjectiveText(config.objectiveText || 'PENDENTE: definir o objetivo do atendimento.');
+    setInstructionsText(
+      [
+        config.instructionsText,
+        config.requiredCustomerData ? 'Dados para atender: ' + config.requiredCustomerData : '',
+        config.handoffRules ? 'Encaminhamento e limites: ' + config.handoffRules : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 2000),
+    );
+    setProposals(config.proposedCatalogEntries);
+    setConfigurationGaps(missing);
+    setPublishApproved(false);
+    setNotice(
+      'Revise a proposta e salve o rascunho. Preços são publicados separadamente no catálogo.',
+    );
+  }
+
+  function openAdvanced() {
+    setMobileView('chat');
+    if (advancedRef.current) advancedRef.current.open = true;
+    requestAnimationFrame(() => advancedRef.current?.scrollIntoView({ block: 'start' }));
+  }
 
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(getSessionGeneration());
@@ -206,6 +249,7 @@ export function AssistantSettingsCard() {
       setInstructionsText(result.draft.instructionsText ?? '');
       setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
       setReviewed(null);
+      setPublishApproved(false);
       setNotice('Rascunho salvo. O assistente ativo continua igual.');
     } catch {
       if (current())
@@ -248,6 +292,9 @@ export function AssistantSettingsCard() {
                 expectedVersion: settings.publishedVersion ?? 0,
                 draftRevision: settings.draft!.revision,
                 confirmed: true,
+                ...(settings.capabilities?.configurator
+                  ? { configuratorRevision: configurationRevision, reviewedMissingFields: true }
+                  : {}),
               }
             : { expectedVersion: settings.publishedVersion ?? 0, restoreVersion, confirmed: true },
         ),
@@ -365,7 +412,7 @@ export function AssistantSettingsCard() {
         <div>
           <span className="eyebrow">Rascunho</span>
           <h2 id="assistant-title">Meu Assistente</h2>
-          <p>Defina o nome, a personalidade e o objetivo do seu assistente.</p>
+          <p>Prepare seu atendimento por conversa e revise antes de publicar.</p>
         </div>
         {!opened ? (
           <button type="button" onClick={() => setOpened(true)}>
@@ -373,237 +420,300 @@ export function AssistantSettingsCard() {
           </button>
         ) : null}
       </div>
+      {opened && settings.capabilities?.configurator ? (
+        <div className="assistant-workspace-mobile-tabs" aria-label="Visualização do assistente">
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={mobileView === 'chat'}
+            onClick={() => setMobileView('chat')}
+          >
+            Configuradora
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={mobileView === 'simulator'}
+            onClick={() => setMobileView('simulator')}
+          >
+            Simulador
+          </button>
+        </div>
+      ) : null}
       {opened ? (
-        <div className="assistant-workspace">
+        <div
+          className="assistant-workspace"
+          data-mobile-view={settings.capabilities?.configurator ? mobileView : 'both'}
+        >
           <div className="assistant-workspace-editor">
-            <form
-              className="assistant-form"
-              aria-label="Rascunho do assistente"
-              aria-busy={saving || loading}
-              onSubmit={save}
+            {settings.canEdit && settings.capabilities?.configurator ? (
+              <AssistantConfigurator
+                key={getSessionGeneration()}
+                canSave={valid && !saving && !loading && !conflicted}
+                saveNotice={notice || error}
+                onConfiguration={applyConfiguration}
+                onSession={reviewConfiguratorSession}
+                onOpenAdvanced={openAdvanced}
+                onTest={() => {
+                  setMobileView('simulator');
+                  requestAnimationFrame(() =>
+                    simulatorRef.current?.scrollIntoView({ block: 'start' }),
+                  );
+                }}
+              />
+            ) : null}
+            <details
+              ref={advancedRef}
+              className="assistant-configurator-advanced"
+              open={!settings.capabilities?.configurator}
             >
-              <p className="settings-feedback">
-                Salvar cria apenas um rascunho. Não publica nem altera o atendimento atual.
-              </p>
-              {!settings.canEdit ? <p>Somente o proprietário pode editar este rascunho.</p> : null}
-              <fieldset disabled={!settings.canEdit || saving || loading}>
-                <legend>Perfil do assistente</legend>
-                <label>
-                  Nome do assistente
-                  <input
-                    name="assistantName"
-                    value={assistantName}
-                    maxLength={60}
-                    minLength={1}
-                    required
-                    onChange={(event) => {
-                      setAssistantName(event.target.value);
-                      setNotice('');
-                    }}
-                  />
-                </label>
-                <fieldset className="assistant-personalities">
-                  <legend>Personalidade</legend>
-                  {personalities.map((item) => (
-                    <label key={item.value}>
-                      <input
-                        type="radio"
-                        name="personality"
-                        value={item.value}
-                        checked={personality === item.value}
-                        onChange={() => {
-                          setPersonality(item.value);
-                          setNotice('');
-                        }}
-                      />
-                      {item.label}
-                    </label>
-                  ))}
-                </fieldset>
-                <label>
-                  Objetivo do assistente
-                  <textarea
-                    name="objectiveText"
-                    value={objectiveText}
-                    maxLength={2000}
-                    minLength={1}
-                    required
-                    rows={6}
-                    aria-describedby="assistant-objective-help assistant-objective-count"
-                    onChange={(event) => {
-                      setObjectiveText(event.target.value);
-                      setNotice('');
-                    }}
-                  />
-                </label>
-                <small id="assistant-objective-count">{objectiveText.length}/2000 caracteres</small>
-                <p id="assistant-objective-help">
-                  Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As
-                  sugestões são editáveis.
+              <summary>Configurações avançadas</summary>
+              <form
+                id="assistant-draft-form"
+                className="assistant-form"
+                aria-label="Rascunho do assistente"
+                aria-busy={saving || loading}
+                onSubmit={save}
+              >
+                <p className="settings-feedback">
+                  Salvar cria apenas um rascunho. Não publica nem altera o atendimento atual.
                 </p>
-                <label>
-                  Orientações de atendimento (opcional)
-                  <textarea
-                    name="instructionsText"
-                    value={instructionsText}
-                    maxLength={2000}
-                    rows={5}
-                    placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
-                    onChange={(event) => {
-                      setInstructionsText(event.target.value);
-                      setNotice('');
-                    }}
-                  />
-                </label>
-                <small>{instructionsText.length}/2000 caracteres</small>
-                <p>
-                  São orientações de comportamento, não dados de preços ou horários. Elas entram no
-                  atendimento apenas após publicação explícita do proprietário.
-                </p>
-                <div
-                  className="assistant-suggestions"
-                  role="group"
-                  aria-label="Sugestões de objetivo"
-                >
-                  {suggestions.map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setObjectiveText(item.text);
+                {!settings.canEdit ? (
+                  <p>Somente o proprietário pode editar este rascunho.</p>
+                ) : null}
+                <fieldset disabled={!settings.canEdit || saving || loading}>
+                  <legend>Perfil do assistente</legend>
+                  <label>
+                    Nome do assistente
+                    <input
+                      name="assistantName"
+                      value={assistantName}
+                      maxLength={60}
+                      minLength={1}
+                      required
+                      onChange={(event) => {
+                        setAssistantName(event.target.value);
                         setNotice('');
                       }}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-              {error ? (
-                <p className="error settings-feedback" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              {loadError ? (
-                <p className="error settings-feedback" role="alert">
-                  {loadError}
-                </p>
-              ) : null}
-              {notice || saving ? (
-                <p className="settings-feedback" role="status">
-                  {saving ? 'Salvando rascunho…' : notice}
-                </p>
-              ) : null}
-              {conflicted && settings.canEdit ? (
-                <button
-                  className="secondary"
-                  type="button"
-                  disabled={loading}
-                  onClick={() => controller.current && void load(controller.current.signal, true)}
-                >
-                  {loading ? 'Carregando versão…' : 'Revisar versão salva'}
-                </button>
-              ) : null}
-              {reviewed ? (
-                <section className="settings-feedback" aria-label="Versão salva">
-                  <strong>Versão salva · revisão {reviewed.revision}</strong>
-                  <p>{reviewed.assistantName}</p>
-                  <p>{personalities.find((item) => item.value === reviewed.personality)?.label}</p>
-                  <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
-                  <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
-                </section>
-              ) : null}
-              {settings.canEdit ? (
-                <button type="submit" disabled={!valid || saving || loading || conflicted}>
-                  {saving ? 'Salvando…' : 'Salvar rascunho'}
-                </button>
-              ) : null}
-            </form>
-            {settings.capabilities?.publishing ? (
-              <section className="assistant-guidance" aria-label="Publicação do perfil">
-                <h3>Publicar perfil e orientações</h3>
-                <p>
-                  Versão ativa: {settings.publishedVersion || 'nenhuma'}. Salvar o rascunho não
-                  altera o WhatsApp; apenas uma publicação confirmada passa a valer.
-                </p>
-                {settings.publishedProfile ? (
-                  <div className="settings-feedback">
-                    <strong>{settings.publishedProfile.assistantName}</strong>
-                    <p>{settings.publishedProfile.objectiveText}</p>
-                    <p>{settings.publishedProfile.instructionsText}</p>
+                    />
+                  </label>
+                  <fieldset className="assistant-personalities">
+                    <legend>Personalidade</legend>
+                    {personalities.map((item) => (
+                      <label key={item.value}>
+                        <input
+                          type="radio"
+                          name="personality"
+                          value={item.value}
+                          checked={personality === item.value}
+                          onChange={() => {
+                            setPersonality(item.value);
+                            setNotice('');
+                          }}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label>
+                    Objetivo do assistente
+                    <textarea
+                      name="objectiveText"
+                      value={objectiveText}
+                      maxLength={2000}
+                      minLength={1}
+                      required
+                      rows={6}
+                      aria-describedby="assistant-objective-help assistant-objective-count"
+                      onChange={(event) => {
+                        setObjectiveText(event.target.value);
+                        setNotice('');
+                      }}
+                    />
+                  </label>
+                  <small id="assistant-objective-count">
+                    {objectiveText.length}/2000 caracteres
+                  </small>
+                  <p id="assistant-objective-help">
+                    Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As
+                    sugestões são editáveis.
+                  </p>
+                  <label>
+                    Orientações de atendimento (opcional)
+                    <textarea
+                      name="instructionsText"
+                      value={instructionsText}
+                      maxLength={2000}
+                      rows={5}
+                      placeholder="Ex.: Faça uma pergunta por vez. Nunca prometa prazo sem confirmação da equipe."
+                      onChange={(event) => {
+                        setInstructionsText(event.target.value);
+                        setNotice('');
+                      }}
+                    />
+                  </label>
+                  <small>{instructionsText.length}/2000 caracteres</small>
+                  <p>
+                    São orientações de comportamento, não dados de preços ou horários. Elas entram
+                    no atendimento apenas após publicação explícita do proprietário.
+                  </p>
+                  <div
+                    className="assistant-suggestions"
+                    role="group"
+                    aria-label="Sugestões de objetivo"
+                  >
+                    {suggestions.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setObjectiveText(item.text);
+                          setNotice('');
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
                   </div>
+                </fieldset>
+                {error ? (
+                  <p className="error settings-feedback" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {loadError ? (
+                  <p className="error settings-feedback" role="alert">
+                    {loadError}
+                  </p>
+                ) : null}
+                {notice || saving ? (
+                  <p className="settings-feedback" role="status">
+                    {saving ? 'Salvando rascunho…' : notice}
+                  </p>
+                ) : null}
+                {conflicted && settings.canEdit ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => controller.current && void load(controller.current.signal, true)}
+                  >
+                    {loading ? 'Carregando versão…' : 'Revisar versão salva'}
+                  </button>
+                ) : null}
+                {reviewed ? (
+                  <section className="settings-feedback" aria-label="Versão salva">
+                    <strong>Versão salva · revisão {reviewed.revision}</strong>
+                    <p>{reviewed.assistantName}</p>
+                    <p>
+                      {personalities.find((item) => item.value === reviewed.personality)?.label}
+                    </p>
+                    <p className="assistant-objective-preview">{reviewed.objectiveText}</p>
+                    <p className="assistant-objective-preview">{reviewed.instructionsText}</p>
+                  </section>
                 ) : null}
                 {settings.canEdit ? (
-                  <>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={publishApproved}
-                        onChange={(e) => setPublishApproved(e.target.checked)}
-                      />
-                      Conferi o rascunho salvo e autorizo este perfil no atendimento WhatsApp.
-                    </label>
-                    <button
-                      type="button"
-                      disabled={
-                        !publishApproved ||
-                        !savedMatchesEditor ||
-                        !settings.draft ||
-                        publishing ||
-                        loading ||
-                        conflicted
-                      }
-                      onClick={() => void submitPublication('publish')}
-                    >
-                      {publishing ? 'Publicando…' : 'Publicar perfil no WhatsApp'}
-                    </button>
-                    {settings.publishedHistory?.length ? (
-                      <>
-                        <label>
-                          Recuperar versão anterior
-                          <select
-                            value={restoreVersion}
-                            onChange={(e) => {
-                              setRestoreVersion(Number(e.target.value));
-                              setRestoreApproved(false);
-                            }}
-                          >
-                            <option value={0}>Selecione uma versão</option>
-                            {settings.publishedHistory
-                              .filter((x) => x.version !== settings.publishedVersion)
-                              .map((x) => (
-                                <option value={x.version} key={x.version}>
-                                  Versão {x.version} — {x.assistantName}
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={restoreApproved}
-                            onChange={(e) => setRestoreApproved(e.target.checked)}
-                          />
-                          Confirmo restaurar a versão selecionada no atendimento.
-                        </label>
-                        <button
-                          className="secondary"
-                          type="button"
-                          disabled={!restoreApproved || !restoreVersion || publishing}
-                          onClick={() => void submitPublication('rollback')}
-                        >
-                          Restaurar versão aprovada
-                        </button>
-                      </>
-                    ) : null}
-                  </>
+                  <button type="submit" disabled={!valid || saving || loading || conflicted}>
+                    {saving ? 'Salvando…' : 'Salvar rascunho'}
+                  </button>
                 ) : null}
-                {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
-              </section>
-            ) : null}
+              </form>
+              {settings.capabilities?.publishing ? (
+                <section className="assistant-guidance" aria-label="Publicação do perfil">
+                  <h3>Publicar perfil e orientações</h3>
+                  <p>
+                    Versão ativa: {settings.publishedVersion || 'nenhuma'}. Salvar o rascunho não
+                    altera o WhatsApp; apenas uma publicação confirmada passa a valer.
+                  </p>
+                  {configurationGaps.length ? (
+                    <p role="note">
+                      Há informações pendentes na conversa: {configurationGaps.length}. Revise o
+                      resumo da configuradora e as lacunas antes de autorizar a publicação.
+                    </p>
+                  ) : null}
+                  {settings.publishedProfile ? (
+                    <div className="settings-feedback">
+                      <strong>{settings.publishedProfile.assistantName}</strong>
+                      <p>{settings.publishedProfile.objectiveText}</p>
+                      <p>{settings.publishedProfile.instructionsText}</p>
+                    </div>
+                  ) : null}
+                  {settings.canEdit ? (
+                    <>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={publishApproved}
+                          onChange={(e) => setPublishApproved(e.target.checked)}
+                        />
+                        Conferi o rascunho salvo e autorizo este perfil no atendimento WhatsApp.
+                        {settings.capabilities?.configurator
+                          ? ' Revisei também o resumo e as pendências da configuradora.'
+                          : ''}
+                      </label>
+                      <button
+                        type="button"
+                        disabled={
+                          !publishApproved ||
+                          (settings.capabilities?.configurator && configurationRevision === null) ||
+                          !savedMatchesEditor ||
+                          !settings.draft ||
+                          publishing ||
+                          loading ||
+                          conflicted
+                        }
+                        onClick={() => void submitPublication('publish')}
+                      >
+                        {publishing ? 'Publicando…' : 'Publicar perfil no WhatsApp'}
+                      </button>
+                      {settings.publishedHistory?.length ? (
+                        <>
+                          <label>
+                            Recuperar versão anterior
+                            <select
+                              value={restoreVersion}
+                              onChange={(e) => {
+                                setRestoreVersion(Number(e.target.value));
+                                setRestoreApproved(false);
+                              }}
+                            >
+                              <option value={0}>Selecione uma versão</option>
+                              {settings.publishedHistory
+                                .filter((x) => x.version !== settings.publishedVersion)
+                                .map((x) => (
+                                  <option value={x.version} key={x.version}>
+                                    Versão {x.version} — {x.assistantName}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={restoreApproved}
+                              onChange={(e) => setRestoreApproved(e.target.checked)}
+                            />
+                            Confirmo restaurar a versão selecionada no atendimento.
+                          </label>
+                          <button
+                            className="secondary"
+                            type="button"
+                            disabled={!restoreApproved || !restoreVersion || publishing}
+                            onClick={() => void submitPublication('rollback')}
+                          >
+                            Restaurar versão aprovada
+                          </button>
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
+                </section>
+              ) : null}
+            </details>
           </div>
-          <aside className="assistant-workspace-preview">
+          <aside ref={simulatorRef} className="assistant-workspace-preview">
             <AssistantSimulator
               key={getSessionGeneration()}
               revision={settings.draft?.revision ?? 0}
@@ -688,7 +798,7 @@ export function AssistantSettingsCard() {
           ) : null}
         </section>
       ) : null}
-      {opened ? <AssistantCatalog key={getSessionGeneration()} /> : null}
+      {opened ? <AssistantCatalog key={getSessionGeneration()} proposals={proposals} /> : null}
     </section>
   );
 }
