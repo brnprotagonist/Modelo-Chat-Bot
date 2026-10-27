@@ -1,0 +1,58 @@
+# Validação da configuradora — Issue #276
+
+Escopo: [Issue #276](https://github.com/brnprotagonist/Modelo-Chat-Bot/issues/276), conforme o plano aprovado no [PR #277](https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/277).
+
+Base: `3c4ec76`, com publicação versionada de perfil, catálogo e simulador existentes. Implementação em `feat/assistant-configurator-276`.
+
+## Contratos preservados
+
+- A configuradora prepara propostas; salvar não publica.
+- Perfil e catálogo continuam com confirmação humana, concorrência, histórico e rollback próprios.
+- O modelo da configuradora é `openai/gpt-6-luna`; o modelo da Eve e o `AI_GATEWAY_MODEL` global não mudam.
+- Texto e áudio do painel não são enviados ao WhatsApp. Transcrição é editável antes do envio à configuradora.
+- Motor, Playbook ativo, Meta e dados de produção não fazem parte desta alteração.
+
+## Ambiente de validação
+
+PostgreSQL 18.4 local, escutando exclusivamente em `127.0.0.1:55432`, com bases exclusivas `pulso_276_test`, `pulso_276_e2e` e `pulso_276_eval`. Testes da API usam schemas isolados por arquivo. Não há acesso ao Neon de produção.
+
+Baseline anterior à implementação: **20 testes aprovados** em `assistant-draft.test.ts` e `assistant-simulation.test.ts`.
+
+`python scripts/validate-preflight.py`: aprovado. No Windows, `pnpm preflight` procura `python3`, que resolve para o atalho da Microsoft Store; o mesmo validador foi executado diretamente com o Python disponível.
+
+`pnpm evals` com `EVAL_DATABASE_URL` local: saída zero, incluindo **27 Client Evals aprovados** e nenhum cenário reprovado. Os probes usam o runtime real com adaptadores de teste, sem inferência paga ou mensagens externas.
+
+## Implementação
+
+Conversa, correções naturais, resumo dos sete requisitos e retomada ficam separados do rascunho publicável. A resposta estruturada é validada por Zod; lacunas são derivadas no servidor. A empresa vem da sessão autenticada. Configurações avançadas, simulador determinístico, teste com IA separado, publicação e histórico existentes continuam disponíveis.
+
+Uma única tabela nova, `assistant_configurator_sessions`, guarda uma linha por empresa: revisão, sessão, lease e contadores. É necessária porque o rascunho existente exige nome/objetivo completos e permite leitura por integrantes, enquanto a conversa incompleta deve ser exclusiva do OWNER. Não há nova tabela de catálogo ou perfil. RLS é ENABLE/FORCE; o backend revalida OWNER antes de persistir e devolver a resposta. A migration foi aplicada apenas a bases locais descartáveis.
+
+Preços e itens sob orçamento são propostas, nunca publicação automática. Importar propostas apenas prepara o editor de catálogo, preservando sua confirmação, versão, auditoria e rollback. O catálogo atual usa BRL e as unidades já suportadas; outras moedas/unidades devem permanecer pendentes. Orientações não recebem preços. Fatos do negócio não viram Playbook nem prompt privilegiado.
+
+Antes de publicar o perfil, o OWNER confirma o rascunho, o resumo e suas lacunas. O backend verifica a revisão da configuradora, inclusive dentro da transação de publicação. Salvar um rascunho incompleto continua permitido com campos explicitamente marcados PENDENTE; a conversa não pode publicar por si.
+
+## Configuração e limites
+
+As variáveis novas estão em `.env.example`. `ASSISTANT_CONFIGURATOR_ENABLED=false` é o padrão. Para ativar futuramente em ambiente autorizado, fornecer `ASSISTANT_CONFIGURATOR_API_KEY` e manter `ASSISTANT_CONFIGURATOR_MODEL=openai/gpt-6-luna`; o endpoint do Gateway e o transcriber têm variáveis próprias. Nenhuma chave da Eve é usada como fallback. Não houve ativação ou alteração de ambiente real.
+
+- Texto: uma chamada por mensagem, sem polling, `maxRetries=0`, raciocínio baixo, saída máxima de 2.500 tokens, timeout de 30 segundos, mensagem de até 2.000 caracteres e histórico limitado.
+- Cotas persistentes: uma chamada em andamento por empresa; intervalo mínimo de um segundo; até 40 tentativas por sessão, 100 mensagens e 10 transcrições por dia/empresa, sujeitas também ao orçamento reservado.
+- Orçamento conservador de reservas: US$ 0,01 por tentativa de texto e US$ 0,05 por transcrição; máximo de US$ 0,25 reservado por dia/empresa. Falha ou reinício não restitui reservas. Reservas são um limite operacional de tentativas, **não um extrato de cobrança nem garantia do preço do provedor**.
+- Uso: tokens de entrada/saída medidos pelo adaptador e custo estimado a partir das tarifas documentadas. Custos efetivamente faturados ficam indisponíveis (`null`) quando o provedor não os informa. Transcrições sem contagem de tokens são marcadas como não medidas; não se estima preço por minuto. Contadores sem conteúdo sobrevivem a reset/expiração.
+- Áudio: WAV PCM/float, WebM, Ogg/Opus e MP4, até 4 MB e 120 segundos. Duração é conferida no contêiner pelo servidor; o valor do navegador não autoriza a chamada. MP3 não faz parte dos formatos deste release. Gravação é interrompida antes de dois minutos; microfone negado mantém anexo e texto disponíveis.
+- Retenção: conversa expira após sete dias de inatividade. O worker de ciclo de vida existente remove conteúdo expirado em sua execução horária; acesso após expiração já devolve sessão vazia. Reset apaga mensagens sem zerar cotas/contadores. Áudio não é persistido, não entra em logs e o buffer é descartado após a transcrição.
+
+Referências de tarifa, sem pressupor créditos disponíveis: [Luna no Gateway](https://vercel.com/ai-gateway/models/gpt-6-luna) e [Gemini Transcribe no Gateway](https://vercel.com/ai-gateway/models/gemini-3.5-transcribe). Estimativa não substitui medição faturada antes de escalar.
+
+## Evidências
+
+- Suíte completa com banco: **308 testes aprovados em 45 arquivos** antes dos dois últimos cenários adicionais de revisão/configuração.
+- Revalidação final dos caminhos alterados: **37 testes aprovados**, incluindo os 17 novos testes, rascunho e simulador existentes.
+- E2E em base limpa: **20 cenários desktop/mobile aprovados**, incluindo gravação WebM real no Chromium, transcrição por adaptador de teste, texto editável, microfone negado, conflitos, cotas, refresh, troca de conta, catálogo e histórico/rollback.
+- Typecheck da API, web e database; lint; preflight e Core/Client Evals executados. Formatação e checks finais são registrados no PR.
+- Testes do provedor interceptam HTTP e comprovam o modelo Luna, JSON schema, limite de tokens e ausência de retry automático. Não houve inferência paga nem envio externo.
+
+## Limites para uma futura ativação
+
+Não foi realizado smoke pago com credenciais reais de Luna/transcrição, nem gravação física em dispositivos iOS/Android. Esses testes não são substituídos pelos fixtures. A disponibilidade e o custo faturado do provedor devem ser conferidos antes da ativação. Merge, deploy e migration em banco real permanecem fora desta entrega.

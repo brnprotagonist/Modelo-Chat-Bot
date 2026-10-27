@@ -26,6 +26,12 @@ async function settings(page: Page, mobile = false) {
 async function openAssistant(page: Page, mobile = false) {
   await settings(page, mobile);
   await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
+  if (
+    (await advanced.count()) &&
+    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
+  )
+    await advanced.click();
   return page.getByRole('form', { name: 'Rascunho do assistente' });
 }
 
@@ -201,6 +207,12 @@ test('failed initial loading can be retried without exposing an unchecked entry'
   await page.unroute('**/api/settings/assistant');
   await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
   await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
+  if (
+    (await advanced.count()) &&
+    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
+  )
+    await advanced.click();
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toBeVisible();
 });
 

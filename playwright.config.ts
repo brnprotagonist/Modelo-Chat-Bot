@@ -11,6 +11,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5173',
     trace: 'retain-on-failure',
+    launchOptions: {
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    },
   },
   webServer: enabled
     ? [
@@ -37,6 +40,7 @@ export default defineConfig({
             ASSISTANT_CATALOG_ENABLED: 'true',
             ASSISTANT_CATALOG_TENANT_SLUG: 'e2e-robinson',
             ASSISTANT_SIMULATION_ENABLED: 'true',
+            ASSISTANT_CONFIGURATOR_ENABLED: 'true',
           },
         },
         {
