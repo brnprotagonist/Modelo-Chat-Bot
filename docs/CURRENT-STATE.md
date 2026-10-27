@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente publicado em 27/10/2026
+
+A configuradora do PR #278 foi publicada com autorização na OCI, release `20261027-configurator-276`. Chat com Luna isolada e transcrição real foram verificados no painel canônico como OWNER. Backup/restauração e migration candidata na cópia foram aprovados antes do corte. Eve continua em DeepSeek e Meta/Playbook não mudaram. Evidências e ajuste do smoke: [registro de publicação](audits/2026-10-27-assistant-configurator-production.md).
+
 Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas preservadas).
 
 ## Verificação operacional de 21/10/2026

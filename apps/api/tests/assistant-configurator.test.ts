@@ -4,6 +4,7 @@ import {
   initialConfiguratorState,
   normalizeConfiguration,
   createConfiguratorProvider,
+  applyConfiguratorResult,
 } from '../src/assistant-configurator.js';
 import { audioDuration } from '../src/assistant-audio.js';
 import { parseConfiguratorEnv } from '../src/config/env.js';
@@ -11,6 +12,25 @@ import { parseConfiguratorEnv } from '../src/config/env.js';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('configurator proposals are untrusted configuration', () => {
+  it.each([
+    ['Anotei. O que sua empresa faz?', 'O que sua empresa faz?', 'Anotei. O que sua empresa faz?'],
+    ['Anotei.', 'O que sua empresa faz?', 'Anotei.\nO que sua empresa faz?'],
+    ['Tudo revisado.', null, 'Tudo revisado.'],
+  ])('keeps one question when the reply already includes it', (reply, nextQuestion, expected) => {
+    const state = initialConfiguratorState('Empresa A');
+    const next = applyConfiguratorResult(
+      state,
+      'Lia',
+      {
+        output: { configuration: state.configuration, reply, nextQuestion },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(next.messages.at(-1)?.content).toBe(expected);
+    expect(next.nextQuestion).toBe(nextQuestion);
+  });
   it('uses isolated credentials/model independently of the sales model', () => {
     const env = parseConfiguratorEnv({
       ASSISTANT_CONFIGURATOR_API_KEY: 'fixture',

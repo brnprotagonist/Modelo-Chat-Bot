@@ -250,7 +250,10 @@ export function applyConfiguratorResult(
       {
         id: crypto.randomUUID(),
         role: 'assistant' as const,
-        content: [output.reply, output.nextQuestion].filter(Boolean).join('\n'),
+        content:
+          output.nextQuestion && !output.reply.includes(output.nextQuestion)
+            ? `${output.reply}\n${output.nextQuestion}`
+            : output.reply,
         createdAt: at,
       },
     ].slice(-41),
