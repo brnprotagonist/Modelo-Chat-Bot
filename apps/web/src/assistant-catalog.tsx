@@ -31,7 +31,11 @@ const reais = (cents: number | null) =>
   cents === null
     ? 'Sob consulta'
     : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
-export function AssistantCatalog() {
+export function AssistantCatalog({
+  proposals = [],
+}: {
+  proposals?: Array<Item & { currency: 'BRL' }>;
+}) {
   const [visible, setVisible] = useState(false),
     [canEdit, setCanEdit] = useState(false),
     [version, setVersion] = useState(0);
@@ -219,6 +223,46 @@ export function AssistantCatalog() {
         vai para o WhatsApp.
       </p>
       <small role="status">Versão ativa: {version || 'nenhuma'}</small>
+      {canEdit && proposals.length ? (
+        <div className="settings-feedback">
+          <p>
+            A conversa propôs {proposals.length} itens. Confira cada nome, preço e unidade. A
+            confirmação e publicação deste catálogo continuam separadas do perfil.
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              const merged = [...entries];
+              for (const item of proposals) {
+                const proposal: Item = {
+                  kind: item.kind,
+                  name: item.name,
+                  priceCents: item.priceCents,
+                  unit: item.unit,
+                };
+                const index = merged.findIndex(
+                  (item) =>
+                    item.name.toLocaleLowerCase('pt-BR') ===
+                    proposal.name.toLocaleLowerCase('pt-BR'),
+                );
+                if (index >= 0) merged[index] = proposal;
+                else merged.push(proposal);
+              }
+              if (merged.length > 20) {
+                setError('O catálogo permite até 20 itens. Revise antes de importar.');
+                return;
+              }
+              setEntries(merged);
+              setConfirmed(false);
+              setNotice('Propostas preparadas. Revise os valores e confirme a publicação abaixo.');
+            }}
+          >
+            Preparar propostas para revisão
+          </button>
+        </div>
+      ) : null}
       {canEdit ? (
         <>
           <label>
