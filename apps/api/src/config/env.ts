@@ -24,6 +24,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  ASSISTANT_CONFIGURATOR_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   SALES_WORKER_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -138,6 +142,18 @@ export type AppEnv = z.infer<typeof envSchema>;
 export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
+
+const configuratorEnvSchema = z.object({
+  ASSISTANT_CONFIGURATOR_API_KEY: z.string().min(1),
+  ASSISTANT_CONFIGURATOR_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
+  ASSISTANT_CONFIGURATOR_MODEL: z.literal('openai/gpt-6-luna').default('openai/gpt-6-luna'),
+  ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL: z
+    .literal('google/gemini-3.5-transcribe')
+    .default('google/gemini-3.5-transcribe'),
+});
+export function parseConfiguratorEnv(input: NodeJS.ProcessEnv = process.env) {
+  return configuratorEnvSchema.parse(input);
+}
 
 export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return envSchema.parse(input);

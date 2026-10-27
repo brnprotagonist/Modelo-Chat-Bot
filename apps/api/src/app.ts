@@ -7,6 +7,8 @@ import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
 import { publishCatalogSchema } from './assistant-catalog.js';
+import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
+import type { ConfiguratorProvider } from './assistant-configurator.js';
 import {
   simulateAssistant,
   simulationSchema,
@@ -71,6 +73,8 @@ export type BuildAppOptions = {
   assistantDraftEnabled?: boolean;
   assistantSimulationEnabled?: boolean;
   assistantSimulationDecider?: SimulationDecider;
+  assistantConfiguratorEnabled?: boolean;
+  assistantConfiguratorProvider?: ConfiguratorProvider;
 };
 
 type TenantRequestActor = {
@@ -731,6 +735,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     } as const;
   }
 
+  registerConfiguratorRoutes(app, {
+    database,
+    enabled:
+      options.assistantDraftEnabled === true && options.assistantConfiguratorEnabled === true,
+    provider: options.assistantConfiguratorProvider,
+    resolveActor: resolveTenantRequestActor,
+  });
+
   app.get('/api/settings/assistant', async (request, reply) => {
     const actor = await resolveTenantRequestActor(request, reply);
     if (!actor) return;
@@ -757,6 +769,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       publishedHistory: published?.status === 'ok' ? published.history : [],
       suggestions: await database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
       capabilities: {
+        ...(options.assistantConfiguratorEnabled ? { configurator: result.canEdit } : {}),
         simulation:
           result.canEdit &&
           options.assistantSimulationEnabled === true &&
@@ -771,6 +784,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       expectedVersion: z.number().int().min(0).max(2147483646),
       draftRevision: z.number().int().min(1).max(2147483646),
       confirmed: z.literal(true),
+      configuratorRevision: z.number().int().min(0).optional(),
+      reviewedMissingFields: z.literal(true).optional(),
     })
     .strict();
   const profileRollbackSchema = z
@@ -800,6 +815,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (!parsed.success || Object.keys(request.query as object).length)
         return reply.code(400).send({ error: 'invalid_assistant_publication' });
       const data = parsed.data;
+      if (action === 'publish' && options.assistantConfiguratorEnabled) {
+        const session = await database.getConfiguratorSession(actor.authSubject, actor.tenant.id);
+        const review = data as { configuratorRevision?: number; reviewedMissingFields?: boolean };
+        if (
+          review.configuratorRevision !== session.revision ||
+          review.reviewedMissingFields !== true
+        ) {
+          return reply.code(409).send({
+            error: 'configurator_review_required',
+            message: 'Revise o resumo e as pendências atuais da configuradora antes de publicar.',
+          });
+        }
+      }
       const result = await database.publishAssistantProfile(
         actor.authSubject,
         actor.tenant.id,
@@ -807,6 +835,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         action === 'publish' ? (data as { draftRevision: number }).draftRevision : null,
         action === 'rollback' ? (data as { restoreVersion: number }).restoreVersion : null,
         request.id,
+        action === 'publish' && options.assistantConfiguratorEnabled
+          ? (data as { configuratorRevision: number }).configuratorRevision
+          : undefined,
       );
       if (result.status === 'forbidden')
         return reply.code(403).send({ error: 'missing_permission' });

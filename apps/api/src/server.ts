@@ -1,12 +1,14 @@
 import { buildApp } from './app.js';
 import {
   parseEnv,
+  parseConfiguratorEnv,
   parseInviteEmailEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
   useAgenticSalesRuntime,
 } from './config/env.js';
-import { createProductionMediaAdapters } from './media-providers.js';
+import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
+import { createConfiguratorProvider } from './assistant-configurator.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
@@ -14,6 +16,18 @@ import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 
 const env = parseEnv();
+const configuratorEnv = env.ASSISTANT_CONFIGURATOR_ENABLED ? parseConfiguratorEnv() : null;
+const configuratorProvider = configuratorEnv
+  ? createConfiguratorProvider({
+      apiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
+      baseURL: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,
+      transcribe: createGatewayTranscriber({
+        aiGatewayApiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
+        aiGatewayBaseUrl: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,
+        transcriptionModel: configuratorEnv.ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL,
+      }),
+    })
+  : null;
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
@@ -82,6 +96,8 @@ const app = await buildApp({
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
   assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
   assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,
+  assistantConfiguratorEnabled: env.ASSISTANT_CONFIGURATOR_ENABLED,
+  ...(configuratorProvider ? { assistantConfiguratorProvider: configuratorProvider } : {}),
   assistantSimulationEnabled: env.ASSISTANT_SIMULATION_ENABLED,
   ...(salesAdapters && env.ASSISTANT_SIMULATION_ENABLED
     ? { assistantSimulationDecider: { decide: salesAdapters.decide, model: salesAdapters.model } }
