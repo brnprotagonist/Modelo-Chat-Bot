@@ -18,6 +18,10 @@ O provedor incluiu a mesma pergunta em `reply` e `nextQuestion`. O compositor co
 
 Nenhum perfil, catálogo ou Playbook de cliente foi publicado pelo smoke, e nenhuma mensagem WhatsApp foi enviada. Testes físicos de microfone iOS/Android e aceite final do proprietário continuam humanos; não representam garantia de ausência de defeitos.
 
+## Auditoria posterior ao corte inicial
+
+O CI do hotfix encontrou avisos recém-publicados de Better Auth que ainda não constavam na auditoria anterior: [OAuth state crítico](https://github.com/advisories/GHSA-965c-763c-88jm), [OAuth proxy](https://github.com/advisories/GHSA-r4xp-prcw-77qf) e [device approval](https://github.com/advisories/GHSA-q84f-53jg-9ppm). Better Auth foi atualizado de 1.6.23 para 1.7.7 por override, com Better Call 1.4.0 e Better Fetch 1.3.2 alinhados aos peers publicados. A auditoria voltou a zero alertas altos/críticos, sem supressões. O Managed Better Auth externo não é hospedado pela API; o lockfile inclui seu SDK e dependências transitivas. Gates completos e login real devem ser reconferidos para a release final.
+
 ## Rollback
 
 Preservar o banco aditivo e o dump privado. Restaurar configuração anterior e symlink da release, reiniciar API/painel e conferir readiness; o publicador faz isso automaticamente em falha do corte. Não apagar a tabela nova nem reverter o banco do serviço ativo para testar rollback. O código anterior não consulta a tabela aditiva.
