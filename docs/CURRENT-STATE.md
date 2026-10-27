@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente — tema integrado publicado em 27/10/2026
+
+A pedido do proprietário, Meu Assistente agora acompanha o tema claro/escuro da página, preservando o studio aprovado. Release ativa `20261027-assistant-studio-theme-280`, artefato `7ffc83d2ef46f65a6c6883c5b636bde2061ad423`, verificado em produção às 19h10 de Brasília. CI integral aprovada, 27 testes focados e revisão independente aprovados. API/painel internos retornam 200, serviços ativos e acesso autenticado pelo Brave confirmam o tema no studio e nos painéis laterais. A versão `20261027-assistant-studio-280` permanece para rollback. Modelo, backend, dados e regras comerciais preservados. Registro: [publicação e ajuste de tema](audits/2026-10-27-assistant-studio-production.md).
+
 ## Meu Assistente — studio publicado em 27/10/2026
 
 O redesenho aprovado da Issue #280 / PR #281 está ativo na OCI desde 18h18 de Brasília, release `20261027-assistant-studio-280`, artefato `b6b1014a140ebe146bb133621112582b34b4ce93`. Tela principal com chat, coleta empresarial inicial e prévia local; catálogo, resumo, ajustes e publicação em painéis laterais. CI integral, smoke real de Luna/transcrição e restauração do backup aprovados antes do corte. Saúde interna e acesso autenticado pelo Brave verificados após publicação. Eve permanece em DeepSeek; nenhuma configuração comercial foi publicada pelo smoke. Release anterior preservada para rollback. Detalhes: [registro do studio](audits/2026-10-27-assistant-studio-production.md).

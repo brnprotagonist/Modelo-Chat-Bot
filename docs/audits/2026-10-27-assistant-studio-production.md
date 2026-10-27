@@ -29,3 +29,18 @@ Verificação autenticada no Brave, no painel canônico: studio carregou a conve
 Sondas HTTP sem navegador nos domínios públicos receberam 403 da borda, inclusive antes de qualquer inferência. Isso não foi interpretado como saúde da aplicação: a prova operacional usa endpoints internos e o acesso autenticado real pelo Brave. Não foi alterada a política da borda para contornar a restrição.
 
 O roteiro preserva as variáveis fora da configuradora, a credencial isolada existente e o contrato de inicialização da Eve. Em falha, restaura configuração e symlink anteriores, reinicia serviços e confere readiness. A publicação da aplicação não publica perfil, catálogo ou Playbook do tenant.
+
+## Ajuste final de tema — publicação autorizada em 27/10/2026
+
+Feedback humano: manter o layout aprovado e acompanhar as cores do painel inteiro. Publicação explicitamente autorizada na mesma solicitação.
+
+- Release ativa: `20261027-assistant-studio-theme-280`, artefato `7ffc83d2ef46f65a6c6883c5b636bde2061ad423`. Anterior `20261027-assistant-studio-280` preservada para rollback.
+- CSS compilado `index-aIUF8jWg.css`, SHA-256 `c77ca9c765f1114f65f4ae7488034182985d814ead4a8fd9ecc4c46f96ee99dd`. Artefato conferido sem a paleta clara forçada no studio.
+- Revisão independente aprovada. Regressão reproduzida antes da correção e 27 cenários focados aprovados sem retry, incluindo tema claro/escuro e mobile.
+- CI integral aprovada nos runs `40591287131` e `40591294890`. Run do PR: 319 testes de unidade, 37 evals e 66 cenários E2E aprovados (65 direto; retry no teste preexistente `panel.spec.ts:217`).
+- Novo backup privado e restauração conferidos às 22:01 UTC: 33 tabelas e 28 migrations; candidata na cópia aprovada. Não há migration nova.
+- Corte realizado após CI verde. Às 22:10 UTC, release nova ativa e `/health`, `/readiness` e painel internos em 200. API, painel e tunnel ativos; invariantes da configuração preservados.
+- Brave autenticado: novo studio escuro, conversa anterior preservada, resumo e catálogo abertos no mesmo tema. Nenhum campo comercial alterado, rascunho salvo ou publicação de perfil/preço executada na verificação.
+- API, banco e Eve sem alteração de código em relação à release anterior. Não se repetiram inferências pagas por esta correção de CSS; o smoke real anterior de Luna/transcrição continua registrado acima. Luna permanece exclusivo da configuradora e a Eve em DeepSeek.
+
+Capturas atuais em [evidências de tema](../engineering/MEU-ASSISTENTE-STUDIO.md#ajuste-final-de-tema--27102026). PR #281 atualizado, sem merge.
