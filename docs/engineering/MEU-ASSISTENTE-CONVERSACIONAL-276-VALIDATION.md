@@ -53,6 +53,8 @@ Referências de tarifa, sem pressupor créditos disponíveis: [Luna no Gateway](
 - Typecheck da API, web e database; lint; preflight e Core/Client Evals executados. Formatação e checks finais são registrados no PR.
 - Testes do provedor interceptam HTTP e comprovam o modelo Luna, JSON schema, limite de tokens e ausência de retry automático. Não houve inferência paga nem envio externo.
 
+Revisão independente dos patches identificou um P2: o reset da conversa deixava propostas de preço no componente pai. O E2E novo reproduziu a falha antes da correção. O callback de atualização da sessão agora invalida propostas antigas, sem alterar o catálogo editado/publicado. Após a correção, **sete E2E da configuradora passaram**, incluindo a regressão que confirma preços descartados e catálogo preservado. Os Core/Client Evals foram reexecutados na implementação final, com saída zero e 27 Client Evals aprovados.
+
 ## Limites para uma futura ativação
 
 O PR permanece em rascunho porque o CI para em `pnpm audit --prod --audit-level high`: três alertas altos em dependências já presentes na base ([Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) e [Undici 7/8](https://github.com/advisories/GHSA-xjj6-f33q-929c)). Lockfile e manifests estão inalterados contra `origin/main`. A correção das dependências e uma nova execução completa do CI são gates pendentes; a auditoria não foi suprimida nesta Issue.

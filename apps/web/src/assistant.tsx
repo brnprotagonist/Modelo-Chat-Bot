@@ -87,6 +87,7 @@ export function AssistantSettingsCard() {
   const [configurationGaps, setConfigurationGaps] = useState<string[]>([]);
   const [configurationRevision, setConfigurationRevision] = useState<number | null>(null);
   const reviewConfiguratorSession = useCallback((revision: number, gaps: string[]) => {
+    setProposals([]);
     setConfigurationRevision(revision);
     setConfigurationGaps(gaps);
     setPublishApproved(false);

@@ -182,3 +182,32 @@ test('mobile starts with chat and keeps unsent text private after an account cha
   await expect(other.getByLabel('Mensagem para a configuradora')).toHaveValue('');
   await expect(other).not.toContainText('Informação privada ainda não enviada');
 });
+
+test('reset discards pending price proposals while preserving the published catalog', async ({
+  page,
+}) => {
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  const before = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
+  ).json();
+  await chat.getByLabel('Mensagem para a configuradora').fill('Tenho um serviço com preço fixo');
+  await page.waitForTimeout(1100);
+  const proposed = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await proposed).status()).toBe(200);
+  const importProposals = page.getByRole('button', { name: 'Preparar propostas para revisão' });
+  await expect(importProposals).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  const reset = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'DELETE',
+  );
+  await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
+  expect((await reset).status()).toBe(200);
+  await expect(importProposals).toHaveCount(0);
+  const after = await (
+    await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
+  ).json();
+  expect(after.entries).toEqual(before.entries);
+  expect(after.version).toBe(before.version);
+});

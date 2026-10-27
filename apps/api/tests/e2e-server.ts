@@ -25,6 +25,20 @@ const app = await buildApp({
                 configuration: {
                   ...state.configuration,
                   assistantName: message.includes('Clara') ? 'Clara' : 'Lia',
+                  ...(message.includes('preço fixo')
+                    ? {
+                        pricingPolicy: 'FIXED',
+                        proposedCatalogEntries: [
+                          {
+                            kind: 'SERVICE',
+                            name: 'Serviço de teste',
+                            priceCents: 15000,
+                            currency: 'BRL',
+                            unit: 'SESSION',
+                          },
+                        ],
+                      }
+                    : {}),
                   businessSummary: 'Tapeçaria',
                   objectiveText: 'Entender a necessidade e encaminhar orçamento.',
                   pendingFields: ['pricing', 'customerData', 'handoff'],
