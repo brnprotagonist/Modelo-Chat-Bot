@@ -11,6 +11,8 @@ Meu Assistente
 
 Preserva áudio editável, catálogo, publicação OWNER, histórico/rollback e rascunhos manuais. Mensagem otimista e contexto de autenticação agrupado reduzem espera percebida e round trips. Luna continua exclusivo da configuradora.
 
+Feedback final incorporado: o studio acompanha o tema claro/escuro da página, incluindo diálogos e prévia, mantendo a organização aprovada. Nova regressão reproduziu o fundo claro indevido e passou após o ajuste; 27 cenários focados aprovados sem retry. [Captura em tema claro](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-light.png).
+
 ## Evidence
 
 - **Before:** formulários e catálogo ocupavam a tela junto do chat; coleta iniciava pela identidade do assistente.

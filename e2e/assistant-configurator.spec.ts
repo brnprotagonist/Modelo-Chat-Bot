@@ -73,6 +73,59 @@ test('studio starts with the essential brief and keeps editors behind accessible
   });
 });
 
+test('studio and panels follow the panel theme in desktop and mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 1024 });
+  await signIn(page);
+  for (const theme of ['dark', 'light']) {
+    await page.getByRole('link', { name: 'Configurações', exact: true }).click();
+    await page.getByLabel('Tema do painel').selectOption(theme);
+    const chat = await openConfigurator(page);
+    const bodyBackground = await page
+      .locator('body')
+      .evaluate((node) => getComputedStyle(node).backgroundColor);
+    await expect(page.locator('.app-main')).toHaveCSS('background-color', bodyBackground);
+    const surface = await page
+      .locator('.assistant-workspace-editor')
+      .evaluate((node) => getComputedStyle(node).backgroundColor);
+    await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveCSS(
+      'background-color',
+      surface,
+    );
+    await expect(page.locator('.assistant-simulator-log')).toHaveCSS(
+      'background-color',
+      bodyBackground,
+    );
+    await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
+    await expect(dialog).toHaveCSS('color-scheme', theme);
+    await expect(dialog.locator('header')).toHaveCSS('background-color', surface);
+    await page.keyboard.press('Escape');
+    await page.screenshot({
+      path: `test-results/assistant-studio-${theme}-desktop.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
+  }
+  await page.getByRole('link', { name: 'Configurações', exact: true }).click();
+  await page.getByLabel('Tema do painel').selectOption('dark');
+  await openConfigurator(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.screenshot({
+    path: 'test-results/assistant-studio-dark-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/assistant-studio-dark-mobile-preview.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
 test('sent text appears immediately while a slow response is pending, without retry', async ({
   page,
 }) => {

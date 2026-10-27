@@ -3437,32 +3437,9 @@ select {
   }
 }
 
-/* The approved studio keeps its light canvas scoped to this workspace. */
+/* The studio and its dialogs share the panel's selected theme. */
 .app-main:has(.assistant-studio),
 .assistant-panel {
-  color-scheme: light;
-  --page-bg: #f7f9fb;
-  --surface: #fff;
-  --surface-soft: #f4f6f8;
-  --surface-strong: #eef2f5;
-  --text: #17212f;
-  --muted: #718096;
-  --muted-strong: #526174;
-  --border: #e1e7ed;
-  --border-strong: #ccd6e0;
-  --green: #00a97d;
-  --green-strong: #008866;
-  --green-soft: #e8f8ee;
-  --red: #b33b42;
-  --red-soft: #fff0f0;
-  --blue: #3478c7;
-  --blue-soft: #e9f2fc;
-  --yellow: #9a6d16;
-  --yellow-soft: #fff4d6;
-  --orange: #a85d28;
-  --orange-soft: #ffede1;
-  --purple: #6e58a8;
-  --purple-soft: #efeafb;
   background: var(--page-bg);
   color: var(--text);
 }
@@ -3529,7 +3506,14 @@ select {
 .assistant-studio .secondary:hover:not(:disabled),
 .assistant-panel .secondary:hover:not(:disabled) {
   border-color: var(--green);
-  background: #effbf7;
+  background: var(--green-soft);
+}
+.assistant-studio-tools > button:not(.secondary),
+.assistant-studio .assistant-send-button,
+.assistant-studio .assistant-simulator-modes .selected,
+.assistant-panel button:not(.secondary):not(.text-button) {
+  background: var(--green-strong);
+  color: var(--page-bg);
 }
 .assistant-studio-steps {
   list-style: none;
@@ -3573,8 +3557,8 @@ select {
 }
 .assistant-studio-steps .current > span,
 .assistant-studio-steps .completed > span {
-  color: #fff;
-  background: var(--green);
+  color: var(--page-bg);
+  background: var(--green-strong);
 }
 .assistant-studio .assistant-workspace {
   grid-template-columns: minmax(0, 1.42fr) minmax(330px, 1fr);
@@ -3656,8 +3640,8 @@ select {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--green);
-  color: white;
+  background: var(--green-strong);
+  color: var(--page-bg);
   margin-top: 4px;
 }
 .assistant-chat-avatar svg {
@@ -3675,7 +3659,7 @@ select {
 }
 .assistant-studio .assistant-configurator-message.is-user {
   max-width: 95%;
-  background: #e6fbdc;
+  background: var(--green-soft);
 }
 .assistant-configurator-message h4 {
   margin: 0 0 6px;
@@ -3760,7 +3744,7 @@ select {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   padding: 7px;
-  background: white;
+  background: var(--surface);
 }
 .assistant-studio .assistant-chat-input {
   flex: 1;
@@ -3771,7 +3755,7 @@ select {
   min-height: 42px;
   max-height: 100px;
   border: 0;
-  background: white;
+  background: var(--surface);
   color: var(--text);
   padding: 8px;
   font-size: 0.86rem;
@@ -3797,13 +3781,11 @@ select {
   color: var(--muted-strong);
 }
 .assistant-studio .assistant-send-button {
-  color: white;
-  background: var(--green);
   border-radius: 50%;
 }
 .assistant-studio .assistant-chat-composer .is-recording {
-  color: #c53645;
-  background: #fff0f0;
+  color: var(--red);
+  background: var(--red-soft);
 }
 .assistant-chat-footer {
   display: flex;
@@ -3856,6 +3838,8 @@ select {
   margin: 10px 0 !important;
 }
 .assistant-studio .assistant-phone {
+  background: var(--surface-soft);
+  color: var(--text);
   border: 0;
   border-radius: 12px;
   box-shadow: none;
@@ -3886,7 +3870,7 @@ select {
 .assistant-studio .assistant-phone-avatar {
   width: 40px;
   height: 40px;
-  background: #92d7b2;
+  background: #183b2c;
   color: white;
 }
 .assistant-studio .assistant-simulator-log {
@@ -3895,15 +3879,46 @@ select {
   max-height: 620px;
   padding: 18px 14px;
   gap: 14px;
+  background-color: var(--page-bg);
+  background-image: radial-gradient(var(--border) 0.75px, transparent 0.75px);
+}
+.assistant-studio .assistant-phone-date,
+.assistant-studio .assistant-phone-pending {
+  background: var(--surface);
+  color: var(--muted-strong);
+}
+.assistant-studio .assistant-phone-empty {
+  background: var(--surface-strong);
+  color: var(--muted-strong) !important;
+}
+.assistant-studio .assistant-simulator-message.user {
+  background: var(--green-soft);
+  color: var(--text);
+}
+.assistant-studio .assistant-simulator-message.assistant {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+.assistant-studio .assistant-simulator-message strong {
+  color: var(--muted-strong);
+}
+.assistant-studio .assistant-phone-compose textarea {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.assistant-studio .assistant-phone-compose button {
+  background: var(--green-strong);
+  color: var(--page-bg);
 }
 .assistant-studio .assistant-preview-example {
   font-size: 0.7rem;
   text-align: center;
-  color: #65726e;
+  color: var(--muted-strong);
   margin: 0;
 }
 .assistant-studio .assistant-phone form {
-  background: #f1f5f2;
+  background: var(--surface-soft);
   padding: 12px;
 }
 .assistant-studio .assistant-phone-compose button {
@@ -3952,7 +3967,7 @@ select {
   gap: 12px;
   padding: 20px 24px;
   border-bottom: 1px solid var(--border);
-  background: white;
+  background: var(--surface);
 }
 .assistant-panel-sheet > header h2 {
   margin: 0;
@@ -3974,7 +3989,7 @@ select {
   padding-top: 20px;
 }
 .assistant-panel-content .assistant-configurator-summary {
-  background: white;
+  background: var(--surface);
   padding: 0;
   border: 0;
 }
@@ -4065,7 +4080,7 @@ body:has(.assistant-panel[open]) {
   .assistant-studio .assistant-workspace-mobile-tabs button[aria-pressed='true'] {
     color: var(--green-strong);
     border-color: var(--green);
-    background: #edfaf5;
+    background: var(--green-soft);
   }
   .assistant-studio .assistant-configurator {
     height: clamp(510px, calc(100dvh - 280px), 760px);

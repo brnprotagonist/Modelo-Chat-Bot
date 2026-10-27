@@ -15,7 +15,8 @@ import urllib.request
 ROOT = Path('/home/ubuntu/pulso')
 CONFIG = Path('/home/ubuntu/.config/pulso/runtime.env')
 CURRENT = ROOT / 'current'
-release_name = ('20261027-assistant-studio-280' if '--studio' in sys.argv else
+release_name = ('20261027-assistant-studio-theme-280' if '--studio-theme' in sys.argv else
+                '20261027-assistant-studio-280' if '--studio' in sys.argv else
                 '20261027-configurator-276-final' if '--final' in sys.argv else '20261027-configurator-276')
 RELEASE = ROOT / 'releases' / release_name
 BACKUP = CONFIG.with_name('runtime.env.pre-' + release_name)

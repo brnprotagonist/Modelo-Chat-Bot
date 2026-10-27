@@ -2,11 +2,13 @@
 
 O proprietário aprovou em 27/10/2026 a referência `images/meu-assistente-studio-v1.png`, criada nesta conversa. Esta entrega reorganiza o fluxo existente da Issue #276, sem novo serviço de IA ou catálogo paralelo.
 
+Feedback posterior do proprietário: preservar a organização aprovada, mas acompanhar o tema da página inteira. O studio e seus painéis laterais agora herdam o tema selecionado, sem forçar uma área branca no painel escuro. A referência inicial permanece como registro de organização; as capturas atuais abaixo mostram a paleta final.
+
 ## Comportamento esperado
 
 - Abrir Meu Assistente entra diretamente na conversa, com o bloco inicial de informações essenciais da empresa visível desde o início. Coletar atividade, produtos/serviços/público, objetivo, política de preços, dados do cliente e encaminhamento/limites antes da personalização. Respostas desconhecidas ficam explicitamente pendentes; não se inventam dados nem se impede um rascunho incompleto.
 - Depois, personalizar nome e tom do assistente. Mostrar as etapas Empresa, Personalização e Revisão.
-- Tela principal clara e enxuta: chat à esquerda, prévia ao vivo à direita, sem formulário ou catálogo espalhado abaixo. No mobile, alternar entre conversa e prévia sem overflow.
+- Tela principal enxuta e integrada ao tema do painel: chat à esquerda, prévia ao vivo à direita, sem formulário ou catálogo espalhado abaixo. No mobile, alternar entre conversa e prévia sem overflow.
 - Adicionar serviço abre o catálogo existente em painel lateral. Dados da empresa abre o resumo. Mais ajustes contém o editor manual, orientações e detalhes de uso. Revisar e publicar mantém a revisão, confirmação OWNER e fluxos de histórico/rollback existentes.
 - Mensagem enviada aparece imediatamente, com indicador de resposta e rolagem da conversa. Falhas/conflitos preservam o texto e não causam retry automático. Respeitar redução de movimento.
 - A prévia determinística atualiza os dados locais sem nova chamada paga; teste com IA segue separado, limitado e dependente do rascunho salvo. Não apresentar a prévia como execução de instruções livres ou como atendimento já publicado.
@@ -44,3 +46,13 @@ A suíte completa de navegador final passou com 65 cenários: 64 direto e um ap�
 Auditoria final: 0 vulnerabilidades altas/críticas, 7 moderadas e 5 baixas. Atualização focada de `brace-expansion` para 5.0.11 elimina dois novos alertas altos na cadeia do lint; lint e instalação congelada aprovados após o ajuste.
 
 Publicação autorizada concluída e verificada no painel canônico; [registro operacional e smoke real](../audits/2026-10-27-assistant-studio-production.md). O PR permanece aberto, sem merge.
+
+## Ajuste final de tema — 27/10/2026
+
+Solicitação do proprietário: Meu Assistente deve acompanhar as cores da página, preservando o layout e as funções aprovadas. Removida a paleta clara imposta no workspace e nos diálogos; bolhas, formulários, campos da prévia, estados vazios, gravação, hover e abas usam os tokens existentes do painel. Animações e redução de movimento preservadas.
+
+Regressão comprovada antes da correção: tema escuro esperava `rgb(17, 26, 35)`, mas o studio mantinha `rgb(247, 249, 251)`. Após a correção, 27 testes E2E focados aprovados sem retry, incluindo alternância real de tema, diálogos, desktop, mobile, áudio, catálogo e publicação.
+
+Contrastes calculados para os tokens usados: texto/superfície 16,29:1 claro e 14,36:1 escuro; texto secundário/superfície 4,65:1 e 7,93:1; ação principal 5,99:1 e 9,02:1. Não equivale a uma auditoria completa de acessibilidade.
+
+Capturas atuais: [escuro desktop](images/meu-assistente-studio-desktop.png), [claro desktop](images/meu-assistente-studio-light.png), [escuro mobile](images/meu-assistente-studio-mobile.png) e [prévia mobile](images/meu-assistente-studio-mobile-preview.png).
