@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente — áudio e configuração comercial publicados em 28/10/2026
+
+Release ativa `20261028-assistant-alignment-280`, artefato `22b491fd36d876140ad68aa5cf3462f801115e2b`, verificada às 17h12 de Brasília. Corrigida a rejeição de gravações WebM reais e adicionada preparação WAV e recuperação temporária do áudio após erro. Negócio, serviços, preços, base de cobrança, duração e regras integram o rascunho; simulador usa esse snapshot salvo e publicação/rollback ativam perfil e catálogo juntos. WhatsApp carrega a configuração publicada pelo mesmo montador de contexto. CI integral aprovada: 343 testes, 37 evals e 71 E2E (um retry no teste preexistente de rolagem); 32 cenários focados no Brave sem retries. Smoke real de três chamadas aprovado: áudio português → Luna → atendimento com preço correto. Backup restaurado e migração candidata aprovados, quatro endpoints HTTP 200 após corte. Sem merge ou mudança dos dados comerciais do proprietário. [Registro operacional](audits/2026-10-28-assistant-alignment-production.md).
+
 ## Meu Assistente — contexto comercial publicado em 28/10/2026
 
 Release ativa `20261028-assistant-context-280`, artefato `758e6d080a1a1099d3573eb1d6811aed4c02414f`, verificada às 14h13 de Brasília. O teste real e o atendimento aproveitam a necessidade já informada, preservam o assunto em respostas de volume e avançam para proposta/humano segundo o Playbook. Sem IA adicional e com retries do adapter direto desativados. CI integral aprovada: 325 testes, 37 evals e 69 E2E; smoke real final de uma chamada Eve/DeepSeek e revisão independente aprovados. Backup restaurado, serviços ativos e quatro endpoints internos HTTP 200 após corte. Sem merge ou publicação de dados comerciais do proprietário. [Registro operacional](audits/2026-10-28-sales-context-production.md).
