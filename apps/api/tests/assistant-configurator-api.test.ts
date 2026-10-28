@@ -115,6 +115,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
           assistantName: message.includes('Clara') ? 'Clara' : 'Lia',
         },
         reply: 'Anotei.',
+        updatedFields: ['assistantName'],
         nextQuestion: 'O que sua empresa faz?',
       },
     }));
@@ -163,6 +164,49 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     expect(response.json().messages).toEqual(before.messages);
     expect(response.json().revision).toBe(before.revision);
     expect(response.json().nextQuestion).toBe(initialConfiguratorState('Empresa A').nextQuestion);
+  });
+  it('persists a targeted follow-up after a partial answer and resumes it without another inference', async () => {
+    await clearThrottle();
+    const before = (await app.inject({ url: endpoint, headers: owner })).json();
+    const calls = configure.mock.calls.length;
+    configure.mockResolvedValueOnce({
+      inputTokens: 30,
+      outputTokens: 30,
+      output: {
+        configuration: {
+          ...initialConfiguratorState('Empresa A').configuration,
+          assistantName: 'Enzo',
+          businessSummary: 'Soluções para empresas.',
+          objectiveText: 'Entender o problema e encaminhar uma proposta.',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'Nome e descrição do problema.',
+          handoffRules: 'Não prometer resolução completa; buscar a melhor solução possível.',
+          pendingFields: ['handoff'],
+          companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData'],
+        },
+        updatedFields: [
+          'assistantName',
+          'businessSummary',
+          'objectiveText',
+          'pricingPolicy',
+          'requiredCustomerData',
+          'handoffRules',
+        ],
+        reply: 'Limites registrados.',
+        nextQuestion: 'Quando devemos chamar uma pessoa da equipe?',
+        nextRequirement: 'handoff',
+      },
+    });
+    const response = await post(
+      before.revision,
+      'Não pode prometer resolução 100%; vamos desenvolver a melhor solução possível.',
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json().nextQuestion).toBe('Quando devemos chamar uma pessoa da equipe?');
+    expect(response.json().messages.at(-1).content).not.toContain('não pode prometer?');
+    const resumed = await app.inject({ url: endpoint, headers: owner });
+    expect(resumed.json()).toEqual(response.json());
+    expect(configure).toHaveBeenCalledTimes(calls + 1);
   });
   it('rejects unsafe provider output without persisting it or automatically retrying', async () => {
     await clearThrottle();

@@ -5,7 +5,7 @@ import {
   applyConfiguratorResult,
   configurationSchema,
   normalizeConfiguration,
-  nextCompanyQuestion,
+  nextConfiguratorQuestion,
   initialConfiguratorState,
   type ConfiguratorProvider,
   type ConfiguratorState,
@@ -94,10 +94,11 @@ export function registerConfiguratorRoutes(
     const configuration = configurationSchema.parse(
       result?.configuration ?? initialConfiguratorState(company).configuration,
     );
+    const normalized = normalizeConfiguration(configuration, company);
     return {
       ...(result ?? initialConfiguratorState(company)),
-      ...normalizeConfiguration(configuration, company),
-      nextQuestion: nextCompanyQuestion(configuration) ?? result?.nextQuestion ?? null,
+      ...normalized,
+      ...nextConfiguratorQuestion(normalized.configuration, result ?? undefined),
       revision: row.revision,
       usage: {
         ...initialConfiguratorState(company).usage,
