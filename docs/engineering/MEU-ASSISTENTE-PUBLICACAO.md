@@ -21,4 +21,4 @@ Teste de regressão reproduziu o bloqueio antes da correção. 53 testes focados
 
 O primeiro CI encontrou dois campos de mensagem parcialmente fora da tela móvel após a inclusão do status. A altura do chat foi ajustada sem reduzir a asserção: 29 E2E focados passaram no Brave, sem retries, incluindo os dois cenários antes reprovados. A revisão independente também identificou uma associação ambígua após vírgula; o trecho entre nome completo e preço agora aceita somente o predicado financeiro, nunca outro serviço abreviado ou não cadastrado. Regressões cobrem ambos.
 
-CI e ativação da candidata final ainda pendentes.
+CI final aprovada: 344 testes, 37 evals e 71 E2E (um retry no teste preexistente de rolagem). Candidata ativada às 19h03 de Brasília, com serviços saudáveis. [Registro operacional](../audits/2026-10-28-assistant-publication-production.md).
