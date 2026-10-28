@@ -1,19 +1,23 @@
 ## Summary
 
-Closes #280. Reorganiza Meu Assistente conforme a referência aprovada: coleta essencial da empresa antes da personalização, conversa principal e prévia ao vivo, editores em drawers acessíveis.
+Closes #280. Reorganiza Meu Assistente conforme a referência aprovada e o feedback final: coleta empresarial contextual antes da personalização, conversa principal e teste real com IA, editores em drawers acessíveis e tema integrado ao painel.
 
 ```text
 Meu Assistente
 ├── Conversa → dados da empresa → personalização → revisão
-├── Prévia local ao vivo / teste pago separado
+├── Teste com IA → salvar rascunho → envio explícito → resposta real
 └── Adicionar serviço · Dados da empresa · Mais ajustes · Revisar e publicar
 ```
 
 Preserva áudio editável, catálogo, publicação OWNER, histórico/rollback e rascunhos manuais. Mensagem otimista e contexto de autenticação agrupado reduzem espera percebida e round trips. Luna continua exclusivo da configuradora.
 
+Remove a prévia fictícia e corrige perguntas repetidas após respostas parciais. Dados anteriores só mudam quando identificados em `updatedFields`; `nextRequirement` valida a pendência da pergunta e preserva a pergunta específica na retomada. Salvar o rascunho não consulta a IA. O teste mantém o modelo real de vendas, o Motor e os limites existentes. [Critérios finais e evidências](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/MEU-ASSISTENTE-TESTE-IA.md).
+
 Feedback final incorporado: o studio acompanha o tema claro/escuro da página, incluindo diálogos e prévia, mantendo a organização aprovada. Nova regressão reproduziu o fundo claro indevido e passou após o ajuste; 27 cenários focados aprovados sem retry. [Captura em tema claro](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-light.png).
 
 ## Evidence
+
+- Correção final: 37 testes focados de backend e 30 E2E aprovados sem retry, incluindo preservação de respostas, envio duplo e ausência de cobrança automática.
 
 - **Before:** formulários e catálogo ocupavam a tela junto do chat; coleta iniciava pela identidade do assistente.
   **After:** [referência aprovada](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-v1.png), [desktop real](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-desktop.png), [mobile real](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-mobile.png).

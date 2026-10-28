@@ -4,6 +4,8 @@ O proprietário aprovou em 27/10/2026 a referência `images/meu-assistente-studi
 
 Feedback posterior do proprietário: preservar a organização aprovada, mas acompanhar o tema da página inteira. O studio e seus painéis laterais agora herdam o tema selecionado, sem forçar uma área branca no painel escuro. A referência inicial permanece como registro de organização; as capturas atuais abaixo mostram a paleta final.
 
+Feedback de 28/10/2026 substitui a prévia determinística: somente teste real com IA, acionado explicitamente. A conversa da configuradora preserva respostas e pede apenas detalhes pendentes. Critérios e evidências: [teste real e progressão contextual](MEU-ASSISTENTE-TESTE-IA.md).
+
 ## Comportamento esperado
 
 - Abrir Meu Assistente entra diretamente na conversa, com o bloco inicial de informações essenciais da empresa visível desde o início. Coletar atividade, produtos/serviços/público, objetivo, política de preços, dados do cliente e encaminhamento/limites antes da personalização. Respostas desconhecidas ficam explicitamente pendentes; não se inventam dados nem se impede um rascunho incompleto.
@@ -11,7 +13,7 @@ Feedback posterior do proprietário: preservar a organização aprovada, mas aco
 - Tela principal enxuta e integrada ao tema do painel: chat à esquerda, prévia ao vivo à direita, sem formulário ou catálogo espalhado abaixo. No mobile, alternar entre conversa e prévia sem overflow.
 - Adicionar serviço abre o catálogo existente em painel lateral. Dados da empresa abre o resumo. Mais ajustes contém o editor manual, orientações e detalhes de uso. Revisar e publicar mantém a revisão, confirmação OWNER e fluxos de histórico/rollback existentes.
 - Mensagem enviada aparece imediatamente, com indicador de resposta e rolagem da conversa. Falhas/conflitos preservam o texto e não causam retry automático. Respeitar redução de movimento.
-- A prévia determinística atualiza os dados locais sem nova chamada paga; teste com IA segue separado, limitado e dependente do rascunho salvo. Não apresentar a prévia como execução de instruções livres ou como atendimento já publicado.
+- O teste usa somente IA real com o rascunho salvo. Não gera respostas prontas ou consultas automáticas. Salvar e enviar são ações separadas; mudanças de revisão não misturam históricos. Mostrar o consumo e manter os limites existentes.
 - Instrumentar e medir autenticação, banco e provedor para otimizar latência sem remover revalidação OWNER/RLS, quotas, leases ou persistência. Não prometer tempo fixo nem disparar inferência por polling.
 
 ## Preservação

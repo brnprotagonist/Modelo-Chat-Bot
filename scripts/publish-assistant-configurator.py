@@ -15,12 +15,13 @@ import urllib.request
 ROOT = Path('/home/ubuntu/pulso')
 CONFIG = Path('/home/ubuntu/.config/pulso/runtime.env')
 CURRENT = ROOT / 'current'
-release_name = ('20261027-assistant-studio-theme-280' if '--studio-theme' in sys.argv else
+release_name = ('20261028-assistant-real-ai-280' if '--ai-only' in sys.argv else
+                '20261027-assistant-studio-theme-280' if '--studio-theme' in sys.argv else
                 '20261027-assistant-studio-280' if '--studio' in sys.argv else
                 '20261027-configurator-276-final' if '--final' in sys.argv else '20261027-configurator-276')
 RELEASE = ROOT / 'releases' / release_name
 BACKUP = CONFIG.with_name('runtime.env.pre-' + release_name)
-REPORT = ROOT / (release_name + '-restore.json' if '--studio' in sys.argv else 'configurator-276-restore.json')
+REPORT = ROOT / (release_name + '-restore.json' if any(flag in sys.argv for flag in ['--studio', '--studio-theme', '--ai-only']) else 'configurator-276-restore.json')
 env = dict(item.split('=', 1) for item in subprocess.check_output(
     ['bash', '-lc', 'set -a; . /home/ubuntu/.config/pulso/runtime.env; env -0']
 ).decode().split('\0') if '=' in item)
