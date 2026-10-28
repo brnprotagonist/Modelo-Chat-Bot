@@ -3052,6 +3052,13 @@ select {
 }
 
 @media (max-width: 600px) {
+  .assistant-publication-status {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+  .assistant-publication-status small {
+    font-size: 0.7rem;
+  }
   .manual-invite-link {
     grid-template-columns: 1fr;
   }
@@ -4197,7 +4204,7 @@ body:has(.assistant-panel[open]) {
     padding: 6px !important;
   }
   .assistant-studio .assistant-configurator {
-    height: clamp(360px, calc(100dvh - 390px), 600px);
+    height: clamp(320px, calc(100dvh - 490px), 500px);
   }
   .assistant-panel-content {
     padding: 18px;

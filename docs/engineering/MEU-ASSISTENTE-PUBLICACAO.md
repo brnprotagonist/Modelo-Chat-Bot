@@ -19,4 +19,6 @@ A versão 2 foi ativada às 20h19min31s UTC, antes do atendimento às 20h20. O w
 
 Teste de regressão reproduziu o bloqueio antes da correção. 53 testes focados passaram, incluindo limites comerciais, contexto, estilo e publicação transacional. Quinze E2E no Brave passaram sem retries, incluindo atraso de publicação, perda da confirmação, consulta sem republicação, histórico e mobile. Tipos API/web, lint e preflight aprovados. Revisão estática independente orientou tratamento da confirmação incerta; acesso externo do subagente continua bloqueado por 429.
 
-CI e ativação desta candidata ainda pendentes.
+O primeiro CI encontrou dois campos de mensagem parcialmente fora da tela móvel após a inclusão do status. A altura do chat foi ajustada sem reduzir a asserção: 29 E2E focados passaram no Brave, sem retries, incluindo os dois cenários antes reprovados. A revisão independente também identificou uma associação ambígua após vírgula; o trecho entre nome completo e preço agora aceita somente o predicado financeiro, nunca outro serviço abreviado ou não cadastrado. Regressões cobrem ambos.
+
+CI e ativação da candidata final ainda pendentes.

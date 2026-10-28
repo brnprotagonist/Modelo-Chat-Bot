@@ -156,6 +156,8 @@ describe('same company configuration in isolated test and published service', ()
       'Treinamento completo na empresa, de 3 dias, fica R$ 500.',
       'Consultoria em segurança do trabalho fica R$ 550.',
       'Treinamento completo na empresa (3 dias) e consultoria ficam R$ 550.',
+      'Treinamento completo na empresa (3 dias), consultoria custa R$ 550.',
+      'Treinamento completo na empresa (3 dias), serviço especial custa R$ 550.',
       'Treinamento custa R$ 550.',
     ]) {
       expect(() => validateSalesDecision({ ...decision, reply_parts: [reply] }, pack)).toThrow(

@@ -219,9 +219,13 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
     return catalog.some((item) => {
       const name = label(item.name);
       const position = (' ' + clause + ' ').lastIndexOf(' ' + name + ' ');
+      const predicate = clause.slice(position + name.length).trim();
       return (
         item.priceCents === cents &&
         position >= 0 &&
+        /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
+          predicate,
+        ) &&
         !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
         !catalog.some((other) => {
           const otherName = label(other.name);
