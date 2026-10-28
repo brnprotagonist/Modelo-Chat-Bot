@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente — contexto comercial publicado em 28/10/2026
+
+Release ativa `20261028-assistant-context-280`, artefato `758e6d080a1a1099d3573eb1d6811aed4c02414f`, verificada às 14h13 de Brasília. O teste real e o atendimento aproveitam a necessidade já informada, preservam o assunto em respostas de volume e avançam para proposta/humano segundo o Playbook. Sem IA adicional e com retries do adapter direto desativados. CI integral aprovada: 325 testes, 37 evals e 69 E2E; smoke real final de uma chamada Eve/DeepSeek e revisão independente aprovados. Backup restaurado, serviços ativos e quatro endpoints internos HTTP 200 após corte. Sem merge ou publicação de dados comerciais do proprietário. [Registro operacional](audits/2026-10-28-sales-context-production.md).
+
 ## Meu Assistente — teste real e conversa contextual em 28/10/2026
 
 Release ativa `20261028-assistant-real-ai-280`, artefato `98a81b0a605bcb8b628513cf944bdca0d24587fc`, verificado às 00h48 de Brasília. O painel oferece somente teste real com IA, com salvamento explícito do rascunho e uma consulta por envio. A configuradora preserva dados não alterados e permite perguntas específicas sobre detalhes pendentes, sem substituir respostas parciais pela pergunta composta fixa. CI integral e smoke real de duas chamadas Luna + uma Eve/DeepSeek aprovados; backup/restauração conferidos antes do corte. Saúde e acesso autenticado no Brave verificados. Modelos e regras comerciais preservados, sem publicação de dados do proprietário pelo teste. Release anterior mantida para rollback. [Registro e evidências](audits/2026-10-28-assistant-real-ai-production.md).
