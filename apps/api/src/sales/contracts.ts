@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CompanyConfiguration } from '../assistant-company.js';
 
 const entryButtonSchema = z
   .object({
@@ -90,6 +91,10 @@ export type QuoteContextState = {
 };
 
 export type ContextPack = {
+  company_configuration?: Omit<CompanyConfiguration, 'catalogEntries'> & {
+    source: 'OWNER_DRAFT_UNAPPROVED' | 'OWNER_PUBLISHED';
+  };
+  simulation?: { isolated: true; draft_catalog: CompanyConfiguration['catalogEntries'] };
   assistant_profile?: {
     name: string;
     personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
@@ -111,7 +116,9 @@ export type ContextPack = {
     kind: 'SERVICE' | 'PRODUCT';
     name: string;
     priceCents: number | null;
-    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+    scope?: string | undefined;
+    durationDays?: number | null | undefined;
   }>;
   opportunity_summary: string | null;
   session: {

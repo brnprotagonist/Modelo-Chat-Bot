@@ -85,7 +85,15 @@ describe('configurator proposals are untrusted configuration', () => {
       instructionsText: 'Faça uma pergunta por vez.',
       pricingPolicy: 'FIXED',
       proposedCatalogEntries: [
-        { kind: 'SERVICE', name: 'Limpeza', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+        {
+          kind: 'SERVICE',
+          name: 'Limpeza',
+          priceCents: 15000,
+          currency: 'BRL',
+          unit: 'SESSION',
+          scope: '',
+          durationDays: null,
+        },
       ],
     };
     const next = applyConfiguratorResult(

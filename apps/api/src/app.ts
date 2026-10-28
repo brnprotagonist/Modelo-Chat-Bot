@@ -889,7 +889,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     try {
       const replyParts = await simulateAssistant({
         tenant: actor.tenant,
-        draft: reservation.draft,
+        draft: {
+          ...reservation.draft,
+          companyConfiguration:
+            options.assistantCatalogEnabled &&
+            (options.assistantCatalogTenantSlug === '*' ||
+              actor.tenant.slug === options.assistantCatalogTenantSlug)
+              ? reservation.draft.companyConfiguration
+              : null,
+        },
         playbook: reservation.playbook,
         approvedCatalog:
           options.assistantCatalogEnabled &&
@@ -921,6 +929,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       // A timeout cannot cancel every provider adapter. Keep its lease until it
       // expires instead of immediately allowing another expensive inference.
       if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;
+      request.log.warn(
+        {
+          event: 'assistant_simulation_failed',
+          reason:
+            error instanceof RejectedDecisionError
+              ? error.message
+              : 'provider_or_validation_failed',
+        },
+        'Assistant simulation failed safely',
+      );
       if (
         error instanceof Error &&
         (error.message === 'simulation_external_action_rejected' ||
@@ -999,7 +1017,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (saved.status === 'conflict')
-      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+      return reply.code(409).send({
+        error: 'assistant_catalog_conflict',
+        ...('reason' in saved &&
+        saved.reason === 'integrated_configuration_requires_joint_publication'
+          ? {
+              message:
+                'Edite os serviços no rascunho e publique a configuração completa junto do perfil.',
+            }
+          : {}),
+      });
     return { version: saved.version, entries: saved.entries };
   });
 
@@ -1031,7 +1058,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (saved.status === 'conflict')
-      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+      return reply.code(409).send({
+        error: 'assistant_catalog_conflict',
+        ...('reason' in saved &&
+        saved.reason === 'integrated_configuration_requires_joint_publication'
+          ? {
+              message:
+                'Edite os serviços no rascunho e publique a configuração completa junto do perfil.',
+            }
+          : {}),
+      });
     return { version: saved.version, entries: saved.entries };
   });
 
@@ -1050,8 +1086,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         message:
           'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
       });
+    if (
+      parsed.data.companyConfiguration &&
+      (!options.assistantCatalogEnabled ||
+        (options.assistantCatalogTenantSlug !== '*' &&
+          actor.tenant.slug !== options.assistantCatalogTenantSlug))
+    )
+      return reply.code(404).send({ error: 'assistant_company_configuration_disabled' });
     const issue = assistantObjectiveIssue(
-      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}`,
+      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}. ${parsed.data.companyConfiguration?.handoffRules ?? ''}`,
     );
     if (issue) return reply.code(400).send({ error: 'invalid_assistant_draft', message: issue });
     const result = await database.saveAssistantDraft(

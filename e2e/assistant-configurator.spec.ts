@@ -388,7 +388,7 @@ test('quota error keeps the message and does not retry a paid request', async ({
   expect(requests).toBe(1);
 });
 
-test('records browser WebM and validates its duration on the real API', async ({
+test('records browser audio, normalizes PCM and validates its duration on the real API', async ({
   page,
   context,
 }) => {
@@ -400,8 +400,55 @@ test('records browser WebM and validates its duration on the real API', async ({
   await page.waitForTimeout(400);
   const transcribed = page.waitForResponse(endpoint + '/transcriptions');
   await chat.getByRole('button', { name: 'Parar gravação' }).click();
-  expect((await transcribed).status()).toBe(200);
+  const response = await transcribed;
+  expect(response.status()).toBe(200);
+  const payload = response.request().postDataJSON();
+  expect(payload.mimeType).toBe('audio/wav');
+  expect(Buffer.from(payload.audioBase64, 'base64').subarray(0, 4).toString()).toBe('RIFF');
   await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('Quero chamar de Lia');
+});
+
+test('preserves a failed recording for listening and one explicit transcription retry', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['microphone']);
+  await signIn(page);
+  const chat = await openConfigurator(page);
+  let calls = 0;
+  let configureCalls = 0;
+  page.on('request', (request) => {
+    if (request.url() === endpoint + '/messages') configureCalls++;
+  });
+  await page.route('**/api/settings/assistant/configurator/transcriptions', async (route) => {
+    calls++;
+    await route.fulfill({
+      status: calls === 1 ? 502 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        calls === 1
+          ? { message: 'Falha temporária de transcrição.' }
+          : { text: 'Consultoria por cento e cinquenta reais' },
+      ),
+    });
+  });
+  await chat.getByRole('button', { name: 'Gravar áudio', exact: true }).click();
+  await expect(chat.getByRole('button', { name: 'Parar gravação' })).toBeVisible();
+  await page.waitForTimeout(500);
+  await chat.getByRole('button', { name: 'Parar gravação' }).click();
+  await expect(chat.getByRole('alert')).toContainText('Falha temporária');
+  await expect(chat.getByLabel('Ouvir áudio gravado')).toBeVisible();
+  await expect(chat.getByRole('link', { name: 'Baixar gravação' })).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(calls).toBe(1);
+  await chat.getByRole('button', { name: 'Tentar transcrever novamente' }).click();
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(
+    'Consultoria por cento e cinquenta reais',
+  );
+  expect(calls).toBe(2);
+  expect(configureCalls).toBe(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 
 test('mobile starts with chat and keeps unsent text private after an account change', async ({
@@ -436,9 +483,8 @@ test('reset discards pending price proposals while preserving the published cata
   const proposed = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
-  const importProposals = page.getByRole('button', { name: 'Preparar propostas para revisão' });
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(importProposals).toBeVisible();
+  await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');
   await page.getByRole('button', { name: 'Fechar painel' }).click();
   page.once('dialog', (dialog) => dialog.accept());
   const reset = page.waitForResponse(
@@ -447,7 +493,9 @@ test('reset discards pending price proposals while preserving the published cata
   await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
   expect((await reset).status()).toBe(200);
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(importProposals).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Preparar propostas para revisão' })).toHaveCount(
+    0,
+  );
   const after = await (
     await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
   ).json();

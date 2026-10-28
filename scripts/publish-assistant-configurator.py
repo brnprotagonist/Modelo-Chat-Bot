@@ -15,14 +15,15 @@ import urllib.request
 ROOT = Path('/home/ubuntu/pulso')
 CONFIG = Path('/home/ubuntu/.config/pulso/runtime.env')
 CURRENT = ROOT / 'current'
-release_name = ('20261028-assistant-context-280' if '--sales-context' in sys.argv else
+release_name = ('20261028-assistant-alignment-280' if '--alignment' in sys.argv else
+                '20261028-assistant-context-280' if '--sales-context' in sys.argv else
                 '20261028-assistant-real-ai-280' if '--ai-only' in sys.argv else
                 '20261027-assistant-studio-theme-280' if '--studio-theme' in sys.argv else
                 '20261027-assistant-studio-280' if '--studio' in sys.argv else
                 '20261027-configurator-276-final' if '--final' in sys.argv else '20261027-configurator-276')
 RELEASE = ROOT / 'releases' / release_name
 BACKUP = CONFIG.with_name('runtime.env.pre-' + release_name)
-REPORT = ROOT / (release_name + '-restore.json' if any(flag in sys.argv for flag in ['--studio', '--studio-theme', '--ai-only', '--sales-context']) else 'configurator-276-restore.json')
+REPORT = ROOT / (release_name + '-restore.json' if any(flag in sys.argv for flag in ['--studio', '--studio-theme', '--ai-only', '--sales-context', '--alignment']) else 'configurator-276-restore.json')
 env = dict(item.split('=', 1) for item in subprocess.check_output(
     ['bash', '-lc', 'set -a; . /home/ubuntu/.config/pulso/runtime.env; env -0']
 ).decode().split('\0') if '=' in item)
@@ -149,8 +150,10 @@ def context_smoke():
                 time.sleep(1)
             else:
                 raise RuntimeError('Candidate Eve not ready')
-            result = subprocess.run(['pnpm', 'exec', 'tsx', 'scripts/smoke-sales-context.ts'],
-                                    cwd=RELEASE, env=candidate_env, capture_output=True, timeout=60)
+            smoke_command = (['pnpm', 'exec', 'tsx', 'scripts/smoke-assistant-alignment.ts', '--audio-file', sys.argv[sys.argv.index('--audio-file') + 1]]
+                             if '--alignment' in sys.argv else ['pnpm', 'exec', 'tsx', 'scripts/smoke-sales-context.ts'])
+            result = subprocess.run(smoke_command,
+                                    cwd=RELEASE, env=candidate_env, capture_output=True, timeout=120 if '--alignment' in sys.argv else 60)
             output = result.stdout if result.returncode == 0 else result.stderr
             proof = json.loads(output.decode().strip().splitlines()[-1])
             print(json.dumps(proof))

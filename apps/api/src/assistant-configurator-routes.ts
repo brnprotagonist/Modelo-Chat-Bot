@@ -220,8 +220,17 @@ export function registerConfiguratorRoutes(
     let duration: number;
     try {
       duration = audioDuration(bytes, parsed.data.mimeType);
-    } catch {
+    } catch (error) {
       bytes.fill(0);
+      request.log.warn(
+        {
+          event: 'configurator_audio_validation_failed',
+          mimeType: parsed.data.mimeType,
+          bytes: bytes.length,
+          reason: error instanceof Error ? error.message : 'invalid_audio',
+        },
+        'Configurator audio rejected before transcription',
+      );
       return reply.code(400).send({
         error: 'invalid_audio_duration',
         message:
@@ -255,7 +264,7 @@ export function registerConfiguratorRoutes(
         ),
       ]);
       timing(request, reply, 'provider');
-      const text = z.string().trim().min(1).max(2000).parse(result.text);
+      const text = z.string().trim().min(1).max(10_000).parse(result.text);
       const previous = state(reserved.current, actor.tenant.name);
       const usage = {
         ...previous.usage,

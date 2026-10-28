@@ -16,6 +16,7 @@ export function AssistantSimulator(props: {
   canSaveDraft: boolean;
   savingDraft: boolean;
   saveError: string;
+  publicationStatus?: string;
   onSaveDraft: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -182,6 +183,9 @@ export function AssistantSimulator(props: {
       <p className="assistant-simulator-caption">
         Cada envio consulta a IA e consome créditos. Use o rascunho salvo para testar o atendimento.
       </p>
+      {props.publicationStatus ? (
+        <p className="assistant-simulator-caption">{props.publicationStatus}</p>
+      ) : null}
       {!props.simulationAvailable ? (
         <p role="status">O teste com IA não está disponível para esta sessão.</p>
       ) : !props.canUseAi ? (

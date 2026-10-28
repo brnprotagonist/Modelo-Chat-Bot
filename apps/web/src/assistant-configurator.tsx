@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
+import { prepareRecordedAudio } from './assistant-recording.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -15,7 +16,9 @@ export type ConfiguratorConfiguration = {
     name: string;
     priceCents: number | null;
     currency: 'BRL';
-    unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED';
+    unit: 'SESSION' | 'UNIT' | 'COURSE' | 'UNSPECIFIED';
+    scope?: string;
+    durationDays?: number | null;
   }>;
   requiredCustomerData: string;
   handoffRules: string;
@@ -32,6 +35,13 @@ export type ConfiguratorState = {
   usage: { inputTokens: number; outputTokens: number; estimatedCostUsd: number };
 };
 const endpoint = '/api/settings/assistant/configurator';
+const audioExtensions: Record<string, string> = {
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+};
 export const companyBriefItems = [
   'Empresa e atividade',
   'Produtos, serviços e público',
@@ -71,7 +81,12 @@ const tones = {
 export function AssistantConfigurator(props: {
   canSave: boolean;
   saveNotice: string;
-  onConfiguration: (c: ConfiguratorConfiguration, missing: string[], resumedAt?: string) => void;
+  onConfiguration: (
+    c: ConfiguratorConfiguration,
+    missing: string[],
+    resumedAt?: string,
+    sourceRevision?: number,
+  ) => void;
   onOpenAdvanced: () => void;
   onTest: () => void;
   onSession: (state: ConfiguratorState) => void;
@@ -83,6 +98,13 @@ export function AssistantConfigurator(props: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [pendingAudio, setPendingAudio] = useState<{
+    blob: Blob;
+    durationSeconds: number;
+    normalize: boolean;
+  } | null>(null);
+  const [audioUrl, setAudioUrl] = useState('');
+  const [audioTranscribed, setAudioTranscribed] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -93,6 +115,7 @@ export function AssistantConfigurator(props: {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const startingRecording = useRef(false);
   const inFlight = useRef(false);
+  const transcribing = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const attachment = useRef<HTMLInputElement>(null);
@@ -118,6 +141,7 @@ export function AssistantConfigurator(props: {
           result.configuration,
           result.missingFields,
           result.messages.at(-1)?.createdAt ?? '1970-01-01',
+          result.revision,
         );
       initialLoad.current = false;
       setConflict(false);
@@ -147,9 +171,18 @@ export function AssistantConfigurator(props: {
   useEffect(() => {
     props.onBusyChange(busy || recording);
   }, [busy, recording, props.onBusyChange]);
+  useEffect(() => {
+    if (!pendingAudio) {
+      setAudioUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(pendingAudio.blob);
+    setAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingAudio]);
 
   function apply(result: ConfiguratorState) {
-    props.onConfiguration(result.configuration, result.missingFields);
+    props.onConfiguration(result.configuration, result.missingFields, undefined, result.revision);
   }
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -157,7 +190,16 @@ export function AssistantConfigurator(props: {
   }
   async function sendText(value: string) {
     const content = value.trim();
-    if (!state || busy || inFlight.current || recording || conflict || !content || !active())
+    if (
+      !state ||
+      busy ||
+      inFlight.current ||
+      recording ||
+      conflict ||
+      !content ||
+      content.length > 2000 ||
+      !active()
+    )
       return;
     inFlight.current = true;
     setPendingMessage(content);
@@ -191,6 +233,7 @@ export function AssistantConfigurator(props: {
       setState(result);
       props.onSession(result);
       apply(result);
+      setPendingAudio(null);
       setNotice('Conversa salva. A prévia foi atualizada.');
     } catch {
       if (active()) {
@@ -207,8 +250,10 @@ export function AssistantConfigurator(props: {
     }
   }
 
-  async function transcribe(blob: Blob, durationSeconds = 120) {
-    if (!active()) return;
+  async function transcribe(blob: Blob, durationSeconds = 120, normalize = false) {
+    if (!active() || transcribing.current) return;
+    setPendingAudio({ blob, durationSeconds, normalize });
+    setAudioTranscribed(false);
     const mimeType = blob.type.split(';')[0]!;
     if (
       !['audio/wav', 'audio/x-wav', 'audio/webm', 'audio/ogg', 'audio/mp4'].includes(mimeType) ||
@@ -218,10 +263,18 @@ export function AssistantConfigurator(props: {
       setError('Use WAV, WebM, Ogg/Opus ou MP4 de até 4 MB e 2 minutos.');
       return;
     }
+    transcribing.current = true;
     setBusy(true);
     setError('');
     setNotice('Transcrevendo áudio…');
     try {
+      if (normalize) {
+        const prepared = await prepareRecordedAudio(blob);
+        if (!active()) return;
+        blob = prepared.blob;
+        durationSeconds = prepared.durationSeconds;
+        setPendingAudio({ blob, durationSeconds, normalize: false });
+      }
       const audioBase64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]!);
@@ -234,7 +287,7 @@ export function AssistantConfigurator(props: {
         signal: controller.current!.signal,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          mimeType,
+          mimeType: blob.type.split(';')[0],
           audioBase64,
           durationSeconds: Math.min(120, Math.max(0.1, durationSeconds)),
         }),
@@ -247,11 +300,13 @@ export function AssistantConfigurator(props: {
         setNotice('');
         return;
       }
-      setMessage((old) => [old, result.text].filter(Boolean).join('\n').slice(0, 2000));
+      setMessage((old) => [old, result.text].filter(Boolean).join('\n'));
+      setAudioTranscribed(true);
       setNotice('Transcrição concluída. Confira e edite o texto antes de enviar.');
     } catch {
       if (active()) setError('Falha na transcrição. Seu texto foi preservado.');
     } finally {
+      transcribing.current = false;
       if (active()) setBusy(false);
     }
   }
@@ -288,7 +343,7 @@ export function AssistantConfigurator(props: {
         captured.getTracks().forEach((t) => t.stop());
         if (!active() || failed) return;
         setRecording(false);
-        void transcribe(new Blob(chunks, { type: r.mimeType }), (Date.now() - start) / 1000);
+        void transcribe(new Blob(chunks, { type: r.mimeType }), (Date.now() - start) / 1000, true);
       };
       r.onerror = () => {
         failed = true;
@@ -467,6 +522,50 @@ export function AssistantConfigurator(props: {
           </button>
         ) : null}
       </div>
+      {pendingAudio && audioUrl ? (
+        <div className="settings-feedback" aria-label="Gravação preservada">
+          <audio
+            controls
+            src={audioUrl}
+            aria-label="Ouvir áudio gravado"
+            style={{ maxWidth: '100%', display: 'block' }}
+          />
+          {!audioTranscribed ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || recording}
+              onClick={() =>
+                void transcribe(
+                  pendingAudio.blob,
+                  pendingAudio.durationSeconds,
+                  pendingAudio.normalize,
+                )
+              }
+            >
+              Tentar transcrever novamente
+            </button>
+          ) : null}
+          <a
+            href={audioUrl}
+            download={
+              'gravacao.' + (audioExtensions[pendingAudio.blob.type.split(';')[0]!] ?? 'audio')
+            }
+          >
+            Baixar gravação
+          </a>
+          <small>
+            Esta cópia de recuperação é temporária e some ao sair da tela. Confira a transcrição
+            antes de enviar.
+          </small>
+        </div>
+      ) : null}
+      {message.length > 2000 ? (
+        <p role="alert">
+          A transcrição foi preservada integralmente. Edite o texto para até 2.000 caracteres antes
+          de enviar ({message.length}/2.000).
+        </p>
+      ) : null}
       <form className="assistant-chat-composer" onSubmit={(event) => void send(event)}>
         <input
           ref={attachment}
@@ -521,7 +620,9 @@ export function AssistantConfigurator(props: {
           type="submit"
           className="assistant-send-button assistant-icon-button"
           aria-label="Enviar mensagem"
-          disabled={!state || busy || recording || conflict || !message.trim()}
+          disabled={
+            !state || busy || recording || conflict || !message.trim() || message.length > 2000
+          }
         >
           <AssistantIcon name="send" />
         </button>
@@ -580,7 +681,7 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
             {c.pricingPolicy === 'QUOTE_REQUIRED'
               ? 'Dependem de orçamento'
               : c.pricingPolicy === 'FIXED'
-                ? 'Propostas de preço fixo, ainda não aprovadas'
+                ? 'Preços fixos no rascunho para revisão'
                 : 'Pendente'}
           </dd>
         </div>
@@ -612,8 +713,15 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
                     })}{' '}
                 {item.unit === 'UNSPECIFIED'
                   ? ''
-                  : 'por ' + (item.unit === 'SESSION' ? 'sessão' : 'unidade')}
-                . Confirme em Adicionar serviço.
+                  : 'por ' +
+                    (item.unit === 'SESSION'
+                      ? 'sessão'
+                      : item.unit === 'COURSE'
+                        ? 'curso'
+                        : 'unidade')}
+                {item.durationDays ? ` · ${item.durationDays} dias` : ''}
+                {item.scope ? ` · ${item.scope}` : ''}. Salve para testar e revise antes de
+                publicar.
               </li>
             ))}
           </ul>

@@ -1,5 +1,9 @@
 ## Summary
 
+Atualização de áudio e alinhamento comercial: corrige gravações WebM reais do microfone, prepara WAV no navegador e permite recuperar áudio após falha. Serviços, preços, base de cobrança, duração e regras agora integram o rascunho salvo; o teste usa esse snapshot e a publicação ativa perfil e catálogo juntos, inclusive no rollback. O WhatsApp usa a mesma configuração publicada. Migração expansiva preserva versões legadas. [Critérios e provas](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/MEU-ASSISTENTE-ALINHAMENTO-AUDIO.md).
+
+Validação desta atualização: 343 testes, 32 E2E no Brave sem retries e smoke real com três chamadas totais (transcrição, Luna configuradora e vendas). O áudio extraiu consultoria de R$ 150 por unidade e curso completo de três dias por R$ 550; o atendimento retornou esse preço. Tipos, lint e preflight aprovados. Backup restaurado e migração candidata aprovados antes da ativação. Sem merge.
+
 Closes #280. Reorganiza Meu Assistente conforme a referência aprovada e o feedback final: coleta empresarial contextual antes da personalização, conversa principal e teste real com IA, editores em drawers acessíveis e tema integrado ao painel.
 
 ```text

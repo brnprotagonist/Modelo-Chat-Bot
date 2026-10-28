@@ -11,6 +11,13 @@ import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
+export type {
+  CompanyCatalogEntry,
+  CompanyConfiguration,
+  AssistantDraftInput,
+  AssistantDraft,
+  PublishedAssistantProfile,
+} from './assistant.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,

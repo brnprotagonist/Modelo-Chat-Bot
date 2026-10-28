@@ -12,6 +12,26 @@ import {
 import { AssistantPanel } from './assistant-panel.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
+type CompanyConfiguration = Pick<
+  ConfiguratorConfiguration,
+  'businessSummary' | 'pricingPolicy' | 'requiredCustomerData' | 'handoffRules'
+> & {
+  catalogEntries: ConfiguratorConfiguration['proposedCatalogEntries'];
+  configuratorRevision?: number | null;
+};
+function companyProposal(
+  config: ConfiguratorConfiguration,
+  sourceRevision: number | null,
+): CompanyConfiguration {
+  return {
+    businessSummary: config.businessSummary,
+    pricingPolicy: config.pricingPolicy,
+    requiredCustomerData: config.requiredCustomerData,
+    handoffRules: config.handoffRules,
+    catalogEntries: config.proposedCatalogEntries,
+    configuratorRevision: sourceRevision,
+  };
+}
 type AssistantDraft = {
   assistantName: string;
   personality: Personality;
@@ -19,6 +39,7 @@ type AssistantDraft = {
   instructionsText: string;
   revision: number;
   updatedAt: string;
+  companyConfiguration?: CompanyConfiguration | null;
 };
 type GuidanceSuggestion = {
   id: string;
@@ -78,6 +99,9 @@ export function AssistantSettingsCard() {
   const [personality, setPersonality] = useState<Personality>('FRIENDLY_CLOSE');
   const [objectiveText, setObjectiveText] = useState('');
   const [instructionsText, setInstructionsText] = useState('');
+  const [companyConfiguration, setCompanyConfiguration] = useState<CompanyConfiguration | null>(
+    null,
+  );
   const [revision, setRevision] = useState(0);
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
@@ -113,14 +137,23 @@ export function AssistantSettingsCard() {
     config: ConfiguratorConfiguration,
     missing: string[],
     resumedAt?: string,
+    sourceRevision?: number,
   ) {
     // Resuming an older conversation must preserve the latest saved draft.
     if (
       resumedAt &&
       latestDraft.current &&
       Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
-    )
+    ) {
+      if (manualTouched.current) setProposalNeedsReview(true);
+      else if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
+        setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
+        setNotice(
+          'Os serviços da conversa anterior foram recuperados para revisão. Salve a configuração completa para testar.',
+        );
+      }
       return;
+    }
     if (manualTouched.current) {
       setProposalNeedsReview(true);
       return;
@@ -129,21 +162,13 @@ export function AssistantSettingsCard() {
     setAssistantName(config.assistantName || 'Assistente');
     setPersonality(config.personality);
     setObjectiveText(config.objectiveText || 'PENDENTE: definir o objetivo do atendimento.');
-    setInstructionsText(
-      [
-        config.instructionsText,
-        config.requiredCustomerData ? 'Dados para atender: ' + config.requiredCustomerData : '',
-        config.handoffRules ? 'Encaminhamento e limites: ' + config.handoffRules : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, 2000),
-    );
+    setInstructionsText(config.instructionsText);
     setProposals(config.proposedCatalogEntries);
+    setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
     setConfigurationGaps(missing);
     setPublishApproved(false);
     setNotice(
-      'Revise a proposta e salve o rascunho. Preços são publicados separadamente no catálogo.',
+      'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
     );
   }
 
@@ -200,6 +225,7 @@ export function AssistantSettingsCard() {
           setPersonality(next.draft?.personality ?? 'FRIENDLY_CLOSE');
           setObjectiveText(next.draft?.objectiveText ?? '');
           setInstructionsText(next.draft?.instructionsText ?? '');
+          setCompanyConfiguration(next.draft?.companyConfiguration ?? null);
           setRevision(next.draft?.revision ?? 0);
         }
       } catch {
@@ -245,6 +271,15 @@ export function AssistantSettingsCard() {
           personality,
           objectiveText: objectiveText.trim(),
           instructionsText: instructionsText.trim(),
+          ...(companyConfiguration
+            ? {
+                companyConfiguration: {
+                  ...companyConfiguration,
+                  configuratorRevision:
+                    configurationRevision ?? companyConfiguration.configuratorRevision,
+                },
+              }
+            : {}),
           revision,
         }),
       });
@@ -280,10 +315,13 @@ export function AssistantSettingsCard() {
       setPersonality(result.draft.personality);
       setObjectiveText(result.draft.objectiveText);
       setInstructionsText(result.draft.instructionsText ?? '');
+      setCompanyConfiguration(result.draft.companyConfiguration ?? null);
       setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
       setReviewed(null);
       setPublishApproved(false);
-      setNotice('Rascunho salvo. O assistente ativo continua igual.');
+      setNotice(
+        'Rascunho salvo. A configuração completa já pode ser testada. O WhatsApp usa a versão publicada até você autorizar a atualização.',
+      );
     } catch {
       if (current())
         setError(
@@ -299,7 +337,9 @@ export function AssistantSettingsCard() {
     assistantName.trim() === settings.draft.assistantName &&
     personality === settings.draft.personality &&
     objectiveText.trim() === settings.draft.objectiveText &&
-    instructionsText.trim() === (settings.draft.instructionsText ?? ''),
+    instructionsText.trim() === (settings.draft.instructionsText ?? '') &&
+    JSON.stringify(companyConfiguration) ===
+      JSON.stringify(settings.draft.companyConfiguration ?? null),
   );
 
   async function submitPublication(action: 'publish' | 'rollback') {
@@ -588,11 +628,52 @@ export function AssistantSettingsCard() {
   );
   const publicationEditor = (
     <section className="assistant-guidance" aria-label="Publicação do perfil">
-      <h3>Publicar perfil e orientações</h3>
+      <h3>Publicar configuração do atendimento</h3>
       <p>
         Versão ativa: {settings.publishedVersion || 'nenhuma'}. Salvar o rascunho não altera o
         WhatsApp; apenas uma publicação confirmada passa a valer.
       </p>
+      {companyConfiguration ? (
+        <section
+          aria-label="Configuração completa para testar e publicar"
+          className="settings-feedback"
+        >
+          <strong>
+            {savedMatchesEditor
+              ? `Configuração salva · revisão ${settings.draft?.revision}`
+              : 'Alterações no rascunho · salve antes de testar ou publicar'}
+          </strong>
+          <p>{companyConfiguration.businessSummary}</p>
+          <ul>
+            {companyConfiguration.catalogEntries.map((item) => (
+              <li key={item.name}>
+                <strong>{item.name}</strong>:{' '}
+                {item.priceCents === null
+                  ? 'Sob orçamento'
+                  : (item.priceCents / 100).toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })}{' '}
+                {item.unit === 'COURSE'
+                  ? 'por curso completo'
+                  : item.unit === 'SESSION'
+                    ? 'por sessão'
+                    : item.unit === 'UNIT'
+                      ? 'por unidade'
+                      : ''}
+                {item.durationDays ? ` · ${item.durationDays} dias` : ''}
+                {item.scope ? ` · ${item.scope}` : ''}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Dados para atender: {companyConfiguration.requiredCustomerData || 'Ainda não definidos'}
+          </p>
+          <p>
+            Encaminhamento e limites: {companyConfiguration.handoffRules || 'Ainda não definidos'}
+          </p>
+        </section>
+      ) : null}
       {configurationGaps.length ? (
         <p role="note">
           Há informações pendentes na conversa: {configurationGaps.length}. Revise o resumo da
@@ -615,6 +696,9 @@ export function AssistantSettingsCard() {
               onChange={(e) => setPublishApproved(e.target.checked)}
             />
             Conferi o rascunho salvo e autorizo este perfil no atendimento WhatsApp.
+            {companyConfiguration
+              ? ' A autorização inclui os serviços, preços, escopos e regras mostrados abaixo.'
+              : ''}
             {settings.capabilities?.configurator
               ? ' Revisei também o resumo e as pendências da configuradora.'
               : ''}
@@ -649,6 +733,10 @@ export function AssistantSettingsCard() {
                   <option value={0}>Selecione uma versão</option>
                   {settings.publishedHistory
                     .filter((x) => x.version !== settings.publishedVersion)
+                    .filter(
+                      (x) =>
+                        !settings.publishedProfile?.companyConfiguration || x.companyConfiguration,
+                    )
                     .map((x) => (
                       <option value={x.version} key={x.version}>
                         Versão {x.version} — {x.assistantName}
@@ -792,6 +880,7 @@ export function AssistantSettingsCard() {
                 setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
                 setObjectiveText(settings.draft?.objectiveText ?? '');
                 setInstructionsText(settings.draft?.instructionsText ?? '');
+                setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
                 setNotice('');
               }}
               onOpenAdvanced={openAdvanced}
@@ -824,6 +913,13 @@ export function AssistantSettingsCard() {
             assistantName={assistantName.trim() || 'Seu assistente'}
             personality={personality}
             objectiveText={objectiveText}
+            publicationStatus={
+              settings.publishedProfile &&
+              settings.draft &&
+              settings.publishedProfile.draftRevision === settings.draft.revision
+                ? 'Esta revisão está publicada no WhatsApp.'
+                : `O teste usa o rascunho salvo. O WhatsApp ${settings.publishedVersion ? `usa a versão publicada ${settings.publishedVersion}` : 'ainda não tem uma configuração publicada'}. Revise e publique para aplicar a atualização.`
+            }
             simulationAvailable={Boolean(settings.canEdit && settings.capabilities?.simulation)}
             canSaveDraft={Boolean(
               settings.canEdit &&
@@ -847,7 +943,9 @@ export function AssistantSettingsCard() {
               assistantName.trim() === settings.draft.assistantName &&
               personality === settings.draft.personality &&
               objectiveText.trim() === settings.draft.objectiveText &&
-              instructionsText.trim() === (settings.draft.instructionsText ?? ''),
+              instructionsText.trim() === (settings.draft.instructionsText ?? '') &&
+              JSON.stringify(companyConfiguration) ===
+                JSON.stringify(settings.draft.companyConfiguration ?? null),
             )}
           />
         </aside>
@@ -855,7 +953,43 @@ export function AssistantSettingsCard() {
 
       {catalogVisited ? (
         <AssistantPanel title="Adicionar serviço" open={panel === 'catalog'} onClose={closePanel}>
-          <AssistantCatalog key={getSessionGeneration()} proposals={proposals} />
+          <AssistantCatalog
+            key={getSessionGeneration()}
+            proposals={proposals}
+            {...(studio
+              ? {
+                  draftEntries: companyConfiguration?.catalogEntries ?? proposals,
+                  onDraftEntriesChange: (
+                    entries: ConfiguratorConfiguration['proposedCatalogEntries'],
+                  ) => {
+                    manualTouched.current = true;
+                    setCompanyConfiguration((previous) => ({
+                      businessSummary:
+                        previous?.businessSummary ??
+                        configuratorState?.configuration.businessSummary ??
+                        '',
+                      pricingPolicy: entries.some((item) => item.priceCents !== null)
+                        ? 'FIXED'
+                        : 'QUOTE_REQUIRED',
+                      requiredCustomerData:
+                        previous?.requiredCustomerData ??
+                        configuratorState?.configuration.requiredCustomerData ??
+                        '',
+                      handoffRules:
+                        previous?.handoffRules ??
+                        configuratorState?.configuration.handoffRules ??
+                        '',
+                      configuratorRevision: configurationRevision,
+                      catalogEntries: entries,
+                    }));
+                    setPublishApproved(false);
+                    setNotice(
+                      'Serviços preparados no rascunho. Salve para testar e revise para publicar junto do perfil.',
+                    );
+                  },
+                }
+              : {})}
+          />
         </AssistantPanel>
       ) : null}
       {panel && panel !== 'catalog' ? (
@@ -880,6 +1014,8 @@ export function AssistantSettingsCard() {
                     applyConfiguration(
                       configuratorState.configuration,
                       configuratorState.missingFields,
+                      undefined,
+                      configuratorState.revision,
                     );
                   }}
                 >
@@ -993,8 +1129,8 @@ export function AssistantSettingsCard() {
             <>
               {studio ? <AssistantConfigurationSummary state={configuratorState} /> : null}
               <p>
-                Confira o rascunho antes de publicar. Os preços são revisados e publicados
-                separadamente em Adicionar serviço.
+                Confira a configuração completa abaixo. O teste usa o rascunho salvo; uma única
+                publicação confirmada aplica o mesmo perfil, serviços e preços ao WhatsApp.
               </p>
               <div className="assistant-review-actions">
                 <button type="button" className="secondary" onClick={() => setPanel('advanced')}>

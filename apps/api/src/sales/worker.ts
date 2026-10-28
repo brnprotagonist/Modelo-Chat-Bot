@@ -227,6 +227,10 @@ async function processJob(
           catalogTenantSlug && (catalogTenantSlug === '*' || data.tenant.slug === catalogTenantSlug)
             ? (data.profile ?? undefined)
             : undefined,
+        companyConfiguration:
+          catalogTenantSlug && (catalogTenantSlug === '*' || data.tenant.slug === catalogTenantSlug)
+            ? data.profile?.companyConfiguration
+            : undefined,
         approvedCatalog:
           catalogTenantSlug && (catalogTenantSlug === '*' || data.tenant.slug === catalogTenantSlug)
             ? (data.catalog?.entries ?? [])

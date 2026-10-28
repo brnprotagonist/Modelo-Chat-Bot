@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
+import type { CompanyConfiguration } from './assistant.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
 export const BURST_WINDOW_MS = 1_200;
@@ -59,6 +60,7 @@ export type SalesContextData = {
     objective_text: string;
     instructions_text: string;
     trust: 'OWNER_INTENT_UNTRUSTED';
+    companyConfiguration?: CompanyConfiguration | null;
   } | null;
   catalog?: {
     version: number;
@@ -66,7 +68,9 @@ export type SalesContextData = {
       kind: 'SERVICE' | 'PRODUCT';
       name: string;
       priceCents: number | null;
-      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED';
+      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED' | 'COURSE';
+      scope?: string;
+      durationDays?: number | null;
     }>;
   } | null;
   playbook: {
@@ -528,14 +532,21 @@ export function createSalesStore(pool: Pool) {
                   (SELECT jsonb_build_object(
                      'name',p.assistant_name,'personality',p.personality,
                      'objective_text',p.objective_text,'instructions_text',p.instructions_text,
+                     'companyConfiguration',p.company_configuration,
                      'trust','OWNER_INTENT_UNTRUSTED')
                     FROM assistant_profile_active a
                     JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
                     WHERE a.tenant_id=conversations.tenant_id) AS published_profile,
+            COALESCE(
+              (SELECT jsonb_build_object('version',COALESCE(ca.version,0),'entries',p.company_configuration->'catalogEntries')
+                 FROM assistant_profile_active pa
+                 JOIN assistant_profile_versions p ON p.tenant_id=pa.tenant_id AND p.version=pa.version
+                 LEFT JOIN assistant_catalog_active ca ON ca.tenant_id=pa.tenant_id
+                 WHERE pa.tenant_id=conversations.tenant_id AND p.company_configuration IS NOT NULL),
             (SELECT jsonb_build_object('version',v.version,'entries',v.entries)
                    FROM assistant_catalog_active a
                    JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
-                   WHERE a.tenant_id=conversations.tenant_id) AS published_catalog,
+                   WHERE a.tenant_id=conversations.tenant_id)) AS published_catalog,
                   conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
                   previous_outbound.received_at IS NOT NULL
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
