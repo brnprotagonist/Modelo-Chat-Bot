@@ -15,13 +15,14 @@ import urllib.request
 ROOT = Path('/home/ubuntu/pulso')
 CONFIG = Path('/home/ubuntu/.config/pulso/runtime.env')
 CURRENT = ROOT / 'current'
-release_name = ('20261028-assistant-real-ai-280' if '--ai-only' in sys.argv else
+release_name = ('20261028-assistant-context-280' if '--sales-context' in sys.argv else
+                '20261028-assistant-real-ai-280' if '--ai-only' in sys.argv else
                 '20261027-assistant-studio-theme-280' if '--studio-theme' in sys.argv else
                 '20261027-assistant-studio-280' if '--studio' in sys.argv else
                 '20261027-configurator-276-final' if '--final' in sys.argv else '20261027-configurator-276')
 RELEASE = ROOT / 'releases' / release_name
 BACKUP = CONFIG.with_name('runtime.env.pre-' + release_name)
-REPORT = ROOT / (release_name + '-restore.json' if any(flag in sys.argv for flag in ['--studio', '--studio-theme', '--ai-only']) else 'configurator-276-restore.json')
+REPORT = ROOT / (release_name + '-restore.json' if any(flag in sys.argv for flag in ['--studio', '--studio-theme', '--ai-only', '--sales-context']) else 'configurator-276-restore.json')
 env = dict(item.split('=', 1) for item in subprocess.check_output(
     ['bash', '-lc', 'set -a; . /home/ubuntu/.config/pulso/runtime.env; env -0']
 ).decode().split('\0') if '=' in item)
@@ -124,6 +125,48 @@ def backup():
         subprocess.run(['docker', 'rm', '-f', container], capture_output=True)
 
 
+def context_smoke():
+    import socket
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 3003))
+    candidate_env = {**env, 'HOST': '127.0.0.1', 'NITRO_HOST': '127.0.0.1',
+                     'PORT': '3003', 'NITRO_PORT': '3003',
+                     'EVE_AGENT_URL': 'http://127.0.0.1:3003'}
+    fd, logfile = tempfile.mkstemp(prefix='pulso-context-smoke-')
+    child = None
+    try:
+        with os.fdopen(fd, 'wb') as log:
+            child = subprocess.Popen(['node', 'dist/server/index.mjs'],
+                                     cwd=RELEASE / 'apps/eve-agent', env=candidate_env,
+                                     stdout=log, stderr=log)
+            for _ in range(30):
+                try:
+                    with urllib.request.urlopen('http://127.0.0.1:3003/eve/v1/health', timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except Exception:
+                    pass
+                time.sleep(1)
+            else:
+                raise RuntimeError('Candidate Eve not ready')
+            result = subprocess.run(['pnpm', 'exec', 'tsx', 'scripts/smoke-sales-context.ts'],
+                                    cwd=RELEASE, env=candidate_env, capture_output=True, timeout=60)
+            output = result.stdout if result.returncode == 0 else result.stderr
+            proof = json.loads(output.decode().strip().splitlines()[-1])
+            print(json.dumps(proof))
+            if result.returncode:
+                raise RuntimeError('Context smoke rejected')
+    finally:
+        if child:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        os.unlink(logfile)
+
+
 def cutover():
     proof = json.loads(REPORT.read_text())
     if proof.get('status') != 'passed' or proof.get('candidateMigrationOnRestore') != 'passed' or time.time() - REPORT.stat().st_mtime > 3600:
@@ -187,7 +230,7 @@ def cutover():
 
 if __name__ == '__main__':
     try:
-        {'inspect': inspect, 'prepare': prepare, 'backup': backup, 'cutover': cutover}[sys.argv[1]]()
+        {'inspect': inspect, 'prepare': prepare, 'backup': backup, 'context-smoke': context_smoke, 'cutover': cutover}[sys.argv[1]]()
     except Exception as error:
         print(json.dumps({'status': 'failed', 'errorType': type(error).__name__, 'message': str(error)}))
         sys.exit(1)

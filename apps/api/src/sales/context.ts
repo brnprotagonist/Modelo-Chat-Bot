@@ -19,7 +19,8 @@ const motorRules = [
   'Se session.playbook_changed_since_opportunity_started for true, o Playbook atual substitui identidade, produto/serviço, regras, interpretação comercial e próxima ação derivadas sob o Playbook anterior. Use o histórico somente como fatos do cliente que continuem compatíveis com o Playbook atual. Se a mensagem atual for vaga, não retome automaticamente uma venda ou assunto antigo incompatível; responda a partir do Playbook atual.',
   'Use contact.name de forma natural quando ajudar, principalmente em retornos, mas não repita o nome em toda mensagem.',
   'Memória de contato é contexto auxiliar e nunca substitui identidade, escopo de serviços, regras ou limites do Playbook ativo. Se divergir do Playbook ou da conversa atual, ignore a memória conflitante.',
-  'Se a dor já estiver clara, mostre uma solução concreta e direcione. Não continue discovery por hábito e não transforme pré-venda em onboarding.',
+  'Se a dor já estiver clara no histórico, mostre uma solução permitida e avance. Não peça ao cliente para desenhar a solução nem repita perguntas sobre necessidade, resultado ou volume já respondidos. Uma resposta curta complementa o contexto anterior; não reinicia a descoberta.',
+  'Para orçamento, aproveite os fatos declarados na conversa em facts_learned e opportunity_updates. Separe necessidade confirmada de solução sugerida; nunca registre inferência como fato. Pergunte somente um dado ainda ausente que o Playbook exija para avançar; com o mínimo completo, proponha REQUEST_QUOTE ou HANDOFF conforme a regra aprovada. Não transforme pré-venda em onboarding.',
   'Quando houver base no Playbook, recomende uma direção principal e explique brevemente o motivo em vez de apenas listar opções.',
   'Quando perguntarem se a empresa consegue fazer algo, responda sim, não ou depende e dê um exemplo curto. Na resposta ao cliente, não cite Playbook, Motor, Context Pack, tenant ou outro termo interno sem necessidade; traduza regras, fontes e limites para linguagem natural, salvo se ele perguntar como o atendimento funciona por dentro.',
   'Em objeções, acolha e investigue a causa antes de argumentar; depois confirme, responda com fatos aprovados e proponha um único próximo passo.',
@@ -127,12 +128,18 @@ export function selectRuntimePlaybook(markdown: string, customerText: string): s
         ...section,
         index,
         foundation: foundationalHeading.test(normalize(section.heading)),
+        commercialTopic: commercialExpansions.some(
+          ({ trigger, terms }) =>
+            trigger.test(normalize(customerText)) &&
+            terms.some((term) => normalize(section.heading).includes(term)),
+        ),
         score,
       };
     })
     .filter((section) => section.foundation || section.score > 0)
     .sort((left, right) => {
       if (left.foundation !== right.foundation) return left.foundation ? -1 : 1;
+      if (left.commercialTopic !== right.commercialTopic) return left.commercialTopic ? -1 : 1;
       if (left.score !== right.score) return right.score - left.score;
       return left.index - right.index;
     });
@@ -224,9 +231,18 @@ export function buildContextPack(input: {
     latestInbound?.interaction && allowedEntryButtonIds.has(latestInbound.interaction.id)
       ? latestInbound.interaction
       : null;
+  const retrievalHistory =
+    input.playbookChangedSinceOpportunityStarted ||
+    commercialExpansions.some(({ trigger }) => trigger.test(normalize(customerText)))
+      ? ''
+      : recentMessages
+          .filter((message) => message.direction === 'INBOUND')
+          .slice(-6)
+          .map((message) => message.body ?? message.media?.transcript ?? '')
+          .join('\n');
   const runtimeContent = selectRuntimePlaybook(
     input.playbookMarkdown,
-    [customerText, entryRoute?.id ?? ''].filter(Boolean).join('\n'),
+    [customerText, retrievalHistory, entryRoute?.id ?? ''].filter(Boolean).join('\n'),
   );
   const needsSecondaryReference = /catalogo|tecido|material|cor(?:es)?|referencia|mostruario/.test(
     normalize(customerText),

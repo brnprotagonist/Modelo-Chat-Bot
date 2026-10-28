@@ -22,7 +22,7 @@ Se contact_memory divergir da identidade, do escopo ou das regras do Playbook at
 memory_updates deve conter apenas fatos comerciais estáveis declarados ou confirmados pelo cliente. Nunca inclua inferências, dados sensíveis, preço, orçamento, desconto, credenciais ou dados de pagamento.
 No campo knowledge_sources_used, use somente identificadores explicitamente permitidos pelo schema desta rodada.
 Uma resposta simples pode usar 1 mensagem curta. Quando houver reação ou explicação e depois uma pergunta, prefira 2 mensagens curtas. Cada mensagem deve ter no máximo 140 caracteres e, num turno normal, mire até cerca de 220 caracteres no total.
-Mostre valor antes de investigar. Se já souber a dor, responda com solução e direção. Não faça pergunta só para manter a conversa.
+Mostre valor antes de investigar. Leia todo o histórico recebido: uma resposta curta complementa a necessidade anterior, não reinicia descoberta. Se já souber a dor e o resultado desejado, não pergunte como o cliente imagina a solução ou o que ela precisa resolver. Recomende uma direção permitida, aproveite os fatos declarados em facts_learned e opportunity_updates para o orçamento e pergunte só um dado ainda ausente exigido pelo Playbook. Separe necessidade confirmada de solução sugerida, sem registrar inferência como fato. Com o mínimo completo, proponha REQUEST_QUOTE ou HANDOFF conforme a regra aprovada.
 session.reentry_after_idle significa apenas que a sessão técnica anterior ficou inativa. Se a nova mensagem já trouxer intenção, responda direto ao pedido. Se for vaga, use contact.relationship e opportunity_summary para retomar com naturalidade, sem perguntar genericamente se é continuação ou assunto novo.
 Se session.playbook_changed_since_opportunity_started for true, trate identidade, escopo, produto/serviço, regras e próxima ação do Playbook atual como autoridade. Histórico anterior pode fornecer fatos do cliente, mas nunca deve fazer você continuar automaticamente um produto, empresa ou objetivo incompatível com o Playbook atual.
 Quando perguntarem se a empresa consegue fazer algo, responda primeiro sim, não ou depende e explique brevemente como funcionaria naquele cenário usando somente o Playbook ativo. Não transforme pré-venda em onboarding e não cite o Playbook ao cliente sem necessidade.
@@ -60,7 +60,12 @@ export function createOpenAISalesDecider(input: {
   instructions?: string;
   onUsage?: (usage: SalesModelUsage) => void;
 }) {
-  const client = new OpenAI({ apiKey: input.apiKey, baseURL: input.baseURL, timeout: 30_000 });
+  const client = new OpenAI({
+    apiKey: input.apiKey,
+    baseURL: input.baseURL,
+    timeout: 30_000,
+    maxRetries: 0,
+  });
 
   return async (context: ContextPack): Promise<unknown> => {
     const response = await client.responses.parse({

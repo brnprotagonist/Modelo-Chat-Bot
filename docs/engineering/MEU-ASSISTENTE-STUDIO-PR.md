@@ -17,6 +17,9 @@ Feedback final incorporado: o studio acompanha o tema claro/escuro da página, i
 
 ## Evidence
 
+- Ajuste contextual de 28/10: o recorte de conhecimento usa o assunto recente em respostas curtas e prioriza a política comercial correspondente dentro do teto existente. Eve e adapter direto aproveitam fatos já declarados, sem pedir ao cliente que desenhe a solução. Adapter direto sem retries automáticos. [Critérios e evidências](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/MEU-ASSISTENTE-CONTEXTO-COMERCIAL.md).
+- 31 testes focados finais aprovados, incluindo resposta somente numérica, mudança de assunto, logging e uma requisição em falha do provedor; typecheck, lint, preflight e formatação aprovados. Smoke real final: uma chamada Eve/DeepSeek, HANDOFF, fatos de segmento/dor/volume preservados e nenhuma nova pergunta. CI integral desta atualização ainda será conferida antes da publicação.
+
 - Correção final: 37 testes focados de backend e 30 E2E aprovados sem retry, incluindo preservação de respostas, envio duplo e ausência de cobrança automática.
 
 - **Before:** formulários e catálogo ocupavam a tela junto do chat; coleta iniciava pela identidade do assistente.
@@ -35,6 +38,6 @@ Feedback final incorporado: o studio acompanha o tema claro/escuro da página, i
 
 Sem nova migração de esquema. Sessões antigas recebem defaults e próxima pergunta compatível. Publicação da aplicação usa release separado, backup/restauração verificados e rollback; não publica perfis ou preços comerciais automaticamente.
 
-**Blast Radius:** painel
+**Blast Radius:** painel e comportamento comercial compartilhado
 
-O agrupamento de `setTenantPrincipal` afeta transações de tenant; testes de isolamento, contexto e rollback cobrem essa fronteira. Extração semântica do modelo continua sendo proposta sujeita a revisão humana. Sem merge automático.
+O agrupamento de `setTenantPrincipal` afeta transações de tenant; testes de isolamento, contexto e rollback cobrem essa fronteira. O ajuste contextual alcança simulador e atendimento normal, preservando modelo, fontes e validação comercial. Extração semântica do modelo continua sendo proposta sujeita a revisão humana. Sem merge automático.
