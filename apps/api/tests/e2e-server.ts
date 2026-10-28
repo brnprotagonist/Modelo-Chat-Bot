@@ -57,11 +57,52 @@ const app = await buildApp({
                   businessSummary: 'Tapeçaria',
                   objectiveText: 'Entender a necessidade e encaminhar orçamento.',
                   pendingFields: ['personality', 'pricing', 'customerData', 'handoff'],
+                  ...(message.startsWith('Limites:')
+                    ? {
+                        assistantName: 'Enzo',
+                        pricingPolicy: 'QUOTE_REQUIRED',
+                        requiredCustomerData: 'Nome e descrição do problema.',
+                        handoffRules: message.slice('Limites:'.length).trim(),
+                        companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData'],
+                        pendingFields: ['handoff'],
+                      }
+                    : {}),
+                  ...(message.startsWith('Encaminhar:')
+                    ? {
+                        handoffRules: state.configuration.handoffRules + '\n' + message,
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                        pendingFields: ['personality'],
+                      }
+                    : {}),
                 },
                 reply: 'Anotei sua preferência.',
-                nextQuestion: message.startsWith('Dados da empresa:')
-                  ? 'Como quer chamar seu assistente e qual tom prefere?'
-                  : 'O que sua empresa faz?',
+                updatedFields: [
+                  'assistantName',
+                  'businessSummary',
+                  'objectiveText',
+                  'personality',
+                  'instructionsText',
+                  'pricingPolicy',
+                  'proposedCatalogEntries',
+                  'requiredCustomerData',
+                  'handoffRules',
+                ],
+                nextQuestion: message.startsWith('Limites:')
+                  ? 'Quando devemos chamar uma pessoa da equipe?'
+                  : message.startsWith('Dados da empresa:')
+                    ? 'Como quer chamar seu assistente e qual tom prefere?'
+                    : 'Como prefere o jeito de conversar?',
+                nextRequirement: message.startsWith('Limites:')
+                  ? 'handoff'
+                  : message.startsWith('Dados da empresa:')
+                    ? 'identity'
+                    : 'personality',
               },
             };
           },

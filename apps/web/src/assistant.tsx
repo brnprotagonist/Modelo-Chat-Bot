@@ -824,6 +824,19 @@ export function AssistantSettingsCard() {
             assistantName={assistantName.trim() || 'Seu assistente'}
             personality={personality}
             objectiveText={objectiveText}
+            simulationAvailable={Boolean(settings.canEdit && settings.capabilities?.simulation)}
+            canSaveDraft={Boolean(
+              settings.canEdit &&
+              settings.capabilities?.simulation &&
+              valid &&
+              !saving &&
+              !loading &&
+              !conflicted &&
+              !configuratorBusy,
+            )}
+            savingDraft={saving}
+            saveError={error}
+            onSaveDraft={() => void save()}
             canUseAi={Boolean(
               settings.canEdit &&
               settings.capabilities?.simulation &&

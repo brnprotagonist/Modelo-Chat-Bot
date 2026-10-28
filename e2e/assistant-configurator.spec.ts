@@ -126,6 +126,40 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
   });
 });
 
+test('partial company answers lead only to the remaining detail and survive reload', async ({
+  page,
+}) => {
+  await signIn(page);
+  const before = await (await page.request.get(endpoint)).json();
+  await page.request.delete(endpoint, { data: { expectedRevision: before.revision } });
+  let chat = await openConfigurator(page);
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('Limites: Não prometer resolução completa; buscar a melhor solução possível.');
+  await page.waitForTimeout(1100);
+  let response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(chat.getByRole('log')).toContainText('Quando devemos chamar uma pessoa da equipe?');
+  await expect(chat.getByRole('log')).not.toContainText('e o que o assistente não pode prometer?');
+  await page.reload();
+  chat = await openConfigurator(page);
+  await expect(chat.getByRole('log')).toContainText('Quando devemos chamar uma pessoa da equipe?');
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('Encaminhar: quando pedir orçamento ou falar com uma pessoa.');
+  await page.waitForTimeout(1100);
+  response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  const completed = await response;
+  expect(completed.status()).toBe(200);
+  const state = await completed.json();
+  expect(state.configuration.handoffRules).toContain('Não prometer resolução completa');
+  expect(state.configuration.handoffRules).toContain('pedir orçamento');
+  expect(state.nextRequirement).toBe('personality');
+  expect(state.messages.at(-1).content).not.toContain('Quando devemos chamar');
+});
+
 test('sent text appears immediately while a slow response is pending, without retry', async ({
   page,
 }) => {
