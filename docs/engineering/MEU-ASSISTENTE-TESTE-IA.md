@@ -27,5 +27,7 @@ A interpretação de quais detalhes uma resposta natural contém continua sendo 
 - 37 testes focados de backend aprovados, incluindo retomada sem inferência, preservação de campos não alterados, remoções explícitas, OWNER/RLS, quota e rejeição de revisão antiga.
 - 30 cenários E2E focados aprovados sem retry: mensagem parcial, ausência de respostas fictícias, uma consulta por envio, envio duplo, falhas, revisão nova, salvar sem chamar IA e mobile.
 - Revisão independente concluída; o chamador usa geração de sessão e remount para isolamento entre empresas, além das verificações do backend.
-- Smoke real preparado: duas chamadas de Luna para resposta parcial/conclusão e uma chamada isolada ao modelo de vendas. Executar na candidata antes de publicar; não utiliza banco nem dados de clientes.
+- Smoke real aprovado na candidata: duas chamadas de Luna para resposta parcial/conclusão (2.560 tokens de entrada e 551 de saída, custo real não informado) e uma chamada isolada ao modelo de vendas DeepSeek/Eve, com resposta validada e sem envio externo. Não utilizou banco nem dados de clientes.
 - Capturas com o provedor da fixture E2E: [desktop](images/assistant-real-ai-desktop.png) e [mobile](images/assistant-real-ai-mobile.png). A fixture existe somente nos testes; o servidor de produção mantém os adapters reais.
+
+Publicação concluída: [registro operacional](../audits/2026-10-28-assistant-real-ai-production.md).

@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente — teste real e conversa contextual em 28/10/2026
+
+Release ativa `20261028-assistant-real-ai-280`, artefato `98a81b0a605bcb8b628513cf944bdca0d24587fc`, verificado às 00h48 de Brasília. O painel oferece somente teste real com IA, com salvamento explícito do rascunho e uma consulta por envio. A configuradora preserva dados não alterados e permite perguntas específicas sobre detalhes pendentes, sem substituir respostas parciais pela pergunta composta fixa. CI integral e smoke real de duas chamadas Luna + uma Eve/DeepSeek aprovados; backup/restauração conferidos antes do corte. Saúde e acesso autenticado no Brave verificados. Modelos e regras comerciais preservados, sem publicação de dados do proprietário pelo teste. Release anterior mantida para rollback. [Registro e evidências](audits/2026-10-28-assistant-real-ai-production.md).
+
 ## Meu Assistente — tema integrado publicado em 27/10/2026
 
 A pedido do proprietário, Meu Assistente agora acompanha o tema claro/escuro da página, preservando o studio aprovado. Release ativa `20261027-assistant-studio-theme-280`, artefato `7ffc83d2ef46f65a6c6883c5b636bde2061ad423`, verificado em produção às 19h10 de Brasília. CI integral aprovada, 27 testes focados e revisão independente aprovados. API/painel internos retornam 200, serviços ativos e acesso autenticado pelo Brave confirmam o tema no studio e nos painéis laterais. A versão `20261027-assistant-studio-280` permanece para rollback. Modelo, backend, dados e regras comerciais preservados. Registro: [publicação e ajuste de tema](audits/2026-10-27-assistant-studio-production.md).

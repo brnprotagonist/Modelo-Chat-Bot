@@ -21,8 +21,9 @@ Feedback final incorporado: o studio acompanha o tema claro/escuro da página, i
 
 - **Before:** formulários e catálogo ocupavam a tela junto do chat; coleta iniciava pela identidade do assistente.
   **After:** [referência aprovada](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-v1.png), [desktop real](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-desktop.png), [mobile real](https://github.com/brnprotagonist/Modelo-Chat-Bot/blob/feat/assistant-studio-redesign/docs/engineering/images/meu-assistente-studio-mobile.png).
-- 318 testes de unidade aprovados; última correção de progressão/legado validada por 26 testes focados, com um cenário adicional. 37 evals aprovados.
-- 65 cenários E2E aprovados: 64 direto, um retry no teste preexistente de rolagem `panel.spec.ts:217`. Novos cenários sem retry.
+- CI final do código publicado: 321 testes de unidade e 37 evals aprovados.
+- 69 cenários E2E aprovados: 68 direto, um retry no teste preexistente de rolagem `panel.spec.ts:217`. Novos cenários sem retry.
+- Smoke real aprovado: duas chamadas Luna para a resposta parcial/conclusão e uma ao modelo Eve/DeepSeek do simulador; sem dados de clientes ou envio externo.
 - Typecheck, lint, formatação, preflight aprovados. Revisões independentes de interface/backend concluídas.
 - Mediana real OCI→Neon na preparação do principal: 575,5 ms → 144,0 ms (7 pares, READ ONLY). Não representa latência total da IA.
 - Auditoria: 0 altas/críticas; 7 moderadas e 5 baixas. Correção isolada de `brace-expansion` na cadeia do lint.
