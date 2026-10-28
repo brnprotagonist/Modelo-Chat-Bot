@@ -110,6 +110,7 @@ export function AssistantSettingsCard() {
   const [restoreVersion, setRestoreVersion] = useState(0);
   const [restoreApproved, setRestoreApproved] = useState(false);
   const [publicationMessage, setPublicationMessage] = useState('');
+  const [publicationUnconfirmed, setPublicationUnconfirmed] = useState(false);
   const [mobileView, setMobileView] = useState<'chat' | 'simulator'>('chat');
   const [panel, setPanel] = useState<'company' | 'catalog' | 'advanced' | 'review' | null>(null);
   const [configuratorState, setConfiguratorState] = useState<ConfiguratorState | null>(null);
@@ -341,9 +342,56 @@ export function AssistantSettingsCard() {
     JSON.stringify(companyConfiguration) ===
       JSON.stringify(settings.draft.companyConfiguration ?? null),
   );
+  const draftIsPublished = Boolean(
+    savedMatchesEditor &&
+    settings?.draft &&
+    settings.publishedProfile?.draftRevision === settings.draft.revision,
+  );
+
+  async function confirmPublication(expectedVersion?: number) {
+    const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
+    if (!updated.ok || !current()) throw new Error('reload');
+    const data = (await updated.json()) as AssistantSettings;
+    if (!current()) throw new Error('stale_session');
+    if (expectedVersion !== undefined && data.publishedVersion !== expectedVersion)
+      throw new Error('publication_not_confirmed');
+    setSettings((previous) =>
+      previous
+        ? {
+            ...previous,
+            publishedProfile: data.publishedProfile,
+            publishedVersion: data.publishedVersion,
+            publishedHistory: data.publishedHistory,
+          }
+        : previous,
+    );
+    setPublicationUnconfirmed(false);
+    return data;
+  }
+
+  async function checkPublication() {
+    if (publishing || !current()) return;
+    setPublishing(true);
+    try {
+      const data = await confirmPublication();
+      setPublicationMessage(`Versão ${data.publishedVersion || 0} confirmada no servidor.`);
+      setPublishApproved(false);
+      setRestoreApproved(false);
+    } catch {
+      if (current()) setPublicationMessage('Não foi possível consultar. Tente novamente.');
+    } finally {
+      if (current()) setPublishing(false);
+    }
+  }
 
   async function submitPublication(action: 'publish' | 'rollback') {
-    if (!settings?.canEdit || !settings.capabilities?.publishing || publishing || !current())
+    if (
+      !settings?.canEdit ||
+      !settings.capabilities?.publishing ||
+      publishing ||
+      publicationUnconfirmed ||
+      !current()
+    )
       return;
     if (action === 'publish' && (!publishApproved || !savedMatchesEditor || !settings.draft))
       return;
@@ -381,20 +429,8 @@ export function AssistantSettingsCard() {
         );
         return;
       }
-      const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
-      if (!updated.ok || !current()) throw new Error('reload');
-      const data = (await updated.json()) as AssistantSettings;
-      if (!current()) return;
-      setSettings((previous) =>
-        previous
-          ? {
-              ...previous,
-              publishedProfile: data.publishedProfile,
-              publishedVersion: data.publishedVersion,
-              publishedHistory: data.publishedHistory,
-            }
-          : previous,
-      );
+      const publication = (await response.json()) as { version: number };
+      const data = await confirmPublication(publication.version);
       setPublishApproved(false);
       setRestoreApproved(false);
       setRestoreVersion(0);
@@ -406,7 +442,12 @@ export function AssistantSettingsCard() {
             : ' restaurada com histórico preservado.'),
       );
     } catch {
-      if (current()) setPublicationMessage('Confira a versão publicada recarregando o painel.');
+      if (current()) {
+        setPublicationUnconfirmed(true);
+        setPublicationMessage(
+          'Não recebemos a confirmação. Consulte a publicação antes de tentar novamente.',
+        );
+      }
     } finally {
       if (current()) setPublishing(false);
     }
@@ -628,11 +669,16 @@ export function AssistantSettingsCard() {
   );
   const publicationEditor = (
     <section className="assistant-guidance" aria-label="Publicação do perfil">
-      <h3>Publicar configuração do atendimento</h3>
-      <p>
-        Versão ativa: {settings.publishedVersion || 'nenhuma'}. Salvar o rascunho não altera o
-        WhatsApp; apenas uma publicação confirmada passa a valer.
-      </p>
+      <h3>Configuração para o WhatsApp</h3>
+      <ol className="assistant-publish-progress" aria-label="Etapas da publicação">
+        <li className={savedMatchesEditor ? 'completed' : 'current'}>
+          1. Rascunho {savedMatchesEditor ? 'salvo' : 'para salvar'}
+        </li>
+        <li className={publishing ? 'current' : draftIsPublished ? 'completed' : ''}>
+          2. {publishing ? 'Publicando…' : 'Publicação'}
+        </li>
+        <li className={draftIsPublished && !publishing ? 'completed' : ''}>3. Ativo no WhatsApp</li>
+      </ol>
       {companyConfiguration ? (
         <section
           aria-label="Configuração completa para testar e publicar"
@@ -643,7 +689,7 @@ export function AssistantSettingsCard() {
               ? `Configuração salva · revisão ${settings.draft?.revision}`
               : 'Alterações no rascunho · salve antes de testar ou publicar'}
           </strong>
-          <p>{companyConfiguration.businessSummary}</p>
+          <h4>{assistantName}</h4>
           <ul>
             {companyConfiguration.catalogEntries.map((item) => (
               <li key={item.name}>
@@ -666,12 +712,19 @@ export function AssistantSettingsCard() {
               </li>
             ))}
           </ul>
-          <p>
-            Dados para atender: {companyConfiguration.requiredCustomerData || 'Ainda não definidos'}
-          </p>
-          <p>
-            Encaminhamento e limites: {companyConfiguration.handoffRules || 'Ainda não definidos'}
-          </p>
+          <details>
+            <summary>Ver regras e dados da empresa</summary>
+            <p>{companyConfiguration.businessSummary}</p>
+            <p>{objectiveText}</p>
+            <p>
+              Dados para atender:{' '}
+              {companyConfiguration.requiredCustomerData || 'Ainda não definidos'}
+            </p>
+            <p>
+              Encaminhamento e limites: {companyConfiguration.handoffRules || 'Ainda não definidos'}
+            </p>
+            {instructionsText ? <p>{instructionsText}</p> : null}
+          </details>
         </section>
       ) : null}
       {configurationGaps.length ? (
@@ -680,28 +733,17 @@ export function AssistantSettingsCard() {
           configuradora e as lacunas antes de autorizar a publicação.
         </p>
       ) : null}
-      {settings.publishedProfile ? (
-        <div className="settings-feedback">
-          <strong>{settings.publishedProfile.assistantName}</strong>
-          <p>{settings.publishedProfile.objectiveText}</p>
-          <p>{settings.publishedProfile.instructionsText}</p>
-        </div>
-      ) : null}
       {settings.canEdit ? (
         <>
-          <label>
+          <label className="assistant-publish-confirm">
             <input
               type="checkbox"
               checked={publishApproved}
               onChange={(e) => setPublishApproved(e.target.checked)}
             />
-            Conferi o rascunho salvo e autorizo este perfil no atendimento WhatsApp.
-            {companyConfiguration
-              ? ' A autorização inclui os serviços, preços, escopos e regras mostrados abaixo.'
-              : ''}
-            {settings.capabilities?.configurator
-              ? ' Revisei também o resumo e as pendências da configuradora.'
-              : ''}
+            <span>
+              Conferi o rascunho salvo e autorizo os serviços, preços e regras no WhatsApp.
+            </span>
           </label>
           <button
             type="button"
@@ -711,7 +753,9 @@ export function AssistantSettingsCard() {
               (settings.capabilities?.configurator && configurationRevision === null) ||
               !savedMatchesEditor ||
               !settings.draft ||
+              draftIsPublished ||
               publishing ||
+              publicationUnconfirmed ||
               loading ||
               conflicted
             }
@@ -720,7 +764,8 @@ export function AssistantSettingsCard() {
             {publishing ? 'Publicando…' : 'Publicar perfil no WhatsApp'}
           </button>
           {settings.publishedHistory?.length ? (
-            <>
+            <details className="assistant-publication-history">
+              <summary>Histórico e restauração</summary>
               <label>
                 Recuperar versão anterior
                 <select
@@ -755,16 +800,28 @@ export function AssistantSettingsCard() {
               <button
                 className="secondary"
                 type="button"
-                disabled={!restoreApproved || !restoreVersion || publishing}
+                disabled={
+                  !restoreApproved || !restoreVersion || publishing || publicationUnconfirmed
+                }
                 onClick={() => void submitPublication('rollback')}
               >
                 Restaurar versão aprovada
               </button>
-            </>
+            </details>
           ) : null}
         </>
       ) : null}
       {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
+      {publicationUnconfirmed ? (
+        <button
+          type="button"
+          className="secondary"
+          disabled={publishing}
+          onClick={() => void checkPublication()}
+        >
+          Consultar publicação
+        </button>
+      ) : null}
     </section>
   );
   const companyComplete = Boolean(
@@ -822,6 +879,45 @@ export function AssistantSettingsCard() {
           ) : null}
         </div>
       </header>
+      {settings.capabilities?.publishing ? (
+        <div
+          className="assistant-publication-status"
+          role="status"
+          aria-label="Status da publicação"
+          aria-live="polite"
+        >
+          <strong>
+            {publishing
+              ? 'Ativando configuração…'
+              : publicationUnconfirmed
+                ? 'Confirmação pendente'
+                : settings.publishedVersion
+                  ? `Versão ${settings.publishedVersion} ativa no WhatsApp`
+                  : 'Nenhuma versão ativa no WhatsApp'}
+          </strong>
+          <small>
+            {publishing
+              ? 'Aguardando confirmação do servidor.'
+              : publicationUnconfirmed
+                ? 'Consulte o servidor para confirmar a versão ativa.'
+                : draftIsPublished
+                  ? 'Vale a partir da próxima mensagem. Conversas assumidas por pessoas continuam com a equipe.'
+                  : settings.publishedVersion
+                    ? 'Você tem alterações no rascunho. Revise e publique para aplicá-las.'
+                    : 'Salve o rascunho, revise e publique para começar.'}
+          </small>
+          {publicationUnconfirmed ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={publishing}
+              onClick={() => void checkPublication()}
+            >
+              Consultar publicação
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {studio ? (
         <>
           <ol className="assistant-studio-steps" aria-label="Etapas da configuração">
@@ -1127,18 +1223,20 @@ export function AssistantSettingsCard() {
           ) : null}
           {panel === 'review' ? (
             <>
-              {studio ? <AssistantConfigurationSummary state={configuratorState} /> : null}
-              <p>
-                Confira a configuração completa abaixo. O teste usa o rascunho salvo; uma única
-                publicação confirmada aplica o mesmo perfil, serviços e preços ao WhatsApp.
-              </p>
               <div className="assistant-review-actions">
                 <button type="button" className="secondary" onClick={() => setPanel('advanced')}>
                   Editar rascunho
                 </button>
                 <button
                   type="button"
-                  disabled={!valid || saving || loading || conflicted || configuratorBusy}
+                  disabled={
+                    savedMatchesEditor ||
+                    !valid ||
+                    saving ||
+                    loading ||
+                    conflicted ||
+                    configuratorBusy
+                  }
                   onClick={() => void save()}
                 >
                   {saving ? 'Salvando…' : 'Salvar rascunho'}

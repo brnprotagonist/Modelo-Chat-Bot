@@ -129,6 +129,40 @@ describe('same company configuration in isolated test and published service', ()
     });
     expect(validateSalesDecision(decision, pack)).toBeTruthy();
   });
+  it('accepts the complete published service label with natural punctuation and connective de', () => {
+    const pack = buildContextPack({
+      ...base,
+      companyConfiguration: {
+        ...company,
+        catalogEntries: [
+          {
+            ...company.catalogEntries[1],
+            name: 'Treinamento completo na empresa (3 dias)',
+            unit: 'UNIT',
+            durationDays: null,
+          },
+        ],
+      },
+    });
+    for (const reply of [
+      'O treinamento completo na empresa, de 3 dias, fica R$ 550.',
+      'Boa tarde! Tudo bem sim 😊\nO treinamento completo na empresa, de 3 dias, fica R$ 550. A gente faz aí com a sua equipe.\nMe conta qual treinamento você precisa e um pouco da sua empresa que eu já deixo o agendamento encaminhado',
+      'Treinamento completo na empresa (3 dias) custa R$ 550,00 por unidade.',
+    ]) {
+      expect(validateSalesDecision({ ...decision, reply_parts: [reply] }, pack)).toBeTruthy();
+    }
+    for (const reply of [
+      'Treinamento completo na empresa, de 4 dias, fica R$ 550.',
+      'Treinamento completo na empresa, de 3 dias, fica R$ 500.',
+      'Consultoria em segurança do trabalho fica R$ 550.',
+      'Treinamento completo na empresa (3 dias) e consultoria ficam R$ 550.',
+      'Treinamento custa R$ 550.',
+    ]) {
+      expect(() => validateSalesDecision({ ...decision, reply_parts: [reply] }, pack)).toThrow(
+        /unapproved price/,
+      );
+    }
+  });
   it('rejects wrong prices, billing per person/day and invented course duration', () => {
     const pack = buildContextPack({
       ...base,
@@ -136,6 +170,8 @@ describe('same company configuration in isolated test and published service', ()
       configurationSource: 'DRAFT_PREVIEW',
     });
     for (const text of [
+      'Consultoria, Treinamento empresarial custa R$ 150,00 por unidade',
+      'Consultoria não, Treinamento empresarial custa R$ 150,00 por unidade',
       'Treinamento empresarial custa R$ 600,00 por curso',
       'Treinamento empresarial custa R$ 550,00 por participante',
       'Treinamento empresarial custa R$ 550,00 por dia',

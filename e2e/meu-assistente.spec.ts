@@ -452,6 +452,7 @@ test('owner publishes profile instructions and restores approved history in desk
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await publication.getByText('Histórico e restauração', { exact: true }).click();
   await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
   await publication
     .getByRole('checkbox', { name: /Confirmo restaurar a versão selecionada/ })

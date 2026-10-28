@@ -192,12 +192,18 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
   const remainder = replyText.replace(prices, '');
   if (/(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d)/i.test(remainder)) return false;
   const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const label = (text: string) =>
+    normalize(text)
+      .replace(/[(),]/g, ' ')
+      .replace(/\bde\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   return matches.every((match, matchIndex) => {
     // A price needs its approved item in the same clause, not elsewhere in the reply.
-    const clause = normalize(
+    const clause = label(
       replyText
         .slice(0, match.index)
-        .split(/[.!?;\n]|\s*,\s+/iu)
+        .split(/[.!?;\n]/u)
         .at(-1) ?? '',
     );
     const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
@@ -211,12 +217,18 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
       ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
     ];
     return catalog.some((item) => {
-      const name = normalize(item.name);
-      const position = clause.lastIndexOf(name);
+      const name = label(item.name);
+      const position = (' ' + clause + ' ').lastIndexOf(' ' + name + ' ');
       return (
         item.priceCents === cents &&
         position >= 0 &&
-        !/\s+(?:e|mas)\s+/u.test(clause.slice(position + name.length)) &&
+        !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
+        !catalog.some((other) => {
+          const otherName = label(other.name);
+          return (
+            otherName !== name && (' ' + clause + ' ').lastIndexOf(' ' + otherName + ' ') > position
+          );
+        }) &&
         !/\bpor\s+(?:dia|pessoa|funcionario|colaborador|participante)\b/u.test(priceTail) &&
         (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
         (!/\bpor\s+unidade\b/u.test(priceTail) || item.unit === 'UNIT') &&

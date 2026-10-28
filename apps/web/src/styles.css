@@ -3525,6 +3525,58 @@ select {
   color: var(--muted);
   font-size: 0.89rem;
 }
+.assistant-publication-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--green-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.assistant-publication-status small {
+  color: var(--muted);
+}
+.assistant-publish-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  gap: 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.assistant-publish-progress li {
+  padding: 8px 0;
+  border-top: 3px solid var(--border);
+}
+.assistant-publish-progress .current,
+.assistant-publish-progress .completed {
+  border-color: var(--green-strong);
+  color: var(--text);
+}
+.assistant-publish-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0;
+}
+.assistant-publish-confirm input {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+.assistant-publication-history {
+  margin-top: 20px;
+}
+.assistant-publication-history summary,
+.assistant-guidance details summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
 .assistant-studio-steps li {
   display: flex;
   flex: 1;

@@ -63,11 +63,44 @@ test('saved business, prices and course scope reach the test before one coherent
   ).toContainText('Treinamento empresarial');
   await expect(review).toContainText('550,00');
   await review.getByLabel(/Conferi o rascunho salvo/).check();
+  let releasePublication!: () => void;
+  const publicationGate = new Promise<void>((resolve) => {
+    releasePublication = resolve;
+  });
+  await page.route('**/api/settings/assistant/publish', async (route) => {
+    await publicationGate;
+    await route.continue();
+  });
+  let failConfirmation = true;
+  await page.route('**/api/settings/assistant', async (route) => {
+    if (route.request().method() === 'GET' && failConfirmation) {
+      failConfirmation = false;
+      await route.abort();
+    } else await route.continue();
+  });
   const published = page.waitForResponse(endpoint + '/publish');
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
+  await expect(
+    page.getByRole('status', { name: 'Status da publicação', exact: true }),
+  ).toContainText('Ativando configuração');
+  await expect(review.getByRole('button', { name: 'Publicando…', exact: true })).toBeDisabled();
+  releasePublication();
   expect((await published).status()).toBe(200);
-  await expect(review).toContainText('publicada para o atendimento');
+  await expect(
+    page.getByRole('status', { name: 'Status da publicação', exact: true }),
+  ).toContainText('Confirmação pendente');
+  await expect(
+    review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+  ).toBeDisabled();
+  await review.getByRole('button', { name: 'Consultar publicação', exact: true }).click();
+  await expect(review).toContainText('confirmada no servidor');
   const active = await (await page.request.get(endpoint)).json();
+  await expect(
+    page.getByRole('status', { name: 'Status da publicação', exact: true }),
+  ).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(
+    page.getByRole('status', { name: 'Status da publicação', exact: true }),
+  ).toContainText('Vale a partir da próxima mensagem');
   expect(active.publishedProfile.companyConfiguration).toEqual(draft.companyConfiguration);
   expect(active.publishedProfile.draftRevision).toBe(draft.revision);
   const catalog = await (await page.request.get(endpoint + '/catalog')).json();
