@@ -58,6 +58,42 @@ describe('generic Playbook context selection', () => {
     },
   );
 
+  it('does not let older commercial questions displace a new service request', async () => {
+    const base = {
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: null },
+      playbookVersion: '1.0',
+      playbookMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+    };
+    const current = {
+      direction: 'INBOUND' as const,
+      body: 'Quero trocar a espuma do sofá.',
+      sentAt: new Date(20),
+    };
+    const history = [
+      'Qual preço?',
+      'Qual prazo?',
+      'Qual região vocês atendem?',
+      'Como funciona a garantia?',
+      'Aceita Pix?',
+    ].flatMap((body, index) => [
+      { direction: 'INBOUND' as const, body, sentAt: new Date(index * 2) },
+      {
+        direction: 'OUTBOUND' as const,
+        body: 'Resposta anterior.',
+        sentAt: new Date(index * 2 + 1),
+      },
+    ]);
+    expect(
+      buildContextPack({ ...base, recentMessages: [...history, current] }).playbook.runtime_content,
+    ).toBe(buildContextPack({ ...base, recentMessages: [current] }).playbook.runtime_content);
+  });
+
   it('separates published profile intent from immutable Motor rules and approved prices', () => {
     const base = {
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

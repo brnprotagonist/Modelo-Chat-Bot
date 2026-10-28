@@ -48,12 +48,21 @@ const stopWords = new Set([
   'ainda',
   'aqui',
   'como',
+  'cerca',
+  'cliente',
+  'clientes',
   'com',
   'essa',
   'esse',
   'esta',
   'este',
   'para',
+  'por',
+  'mes',
+  'meses',
+  'sim',
+  'nao',
+  'isso',
   'pela',
   'pelo',
   'pode',
@@ -233,6 +242,7 @@ export function buildContextPack(input: {
       : null;
   const retrievalHistory =
     input.playbookChangedSinceOpportunityStarted ||
+    tokens(customerText).size > 0 ||
     commercialExpansions.some(({ trigger }) => trigger.test(normalize(customerText)))
       ? ''
       : recentMessages
