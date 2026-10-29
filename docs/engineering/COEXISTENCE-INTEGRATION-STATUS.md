@@ -12,6 +12,8 @@ Não existem atualmente no runtime as configurações `META_ONBOARDING_APP_ID`, 
 
 ## Compatibilidade aplicada nesta branch
 
+Diagnóstico atualizado pelo proprietário: a indisponibilidade aparece **antes de receber o código**. A falha está na solicitação de verificação; não há evidência de código digitado incorretamente. Ainda é necessário confirmar se a linha recebe SMS e chamadas normais e qual mensagem exata aparece na solicitação. `EXPIRED` na Graph não comprova a causa do temporizador do aplicativo. A orientação geral do WhatsApp requer acesso ao canal de SMS/ligação e respeito ao temporizador exibido; não equivale a autorização para migrar um número Cloud API ao aplicativo. Referência: https://faq.whatsapp.com/1369114327051380/
+
 - Inicialização preserva tanto a configuradora Luna já publicada quanto a configuração Meta de onboarding.
 - Migrations inéditas do onboarding passam de 0025–0027 para 0028–0030, preservando integralmente os nomes e conteúdos já publicados do Meu Assistente.
 - A integração é local, sem merge em branch compartilhada ou deploy.
