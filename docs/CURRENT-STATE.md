@@ -1,5 +1,11 @@
 # Estado atual da Pulso
 
+## Prioridade confirmada em 29/10/2026
+
+- **Meu Assistente: concluído e validado pelo proprietário**, conforme teste e aceite da release `20261028-assistant-publication-280`. Encerrar a Issue #280 como concluída; o PR #281 permanece sem merge.
+- **WhatsApp coexistente: em standby por solicitação explícita do proprietário.** Preservar a Issue #267 e os PRs #269/#282 em aberto/rascunho. O proprietário pretende obter outro número no dia 5; a retomada depende de sua confirmação e de número elegível, sem agendamento automático. Suspender investigação do aviso de uma hora, tentativas de registro e habilitação de coexistência. Preservar o número atual, bot, credenciais e configurações de produção.
+- Próxima frente independente conforme roadmap #244: atendimento/CRM (contatos, etiquetas, campos, funil e equipe configuráveis). A seleção da primeira vertical foi apresentada ao proprietário; não representa autorização para implementar todas essas frentes em conjunto.
+
 ## Meu Assistente validado pelo proprietário
 
 Após testar a release `20261028-assistant-publication-280`, o proprietário confirmou: “certo, agora está funcionando”, declarou a função validada e autorizou avançar para WhatsApp coexistente e ativação do bot. Essa validação substitui a pendência de aceite funcional do Meu Assistente. Não comprova coexistência: o PR #269 / Issue #267 ainda exige integração com a publicação atual, configuração Meta e ensaio real em número elegível do WhatsApp Business App.

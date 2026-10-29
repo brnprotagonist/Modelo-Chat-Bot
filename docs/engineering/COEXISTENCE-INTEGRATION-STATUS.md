@@ -1,5 +1,7 @@
 # Integração de coexistência com Meu Assistente validado
 
+**Status: STANDBY por decisão do proprietário em 29/10/2026.** Meu Assistente concluído e validado. Retomar coexistência somente após nova confirmação do proprietário, que pretende obter outro número no dia 5. Não agendar retomada automática nem continuar investigações, registros, mudanças Meta ou rollout enquanto esta pausa vigorar. Issue #267 e PRs #269/#282 preservados, sem merge ou deploy. A evidência abaixo fica como histórico para retomada.
+
 ## Aceite e continuidade
 
 O proprietário validou o Meu Assistente após a release `20261028-assistant-publication-280` e solicitou cadastro/conexão coexistente e aplicação automática da configuração no bot. A implementação anterior é o PR #269, Issue #267. Sua árvore de trabalho contém mudanças não commitadas e foi preservada. Esta integração usa somente seu HEAD commitado `e94d219`, sobre a base validada `a715375`, em branch isolada.
