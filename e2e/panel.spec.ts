@@ -412,6 +412,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText([
     'Clientes',
+    'CRM',
     'Métricas',
     'Meu Assistente',
     'Configurações',
