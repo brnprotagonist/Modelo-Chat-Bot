@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Meu Assistente validado pelo proprietário
+
+Após testar a release `20261028-assistant-publication-280`, o proprietário confirmou: “certo, agora está funcionando”, declarou a função validada e autorizou avançar para WhatsApp coexistente e ativação do bot. Essa validação substitui a pendência de aceite funcional do Meu Assistente. Não comprova coexistência: o PR #269 / Issue #267 ainda exige integração com a publicação atual, configuração Meta e ensaio real em número elegível do WhatsApp Business App.
+
 ## Meu Assistente — publicação clara e preço válido em 28/10/2026
 
 Release ativa `20261028-assistant-publication-280`, artefato `44c6fa2efc839e21f9c19ccaf9d3ca94e07dbe9f`, verificada às 19h03 de Brasília. Corrigido falso bloqueio do valor aprovado quando o nome completo do serviço usa pontuação natural. Preservadas as rejeições de outro serviço, preço, base e duração incorretos. Revisão compacta, regras/histórico recolhidos e estado real de publicação; confirmação incerta exige consulta antes de outro POST. CI integral aprovada: 344 testes, 37 evals, 71 E2E (um retry preexistente de rolagem); 29 E2E focados no Brave sem retries. Backup/restauração, revisão e smoke comercial isolado aprovados, quatro endpoints internos HTTP 200 após corte. Versão comercial 2 do proprietário preservada; nenhum envio real de WhatsApp ou merge. [Registro operacional](audits/2026-10-28-assistant-publication-production.md).
