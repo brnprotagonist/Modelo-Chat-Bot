@@ -30,3 +30,9 @@ Autorização do proprietário em 29/10/2026: implementar contatos, etiquetas, c
 - https://ajuda.botconversa.com.br/aula/visao-geral-botconversa — contatos, filtros, ficha e organização por funil.
 
 Não inclui campanhas outbound, cobrança, editor visual geral, conectores externos ou retomada da coexistência. A autorização de CRM completo não elimina guardrails financeiros, privacidade ou controle humano.
+
+## Layout aprovado
+
+Em 29/10/2026, o proprietário escolheu a **opção C** de `docs/design/crm-layout-options/`: resumo no topo, cartões compactos, Kanban/Contatos em abas e configurações recolhidas. A escolha autoriza a implementação visual; não é autorização de deploy.
+
+Os totais seguem os filtros e abrangem todas as páginas. “Com proposta enviada” conta oportunidades com pelo menos uma proposta confirmada como SENT, sem duplicar versões; não equivale a pagamento ou venda. Sem permissão para consultar propostas, o indicador não revela o valor. A entrada sem funil é uma fila global da empresa, visível nos quadros para permitir sua distribuição; por isso os resumos incluem essa entrada compartilhada. Atribuir um cartão a um funil retira-o da entrada dos demais.

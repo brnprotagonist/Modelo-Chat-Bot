@@ -330,6 +330,56 @@ suite('CRM tenant boundaries and persistent actions', () => {
     await admin.query('UPDATE conversation_jobs SET generation=2 WHERE id=$1', [jobId]);
     expect(await db.applyCrmAutomation({ ...job, generation: 2 })).toBe(false);
   });
+  it('counts the whole filtered board without leaking proposals or using the current page as totals', async () => {
+    const response = await app.inject({
+      url: '/api/crm/board?pipelineId=' + pipeline + '&cursor=c3000000-0000-4000-8000-000000000011',
+      headers: headers(),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items).toEqual([]);
+    expect(response.json().summary).toMatchObject({
+      open: 1,
+      assigned: 1,
+      withSentProposal: 0,
+      stageCounts: { [stage]: 1 },
+    });
+    const member = await app.inject({ url: '/api/crm/board', headers: headers('crm-member') });
+    expect(member.json().summary.withSentProposal).toBeNull();
+    const isolated = await app.inject({ url: '/api/crm/board', headers: headers('crm-other') });
+    expect(isolated.json().summary.open).toBe(0);
+    const filtered = await app.inject({
+      url: '/api/crm/board?q=nao-existe-no-crm',
+      headers: headers(),
+    });
+    expect(filtered.statusCode, filtered.body).toBe(200);
+    expect(filtered.json().summary.open).toBe(0);
+  });
+  it('counts only confirmed proposal sends and never duplicates an opportunity for multiple versions', async () => {
+    const request = (
+      await admin.query(
+        `INSERT INTO quote_requests(tenant_id,contact_id,conversation_id,opportunity_id,source_external_message_id,scope_snapshot,scope_fingerprint)
+      VALUES($1,$2,'c3000000-0000-4000-8000-000000000010','c3000000-0000-4000-8000-000000000011','crm-msg','{}','crm-scope') RETURNING id`,
+        [tenant, contact],
+      )
+    ).rows[0].id;
+    await admin.query(
+      `INSERT INTO quote_versions(tenant_id,quote_request_id,version,value_type,amount_cents,approved_by_auth_subject,send_state) VALUES($1,$2,1,'FINAL',55000,'crm-owner','UNCERTAIN')`,
+      [tenant, request],
+    );
+    expect((await db.getCrmBoard('crm-owner', tenant, pipeline)).summary.withSentProposal).toBe(0);
+    await admin.query(
+      "UPDATE quote_versions SET send_state='SENT' WHERE tenant_id=$1 AND quote_request_id=$2",
+      [tenant, request],
+    );
+    await admin.query(
+      `INSERT INTO quote_versions(tenant_id,quote_request_id,version,value_type,amount_cents,approved_by_auth_subject,send_state) VALUES($1,$2,2,'FINAL',55000,'crm-owner','SENT')`,
+      [tenant, request],
+    );
+    expect((await db.getCrmBoard('crm-owner', tenant, pipeline)).summary.withSentProposal).toBe(1);
+    expect(
+      (await db.getCrmBoard('crm-member', tenant, pipeline)).summary.withSentProposal,
+    ).toBeNull();
+  });
   it('skips corrupt or outdated work without blocking the recovery batch', async () => {
     const jobId = 'c3000000-0000-4000-8000-000000000012';
     await admin.query("UPDATE conversations SET control_state='AI_ACTIVE' WHERE tenant_id=$1", [

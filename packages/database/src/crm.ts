@@ -448,17 +448,53 @@ export function createCrmStore(pool: Pool) {
       tenant: string,
       pipelineId: string | null,
       cursor: string | null = null,
+      filters: {
+        q?: string | undefined;
+        temperature?: string | undefined;
+        assignee?: string | undefined;
+        unassigned?: boolean | undefined;
+      } = {},
     ) {
       return transaction(user, tenant, async (c) => {
+        const filterSql = `AND ($4='' OR c.display_name ILIKE '%'||$4||'%' OR c.whatsapp_user_id ILIKE '%'||$4||'%')
+          AND ($5::text IS NULL OR o.temperature=$5) AND ($6::text IS NULL OR s.assignee_auth_subject=$6)
+          AND (NOT $7::boolean OR s.assignee_auth_subject IS NULL)`;
+        const values = [
+          filters.q ?? '',
+          filters.temperature ?? null,
+          filters.assignee ?? null,
+          filters.unassigned ?? false,
+        ];
         const r = await c.query(
-          `SELECT o.id,o.conversation_id AS "conversationId",o.contact_id AS "contactId",c.display_name AS name,c.whatsapp_user_id AS phone,o.result,o.commercial_stage AS "commercialStage",o.temperature,COALESCE(s.revision,0) AS revision,s.pipeline_id AS "pipelineId",s.stage_id AS "stageId",s.assignee_auth_subject AS assignee
-        FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
-        WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) AND ($3::uuid IS NULL OR o.id>$3::uuid) ORDER BY o.id LIMIT 51`,
-          [tenant, pipelineId, cursor],
+          `SELECT o.id,o.conversation_id AS "conversationId",o.contact_id AS "contactId",c.display_name AS name,c.whatsapp_user_id AS phone,o.result,o.commercial_stage AS "commercialStage",o.temperature,o.next_best_action AS "nextBestAction",v.control_state AS "controlState",COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(s.revision,0) AS revision,s.pipeline_id AS "pipelineId",s.stage_id AS "stageId",s.assignee_auth_subject AS assignee
+        FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id LEFT JOIN crm_contact_profiles p ON p.tenant_id=o.tenant_id AND p.contact_id=o.contact_id LEFT JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
+        WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) AND ($3::uuid IS NULL OR o.id>$3::uuid) ${filterSql} ORDER BY o.id LIMIT 51`,
+          [tenant, pipelineId, cursor, ...values],
+        );
+        const totals = await c.query(
+          `WITH visible AS (
+          SELECT o.id,o.result,s.stage_id,s.assignee_auth_subject FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id
+          LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
+          WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) ${filterSql}
+        ) SELECT count(*) FILTER(WHERE result IS NULL)::int AS open,
+          count(*) FILTER(WHERE assignee_auth_subject IS NOT NULL)::int AS assigned,
+          count(*) FILTER(WHERE stage_id IS NULL)::int AS unstaged,
+          CASE WHEN EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.auth_subject=$3 AND m.is_active AND (m.role='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions mp WHERE mp.tenant_id=m.tenant_id AND mp.auth_subject=m.auth_subject AND mp.is_active AND mp.permission IN('VISUALIZAR_ORCAMENTOS','APROVAR_REJEITAR_ORCAMENTOS'))))
+            THEN count(*) FILTER(WHERE EXISTS(SELECT 1 FROM quote_requests qr JOIN quote_versions qv ON qv.tenant_id=qr.tenant_id AND qv.quote_request_id=qr.id WHERE qr.tenant_id=$1 AND qr.opportunity_id=visible.id AND qv.send_state='SENT'))::int ELSE NULL END AS "withSentProposal",
+          (SELECT COALESCE(jsonb_object_agg(stage_id,n),'{}'::jsonb) FROM (SELECT stage_id,count(*)::int AS n FROM visible WHERE stage_id IS NOT NULL GROUP BY stage_id) counts) AS "stageCounts"
+          FROM visible`,
+          [tenant, pipelineId, user, ...values],
         );
         return {
           items: r.rows.slice(0, 50),
           nextCursor: r.rows.length > 50 ? r.rows[49].id : null,
+          summary: totals.rows[0] as {
+            open: number;
+            assigned: number;
+            unstaged: number;
+            withSentProposal: number | null;
+            stageCounts: Record<string, number>;
+          },
         };
       });
     },

@@ -133,7 +133,17 @@ export function registerCrmRoutes(
     const a = await actor(request, reply);
     if (!a) return;
     const input = z
-      .object({ pipelineId: identifier.optional(), cursor: identifier.optional() })
+      .object({
+        pipelineId: identifier.optional(),
+        cursor: identifier.optional(),
+        q: z.string().trim().max(120).optional(),
+        temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']).optional(),
+        assignee: z.string().min(1).max(200).optional(),
+        unassigned: z
+          .enum(['true', 'false'])
+          .transform((v) => v === 'true')
+          .optional(),
+      })
       .strict()
       .safeParse(request.query);
     if (!input.success) return reply.code(400).send({ error: 'invalid_crm_pipeline' });
@@ -143,6 +153,7 @@ export function registerCrmRoutes(
         a.tenant.id,
         input.data.pipelineId ?? null,
         input.data.cursor ?? null,
+        input.data,
       ),
     );
   });

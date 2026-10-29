@@ -4,6 +4,8 @@ Issue #283. O CRM organiza contatos e oportunidades existentes com etiquetas, ca
 
 ## Evidências locais em 29/10/2026
 
+As evidências desta seção registram a base `00a7b58`, anterior à escolha visual. A integração do layout C e suas verificações próprias estão em [CRM-LAYOUT-C.md](CRM-LAYOUT-C.md); o CI do novo commit precisa ser conferido separadamente no PR #284.
+
 - Política e API/banco real: 13 testes aprovados, incluindo tenant isolation com papel PostgreSQL NOBYPASSRLS, revisão concorrente, campos tipados, preservação manual, idempotência, recuperação após falha provocada, evento inválido/obsoleto, FK composta e exclusão de eventos por privacidade.
 - Worker: primeira mensagem cria oportunidade e aplica CRM com uma inferência e uma resposta; teste aprovado. Os 39 testes do arquivo sales-worker também passaram na regressão.
 - Brave com API e PostgreSQL descartável: 2 cenários aprovados. Cadastro, etiqueta configurada pelo proprietário, edição, persistência após reload, viewport mobile, movimentação no Kanban e atribuição sem alteração financeira.
