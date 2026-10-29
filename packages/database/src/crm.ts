@@ -116,21 +116,30 @@ export function createCrmStore(pool: Pool) {
         await lock(c, job.tenantId);
         const eventKey = job.id + ':' + job.generation;
         const prior = await c.query(
-          "SELECT decision FROM crm_automation_events WHERE tenant_id=$1 AND event_key=$2 AND status='PENDING' FOR UPDATE",
+          "SELECT decision,contact_id,payload FROM crm_automation_events WHERE tenant_id=$1 AND event_key=$2 AND status='PENDING' FOR UPDATE",
           [job.tenantId, eventKey],
         );
         if (!prior.rowCount) {
           await c.query('COMMIT');
           return false;
         }
-        const decision = acceptedCrmDecision.parse(prior.rows[0].decision);
+        const parsed = acceptedCrmDecision.safeParse(prior.rows[0].decision);
+        if (!parsed.success) {
+          await c.query(
+            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"invalid_saved_decision"}\' WHERE tenant_id=$1 AND event_key=$2',
+            [job.tenantId, eventKey],
+          );
+          await c.query('COMMIT');
+          return false;
+        }
+        const decision = parsed.data;
         const active = await c.query(
           `SELECT o.id AS opportunity_id,o.contact_id,o.result FROM opportunities o JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id JOIN tenants t ON t.id=o.tenant_id JOIN conversation_jobs j ON j.tenant_id=o.tenant_id AND j.conversation_id=o.conversation_id
           WHERE o.tenant_id=$1 AND o.result IS NULL AND v.control_state='AI_ACTIVE' AND t.operational_status='ACTIVE' AND j.id=$2 AND j.generation=$3 FOR UPDATE OF v`,
           [job.tenantId, job.id, job.generation],
         );
         const current = active.rows[0];
-        if (!current) {
+        if (!current || current.contact_id !== prior.rows[0].contact_id) {
           await c.query(
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"conversation_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
             [job.tenantId, eventKey],
@@ -139,6 +148,14 @@ export function createCrmStore(pool: Pool) {
           return false;
         }
         const config = await configuration(c, job.tenantId);
+        if (prior.rows[0].payload.configurationRevision !== config.revision) {
+          await c.query(
+            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"configuration_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
+            [job.tenantId, eventKey],
+          );
+          await c.query('COMMIT');
+          return false;
+        }
         if (!Object.values(config.automation).some((value) => value === true)) {
           await c.query(
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"automation_disabled"}\' WHERE tenant_id=$1 AND event_key=$2',
@@ -193,12 +210,14 @@ export function createCrmStore(pool: Pool) {
         );
         await c.query(
           `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,tags,field_values) VALUES($1,$2,1,$3,$4::jsonb)
-          ON CONFLICT(tenant_id,contact_id) DO UPDATE SET revision=crm_contact_profiles.revision+1,tags=EXCLUDED.tags,field_values=EXCLUDED.field_values,updated_at=now()`,
+          ON CONFLICT(tenant_id,contact_id) DO UPDATE SET revision=crm_contact_profiles.revision+1,tags=EXCLUDED.tags,field_values=EXCLUDED.field_values,updated_at=now()
+          WHERE crm_contact_profiles.tags IS DISTINCT FROM EXCLUDED.tags OR crm_contact_profiles.field_values IS DISTINCT FROM EXCLUDED.field_values`,
           [job.tenantId, current.contact_id, plan.tags, JSON.stringify(plan.fields)],
         );
         await c.query(
           `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id,assignee_auth_subject) VALUES($1,$2,1,$3,$4,$5)
-          ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=crm_opportunity_state.revision+1,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,updated_at=now()`,
+          ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=crm_opportunity_state.revision+1,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,updated_at=now()
+          WHERE (crm_opportunity_state.pipeline_id,crm_opportunity_state.stage_id,crm_opportunity_state.assignee_auth_subject) IS DISTINCT FROM (EXCLUDED.pipeline_id,EXCLUDED.stage_id,EXCLUDED.assignee_auth_subject)`,
           [job.tenantId, current.opportunity_id, plan.pipelineId, plan.stageId, plan.assignee],
         );
         await c.query(

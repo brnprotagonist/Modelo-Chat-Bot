@@ -330,6 +330,47 @@ suite('CRM tenant boundaries and persistent actions', () => {
     await admin.query('UPDATE conversation_jobs SET generation=2 WHERE id=$1', [jobId]);
     expect(await db.applyCrmAutomation({ ...job, generation: 2 })).toBe(false);
   });
+  it('skips corrupt or outdated work without blocking the recovery batch', async () => {
+    const jobId = 'c3000000-0000-4000-8000-000000000012';
+    await admin.query("UPDATE conversations SET control_state='AI_ACTIVE' WHERE tenant_id=$1", [
+      tenant,
+    ]);
+    await admin.query('UPDATE conversation_jobs SET generation=8 WHERE id=$1', [jobId]);
+    await admin.query(
+      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+      VALUES($1,$2,$3::uuid,7,$3::uuid::text||':7',NULL,'{}'),($1,$2,$3::uuid,8,$3::uuid::text||':8',$4::jsonb,'{"configurationRevision":0}')`,
+      [
+        tenant,
+        contact,
+        jobId,
+        JSON.stringify({ commercial_stage: 'OFFER', temperature: 'QUENTE', facts_learned: [] }),
+      ],
+    );
+    expect((await db.recoverCrmAutomation('crm-owner', tenant)).pending).toBe(0);
+    const events = await admin.query(
+      'SELECT status,payload FROM crm_automation_events WHERE tenant_id=$1 AND generation IN(7,8) ORDER BY generation',
+      [tenant],
+    );
+    expect(events.rows).toEqual([
+      { status: 'SKIPPED', payload: { reason: 'invalid_saved_decision' } },
+      { status: 'SKIPPED', payload: { reason: 'configuration_changed' } },
+    ]);
+  });
+  it('enforces a tenant-consistent job foreign key for automation events', async () => {
+    const otherContact = (
+      await admin.query(
+        `INSERT INTO contacts(tenant_id,whatsapp_user_id) VALUES($1,'5511999990033') RETURNING id`,
+        [other],
+      )
+    ).rows[0].id;
+    const jobId = 'c3000000-0000-4000-8000-000000000012';
+    await expect(
+      admin.query(
+        `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,payload) VALUES($1,$2,$3::uuid,3,$3::uuid::text||':3','{}')`,
+        [other, otherContact, jobId],
+      ),
+    ).rejects.toThrow(/foreign key/i);
+  });
   it('cascades automation records when a contact is erased', async () => {
     const id = (
       await admin.query(
@@ -339,14 +380,14 @@ suite('CRM tenant boundaries and persistent actions', () => {
     ).rows[0].id;
     const jobId = 'c3000000-0000-4000-8000-000000000012';
     await admin.query(
-      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload) VALUES($1,$2,$3,1,'privacy-test','{}','{}')`,
+      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload) VALUES($1,$2,$3::uuid,99,$3::uuid::text||':99','{}','{}')`,
       [tenant, id, jobId],
     );
     await admin.query('DELETE FROM contacts WHERE tenant_id=$1 AND id=$2', [tenant, id]);
     expect(
       (
         await admin.query(
-          "SELECT count(*)::int AS n FROM crm_automation_events WHERE event_key='privacy-test'",
+          'SELECT count(*)::int AS n FROM crm_automation_events WHERE generation=99',
         )
       ).rows[0].n,
     ).toBe(0);

@@ -1052,7 +1052,7 @@ export function createSalesStore(pool: Pool) {
             await client.query(
               `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
                SELECT v.tenant_id,v.contact_id,$3,$4,$5,
-                 jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned'),'{}'::jsonb
+                 jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned'),jsonb_build_object('configurationRevision',s.revision)
                FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
                WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
                  AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')

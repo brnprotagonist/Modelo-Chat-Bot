@@ -28,17 +28,19 @@ CREATE TABLE crm_opportunity_state (
   CHECK((pipeline_id IS NULL)=(stage_id IS NULL))
 );
 CREATE INDEX crm_opportunity_pipeline ON crm_opportunity_state(tenant_id,pipeline_id,stage_id);
+ALTER TABLE conversation_jobs ADD CONSTRAINT conversation_jobs_crm_tenant_id UNIQUE(tenant_id,id);
 CREATE TABLE crm_automation_events (
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   contact_id uuid NOT NULL,
-  job_id uuid NOT NULL REFERENCES conversation_jobs(id) ON DELETE CASCADE,
+  job_id uuid NOT NULL,
   generation bigint NOT NULL,
-  event_key text NOT NULL CHECK(char_length(event_key) BETWEEN 1 AND 200),
+  event_key text NOT NULL CHECK(event_key=job_id::text||':'||generation::text),
   status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','COMPLETE','SKIPPED')),
   decision jsonb,
   payload jsonb NOT NULL CHECK(jsonb_typeof(payload)='object'),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(tenant_id,event_key),
+  FOREIGN KEY(tenant_id,job_id) REFERENCES conversation_jobs(tenant_id,id) ON DELETE CASCADE,
   FOREIGN KEY(tenant_id,contact_id) REFERENCES contacts(tenant_id,id) ON DELETE CASCADE
 );
 CREATE INDEX crm_pending_events ON crm_automation_events(tenant_id,created_at) WHERE status='PENDING';
@@ -57,7 +59,7 @@ BEGIN
     member_guard := format('EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=%I.tenant_id AND m.auth_subject=current_setting(''app.auth_subject'',true) AND m.is_active)',table_name);
     worker_guard := format('(current_setting(''app.worker'',true)=''sales'' AND EXISTS(SELECT 1 FROM tenants t WHERE t.id=%I.tenant_id AND t.operational_status=''ACTIVE''))',table_name);
     editor_guard := format('EXISTS(SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=%I.tenant_id AND m.auth_subject=current_setting(''app.auth_subject'',true) AND m.is_active AND t.operational_status=''ACTIVE'' AND (m.role=''OWNER'' OR EXISTS(SELECT 1 FROM membership_permissions p WHERE p.tenant_id=m.tenant_id AND p.auth_subject=m.auth_subject AND p.permission=''ASSUMIR_CHAT'' AND p.is_active)))',table_name);
-    EXECUTE format('CREATE POLICY crm_read ON %I FOR SELECT USING (%s AND (%s OR %s))',table_name,tenant_guard,member_guard,worker_guard);
+    EXECUTE format('CREATE POLICY crm_read ON %I FOR SELECT USING (%s AND (%s OR %s))',table_name,tenant_guard,CASE WHEN table_name='crm_automation_events' THEN editor_guard ELSE member_guard END,worker_guard);
     IF table_name='crm_settings' THEN
       writer:=format('EXISTS(SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=%I.tenant_id AND m.auth_subject=current_setting(''app.auth_subject'',true) AND m.is_active AND m.role=''OWNER'' AND t.operational_status=''ACTIVE'')',table_name);
     ELSIF table_name IN ('crm_automation_events','crm_assignment_rotation') THEN writer:=worker_guard;

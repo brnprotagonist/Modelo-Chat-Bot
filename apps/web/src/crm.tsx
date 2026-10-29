@@ -90,10 +90,16 @@ const statusOf = (e: unknown): number | undefined => {
 };
 const errorText = (e: unknown) =>
   statusOf(e) === 409
-    ? 'Conflito de revisão (409). Recarregue os dados antes de editar novamente.'
-    : e instanceof Error
-      ? e.message
-      : 'Falha na operação. Tente novamente.';
+    ? 'Este registro mudou em outra sessão. Recarregue os dados antes de salvar novamente.'
+    : statusOf(e) === 400
+      ? 'Confira os nomes, os valores dos campos e as regras antes de salvar.'
+      : statusOf(e) === 403
+        ? 'Seu acesso não permite esta alteração.'
+        : statusOf(e) === 500
+          ? 'Não foi possível concluir agora. Seus dados digitados foram preservados.'
+          : e instanceof Error
+            ? e.message
+            : 'Falha na operação. Tente novamente.';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const raw: unknown = await apiFetch(path, {
@@ -659,7 +665,9 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           <select
             value={pipelineId}
             onChange={(e) => {
+              if (e.target.value === pipelineId) return;
               setBoard([]);
+              setBoardCursor(null);
               setPipelineId(e.target.value);
             }}
           >
