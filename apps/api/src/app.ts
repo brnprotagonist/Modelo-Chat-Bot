@@ -15,6 +15,7 @@ import {
   type SimulationDecider,
 } from './assistant-simulation.js';
 import { RejectedDecisionError } from './sales/decision.js';
+import { registerCrmRoutes } from './crm-routes.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -52,6 +53,7 @@ function renderQuoteProposal(input: {
 }
 
 export type BuildAppOptions = {
+  crmEnabled?: boolean;
   databaseUrl: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
@@ -115,6 +117,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl);
+  registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
   const invitationService = createInvitationService({
@@ -140,6 +143,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         app.log,
         () => notificationWorker?.wake(),
         options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
+        options.crmEnabled,
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
@@ -380,6 +384,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             operationalStatus: tenant.operationalStatus,
           },
           platformAdminAccess: true,
+          ...(options.crmEnabled ? { crmEnabled: true } : {}),
         };
       }
       return {
@@ -400,7 +405,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return { user, scope: 'TENANT' as const, tenant };
+    return {
+      user,
+      scope: 'TENANT' as const,
+      tenant,
+      ...(options.crmEnabled ? { crmEnabled: true } : {}),
+    };
   });
 
   const platformTenantCreateSchema = z

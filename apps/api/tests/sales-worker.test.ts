@@ -8,6 +8,7 @@ import {
   configureWhatsAppIntegration,
   migrate,
   publishPlaybookVersion,
+  emptyCrmConfiguration,
   type PlaybookEntryFlow,
 } from '@pulso/database';
 import { buildApp as buildProductionApp } from '../src/app.js';
@@ -524,6 +525,68 @@ describeWithDatabase('sales worker tracer', () => {
         publishedBy: 'test-operator',
       }),
     ).rejects.toThrow('already published and immutable');
+  });
+
+  it('updates CRM on the first real worker turn with one inference and one reply', async () => {
+    const database = createDatabase(databaseUrl!);
+    const tag = 'c4000000-0000-4000-8000-000000000001';
+    const field = 'c4000000-0000-4000-8000-000000000002';
+    const config = structuredClone(emptyCrmConfiguration);
+    config.tags = [{ id: tag, name: 'Em descoberta', color: '#229977', archived: false }];
+    config.fields = [
+      { id: field, key: 'item', name: 'Item', type: 'TEXT', archived: false, aiEnabled: true },
+    ];
+    config.automation.tags = true;
+    config.automation.fields = true;
+    config.automation.tagRules = [{ tagId: tag, temperature: 'MORNO', commercialStage: null }];
+    await database.saveCrmConfiguration('auth-daniel', tenantId, config);
+    let calls = 0,
+      sends = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      crmEnabled: true,
+      salesAdapters: {
+        decide: async (context) => {
+          calls++;
+          expect(context.crm_fields).toEqual([{ key: 'item', name: 'Item', type: 'TEXT' }]);
+          return validDecision;
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'wamid.crm.first.reply' };
+        },
+      },
+    });
+    try {
+      const response = await postWebhook(
+        app,
+        payload('5513991110031', [{ id: 'wamid.crm.first', body: 'Quero reformar meu sofá' }]),
+      );
+      expect(response.statusCode).toBe(200);
+      await waitFor(() => sends === 1);
+      const contacts = await database.listCrmContacts(
+        'auth-daniel',
+        tenantId,
+        '5513991110031',
+        null,
+      );
+      expect(contacts.items[0].tags).toContain(tag);
+      expect(contacts.items[0].fields[field]).toBe('sofá');
+      expect((await database.getCrm('auth-daniel', tenantId)).pendingAutomation).toBe(0);
+      expect(calls).toBe(1);
+      expect(sends).toBe(1);
+    } finally {
+      await app.close();
+      const pool = new Pool({ connectionString: databaseUrl! });
+      await pool.query('DELETE FROM crm_settings WHERE tenant_id=$1', [tenantId]);
+      await pool.end();
+      await database.close();
+    }
   });
 
   it('coalesces a text burst and sends short reply parts as separate WhatsApp messages', async () => {

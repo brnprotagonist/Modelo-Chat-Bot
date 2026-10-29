@@ -7,6 +7,9 @@ type FakeUser = {
 };
 
 const fakeUsers: FakeUser[] = [
+  { subject: 'crm-owner', email: 'crm-owner@example.test', name: 'CRM Owner' },
+  { subject: 'crm-member', email: 'crm-member@example.test', name: 'CRM Member' },
+  { subject: 'crm-other', email: 'crm-other@example.test', name: 'CRM Other' },
   { subject: 'alignment-owner', email: 'alignment-owner@example.test', name: 'Alignment Owner' },
   { subject: 'alignment-member', email: 'alignment-member@example.test', name: 'Alignment Member' },
   { subject: 'config-owner', email: 'config-owner@example.test', name: 'Config Owner' },

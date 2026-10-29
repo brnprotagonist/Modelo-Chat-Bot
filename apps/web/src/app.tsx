@@ -20,9 +20,11 @@ import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
 import { AssistantSettingsCard } from './assistant.js';
+import { CrmPage } from './crm.js';
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
+  crmEnabled?: boolean;
   user: UserView;
   scope: 'TENANT' | 'PLATFORM_SUPPORT';
   platformAdminAccess?: boolean;
@@ -39,7 +41,14 @@ type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 type Page =
-  'hoje' | 'conversas' | 'oportunidades' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente';
+  | 'hoje'
+  | 'conversas'
+  | 'oportunidades'
+  | 'clientes'
+  | 'metricas'
+  | 'configuracoes'
+  | 'assistente'
+  | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -1854,6 +1863,7 @@ const navigation: Array<{ page: Page; label: string }> = [
   { page: 'conversas', label: 'Conversas' },
   { page: 'oportunidades', label: 'Oportunidades' },
   { page: 'clientes', label: 'Clientes' },
+  { page: 'crm', label: 'CRM' },
   { page: 'assistente', label: 'Meu Assistente' },
   { page: 'metricas', label: 'Métricas' },
   { page: 'configuracoes', label: 'Configurações' },
@@ -2711,16 +2721,18 @@ export function App() {
           <span>Painel ADM</span>
         </div>
         <nav aria-label="Navegação principal">
-          {navigation.map((item) => (
-            <a
-              key={item.page}
-              className={page === item.page ? 'active' : undefined}
-              href={`#${item.page}`}
-              onClick={(event) => navTo(event, item.page, setPage)}
-            >
-              {item.label}
-            </a>
-          ))}
+          {navigation
+            .filter((item) => item.page !== 'crm' || session.crmEnabled)
+            .map((item) => (
+              <a
+                key={item.page}
+                className={page === item.page ? 'active' : undefined}
+                href={`#${item.page}`}
+                onClick={(event) => navTo(event, item.page, setPage)}
+              >
+                {item.label}
+              </a>
+            ))}
         </nav>
         <div className="whatsapp-status" aria-label="Status do WhatsApp">
           <span
@@ -2892,6 +2904,16 @@ export function App() {
             metrics={metrics}
             metricsError={metricsError}
           />
+        ) : page === 'crm' && session.crmEnabled ? (
+          <section className="standard-page">
+            <CrmPage
+              key={getSessionGeneration()}
+              onOpenConversation={(conversationId) => {
+                void openConversation(conversationId);
+                setPage('conversas');
+              }}
+            />
+          </section>
         ) : page === 'assistente' ? (
           <section className="standard-page">
             <AssistantSettingsCard key={getSessionGeneration()} />
@@ -2967,6 +2989,17 @@ export function App() {
             >
               Clientes
             </button>
+            {session.crmEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPage('crm');
+                  setMobileMenuOpen(false);
+                }}
+              >
+                CRM
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

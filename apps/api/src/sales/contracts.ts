@@ -91,6 +91,7 @@ export type QuoteContextState = {
 };
 
 export type ContextPack = {
+  crm_fields?: Array<{ key: string; name: string; type: 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' }>;
   company_configuration?: Omit<CompanyConfiguration, 'catalogEntries'> & {
     source: 'OWNER_DRAFT_UNAPPROVED' | 'OWNER_PUBLISHED';
   };

@@ -1024,7 +1024,11 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async saveSalesDecision(job: ClaimedSalesJob, decision: unknown): Promise<boolean> {
+    async saveSalesDecision(
+      job: ClaimedSalesJob,
+      decision: unknown,
+      crmEnabled = false,
+    ): Promise<boolean> {
       return withWorker(pool, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
@@ -1040,7 +1044,31 @@ export function createSalesStore(pool: Pool) {
              AND claim_token = $4`,
           [job.id, job.generation, JSON.stringify(decision), job.claimToken],
         );
-        if (result.rowCount === 1) return true;
+        if (result.rowCount === 1) {
+          if (crmEnabled) {
+            await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+            // The accepted decision and its CRM work are committed together. Retrying
+            // this outbox never calls the model or sends another WhatsApp message.
+            await client.query(
+              `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+               SELECT v.tenant_id,v.contact_id,$3,$4,$5,
+                 jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned'),'{}'::jsonb
+               FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
+               WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
+                 AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
+               ON CONFLICT(tenant_id,event_key) DO NOTHING`,
+              [
+                job.tenantId,
+                job.conversationId,
+                job.id,
+                job.generation,
+                job.id + ':' + job.generation,
+                JSON.stringify(decision),
+              ],
+            );
+          }
+          return true;
+        }
         await releaseSupersededSalesClaim(client, job);
         return false;
       });

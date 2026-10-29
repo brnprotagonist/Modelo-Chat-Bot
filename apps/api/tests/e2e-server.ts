@@ -8,6 +8,7 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  crmEnabled: process.env.CRM_ENABLED === 'true',
   assistantConfiguratorEnabled: process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true',
   ...(process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true'
     ? {

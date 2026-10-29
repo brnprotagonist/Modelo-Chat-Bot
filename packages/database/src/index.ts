@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
+export {
+  crmConfigurationSchema,
+  emptyCrmConfiguration,
+  parseCrmValue,
+  planCrmAutomation,
+} from './crm-policy.js';
+export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy.js';
 import { createOpportunityStore } from './opportunities.js';
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
@@ -11,6 +18,8 @@ import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
+import { createCrmStore } from './crm.js';
+export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
 export type {
   CompanyCatalogEntry,
   CompanyConfiguration,
@@ -221,6 +230,7 @@ export function createDatabase(connectionString: string) {
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(pool);
+  const crm = createCrmStore(pool);
   const configurator = createConfiguratorStore(pool);
 
   async function hasPlatformSupportAuthority(
@@ -1969,6 +1979,7 @@ export function createDatabase(connectionString: string) {
     ...metrics,
     ...settings,
     ...assistant,
+    ...crm,
     ...configurator,
     async close() {
       await pool.end();
