@@ -54,6 +54,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     'Conversas',
     'Oportunidades',
     'Clientes',
+    'CRM',
     'Meu Assistente',
     'Métricas',
     'Configurações',

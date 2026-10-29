@@ -1,6 +1,6 @@
 # CRM integrado — evidências de validação
 
-Issue #283. Branch `feat/crm-automation`, baseada na versão validada de Meu Assistente (`a715375`). Coexistência permanece em standby.
+Issue #283. O CRM organiza contatos e oportunidades existentes com etiquetas, campos tipados, funis e responsáveis. A automação reutiliza a decisão comercial aceita e preserva correções manuais, sem inferência extra. Branch `feat/crm-automation`, baseada na versão validada de Meu Assistente (`a715375`). Coexistência permanece em standby.
 
 ## Evidências locais em 29/10/2026
 
@@ -11,14 +11,15 @@ Issue #283. Branch `feat/crm-automation`, baseada na versão validada de Meu Ass
 
 ## Regressão e revisão
 
-- 356 testes aprovados em 51 arquivos em banco limpo. A falha anterior de Playbook foi causada por reutilizar fixture imutável de execução anterior; os 28 testes de banco também passaram isoladamente em banco novo.
+- 358 testes aprovados em 51 arquivos em banco limpo no código final. A falha anterior de Playbook foi causada por reutilizar fixture imutável de execução anterior; os 28 testes de banco também passaram isoladamente em banco novo.
 - 37 evals aprovados (10 core e 27 cenários do cliente), sem falhas.
 - Revisão independente concluída por trechos integrais de código; resolução registrada em `CRM-REVISAO.md`.
 - Aplicação e reversão documentadas em `CRM-ROLLOUT.md`.
+- Navegador: 73 cenários cobertos. A execução geral aprovou 71; as duas expectativas antigas de navegação desktop/mobile foram atualizadas para incluir CRM e passaram nas reexecuções individuais com banco limpo. Os dois cenários específicos de CRM estão entre os aprovados.
+- Lint, formatação global, typecheck de API/painel e preflight locais aprovados.
 
 ## Gates ainda abertos
 
-- Regressão final após últimos ajustes: suíte completa com 2 casos de segurança adicionais e todas as telas E2E em execução.
 - CI do commit final e conferência do diff no PR #284.
 
 Nenhum merge, deploy ou migração de produção realizado. CRM continua desabilitado por padrão (`CRM_ENABLED=false`). Este documento registra progresso e não certifica prontidão para produção.
