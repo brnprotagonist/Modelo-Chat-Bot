@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## CRM — layout C publicado em 29/10/2026
+
+Release `20261029-crm-layout-c-283`, artefato `38842025217b6579ab281ea21799c70abad3470d`, publicada às 16h03 de Brasília para teste do proprietário. CRM habilitado; automações por empresa continuam optativas e desligadas por padrão. API, banco, painel e Eve responderam HTTP 200 internamente; painel e API públicos também responderam HTTP 200, com login conferido no Brave. Perfis, catálogos e modelos preservados. Sem merge ou envio de WhatsApp. O teste autenticado de produção aguarda o proprietário. [Registro operacional](audits/2026-10-29-crm-layout-c-production.md).
+
 ## Meu Assistente validado pelo proprietário
 
 Após testar a release `20261028-assistant-publication-280`, o proprietário confirmou: “certo, agora está funcionando”, declarou a função validada e autorizou avançar para WhatsApp coexistente e ativação do bot. Essa validação substitui a pendência de aceite funcional do Meu Assistente. Não comprova coexistência: o PR #269 / Issue #267 ainda exige integração com a publicação atual, configuração Meta e ensaio real em número elegível do WhatsApp Business App.
