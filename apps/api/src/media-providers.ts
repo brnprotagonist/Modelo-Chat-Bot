@@ -183,11 +183,11 @@ export function createProductionMediaAdapters(input: {
   });
 
   return {
-    async downloadWhatsAppMedia({ mediaId, phoneNumberId }) {
+    async downloadWhatsAppMedia({ mediaId, phoneNumberId }, accessToken) {
       const metadataResponse = await fetch(
         `https://graph.facebook.com/${input.metaGraphApiVersion}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(phoneNumberId)}`,
         {
-          headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+          headers: { Authorization: `Bearer ${accessToken ?? input.metaAccessToken}` },
           signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
         },
       );
@@ -196,7 +196,7 @@ export function createProductionMediaAdapters(input: {
       }
       const metadata = mediaUrlSchema.parse(await metadataResponse.json());
       const downloadResponse = await fetch(metadata.url, {
-        headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+        headers: { Authorization: `Bearer ${accessToken ?? input.metaAccessToken}` },
         signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
       });
       if (!downloadResponse.ok) {

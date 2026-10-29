@@ -197,3 +197,39 @@ export function parseWhatsAppStatuses(rawBody: Buffer) {
 
   return statuses;
 }
+
+export function parseWhatsAppEchoes(rawBody: Buffer) {
+  const payload = webhookSchema.parse(JSON.parse(rawBody.toString('utf8')));
+  const echoes: Array<{
+    phoneNumberId: string;
+    externalMessageId: string;
+    to: string;
+    messageType: string;
+    textBody: string | null;
+    sentAt: Date;
+  }> = [];
+  const echoSchema = z.object({
+    id: z.string().min(1),
+    to: z.string().regex(/^\+?\d{5,20}$/),
+    timestamp: z.string().regex(/^\d+$/),
+    type: z.string().min(1),
+    text: z.object({ body: z.string() }).optional(),
+  });
+  for (const entry of payload.entry)
+    for (const change of entry.changes) {
+      if (change.field !== 'smb_message_echoes') continue;
+      for (const value of z.array(echoSchema).parse(change.value.message_echoes)) {
+        const sentAt = new Date(Number(value.timestamp) * 1000);
+        if (!Number.isFinite(sentAt.getTime())) throw new Error('invalid_echo_timestamp');
+        echoes.push({
+          phoneNumberId: change.value.metadata.phone_number_id,
+          externalMessageId: value.id,
+          to: value.to.replace(/^\+/, ''),
+          messageType: value.type,
+          textBody: value.text?.body ?? null,
+          sentAt,
+        });
+      }
+    }
+  return echoes;
+}

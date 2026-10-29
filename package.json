@@ -22,6 +22,7 @@
     "evals:robinson:eve": "SALES_AGENT_RUNTIME=eve tsx scripts/run-robinson-model-evals.ts"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.11",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.62.1",
     "@types/node": "24.10.1",

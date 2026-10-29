@@ -1,5 +1,7 @@
 # Painel ADM do MVP
 
+Evolução aprovada em 22/10/2026: o [cadastro self-service de empresas](COMPANY-ONBOARDING.md) acrescenta primeiros passos e conexão WhatsApp coexistente para novas empresas. A configuração comercial permanece no Meu Assistente; o painel operacional do piloto é preservado.
+
 Data da decisão: 26/08/2026
 Status: **DECIDIDO PARA O MVP**
 Referência visual: imagem anexada pelo responsável do projeto em 26/08/2026.

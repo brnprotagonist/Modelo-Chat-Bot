@@ -9,10 +9,13 @@ import type {
 type Database = ReturnType<typeof createDatabase>;
 
 export type MediaExternalAdapters = {
-  downloadWhatsAppMedia(input: {
-    mediaId: string;
-    phoneNumberId: string;
-  }): Promise<{ bytes: Buffer; mimeType: string; sha256: string | null }>;
+  downloadWhatsAppMedia(
+    input: {
+      mediaId: string;
+      phoneNumberId: string;
+    },
+    accessToken?: string,
+  ): Promise<{ bytes: Buffer; mimeType: string; sha256: string | null }>;
   storeRawMedia(input: {
     tenantId: string;
     key: string;

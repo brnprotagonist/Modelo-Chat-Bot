@@ -10,6 +10,8 @@ import { setTenantPrincipal, type ActorScope } from './principal.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
+import { createOnboardingStore } from './onboarding.js';
+import { createCoexistenceStore } from './coexistence.js';
 import { createAssistantStore } from './assistant.js';
 export type {
   CompanyCatalogEntry,
@@ -220,6 +222,8 @@ export function createDatabase(connectionString: string) {
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
+  const onboarding = createOnboardingStore(pool);
+  const coexistence = createCoexistenceStore(pool);
   const assistant = createAssistantStore(pool);
   const configurator = createConfiguratorStore(pool);
 
@@ -365,8 +369,14 @@ export function createDatabase(connectionString: string) {
           'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
           [tenantId],
         );
+        const onboardingStatus = await client.query<{ ai_enabled: boolean }>(
+          'SELECT ai_enabled FROM company_onboarding WHERE tenant_id = $1',
+          [tenantId],
+        );
         const salesReady =
-          integration.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
+          integration.rows[0]?.operational_status === 'ACTIVE' &&
+          activePlaybook.rowCount === 1 &&
+          (onboardingStatus.rows[0]?.ai_enabled ?? true);
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
@@ -1098,7 +1108,7 @@ export function createDatabase(connectionString: string) {
         );
         await client.query(
           `UPDATE conversations
-           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL, app_takeover_active = false,
                control_updated_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.conversation_id],
@@ -1426,6 +1436,7 @@ export function createDatabase(connectionString: string) {
         const messages = await client.query<{
           id: string;
           direction: 'INBOUND' | 'OUTBOUND';
+          origin: 'WHATSAPP_APP' | null;
           message_type: string;
           text_body: string | null;
           sent_at: Date;
@@ -1440,7 +1451,7 @@ export function createDatabase(connectionString: string) {
           media_transcript: string | null;
           media_observation: MediaContextItem['observation'];
         }>(
-          `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
+          `SELECT messages.id, messages.direction, messages.origin, messages.message_type, messages.text_body,
                   messages.sent_at, messages.delivery_status, messages.delivery_error_codes,
                   media.id AS media_id, media.kind AS media_kind,
                   media.mime_type AS media_mime_type,
@@ -1465,6 +1476,7 @@ export function createDatabase(connectionString: string) {
           messages: [...messages.rows].reverse().map((message) => ({
             id: message.id,
             direction: message.direction,
+            ...(message.origin ? { origin: message.origin } : {}),
             type: message.message_type,
             body: message.text_body,
             deliveryStatus:
@@ -1676,7 +1688,7 @@ export function createDatabase(connectionString: string) {
         }
         await client.query(
           `UPDATE conversations
-           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL, app_takeover_active = false,
                control_updated_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, conversationId],
@@ -1715,7 +1727,7 @@ export function createDatabase(connectionString: string) {
              LIMIT 1
            ) AS latest_inbound ON true
            WHERE conversations.control_state = 'HUMAN_ACTIVE'
-             AND conversations.human_owner_auth_subject IS NOT NULL
+             AND (conversations.human_owner_auth_subject IS NOT NULL OR conversations.app_takeover_active)
              AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
              AND NOT EXISTS (
                SELECT 1 FROM human_message_attempts
@@ -1756,7 +1768,7 @@ export function createDatabase(connectionString: string) {
         for (const row of candidates.rows) {
           const returned = await client.query(
             `UPDATE conversations
-             SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+             SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL, app_takeover_active = false,
                  control_updated_at = now(), updated_at = now()
              WHERE tenant_id = $1 AND id = $2 AND control_state = 'HUMAN_ACTIVE'`,
             [row.tenant_id, row.id],
@@ -1968,6 +1980,8 @@ export function createDatabase(connectionString: string) {
     ...privacy,
     ...metrics,
     ...settings,
+    ...onboarding,
+    ...coexistence,
     ...assistant,
     ...configurator,
     async close() {
@@ -2036,6 +2050,7 @@ export async function configureWhatsAppIntegration(
 }
 
 export { publishPlaybookVersion } from './sales.js';
+export type { CoexistenceProtocolEvent } from './coexistence.js';
 export type {
   ClaimedSalesJob,
   PlaybookEntryButton,

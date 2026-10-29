@@ -19,6 +19,7 @@ const baseProviderEnv = {
   META_GRAPH_API_VERSION: 'v26.0',
   META_WHATSAPP_PHONE_NUMBER_ID: '1234567890',
   META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
+  META_NOTIFICATION_TENANT_ID: '00000000-0000-0000-0000-000000000001',
   META_NOTIFICATION_RECIPIENTS_JSON: JSON.stringify({ 'auth-owner': '+5511999999999' }),
   OBJECT_STORAGE_ACCESS_KEY_ID: 'b2-access',
   OBJECT_STORAGE_SECRET_ACCESS_KEY: 'b2-secret',
@@ -122,10 +123,12 @@ describe('paid-provider readiness', () => {
 
     expect(
       parseNotificationEnv({
+        META_NOTIFICATION_TENANT_ID: '00000000-0000-0000-0000-000000000001',
         META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
         META_NOTIFICATION_RECIPIENTS_JSON: JSON.stringify({ 'auth-owner': '+5511999999999' }),
       }),
     ).toEqual({
+      META_NOTIFICATION_TENANT_ID: '00000000-0000-0000-0000-000000000001',
       META_NOTIFICATION_TEMPLATE_NAME: 'pulso_internal_action_required',
       META_NOTIFICATION_TEMPLATE_LANGUAGE: 'pt_BR',
       META_NOTIFICATION_RECIPIENTS_JSON: { 'auth-owner': '5511999999999' },
@@ -508,6 +511,7 @@ describe('paid-provider readiness', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const adapter = createMetaNotificationAdapter({
+      tenantId: '00000000-0000-0000-0000-000000000001',
       accessToken: 'secret-token',
       graphApiVersion: 'v26.0',
       phoneNumberId: '1234567890',
@@ -528,6 +532,18 @@ describe('paid-provider readiness', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(requestedUrl).toBe('https://graph.facebook.com/v26.0/1234567890/messages');
+    await expect(
+      adapter.send({
+        recipientAuthSubject: 'auth-owner',
+        tenantId: '00000000-0000-0000-0000-000000000099',
+        kind: 'PAYMENT_VERIFICATION',
+        pendencyId: '00000000-0000-0000-0000-000000000002',
+        targetId: '00000000-0000-0000-0000-000000000003',
+        conversationId: null,
+        attemptNumber: 1,
+      }),
+    ).rejects.toThrow('External notification channel is not configured for this company');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(requestedInit!.body as string)).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -542,6 +558,7 @@ describe('paid-provider readiness', () => {
 
   it('fails safely when an authorized user has no external recipient configured', async () => {
     const adapter = createMetaNotificationAdapter({
+      tenantId: '00000000-0000-0000-0000-000000000001',
       accessToken: 'secret-token',
       graphApiVersion: 'v26.0',
       phoneNumberId: '1234567890',

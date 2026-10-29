@@ -19,10 +19,12 @@ import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 import { SettingsPage, type ThemePreference } from './settings.js';
+import { CompanySetupCard, CreateAccountPage, CreateCompanyPage } from './onboarding.js';
 import { AssistantSettingsCard } from './assistant.js';
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
+  onboardingPending?: boolean;
   user: UserView;
   scope: 'TENANT' | 'PLATFORM_SUPPORT';
   platformAdminAccess?: boolean;
@@ -35,7 +37,8 @@ type TenantSessionView = {
   };
 };
 type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
-type SessionView = TenantSessionView | PlatformSessionView;
+type OnboardingSessionView = { user: UserView; scope: 'ONBOARDING'; tenant: null };
+type SessionView = TenantSessionView | PlatformSessionView | OnboardingSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 type Page =
@@ -91,6 +94,7 @@ type ConversationDetail = {
   messages: Array<{
     id: string;
     direction: 'INBOUND' | 'OUTBOUND';
+    origin?: 'WHATSAPP_APP';
     type: string;
     body: string | null;
     deliveryStatus: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
@@ -252,6 +256,7 @@ async function loadSession(supportTenantId?: string | null): Promise<SessionView
 function sessionContextKey(session: SessionView | null) {
   if (!session) return 'ANONYMOUS';
   if (session.scope === 'PLATFORM') return 'PLATFORM';
+  if (session.scope === 'ONBOARDING') return `ONBOARDING:${session.user.id}`;
   return `${session.scope}:${session.tenant.id}`;
 }
 
@@ -679,6 +684,9 @@ function ConversationChat({
                     >
                       {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
                     </span>
+                  ) : null}
+                  {'origin' in message && message.origin === 'WHATSAPP_APP' ? (
+                    <span>Enviado pelo WhatsApp Business</span>
                   ) : null}
                   <time>{shortTime.format(new Date(message.sentAt))}</time>
                 </article>
@@ -1896,7 +1904,8 @@ export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
   const [resetToken, setResetToken] = useState<string | null>(consumeResetTokenFromLocation);
-  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() =>
+  const [signupEnabled, setSignupEnabled] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset' | 'signup'>(() =>
     resetToken ? 'reset' : 'login',
   );
   const [authNotice, setAuthNotice] = useState('');
@@ -2030,6 +2039,10 @@ export function App() {
   }, [clearPanelData, commitSession]);
 
   useEffect(() => {
+    void apiFetch('/api/onboarding/config')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((value: { enabled?: boolean } | null) => setSignupEnabled(value?.enabled === true))
+      .catch(() => {});
     loadSession()
       .then(commitSession)
       .catch(() => setError('Não foi possível conectar ao painel.'))
@@ -2039,7 +2052,9 @@ export function App() {
   useEffect(() => {
     if (
       !session ||
+      session.scope === 'ONBOARDING' ||
       session.scope === 'PLATFORM' ||
+      session.onboardingPending ||
       (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED')
     )
       return;
@@ -2131,7 +2146,9 @@ export function App() {
   useEffect(() => {
     if (
       !session ||
+      session.scope === 'ONBOARDING' ||
       session.scope === 'PLATFORM' ||
+      session.onboardingPending ||
       (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
       !selectedId
     ) {
@@ -2187,7 +2204,9 @@ export function App() {
   useEffect(() => {
     if (
       !session ||
+      session.scope === 'ONBOARDING' ||
       session.scope === 'PLATFORM' ||
+      session.onboardingPending ||
       (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
       page !== 'metricas'
     )
@@ -2370,6 +2389,7 @@ export function App() {
     if (
       !session ||
       session.scope === 'PLATFORM' ||
+      session.scope === 'ONBOARDING' ||
       (session.scope !== 'PLATFORM_SUPPORT' && !session.platformAdminAccess) ||
       supportTransitionRef.current
     )
@@ -2561,6 +2581,19 @@ export function App() {
       </main>
     );
 
+  if (!session && authMode === 'signup')
+    return (
+      <CreateAccountPage
+        onLogin={() => setAuthMode('login')}
+        onReady={async () => {
+          const next = await loadSession(null);
+          if (!next) return false;
+          commitSession(next);
+          return true;
+        }}
+      />
+    );
+
   if (!session) {
     return (
       <main className="login-page">
@@ -2665,6 +2698,11 @@ export function App() {
                 >
                   Esqueci ou quero definir minha senha
                 </button>
+                {signupEnabled && (
+                  <button className="auth-link" type="button" onClick={() => setAuthMode('signup')}>
+                    Criar conta para minha empresa
+                  </button>
+                )}
               </form>
             </>
           )}
@@ -2672,6 +2710,18 @@ export function App() {
       </main>
     );
   }
+
+  if (session.scope === 'ONBOARDING')
+    return (
+      <CreateCompanyPage
+        key={session.user.id}
+        onReady={async () => {
+          const next = await loadSession(null);
+          if (!next || next.scope === 'ONBOARDING') throw new Error('company_session_pending');
+          commitSession(next);
+        }}
+      />
+    );
 
   if (session.scope === 'PLATFORM') {
     return <PlatformPage user={session.user} onEnterSupport={enterSupport} />;
@@ -2824,7 +2874,21 @@ export function App() {
           </div>
         ) : null}
 
-        {page === 'hoje' ? (
+        {session.onboardingPending !== undefined &&
+        session.tenant.role === 'OWNER' &&
+        (page === 'configuracoes' || (page === 'hoje' && session.onboardingPending)) ? (
+          <CompanySetupCard
+            key={session.tenant.id}
+            onActivated={async () => {
+              const next = await loadSession();
+              if (!next) throw new Error('session_missing');
+              commitSession(next);
+            }}
+          />
+        ) : null}
+        {page === 'hoje' && session.onboardingPending ? (
+          <p>O atendimento automático ainda está desativado.</p>
+        ) : page === 'hoje' ? (
           <TodayPage
             session={session}
             conversations={conversations}
