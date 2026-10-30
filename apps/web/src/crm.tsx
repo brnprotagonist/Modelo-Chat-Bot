@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
 import { apiFetch } from './api.js';
 import './crm.css';
 
@@ -62,6 +69,9 @@ type Opportunity = {
   nextBestAction: string;
   controlState: 'AI_ACTIVE' | 'HUMAN_ACTIVE' | null;
   tags: string[];
+  isDemo?: boolean;
+  manualStage?: boolean;
+  automaticStage?: boolean;
 };
 type Member = { id: string; name: string };
 type Meta = {
@@ -79,7 +89,13 @@ type BoardSummary = {
   unstaged: number;
   stageCounts: Record<string, number>;
 };
-type BoardPage = { items: Opportunity[]; nextCursor: string | null; summary: BoardSummary };
+type BoardPage = {
+  items: Opportunity[];
+  demoItems: Opportunity[];
+  demoCount: number;
+  nextCursor: string | null;
+  summary: BoardSummary;
+};
 type ContactHistory = {
   id: string;
   conversationId: string;
@@ -116,7 +132,10 @@ const errorText = (e: unknown) =>
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const raw: unknown = await apiFetch(path, {
     ...init,
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
   if (raw instanceof Response) {
     if (!raw.ok) throw Object.assign(new Error(`HTTP ${raw.status}`), { status: raw.status });
@@ -150,11 +169,30 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [boardQuery, setBoardQuery] = useState('');
   const [temperature, setTemperature] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [dropStage, setDropStage] = useState<string | null>(null);
+  const [demoCount, setDemoCount] = useState(0);
+  const drag = useRef<{ id: string; x: number; y: number; active: boolean } | null>(null);
+  const boardRequest = useRef<AbortController | null>(null);
 
   const members = meta?.members ?? [];
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);
   const activePipeline = config?.pipelines.find((p) => p.id === pipelineId);
+
+  useEffect(() => {
+    if (view !== 'kanban' || busy) return;
+    const refresh = () => {
+      if (!document.hidden && !drag.current && !boardRequest.current && !movingId)
+        setBoardVersion((v) => v + 1);
+    };
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [view, busy, movingId]);
 
   const contactUrl = (extra?: string) =>
     `/api/crm/contacts?q=${encodeURIComponent(query)}${extra ? `&cursor=${encodeURIComponent(extra)}` : ''}`;
@@ -187,6 +225,15 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   useEffect(() => {
     let active = true;
     request<Meta>('/api/crm')
+      .then(async (data) => {
+        if (data.canConfigure && !data.configuration.pipelines.length) {
+          const initialized = await request<{ configuration: Config }>('/api/crm/initialize', {
+            method: 'POST',
+          });
+          return { ...data, configuration: initialized.configuration };
+        }
+        return data;
+      })
       .then((data) => {
         if (!active) return;
         setMeta(data);
@@ -228,22 +275,29 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   useEffect(() => {
     if (!meta) return;
     let active = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      request<BoardPage>(boardUrl())
+      boardRequest.current = controller;
+      request<BoardPage>(boardUrl(), { signal: controller.signal })
         .then((data) => {
           if (active) {
-            setBoard(data.items);
+            setBoard([...data.items, ...(data.demoItems ?? [])]);
             setBoardCursor(data.nextCursor);
             setSummary(data.summary);
+            setDemoCount(data.demoCount ?? 0);
           }
         })
         .catch((e) => {
           if (active) setNotice(errorText(e));
+        })
+        .finally(() => {
+          if (boardRequest.current === controller) boardRequest.current = null;
         });
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [
     pipelineId,
@@ -373,20 +427,31 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   function changeOpportunity(o: Opportunity, patch: Partial<Opportunity>) {
     if (!canEdit) return;
     void run(async () => {
-      await request(`/api/crm/opportunities/${encodeURIComponent(o.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          revision: o.revision,
-          pipelineId:
-            patch.pipelineId !== undefined
-              ? patch.pipelineId
-              : patch.stageId
-                ? pipelineId
-                : o.pipelineId,
-          stageId: patch.stageId !== undefined ? patch.stageId : o.stageId,
-          assignee: patch.assignee !== undefined ? patch.assignee : o.assignee,
-        }),
-      });
+      const body = {
+        revision: o.revision,
+        pipelineId:
+          patch.pipelineId !== undefined
+            ? patch.pipelineId
+            : patch.stageId
+              ? pipelineId
+              : o.pipelineId,
+        stageId: patch.stageId !== undefined ? patch.stageId : o.stageId,
+      };
+      await request(
+        `/api/crm/${o.isDemo ? 'demo-cards' : 'opportunities'}/${encodeURIComponent(o.id)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(
+            o.isDemo
+              ? body
+              : {
+                  ...body,
+                  assignee: patch.assignee !== undefined ? patch.assignee : o.assignee,
+                  ...(patch.automaticStage ? { automaticStage: true } : {}),
+                },
+          ),
+        },
+      );
       setBoardVersion((n) => n + 1);
     }, 'Oportunidade atualizada.');
   }
@@ -414,6 +479,93 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
 
   const boardStages = activePipeline?.stages ?? [];
   const withoutStage = board.filter((o) => !boardStages.some((s) => s.id === o.stageId));
+  function moveTo(o: Opportunity, stageId: string | null) {
+    stageId = stageId || null;
+    if (stageId === o.stageId || (o.isDemo && !stageId)) return;
+    if (stageId && !boardStages.some((s) => s.id === stageId && !s.archived)) return;
+    changeOpportunity(o, { pipelineId: stageId ? pipelineId : null, stageId });
+  }
+  function startDrag(e: PointerEvent<HTMLElement>, o: Opportunity) {
+    if (!canEdit || busy || e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('button,input,select,summary,a,details') &&
+      !target.closest('[data-drag-handle]')
+    )
+      return;
+    if (e.pointerType !== 'mouse' && !target.closest('[data-drag-handle]')) return;
+    drag.current = { id: o.id, x: e.clientX, y: e.clientY, active: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function continueDrag(e: PointerEvent<HTMLElement>) {
+    const current = drag.current;
+    if (!current) return;
+    if (!current.active && Math.hypot(e.clientX - current.x, e.clientY - current.y) < 6) return;
+    current.active = true;
+    e.preventDefault();
+    setMovingId(current.id);
+    const boardElement = e.currentTarget.closest('.board');
+    const bounds = boardElement?.getBoundingClientRect();
+    if (bounds && e.clientX > bounds.right - 45) boardElement?.scrollBy({ left: 25 });
+    else if (bounds && e.clientX < bounds.left + 45) boardElement?.scrollBy({ left: -25 });
+    const lane = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest<HTMLElement>('[data-crm-stage]');
+    setDropStage(lane?.dataset.crmStage ?? null);
+  }
+  function finishDrag(e: PointerEvent<HTMLElement>, o: Opportunity) {
+    const current = drag.current;
+    drag.current = null;
+    if (current?.active) {
+      e.preventDefault();
+      const lane = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest<HTMLElement>('[data-crm-stage]');
+      if (lane) moveTo(o, lane.dataset.crmStage || null);
+    }
+    setMovingId(null);
+    setDropStage(null);
+  }
+  function keyboardMove(e: KeyboardEvent<HTMLButtonElement>, o: Opportunity) {
+    const stages = [
+      ...boardStages.filter((s) => !s.archived),
+      ...(!o.isDemo ? [{ id: '', name: 'Entrada sem funil' }] : []),
+    ];
+    if (e.key === 'Escape') {
+      setMovingId(null);
+      setDropStage(null);
+      return;
+    }
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (movingId === o.id) {
+        moveTo(o, dropStage);
+        setMovingId(null);
+        setDropStage(null);
+      } else {
+        setMovingId(o.id);
+        setDropStage(o.stageId);
+        setNotice('Use as setas para escolher a coluna; Enter para mover ou Escape para cancelar.');
+      }
+    } else if (movingId === o.id && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault();
+      const next =
+        stages[
+          Math.max(
+            0,
+            Math.min(
+              stages.length - 1,
+              stages.findIndex((s) => s.id === (dropStage ?? '')) +
+                (e.key === 'ArrowRight' ? 1 : -1),
+            ),
+          )
+        ];
+      if (next) {
+        setDropStage(next.id);
+        setNotice('Destino: ' + next.name + '. Enter para mover.');
+      }
+    }
+  }
   function renderCard(o: Opportunity) {
     const name = o.name || o.phone;
     const assigneeName = members.find((m) => m.id === o.assignee)?.name;
@@ -428,8 +580,35 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               ? 'IA ativa'
               : 'Em atendimento';
     return (
-      <article className="card" key={o.id}>
+      <article
+        className={'card' + (movingId === o.id ? ' crm-dragging' : '')}
+        key={o.id}
+        data-card-id={o.id}
+        data-demo={o.isDemo || undefined}
+        onPointerDown={(e) => startDrag(e, o)}
+        onPointerMove={continueDrag}
+        onPointerUp={(e) => finishDrag(e, o)}
+        onPointerCancel={() => {
+          drag.current = null;
+          setMovingId(null);
+          setDropStage(null);
+        }}
+      >
         <div className="crm-card-top">
+          {canEdit && (
+            <button
+              type="button"
+              className="crm-drag-handle"
+              data-drag-handle
+              disabled={busy}
+              aria-label={'Mover cartão de ' + name}
+              aria-pressed={movingId === o.id}
+              title="Segure e arraste. Pelo teclado: Espaço, setas e Enter."
+              onKeyDown={(e) => keyboardMove(e, o)}
+            >
+              ⠿
+            </button>
+          )}
           <span className="crm-avatar" aria-hidden="true">
             {name.slice(0, 2).toLocaleUpperCase('pt-BR')}
           </span>
@@ -442,6 +621,16 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           {o.nextBestAction || 'Acompanhar atendimento.'}
         </p>
         <div className="crm-chips">
+          {o.isDemo && <span className="crm-chip">Demonstração</span>}
+          {!o.isDemo && (
+            <span className="crm-chip">
+              {o.manualStage
+                ? 'Etapa manual'
+                : config?.automation.stages && o.stageId
+                  ? 'Etapa pela IA'
+                  : 'Sem classificação automática'}
+            </span>
+          )}
           {o.tags
             .map((id) => config?.tags.find((t) => t.id === id))
             .filter((t): t is Tag => Boolean(t))
@@ -456,19 +645,23 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 {t.name}
               </span>
             ))}
-          <span className={'crm-chip ' + (status === 'IA ativa' ? 'crm-chip-ai' : '')}>
-            {status}
-          </span>
+          {!o.isDemo && (
+            <span className={'crm-chip ' + (status === 'IA ativa' ? 'crm-chip-ai' : '')}>
+              {status}
+            </span>
+          )}
         </div>
         <div className="crm-card-footer">
           <span title={assigneeName || 'Sem responsável'}>{assigneeName || 'Sem responsável'}</span>
-          <button
-            className="text-button"
-            type="button"
-            onClick={() => onOpenConversation(o.conversationId)}
-          >
-            Abrir conversa
-          </button>
+          {!o.isDemo && (
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => onOpenConversation(o.conversationId)}
+            >
+              Abrir conversa
+            </button>
+          )}
         </div>
         <details className="crm-card-actions">
           <summary>Gerenciar cartão</summary>
@@ -485,7 +678,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 })
               }
             >
-              <option value="">Entrada sem funil</option>
+              {!o.isDemo && <option value="">Entrada sem funil</option>}
               {boardStages
                 .filter((s) => !s.archived || s.id === o.stageId)
                 .map((s) => (
@@ -495,27 +688,36 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 ))}
             </select>
           </label>
-          <label>
-            Responsável
-            <select
-              value={o.assignee ?? ''}
-              disabled={!canEdit || busy}
-              onChange={(e) => changeOpportunity(o, { assignee: e.target.value || null })}
-            >
-              <option value="">Sem responsável</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>
-            Resultado financeiro:{' '}
-            <strong>
-              {o.result === 'WON' ? 'Ganho' : o.result === 'LOST' ? 'Perdido' : 'Não definido'}
-            </strong>
-          </p>
+          {!o.isDemo && (
+            <label>
+              Responsável
+              <select
+                value={o.assignee ?? ''}
+                disabled={!canEdit || busy}
+                onChange={(e) => changeOpportunity(o, { assignee: e.target.value || null })}
+              >
+                <option value="">Sem responsável</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!o.isDemo && o.manualStage && !o.result && config?.automation.stages && (
+            <button disabled={busy} onClick={() => changeOpportunity(o, { automaticStage: true })}>
+              Retomar classificação da IA
+            </button>
+          )}
+          {!o.isDemo && (
+            <p>
+              Resultado financeiro:{' '}
+              <strong>
+                {o.result === 'WON' ? 'Ganho' : o.result === 'LOST' ? 'Perdido' : 'Não definido'}
+              </strong>
+            </p>
+          )}
         </details>
       </article>
     );
@@ -899,6 +1101,41 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         <h2 id="board-title" className="sr-only">
           Kanban
         </h2>
+        <div className="crm-board-actions">
+          <span className="muted">
+            Arraste os cartões entre as etapas.{' '}
+            {config?.automation.stages
+              ? 'Classificação automática ativa.'
+              : 'Classificação automática desativada.'}
+          </span>
+          {canConfigure && (
+            <button
+              disabled={busy || !activePipeline}
+              onClick={() =>
+                void run(
+                  async () => {
+                    await request('/api/crm/demo-cards', {
+                      method: demoCount ? 'DELETE' : 'POST',
+                      ...(demoCount ? {} : { body: JSON.stringify({ pipelineId }) }),
+                    });
+                    setBoardVersion((v) => v + 1);
+                  },
+                  demoCount
+                    ? 'Exemplos removidos.'
+                    : 'Exemplos criados, sem mensagens ou créditos de IA.',
+                )
+              }
+            >
+              {demoCount ? 'Remover exemplos' : 'Criar cartões de teste'}
+            </button>
+          )}
+        </div>
+        {board.some((o) => o.isDemo) && (
+          <p className="muted crm-board-note">
+            Demonstração: estes cartões não são clientes, não entram nas métricas e não enviam
+            mensagens.
+          </p>
+        )}
         {!activePipeline && (
           <p className="crm-empty">
             {canConfigure
@@ -913,7 +1150,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         )}
         <div className="board" tabIndex={0} role="region" aria-label="Quadro de oportunidades">
           {boardStages.map((stage) => (
-            <section className="column" key={stage.id} aria-label={'Etapa ' + stage.name}>
+            <section
+              className={'column' + (movingId && dropStage === stage.id ? ' crm-drop-target' : '')}
+              key={stage.id}
+              aria-label={'Etapa ' + stage.name}
+              data-crm-stage={stage.archived ? undefined : stage.id}
+            >
               <h3>
                 <span>{stage.name}</span>
                 <small>{summary ? (summary.stageCounts[stage.id] ?? 0) : '—'}</small>
@@ -921,8 +1163,13 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               {board.filter((o) => o.stageId === stage.id).map(renderCard)}
             </section>
           ))}
-          {withoutStage.length ? (
-            <section className="column" aria-label="Oportunidades sem funil">
+          {withoutStage.length ||
+          (movingId && board.some((o) => o.id === movingId && !o.isDemo)) ? (
+            <section
+              className={'column' + (movingId && dropStage === '' ? ' crm-drop-target' : '')}
+              aria-label="Oportunidades sem funil"
+              data-crm-stage=""
+            >
               <h3>
                 <span>Entrada · sem funil</span>
                 <small>{summary?.unstaged ?? '—'}</small>

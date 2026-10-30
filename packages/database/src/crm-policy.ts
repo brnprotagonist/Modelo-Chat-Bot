@@ -114,6 +114,89 @@ export const emptyCrmConfiguration: CrmConfiguration = {
   },
 };
 
+export function readyCrmConfiguration(): CrmConfiguration {
+  const config = structuredClone(emptyCrmConfiguration);
+  const pipelineId = 'c3100000-0000-4000-8000-000000000001';
+  config.pipelines = [
+    {
+      id: pipelineId,
+      name: 'Funil de vendas',
+      archived: false,
+      stages: [
+        ['Novo contato', 'DISCOVERY'],
+        ['Qualificação', 'QUALIFICATION'],
+        ['Proposta', 'OFFER'],
+        ['Negociação', 'CLOSING'],
+        ['Atendimento humano', 'HANDOFF'],
+      ].map(([name, commercialStage], i) => ({
+        id: `c3100000-0000-4000-8000-${String(i + 2).padStart(12, '0')}`,
+        name: name!,
+        commercialStage: commercialStage!,
+        archived: false,
+      })),
+    },
+  ];
+  config.automation.stages = true;
+  config.automation.pipelineId = pipelineId;
+  return config;
+}
+
+export function crmStageFor(
+  config: CrmConfiguration,
+  commercialStage: string,
+  decision?: {
+    proposed_action?: string | undefined;
+    handoff?: { requested: boolean } | undefined;
+    missing_required_fields?: string[] | undefined;
+    temperature?: string | undefined;
+  },
+) {
+  const pipeline = config.pipelines.find(
+    (p) => p.id === config.automation.pipelineId && !p.archived,
+  );
+  let mapped = commercialStage;
+  if (pipeline?.id === 'c3100000-0000-4000-8000-000000000001') {
+    mapped = commercialStage
+      .trim()
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toUpperCase()
+      .replace(/[\s-]+/g, '_');
+    // Terminal financial states never come from a board classification.
+    if (['WON', 'LOST'].includes(mapped)) return null;
+    if (decision?.proposed_action === 'HANDOFF' || decision?.handoff?.requested) mapped = 'HANDOFF';
+    else if (decision?.proposed_action === 'REQUEST_QUOTE')
+      mapped = decision.missing_required_fields?.length ? 'QUALIFICATION' : 'OFFER';
+    else if (!['DISCOVERY', 'QUALIFICATION', 'OFFER', 'CLOSING', 'HANDOFF'].includes(mapped)) {
+      const aliases: Record<string, string> = {
+        NOVO_CONTATO: 'DISCOVERY',
+        DESCOBERTA: 'DISCOVERY',
+        QUALIFICACAO: 'QUALIFICATION',
+        QUALIFICADO: 'QUALIFICATION',
+        PROPOSTA: 'OFFER',
+        ORCAMENTO_SOLICITADO: 'OFFER',
+        NEGOCIACAO: 'CLOSING',
+        FECHAMENTO: 'CLOSING',
+        PAGAMENTO: 'CLOSING',
+        ATENDIMENTO_HUMANO: 'HANDOFF',
+        ENCAMINHAMENTO: 'HANDOFF',
+        QUALIFYING: 'QUALIFICATION',
+        QUALIFIED: 'QUALIFICATION',
+        PROPOSAL: 'OFFER',
+        QUOTE: 'OFFER',
+        NEGOTIATION: 'CLOSING',
+        PAYMENT: 'CLOSING',
+      };
+      mapped =
+        aliases[mapped] ?? (decision?.temperature === 'FRIO' ? 'DISCOVERY' : 'QUALIFICATION');
+    }
+  }
+  const matches = pipeline?.stages.filter((s) => !s.archived && s.commercialStage === mapped) ?? [];
+  return pipeline && matches.length === 1
+    ? { pipelineId: pipeline.id, stageId: matches[0]!.id }
+    : null;
+}
+
 export function parseCrmValue(
   type: CrmConfiguration['fields'][number]['type'],
   raw: unknown,
@@ -155,6 +238,9 @@ export function planCrmAutomation(
     commercial_stage: string;
     temperature: string;
     facts_learned: Array<{ key: string; value: string }>;
+    proposed_action?: string | undefined;
+    handoff?: { requested: boolean } | undefined;
+    missing_required_fields?: string[] | undefined;
   },
   state: {
     tags: string[];
@@ -206,17 +292,8 @@ export function planCrmAutomation(
     }
   }
   if (config.automation.stages && !state.manualStage) {
-    const pipeline = config.pipelines.find(
-      (pipeline) => pipeline.id === config.automation.pipelineId && !pipeline.archived,
-    );
-    const matches =
-      pipeline?.stages.filter(
-        (stage) => !stage.archived && stage.commercialStage === decision.commercial_stage,
-      ) ?? [];
-    if (pipeline && matches.length === 1) {
-      result.pipelineId = pipeline.id;
-      result.stageId = matches[0]!.id;
-    }
+    const stage = crmStageFor(config, decision.commercial_stage, decision);
+    if (stage) Object.assign(result, stage);
   }
   if (config.automation.assignment && !state.manualAssignee && !state.assignee) {
     const eligible = [...new Set(eligibleAssignees)].sort();

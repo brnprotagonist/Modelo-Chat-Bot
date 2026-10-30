@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## CRM — candidata pronta para validação e autorização de publicação
+
+Em 30/10/2026, o proprietário pediu concluir os testes e avisar antes de subir. A candidata adiciona funil padrão com cinco colunas, arraste por mouse/toque/teclado, classificação por decisão comercial aceita e exemplos persistentes isolados. Ensaio real Eve/DeepSeek: uma chamada, QUENTE + REQUEST_QUOTE → Proposta, sem envio ou escrita no banco. A migração 0032 continua restrita aos testes. A release ativa permanece `20261029-crm-layout-c-283` / `3884202`; não confundir esta candidata com publicação realizada. [Comportamento e evidências](engineering/CRM-READY-BOARD.md).
+
 ## CRM — layout C publicado em 29/10/2026
 
 Release `20261029-crm-layout-c-283`, artefato `38842025217b6579ab281ea21799c70abad3470d`, publicada às 16h03 de Brasília para teste do proprietário. CRM habilitado; automações por empresa continuam optativas e desligadas por padrão. API, banco, painel e Eve responderam HTTP 200 internamente; painel e API públicos também responderam HTTP 200, com login conferido no Brave. Perfis, catálogos e modelos preservados. Sem merge ou envio de WhatsApp. O teste autenticado de produção aguarda o proprietário. [Registro operacional](audits/2026-10-29-crm-layout-c-production.md).

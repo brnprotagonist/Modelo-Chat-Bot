@@ -6,6 +6,8 @@ import {
   emptyCrmConfiguration,
   parseCrmValue,
   planCrmAutomation,
+  readyCrmConfiguration,
+  crmStageFor,
   type CrmConfiguration,
   type CrmValue,
 } from './crm-policy.js';
@@ -18,6 +20,9 @@ const acceptedCrmDecision = z.object({
   commercial_stage: z.string(),
   temperature: z.string(),
   facts_learned: z.array(z.object({ key: z.string(), value: z.string() })),
+  proposed_action: z.string().optional(),
+  handoff: z.object({ requested: z.boolean() }).optional(),
+  missing_required_fields: z.array(z.string()).optional(),
 });
 export function createCrmStore(pool: Pool) {
   async function transaction<T>(
@@ -80,6 +85,119 @@ export function createCrmStore(pool: Pool) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['crm:' + tenant]);
   }
   return {
+    async initializeCrm(user: string, tenant: string) {
+      return transaction(user, tenant, async (c, owner) => {
+        if (!owner) throw new CrmPermissionError();
+        await lock(c, tenant);
+        const before = await configuration(c, tenant);
+        if (before.pipelines.length) return { configuration: before };
+        const defaults = readyCrmConfiguration();
+        const next = {
+          ...before,
+          revision: before.revision + 1,
+          pipelines: defaults.pipelines,
+          automation: {
+            ...before.automation,
+            stages: true,
+            pipelineId: defaults.automation.pipelineId,
+          },
+        };
+        await c.query(
+          `INSERT INTO crm_settings(tenant_id,revision,configuration) VALUES($1,$2,$3::jsonb)
+          ON CONFLICT(tenant_id) DO UPDATE SET revision=EXCLUDED.revision,configuration=EXCLUDED.configuration,updated_at=now()`,
+          [tenant, next.revision, JSON.stringify(next)],
+        );
+        // Organize existing open cards from accepted sales state, preserving manual choices.
+        const opportunities = await c.query(
+          'SELECT id,commercial_stage,temperature,proposed_action FROM opportunities WHERE tenant_id=$1 AND result IS NULL',
+          [tenant],
+        );
+        const states = opportunities.rows.flatMap((o) => {
+          const mapped = crmStageFor(next, o.commercial_stage, {
+            temperature: o.temperature,
+            proposed_action: o.proposed_action,
+          });
+          return mapped ? [{ id: o.id, ...mapped }] : [];
+        });
+        if (states.length) {
+          await c.query(
+            `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id)
+            SELECT $1,x.id,1,x."pipelineId",x."stageId" FROM jsonb_to_recordset($2::jsonb) AS x(id uuid,"pipelineId" uuid,"stageId" uuid)
+            ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=crm_opportunity_state.revision+1,
+              pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,updated_at=now()
+            WHERE NOT crm_opportunity_state.manual_stage`,
+            [tenant, JSON.stringify(states)],
+          );
+        }
+        await audit(c, tenant, user, 'CRM_READY_BOARD_INITIALIZED', tenant);
+        return { configuration: next };
+      });
+    },
+    async createCrmDemoCards(user: string, tenant: string, pipelineId: string) {
+      return transaction(user, tenant, async (c, owner) => {
+        if (!owner) throw new CrmPermissionError();
+        await lock(c, tenant);
+        const config = await configuration(c, tenant);
+        const pipeline = config.pipelines.find((p) => p.id === pipelineId && !p.archived);
+        if (!pipeline) throw new CrmValidationError('pipeline_required');
+        const prior = await c.query('SELECT pipeline_id FROM crm_demo_cards WHERE tenant_id=$1', [
+          tenant,
+        ]);
+        if (prior.rows.some((row) => row.pipeline_id !== pipelineId))
+          throw new CrmConflictError('demo_already_exists');
+        const stages = pipeline.stages.filter((s) => !s.archived);
+        if (!stages.length) throw new CrmValidationError('active_stage_required');
+        const examples = [
+          ['Ana · demonstração', 'FRIO', 'Primeiro contato recebido.'],
+          ['Bruno · demonstração', 'MORNO', 'Necessidade identificada; confirmar o serviço.'],
+          ['Carla · demonstração', 'QUENTE', 'Cliente interessado na proposta.'],
+          ['Diego · demonstração', 'QUENTE', 'Cliente esclarecendo condições para contratar.'],
+          ['Elisa · demonstração', 'MORNO', 'Aguardando atendimento da equipe.'],
+        ];
+        for (const [i, example] of examples.entries()) {
+          const stage = stages[i % stages.length];
+          if (!stage) continue;
+          await c.query(
+            `INSERT INTO crm_demo_cards(tenant_id,sample_key,name,temperature,next_best_action,pipeline_id,stage_id)
+            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(tenant_id,sample_key) DO NOTHING`,
+            [tenant, String(i), ...example, pipeline.id, stage.id],
+          );
+        }
+        await audit(c, tenant, user, 'CRM_DEMO_CREATED', tenant);
+        return { created: true };
+      });
+    },
+    async removeCrmDemoCards(user: string, tenant: string) {
+      return transaction(user, tenant, async (c, owner) => {
+        if (!owner) throw new CrmPermissionError();
+        await c.query('DELETE FROM crm_demo_cards WHERE tenant_id=$1', [tenant]);
+        await audit(c, tenant, user, 'CRM_DEMO_REMOVED', tenant);
+        return { removed: true };
+      });
+    },
+    async moveCrmDemoCard(
+      user: string,
+      tenant: string,
+      id: string,
+      input: { revision: number; pipelineId: string | null; stageId: string | null },
+    ) {
+      return transaction(user, tenant, async (c, _owner, edit) => {
+        if (!edit) throw new CrmPermissionError();
+        await lock(c, tenant);
+        const config = await configuration(c, tenant);
+        const pipeline = config.pipelines.find((p) => p.id === input.pipelineId && !p.archived);
+        if (!pipeline?.stages.some((s) => s.id === input.stageId && !s.archived))
+          throw new CrmValidationError('invalid_stage');
+        const r = await c.query(
+          `UPDATE crm_demo_cards SET pipeline_id=$3,stage_id=$4,revision=revision+1
+          WHERE tenant_id=$1 AND id=$2 AND revision=$5 RETURNING revision`,
+          [tenant, id, input.pipelineId, input.stageId, input.revision],
+        );
+        if (!r.rowCount) throw new CrmConflictError();
+        await audit(c, tenant, user, 'CRM_DEMO_MOVED', id);
+        return r.rows[0];
+      });
+    },
     async getCrmRuntimeContext(job: ClaimedSalesJob) {
       const c = await pool.connect();
       try {
@@ -466,7 +584,7 @@ export function createCrmStore(pool: Pool) {
           filters.unassigned ?? false,
         ];
         const r = await c.query(
-          `SELECT o.id,o.conversation_id AS "conversationId",o.contact_id AS "contactId",c.display_name AS name,c.whatsapp_user_id AS phone,o.result,o.commercial_stage AS "commercialStage",o.temperature,o.next_best_action AS "nextBestAction",v.control_state AS "controlState",COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(s.revision,0) AS revision,s.pipeline_id AS "pipelineId",s.stage_id AS "stageId",s.assignee_auth_subject AS assignee
+          `SELECT o.id,o.conversation_id AS "conversationId",o.contact_id AS "contactId",c.display_name AS name,c.whatsapp_user_id AS phone,o.result,o.commercial_stage AS "commercialStage",o.temperature,o.next_best_action AS "nextBestAction",v.control_state AS "controlState",COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(s.revision,0) AS revision,s.pipeline_id AS "pipelineId",s.stage_id AS "stageId",s.assignee_auth_subject AS assignee,COALESCE(s.manual_stage,false) AS "manualStage"
         FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id LEFT JOIN crm_contact_profiles p ON p.tenant_id=o.tenant_id AND p.contact_id=o.contact_id LEFT JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
         WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) AND ($3::uuid IS NULL OR o.id>$3::uuid) ${filterSql} ORDER BY o.id LIMIT 51`,
           [tenant, pipelineId, cursor, ...values],
@@ -487,6 +605,23 @@ export function createCrmStore(pool: Pool) {
         );
         return {
           items: r.rows.slice(0, 50),
+          demoItems: (
+            await c.query(
+              `SELECT id,name,temperature,next_best_action AS "nextBestAction",pipeline_id AS "pipelineId",stage_id AS "stageId",revision,true AS "isDemo",'{}'::uuid[] AS tags,NULL AS assignee,NULL AS result,NULL AS "controlState",NULL AS "conversationId",'' AS phone FROM crm_demo_cards WHERE tenant_id=$1 AND ($2::uuid IS NULL OR pipeline_id=$2) AND ($3='' OR name ILIKE '%'||$3||'%') AND ($4::text IS NULL OR temperature=$4) AND $5::text IS NULL ORDER BY sample_key`,
+              [
+                tenant,
+                pipelineId,
+                filters.q ?? '',
+                filters.temperature ?? null,
+                filters.assignee ?? null,
+              ],
+            )
+          ).rows,
+          demoCount: (
+            await c.query('SELECT count(*)::int AS n FROM crm_demo_cards WHERE tenant_id=$1', [
+              tenant,
+            ])
+          ).rows[0].n as number,
           nextCursor: r.rows.length > 50 ? r.rows[49].id : null,
           summary: totals.rows[0] as {
             open: number;
@@ -507,17 +642,28 @@ export function createCrmStore(pool: Pool) {
         pipelineId: string | null;
         stageId: string | null;
         assignee: string | null;
+        automaticStage?: boolean | undefined;
       },
     ) {
       return transaction(user, tenant, async (c, _owner, edit) => {
         if (!edit) throw new CrmPermissionError();
         await lock(c, tenant);
         const o = await c.query(
-          'SELECT id,result FROM opportunities WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+          'SELECT id,result,commercial_stage,temperature,proposed_action FROM opportunities WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
           [tenant, opportunityId],
         );
         if (!o.rowCount) throw new CrmValidationError('opportunity_not_found');
         const config = await configuration(c, tenant);
+        if (input.automaticStage) {
+          if (!config.automation.stages || o.rows[0].result)
+            throw new CrmValidationError('automation_unavailable');
+          const stage = crmStageFor(config, o.rows[0].commercial_stage, {
+            temperature: o.rows[0].temperature,
+            proposed_action: o.rows[0].proposed_action,
+          });
+          if (!stage) throw new CrmValidationError('stage_not_mapped');
+          input = { ...input, ...stage };
+        }
         const pipeline = config.pipelines.find((p) => p.id === input.pipelineId && !p.archived);
         if (
           input.pipelineId &&
@@ -542,11 +688,12 @@ export function createCrmStore(pool: Pool) {
             input.pipelineId,
             input.stageId,
             input.assignee,
-            Boolean(
-              r.rows[0]?.manual_stage ||
-              (r.rows[0]?.pipeline_id ?? null) !== input.pipelineId ||
-              (r.rows[0]?.stage_id ?? null) !== input.stageId,
-            ),
+            !input.automaticStage &&
+              Boolean(
+                r.rows[0]?.manual_stage ||
+                (r.rows[0]?.pipeline_id ?? null) !== input.pipelineId ||
+                (r.rows[0]?.stage_id ?? null) !== input.stageId,
+              ),
             Boolean(
               r.rows[0]?.manual_assignee ||
               (r.rows[0]?.assignee_auth_subject ?? null) !== input.assignee,

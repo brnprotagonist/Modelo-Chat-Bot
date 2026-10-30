@@ -4,6 +4,7 @@ import {
   emptyCrmConfiguration,
   parseCrmValue,
   planCrmAutomation,
+  readyCrmConfiguration,
 } from '../src/crm-policy.js';
 const tag = '00000000-0000-4000-8000-000000000001';
 const field = '00000000-0000-4000-8000-000000000002';
@@ -47,6 +48,79 @@ const state = {
   manualAssignee: false,
 };
 describe('CRM deterministic automation', () => {
+  it('provides ready columns and maps accepted stages without changing manual decisions', () => {
+    const ready = readyCrmConfiguration();
+    expect(ready.pipelines[0]!.stages.map((s) => s.name)).toEqual([
+      'Novo contato',
+      'Qualificação',
+      'Proposta',
+      'Negociação',
+      'Atendimento humano',
+    ]);
+    expect(ready.automation.stages).toBe(true);
+    expect(ready.automation.fields).toBe(false);
+    for (const [commercial, name] of [
+      ['DISCOVERY', 'Novo contato'],
+      ['QUALIFICATION', 'Qualificação'],
+      ['OFFER', 'Proposta'],
+      ['CLOSING', 'Negociação'],
+      ['HANDOFF', 'Atendimento humano'],
+    ]) {
+      const plan = planCrmAutomation(
+        ready,
+        { ...decision, commercial_stage: commercial! },
+        state,
+        [],
+        0,
+      );
+      expect(ready.pipelines[0]!.stages.find((s) => s.id === plan.stageId)?.name).toBe(name);
+    }
+    expect(
+      planCrmAutomation(ready, decision, { ...state, manualStage: true }, [], 0).stageId,
+    ).toBeNull();
+    expect(
+      planCrmAutomation(ready, { ...decision, commercial_stage: 'WON' }, state, [], 0).stageId,
+    ).toBeNull();
+    const handoff = planCrmAutomation(
+      ready,
+      { ...decision, commercial_stage: 'aguardando equipe', proposed_action: 'HANDOFF' },
+      state,
+      [],
+      0,
+    );
+    expect(ready.pipelines[0]!.stages.find((s) => s.id === handoff.stageId)?.name).toBe(
+      'Atendimento humano',
+    );
+    const quote = planCrmAutomation(
+      ready,
+      {
+        ...decision,
+        commercial_stage: 'orçamento solicitado',
+        proposed_action: 'REQUEST_QUOTE',
+        missing_required_fields: [],
+      },
+      state,
+      [],
+      0,
+    );
+    expect(ready.pipelines[0]!.stages.find((s) => s.id === quote.stageId)?.name).toBe('Proposta');
+    for (const [commercial, expected] of [
+      ['Qualificação', 'Qualificação'],
+      ['Proposta', 'Proposta'],
+      ['Negociação', 'Negociação'],
+      ['Fechamento', 'Negociação'],
+      ['Atendimento humano', 'Atendimento humano'],
+    ]) {
+      const plan = planCrmAutomation(
+        ready,
+        { ...decision, commercial_stage: commercial! },
+        state,
+        [],
+        0,
+      );
+      expect(ready.pipelines[0]!.stages.find((s) => s.id === plan.stageId)?.name).toBe(expected);
+    }
+  });
   it('uses the accepted sales decision without another model call', () => {
     expect(planCrmAutomation(config, decision, state, ['ana', 'bia'], 1)).toEqual({
       tags: [tag],

@@ -5,6 +5,7 @@ import { Pool, type PoolClient } from 'pg';
 export {
   crmConfigurationSchema,
   emptyCrmConfiguration,
+  readyCrmConfiguration,
   parseCrmValue,
   planCrmAutomation,
 } from './crm-policy.js';

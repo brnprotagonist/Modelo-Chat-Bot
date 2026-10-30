@@ -24,6 +24,7 @@ const opportunityInput = z
     pipelineId: identifier.nullable(),
     stageId: identifier.nullable(),
     assignee: z.string().min(1).max(200).nullable(),
+    automaticStage: z.boolean().optional(),
   })
   .strict();
 
@@ -66,6 +67,42 @@ export function registerCrmRoutes(
     const a = await actor(request, reply);
     if (!a) return;
     return run(reply, () => database.getCrm(a.authSubject, a.tenant.id));
+  });
+  app.post('/api/crm/initialize', async (request, reply) => {
+    const a = await actor(request, reply);
+    if (!a) return;
+    return run(reply, () => database.initializeCrm(a.authSubject, a.tenant.id));
+  });
+  app.post('/api/crm/demo-cards', async (request, reply) => {
+    const a = await actor(request, reply);
+    if (!a) return;
+    const input = z.object({ pipelineId: identifier }).strict().safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: 'invalid_demo_pipeline' });
+    return run(reply, () =>
+      database.createCrmDemoCards(a.authSubject, a.tenant.id, input.data.pipelineId),
+    );
+  });
+  app.delete('/api/crm/demo-cards', async (request, reply) => {
+    const a = await actor(request, reply);
+    if (!a) return;
+    return run(reply, () => database.removeCrmDemoCards(a.authSubject, a.tenant.id));
+  });
+  app.put('/api/crm/demo-cards/:id', async (request, reply) => {
+    const a = await actor(request, reply);
+    if (!a) return;
+    const id = identifier.safeParse((request.params as { id: string }).id);
+    const input = z
+      .object({
+        revision: z.number().int().nonnegative(),
+        pipelineId: identifier.nullable(),
+        stageId: identifier.nullable(),
+      })
+      .strict()
+      .safeParse(request.body);
+    if (!id.success || !input.success) return reply.code(400).send({ error: 'invalid_demo_card' });
+    return run(reply, () =>
+      database.moveCrmDemoCard(a.authSubject, a.tenant.id, id.data, input.data),
+    );
   });
   app.post('/api/crm/automation/retry', async (request, reply) => {
     const a = await actor(request, reply);

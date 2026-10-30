@@ -8,7 +8,7 @@ import {
   configureWhatsAppIntegration,
   migrate,
   publishPlaybookVersion,
-  emptyCrmConfiguration,
+  readyCrmConfiguration,
   type PlaybookEntryFlow,
 } from '@pulso/database';
 import { buildApp as buildProductionApp } from '../src/app.js';
@@ -531,7 +531,7 @@ describeWithDatabase('sales worker tracer', () => {
     const database = createDatabase(databaseUrl!);
     const tag = 'c4000000-0000-4000-8000-000000000001';
     const field = 'c4000000-0000-4000-8000-000000000002';
-    const config = structuredClone(emptyCrmConfiguration);
+    const config = readyCrmConfiguration();
     config.tags = [{ id: tag, name: 'Em descoberta', color: '#229977', archived: false }];
     config.fields = [
       { id: field, key: 'item', name: 'Item', type: 'TEXT', archived: false, aiEnabled: true },
@@ -554,7 +554,7 @@ describeWithDatabase('sales worker tracer', () => {
         decide: async (context) => {
           calls++;
           expect(context.crm_fields).toEqual([{ key: 'item', name: 'Item', type: 'TEXT' }]);
-          return validDecision;
+          return { ...validDecision, commercial_stage: 'entendendo a necessidade' };
         },
         sendWhatsAppText: async () => {
           sends++;
@@ -577,6 +577,11 @@ describeWithDatabase('sales worker tracer', () => {
       );
       expect(contacts.items[0].tags).toContain(tag);
       expect(contacts.items[0].fields[field]).toBe('sofá');
+      const board = await database.getCrmBoard('auth-daniel', tenantId, config.pipelines[0]!.id);
+      const card = board.items.find((c) => c.contactId === contacts.items[0].id)!;
+      expect(card.stageId).toBe(config.pipelines[0]!.stages[1]!.id);
+      expect(card.manualStage).toBe(false);
+      expect(card.result).toBeNull();
       expect((await database.getCrm('auth-daniel', tenantId)).pendingAutomation).toBe(0);
       expect(calls).toBe(1);
       expect(sends).toBe(1);
