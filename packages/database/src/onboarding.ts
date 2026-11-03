@@ -115,7 +115,8 @@ export function createOnboardingStore(pool: Pool) {
                OR (history_sync_state = 'REQUESTING' AND history_sync_requested_at < now() - interval '1 minute')
                THEN 'NEEDS_ATTENTION' WHEN sync_completed_at IS NOT NULL THEN history_result
                WHEN sync_started_at IS NULL THEN 'NOT_STARTED' ELSE 'PENDING' END AS sync_state,
-             EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1) AS assistant_ready
+             (EXISTS (SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1)
+              AND EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1)) AS assistant_ready
            FROM company_onboarding WHERE tenant_id = $1`,
           [tenantId],
         );
@@ -290,6 +291,7 @@ export function createOnboardingStore(pool: Pool) {
           activated_at = COALESCE(activated_at, now()), updated_at = now()
           WHERE tenant_id = $1 AND connection_state = 'CONNECTED' AND credential_ciphertext IS NOT NULL
             AND sync_completed_at IS NOT NULL AND sync_failure IS NULL
+            AND EXISTS (SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1)
             AND EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1) RETURNING tenant_id`,
           [tenantId],
         );

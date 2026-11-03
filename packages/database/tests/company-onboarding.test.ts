@@ -284,27 +284,88 @@ describe('company onboarding with PostgreSQL RLS', () => {
       aiEnabled: false,
     });
   });
-  it('only enables the owner company after published configuration and explicit activation', async () => {
-    await db.exec('RESET ROLE');
-    await db.query(
-      `WITH published AS (INSERT INTO playbook_versions (tenant_id, version, content_markdown, content_sha256, source_refs, published_by)
-      VALUES ($1, 'onboarding-test-v1', 'Conhecimento aprovado', repeat('b',64), '[]', 'test') RETURNING id)
-      INSERT INTO active_playbooks (tenant_id, playbook_version_id) SELECT $1, id FROM published`,
-      [tenantId],
-    );
-    await db.exec('SET ROLE onboarding_runtime');
-    expect(await store.activateCompanyAI('second-owner', tenantId)).toBe(false);
-    expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(true);
-    expect(await store.getCompanyCredential('2670001')).toEqual({
-      tenantId,
-      ciphertext: 'encrypted',
-    });
-    await db.exec('RESET ROLE');
-    expect(
-      (await db.query(`SELECT onboarding_ai_enabled FROM tenants WHERE id = $1`, [tenantId])).rows,
-    ).toEqual([{ onboarding_ai_enabled: true }]);
-    await db.exec('SET ROLE onboarding_runtime');
-  });
+  it.each([
+    { state: 'draft-only', profile: false, playbook: false },
+    { state: 'playbook-only', profile: false, playbook: true },
+    { state: 'profile-only', profile: true, playbook: false },
+    { state: 'both-published', profile: true, playbook: true },
+  ])(
+    'requires both tenant publications for readiness and activation: $state',
+    async ({ profile, playbook }) => {
+      await db.exec('RESET ROLE');
+      await db.query(
+        `INSERT INTO assistant_drafts (tenant_id, assistant_name, personality, objective_text, updated_by_auth_subject)
+      VALUES ($1, 'Assistente', 'FRIENDLY_CLOSE', 'Atender clientes', 'new-owner') ON CONFLICT DO NOTHING`,
+        [tenantId],
+      );
+      await db.query(
+        `WITH published AS (INSERT INTO playbook_versions (tenant_id, version, content_markdown, content_sha256, source_refs, published_by)
+      VALUES ($1, 'onboarding-test-v1', 'Conhecimento aprovado', repeat('b',64), '[]', 'test') ON CONFLICT DO NOTHING RETURNING id)
+      SELECT id FROM published`,
+        [tenantId],
+      );
+      await db.query(
+        `INSERT INTO assistant_profile_versions (tenant_id, version, draft_revision, assistant_name, personality, objective_text, published_by_auth_subject)
+      VALUES ($1, 1, 1, 'Assistente', 'FRIENDLY_CLOSE', 'Atender clientes', 'new-owner') ON CONFLICT DO NOTHING`,
+        [tenantId],
+      );
+      await db.query(`DELETE FROM active_playbooks WHERE tenant_id = $1`, [tenantId]);
+      await db.query(`DELETE FROM assistant_profile_active WHERE tenant_id = $1`, [tenantId]);
+      if (playbook)
+        await db.query(
+          `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
+        SELECT tenant_id, id FROM playbook_versions WHERE tenant_id = $1 AND version = 'onboarding-test-v1'`,
+          [tenantId],
+        );
+      if (profile)
+        await db.query(`INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)`, [
+          tenantId,
+        ]);
+      await db.exec('SET ROLE onboarding_runtime');
+      const ready = profile && playbook;
+      expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+        assistantReady: ready,
+        aiEnabled: false,
+        connectionState: 'CONNECTED',
+        syncState: 'COMPLETE',
+      });
+      expect(await store.activateCompanyAI('second-owner', tenantId)).toBe(false);
+      expect(await store.activateCompanyAI('new-owner', tenantId)).toBe(ready);
+      expect(await store.getCompanyOnboarding('new-owner', tenantId)).toMatchObject({
+        aiEnabled: ready,
+      });
+      await db.exec('RESET ROLE');
+      expect(
+        (await db.query(`SELECT onboarding_ai_enabled FROM tenants WHERE id = $1`, [tenantId]))
+          .rows,
+      ).toEqual([{ onboarding_ai_enabled: ready }]);
+      expect(
+        (
+          await db.query(
+            `SELECT count(*)::int AS count FROM audit_events WHERE tenant_id = $1 AND action = 'COMPANY_AI_ACTIVATED'`,
+            [tenantId],
+          )
+        ).rows,
+      ).toEqual([{ count: ready ? 1 : 0 }]);
+      await db.exec('SET ROLE onboarding_runtime');
+      if (ready) {
+        expect(await store.getCompanyCredential('2670001')).toEqual({
+          tenantId,
+          ciphertext: 'encrypted',
+        });
+        const other = await store.provisionCompany(
+          { id: 'second-owner', email: 'second@example.test' },
+          'Outra empresa',
+        );
+        if (!('tenantId' in other)) throw new Error('missing_second_company');
+        expect(await store.getCompanyOnboarding('second-owner', other.tenantId)).toMatchObject({
+          assistantReady: false,
+          aiEnabled: false,
+        });
+        expect(await store.activateCompanyAI('second-owner', other.tenantId)).toBe(false);
+      }
+    },
+  );
   it('pauses both ingestion and sending before reconnecting the same number', async () => {
     expect(await store.pauseCompanyAI('second-owner', tenantId)).toBe(false);
     expect(await store.pauseCompanyAI('new-owner', tenantId)).toBe(true);
