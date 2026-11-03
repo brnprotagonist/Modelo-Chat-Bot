@@ -3,6 +3,55 @@ test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL');
 const api = 'http://localhost:3001/api/crm';
 
+test('a lost response reconciles the saved card beyond the first page without another write', async ({
+  page,
+}) => {
+  await openExamples(page);
+  const first = page.getByRole('region', { name: 'Etapa Novo contato', exact: true });
+  const second = page.getByRole('region', { name: 'Etapa Qualificação', exact: true });
+  const card = first.locator('[data-demo="true"]').first();
+  const id = await card.getAttribute('data-card-id');
+  let writes = 0,
+    reads = 0;
+  await page.route('**/api/crm/demo-cards/*', async (route) => {
+    writes++;
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(200);
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"response_lost"}',
+    });
+  });
+  await page.route('**/api/crm/board?*', async (route) => {
+    reads++;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json:
+        reads === 1
+          ? {
+              ...body,
+              items: [],
+              demoItems: [],
+              nextCursor: '00000000-0000-4000-8000-000000000001',
+            }
+          : body,
+    });
+  });
+  const handle = card.getByRole('button', { name: /Mover cartão/ });
+  await handle.press('Space');
+  await handle.press('ArrowRight');
+  await handle.press('Enter');
+  await expect(second.locator(`[data-card-id="${id}"]`)).not.toHaveAttribute('aria-busy', 'true');
+  await expect(second.locator(`[data-card-id="${id}"]`)).toBeVisible();
+  expect(writes).toBe(1);
+  expect(reads).toBe(2);
+  await page.unrouteAll({ behavior: 'wait' });
+  await page.request.delete(api + '/demo-cards');
+});
+
 test('another card stays usable while a move saves and survives its rollback', async ({ page }) => {
   await openExamples(page);
   const first = page.getByRole('region', { name: 'Etapa Novo contato', exact: true });

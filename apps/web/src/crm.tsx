@@ -174,6 +174,7 @@ export function CrmPage({
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const pendingMoves = useRef(new Set<string>());
   const mutationEpoch = useRef(0);
+  const reconcileBoard = useRef(false);
   const boardElement = useRef<HTMLDivElement | null>(null);
   const ghost = useRef<HTMLElement | null>(null);
   const previousPositions = useRef(new Map<string, DOMRect>());
@@ -530,11 +531,22 @@ export function CrmPage({
         setError(errorText(e));
         // Reconcile ambiguous network failures and revision conflicts without repeating the write.
         try {
-          const latest = await request<BoardPage>(boardUrl());
-          const canonical = [...latest.items, ...latest.demoItems].find((item) => item.id === o.id);
+          let canonical: Opportunity | undefined;
+          let cursor: string | undefined;
+          do {
+            const latest = await request<BoardPage>(boardUrl(cursor));
+            canonical = [...latest.items, ...(latest.demoItems ?? [])].find(
+              (item) => item.id === o.id,
+            );
+            cursor = latest.nextCursor ?? undefined;
+          } while (!canonical && cursor);
           if (canonical) {
-            setBoard((items) => items.map((item) => (item.id === o.id ? canonical : item)));
-            setSummary((value) => moveBoardSummary(value, o, canonical));
+            const confirmed = canonical;
+            setBoard((items) => items.map((item) => (item.id === o.id ? confirmed : item)));
+            setSummary((value) => moveBoardSummary(value, o, confirmed));
+          } else {
+            // The card was removed or moved to another pipeline by another session.
+            reconcileBoard.current = true;
           }
         } catch {
           /* The visible error remains; the next refresh reconciles the board. */
@@ -542,6 +554,10 @@ export function CrmPage({
       } finally {
         pendingMoves.current.delete(o.id);
         setPendingIds(new Set(pendingMoves.current));
+        if (!pendingMoves.current.size && reconcileBoard.current) {
+          reconcileBoard.current = false;
+          setBoardVersion((value) => value + 1);
+        }
       }
     })();
   }
@@ -875,6 +891,7 @@ export function CrmPage({
                 value={pipelineId}
                 disabled={busy || pendingIds.size > 0}
                 onChange={(e) => {
+                  if (e.target.value === pipelineId) return;
                   setPipelineId(e.target.value);
                   setBoard([]);
                   setBoardCursor(null);

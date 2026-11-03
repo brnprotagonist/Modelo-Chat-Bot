@@ -17,11 +17,12 @@ Referência visual observada no Brave: [demonstração oficial de CRM da BotConv
 - Teste inicialmente vermelho: cartão não aparecia no destino enquanto o PUT estava retido. Após a mudança aparece antes da resposta, com zero GET adicional; recarregar confirma persistência.
 - Dois movimentos simultâneos, um com falha: apenas o cartão rejeitado retorna.
 - Cancelamento por Escape: nenhum PUT; falha 409 visível e posição restaurada.
+- Resposta perdida depois de persistir: reconciliação encontra o cartão na segunda página, sem repetir o PUT. Ausência no funil agenda uma atualização após terminar as demais gravações.
 - Mouse, toque, teclado, temas claro/escuro e larguras de celular.
 - Classificação a partir de decisão comercial aceita, prioridade manual e retomada da IA, sem inferência ou envio adicional.
 - Contatos continuam editáveis em Clientes; resultado financeiro preservado ao mudar etapa e responsável.
 - Teste puro de contagens concorrentes e reversão parcial.
 
-Evidências sintéticas: `evidence/kanban-interaction/`. Sem dados reais de clientes. A revisão independente recebeu o código de mutação e o diff de persistência; suas recomendações de cancelamento e proteção de leituras foram incorporadas, mantendo atualizações funcionais em vez de introduzir um reducer desnecessário.
+Evidências sintéticas: `evidence/kanban-interaction/`. Sem dados reais de clientes. A revisão independente recebeu o código de mutação e o diff de persistência; suas recomendações de cancelamento, proteção de leituras e reconciliação paginada foram incorporadas. Contagens já usam atualizações funcionais. A hipótese de duas revisões simultâneas no banco foi descartada após conferir o bloqueio transacional por empresa e os `FOR UPDATE` existentes, inclusive antes da primeira inserção de estado.
 
 Esta revisão não publica uma nova release. A produção permanece na release auditada em `../audits/2026-11-03-crm-ready-board-production.md` até nova autorização.
