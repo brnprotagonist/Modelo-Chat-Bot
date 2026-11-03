@@ -27,4 +27,4 @@ Regressão completa local no Brave: 79 cenários concluídos, sendo 78 diretos e
 
 Evidências sintéticas: `evidence/kanban-interaction/`. Sem dados reais de clientes. A revisão independente recebeu o código de mutação e o diff de persistência; suas recomendações de cancelamento, proteção de leituras e reconciliação paginada foram incorporadas. Contagens já usam atualizações funcionais. A hipótese de duas revisões simultâneas no banco foi descartada após conferir o bloqueio transacional por empresa e os `FOR UPDATE` existentes, inclusive antes da primeira inserção de estado.
 
-Esta revisão não publica uma nova release. A produção permanece na release auditada em `../audits/2026-11-03-crm-ready-board-production.md` até nova autorização.
+Após aprovação explícita da prévia pelo proprietário, esta revisão foi publicada em `20261103-crm-kanban-interaction-283`, aplicação `932d0e3`. [Registro operacional e verificações](../audits/2026-11-03-crm-kanban-interaction-production.md). A release anterior permanece disponível para recuperação; nenhum merge.

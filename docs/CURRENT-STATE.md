@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## CRM — Kanban imediato publicado em 03/11/2026
+
+Release ativa `20261103-crm-kanban-interaction-283`, aplicação `932d0e328db1983350d8cbcd094347c73b705085`, publicada às 13h57 de Brasília após autorização explícita. Kanban simplificado, movimento imediato com confirmação por cartão e arraste animado; contatos ficam em Clientes. Backup/restauração de 39 tabelas e 31 migrações aprovados. API, banco, painel e Eve saudáveis; acesso público e bundle conferidos no Brave. Movimento de exemplo persistido e revertido, sem alterar entidades comerciais reais. Perfis, catálogos, ambiente e modelos preservados. Zero inferências, envios ou merge. [Registro operacional](audits/2026-11-03-crm-kanban-interaction-production.md).
+
 ## CRM — colunas prontas publicadas em 03/11/2026
 
 Release ativa `20261103-crm-ready-board-283`, aplicação `c56a6d7ddb21e79f2a41381da2789a6412fc81a1`, publicada às 11h48 de Brasília após autorização explícita. Migração 0032 aplicada após backup/restauração verificados. API, banco, painel e Eve saudáveis; painel público e sessão real de proprietário conferidos no Brave. Cinco colunas e cinco cartões de demonstração disponíveis em Pulso - Homolog, com movimentação persistida verificada sem alterar entidades comerciais reais. Perfis, catálogos e modelos preservados; nenhuma nova inferência, mensagem de WhatsApp ou merge. [Registro operacional](audits/2026-11-03-crm-ready-board-production.md).

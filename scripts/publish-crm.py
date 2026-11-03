@@ -14,13 +14,13 @@ import time
 import urllib.request
 
 ROOT = Path('/home/ubuntu/pulso')
-NAME = '20261103-crm-ready-board-283'
-CODE = 'c56a6d7ddb21e79f2a41381da2789a6412fc81a1'
+NAME = '20261103-crm-kanban-interaction-283'
+CODE = '932d0e328db1983350d8cbcd094347c73b705085'
 RELEASE = ROOT / 'releases' / NAME
 CONFIG = Path('/home/ubuntu/.config/pulso/runtime.env')
 REPORT = ROOT / (NAME + '-restore.json')
 BACKUP = CONFIG.with_name('runtime.env.pre-' + NAME)
-PREVIOUS = ROOT / 'releases/20261029-crm-layout-c-283'
+PREVIOUS = ROOT / 'releases/20261103-crm-ready-board-283'
 
 # Reuse the already exercised build/backup operations, with a separate CRM target.
 legacy = RELEASE / 'scripts/publish-assistant-configurator.py'
@@ -237,7 +237,10 @@ try {
  const card=board.demoItems[0];
  const next=pipeline.stages.find(s=>!s.archived && s.id!==card.stageId);
  if(next) {
-  await db.moveCrmDemoCard(target.actor,target.id,card.id,{revision:card.revision,pipelineId:pipeline.id,stageId:next.id});
+  const saved=await db.moveCrmDemoCard(target.actor,target.id,card.id,{revision:card.revision,pipelineId:pipeline.id,stageId:next.id});
+  assert.equal(saved.stageId,next.id);
+  assert.equal(saved.pipelineId,pipeline.id);
+  assert.equal(saved.revision,card.revision+1);
   board=await db.getCrmBoard(target.actor,target.id,pipeline.id);
   const moved=board.demoItems.find(c=>c.id===card.id);
   assert.equal(moved.stageId,next.id);
