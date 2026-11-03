@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Kanban validado pelo proprietário em 03/11/2026
+
+Após testar a publicação `20261103-crm-kanban-interaction-283`, o proprietário confirmou: “o kanban ficou ótimo” e pediu avançar para as próximas funcionalidades. O aceite refere-se ao Kanban publicado; não declara validação de todas as demais frentes do SaaS. Meu Assistente continua validado e a coexistência do WhatsApp permanece em standby, conforme decisão anterior. A próxima frente será escolhida entre as prioridades restantes da Issue #244, com critérios e entrega próprios.
+
 ## CRM — Kanban imediato publicado em 03/11/2026
 
 Release ativa `20261103-crm-kanban-interaction-283`, aplicação `932d0e328db1983350d8cbcd094347c73b705085`, publicada às 13h57 de Brasília após autorização explícita. Kanban simplificado, movimento imediato com confirmação por cartão e arraste animado; contatos ficam em Clientes. Backup/restauração de 39 tabelas e 31 migrações aprovados. API, banco, painel e Eve saudáveis; acesso público e bundle conferidos no Brave. Movimento de exemplo persistido e revertido, sem alterar entidades comerciais reais. Perfis, catálogos, ambiente e modelos preservados. Zero inferências, envios ou merge. [Registro operacional](audits/2026-11-03-crm-kanban-interaction-production.md).

@@ -1,5 +1,7 @@
 # Kanban: interação imediata e visual limpo
 
+Aceite do proprietário em 03/11/2026, após a publicação: “o kanban ficou ótimo”. Funcionalidade validada para avançar à próxima frente; coexistência permanece em standby.
+
 Revisão solicitada pelo proprietário em 03/11/2026, dentro da Issue #283 e PR #284.
 
 ## Comportamento
