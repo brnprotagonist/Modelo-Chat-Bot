@@ -190,7 +190,7 @@ export function createCrmStore(pool: Pool) {
           throw new CrmValidationError('invalid_stage');
         const r = await c.query(
           `UPDATE crm_demo_cards SET pipeline_id=$3,stage_id=$4,revision=revision+1
-          WHERE tenant_id=$1 AND id=$2 AND revision=$5 RETURNING revision`,
+          WHERE tenant_id=$1 AND id=$2 AND revision=$5 RETURNING revision,pipeline_id AS "pipelineId",stage_id AS "stageId"`,
           [tenant, id, input.pipelineId, input.stageId, input.revision],
         );
         if (!r.rowCount) throw new CrmConflictError();
@@ -678,9 +678,10 @@ export function createCrmStore(pool: Pool) {
           [tenant, opportunityId],
         );
         if ((r.rows[0]?.revision ?? 0) !== input.revision) throw new CrmConflictError();
-        await c.query(
+        const updated = await c.query(
           `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id,assignee_auth_subject,manual_stage,manual_assignee) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=EXCLUDED.revision,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,manual_stage=EXCLUDED.manual_stage,manual_assignee=EXCLUDED.manual_assignee,updated_at=now()`,
+        ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=EXCLUDED.revision,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,manual_stage=EXCLUDED.manual_stage,manual_assignee=EXCLUDED.manual_assignee,updated_at=now()
+        RETURNING revision,pipeline_id AS "pipelineId",stage_id AS "stageId",assignee_auth_subject AS assignee,manual_stage AS "manualStage"`,
           [
             tenant,
             opportunityId,
@@ -701,7 +702,13 @@ export function createCrmStore(pool: Pool) {
           ],
         );
         await audit(c, tenant, user, 'CRM_OPPORTUNITY_UPDATED', opportunityId);
-        return { revision: input.revision + 1 };
+        return updated.rows[0] as {
+          revision: number;
+          pipelineId: string | null;
+          stageId: string | null;
+          assignee: string | null;
+          manualStage: boolean;
+        };
       });
     },
   };

@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type PointerEvent,
   type KeyboardEvent,
 } from 'react';
+import { moveBoardSummary, type BoardSummary } from './crm-board-state.js';
 import { apiFetch } from './api.js';
 import './crm.css';
 
@@ -82,13 +84,6 @@ type Meta = {
   pendingAutomation: number;
 };
 type ContactPage = { items: Contact[]; nextCursor: string | null };
-type BoardSummary = {
-  open: number;
-  withSentProposal: number | null;
-  assigned: number;
-  unstaged: number;
-  stageCounts: Record<string, number>;
-};
 type BoardPage = {
   items: Opportunity[];
   demoItems: Opportunity[];
@@ -144,7 +139,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return raw as T;
 }
 
-export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: string) => void }) {
+export function CrmPage({
+  onOpenConversation,
+  mode = 'kanban',
+}: {
+  onOpenConversation: (id: string) => void;
+  mode?: 'kanban' | 'contacts';
+}) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -162,19 +163,73 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [configLocked, setConfigLocked] = useState(false);
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [view, setView] = useState<'kanban' | 'contacts'>('kanban');
+  const view = mode;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newContactOpen, setNewContactOpen] = useState(false);
   const [summary, setSummary] = useState<BoardSummary | null>(null);
-  const [boardQuery, setBoardQuery] = useState('');
-  const [temperature, setTemperature] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
   const [movingId, setMovingId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<string | null>(null);
   const [demoCount, setDemoCount] = useState(0);
-  const drag = useRef<{ id: string; x: number; y: number; active: boolean } | null>(null);
+  const [error, setError] = useState('');
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const pendingMoves = useRef(new Set<string>());
+  const mutationEpoch = useRef(0);
+  const boardElement = useRef<HTMLDivElement | null>(null);
+  const ghost = useRef<HTMLElement | null>(null);
+  const previousPositions = useRef(new Map<string, DOMRect>());
+  const drag = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    offsetX: number;
+    offsetY: number;
+    active: boolean;
+  } | null>(null);
   const boardRequest = useRef<AbortController | null>(null);
 
+  useEffect(
+    () => () => {
+      ghost.current?.remove();
+    },
+    [],
+  );
+  useEffect(() => {
+    const cancel = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      drag.current = null;
+      ghost.current?.remove();
+      ghost.current = null;
+      setMovingId(null);
+      setDropStage(null);
+    };
+    window.addEventListener('keydown', cancel);
+    const blur = () => cancel({ key: 'Escape' } as globalThis.KeyboardEvent);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', cancel);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const positions = new Map<string, DOMRect>();
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    boardElement.current?.querySelectorAll<HTMLElement>('[data-card-id]').forEach((element) => {
+      const id = element.dataset.cardId!;
+      const rect = element.getBoundingClientRect();
+      const old = previousPositions.current.get(id);
+      if (!reduced && old && (old.x !== rect.x || old.y !== rect.y)) {
+        element.animate(
+          [
+            { transform: `translate(${old.x - rect.x}px, ${old.y - rect.y}px)` },
+            { transform: 'translate(0, 0)' },
+          ],
+          { duration: 180, easing: 'ease-out' },
+        );
+      }
+      positions.set(id, rect);
+    });
+    previousPositions.current = positions;
+  }, [board, dropStage]);
   const members = meta?.members ?? [];
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);
@@ -183,7 +238,13 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   useEffect(() => {
     if (view !== 'kanban' || busy) return;
     const refresh = () => {
-      if (!document.hidden && !drag.current && !boardRequest.current && !movingId)
+      if (
+        !document.hidden &&
+        !drag.current &&
+        !boardRequest.current &&
+        !movingId &&
+        !pendingMoves.current.size
+      )
         setBoardVersion((v) => v + 1);
     };
     const timer = setInterval(refresh, 60000);
@@ -201,10 +262,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     const search = new URLSearchParams();
     if (pipelineId) search.set('pipelineId', pipelineId);
     if (cursor) search.set('cursor', cursor);
-    if (boardQuery.trim()) search.set('q', boardQuery.trim());
-    if (temperature) search.set('temperature', temperature);
-    if (assigneeFilter === 'unassigned') search.set('unassigned', 'true');
-    else if (assigneeFilter) search.set('assignee', assigneeFilter);
     return '/api/crm/board?' + search.toString();
   }
 
@@ -226,7 +283,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     let active = true;
     request<Meta>('/api/crm')
       .then(async (data) => {
-        if (data.canConfigure && !data.configuration.pipelines.length) {
+        if (view === 'kanban' && data.canConfigure && !data.configuration.pipelines.length) {
           const initialized = await request<{ configuration: Config }>('/api/crm/initialize', {
             method: 'POST',
           });
@@ -245,7 +302,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         );
       })
       .catch((e) => {
-        if (active) setNotice(errorText(e));
+        if (active) setError(errorText(e));
       });
     return () => {
       active = false;
@@ -263,7 +320,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           setCursor(data.nextCursor);
         })
         .catch((e) => {
-          if (active) setNotice(errorText(e));
+          if (active) setError(errorText(e));
         });
     }, 250);
     return () => {
@@ -273,40 +330,36 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   }, [query, contactVersion, view]);
 
   useEffect(() => {
-    if (!meta) return;
+    if (!meta || view !== 'kanban' || pendingMoves.current.size) return;
     let active = true;
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      boardRequest.current = controller;
-      request<BoardPage>(boardUrl(), { signal: controller.signal })
-        .then((data) => {
-          if (active) {
-            setBoard([...data.items, ...(data.demoItems ?? [])]);
-            setBoardCursor(data.nextCursor);
-            setSummary(data.summary);
-            setDemoCount(data.demoCount ?? 0);
-          }
-        })
-        .catch((e) => {
-          if (active) setNotice(errorText(e));
-        })
-        .finally(() => {
-          if (boardRequest.current === controller) boardRequest.current = null;
-        });
-    }, 250);
+    const epoch = mutationEpoch.current;
+    boardRequest.current = controller;
+    request<BoardPage>(boardUrl(), { signal: controller.signal })
+      .then((data) => {
+        if (
+          !active ||
+          controller.signal.aborted ||
+          epoch !== mutationEpoch.current ||
+          pendingMoves.current.size
+        )
+          return;
+        setBoard([...data.items, ...(data.demoItems ?? [])]);
+        setBoardCursor(data.nextCursor);
+        setSummary(data.summary);
+        setDemoCount(data.demoCount ?? 0);
+      })
+      .catch((e) => {
+        if (active && !controller.signal.aborted) setError(errorText(e));
+      })
+      .finally(() => {
+        if (boardRequest.current === controller) boardRequest.current = null;
+      });
     return () => {
       active = false;
-      clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    pipelineId,
-    boardVersion,
-    meta?.configuration.revision,
-    boardQuery,
-    temperature,
-    assigneeFilter,
-  ]);
+  }, [pipelineId, boardVersion, meta?.configuration.revision, view]);
 
   useEffect(() => {
     setHistory([]);
@@ -317,7 +370,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         if (active) setHistory(data.items);
       })
       .catch((e) => {
-        if (active) setNotice(errorText(e));
+        if (active) setError(errorText(e));
       });
     return () => {
       active = false;
@@ -328,18 +381,19 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     if (busy) return;
     setBusy(true);
     setNotice('');
+    setError('');
     try {
       await action();
       setNotice(message);
     } catch (e) {
-      setNotice(errorText(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
 
   function modify(fn: (c: Config) => Config) {
-    if (!canConfigure || configLocked || busy) return;
+    if (!canConfigure || configLocked || busy || pendingMoves.current.size) return;
     setConfig((c) => (c ? fn(c) : c));
   }
   function editTag(id: string, patch: Partial<Tag>) {
@@ -425,42 +479,78 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   }
 
   function changeOpportunity(o: Opportunity, patch: Partial<Opportunity>) {
-    if (!canEdit) return;
-    void run(async () => {
-      const body = {
-        revision: o.revision,
-        pipelineId:
-          patch.pipelineId !== undefined
-            ? patch.pipelineId
-            : patch.stageId
-              ? pipelineId
-              : o.pipelineId,
-        stageId: patch.stageId !== undefined ? patch.stageId : o.stageId,
-      };
-      await request(
-        `/api/crm/${o.isDemo ? 'demo-cards' : 'opportunities'}/${encodeURIComponent(o.id)}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify(
-            o.isDemo
-              ? body
-              : {
-                  ...body,
-                  assignee: patch.assignee !== undefined ? patch.assignee : o.assignee,
-                  ...(patch.automaticStage ? { automaticStage: true } : {}),
-                },
-          ),
-        },
-      );
-      setBoardVersion((n) => n + 1);
-    }, 'Oportunidade atualizada.');
+    if (!canEdit || pendingMoves.current.has(o.id)) return;
+    const next = {
+      ...o,
+      ...patch,
+      pipelineId:
+        patch.pipelineId !== undefined
+          ? patch.pipelineId
+          : patch.stageId
+            ? pipelineId
+            : o.pipelineId,
+      manualStage: patch.automaticStage
+        ? false
+        : patch.stageId !== undefined
+          ? true
+          : o.manualStage,
+    };
+    boardRequest.current?.abort();
+    mutationEpoch.current++;
+    pendingMoves.current.add(o.id);
+    setPendingIds(new Set(pendingMoves.current));
+    setError('');
+    setBoard((items) => items.map((item) => (item.id === o.id ? next : item)));
+    setSummary((value) => moveBoardSummary(value, o, next));
+    void (async () => {
+      try {
+        const saved = await request<Partial<Opportunity>>(
+          `/api/crm/${o.isDemo ? 'demo-cards' : 'opportunities'}/${encodeURIComponent(o.id)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              revision: o.revision,
+              pipelineId: next.pipelineId,
+              stageId: next.stageId,
+              ...(!o.isDemo
+                ? {
+                    assignee: next.assignee,
+                    ...(patch.automaticStage ? { automaticStage: true } : {}),
+                  }
+                : {}),
+            }),
+          },
+        );
+        const confirmed = { ...next, ...saved };
+        setBoard((items) => items.map((item) => (item.id === o.id ? confirmed : item)));
+        setSummary((value) => moveBoardSummary(value, next, confirmed));
+      } catch (e) {
+        setBoard((items) => items.map((item) => (item.id === o.id ? o : item)));
+        setSummary((value) => moveBoardSummary(value, next, o));
+        setError(errorText(e));
+        // Reconcile ambiguous network failures and revision conflicts without repeating the write.
+        try {
+          const latest = await request<BoardPage>(boardUrl());
+          const canonical = [...latest.items, ...latest.demoItems].find((item) => item.id === o.id);
+          if (canonical) {
+            setBoard((items) => items.map((item) => (item.id === o.id ? canonical : item)));
+            setSummary((value) => moveBoardSummary(value, o, canonical));
+          }
+        } catch {
+          /* The visible error remains; the next refresh reconciles the board. */
+        }
+      } finally {
+        pendingMoves.current.delete(o.id);
+        setPendingIds(new Set(pendingMoves.current));
+      }
+    })();
   }
 
   function saveConfiguration() {
     if (!config || !canConfigure || configLocked) return;
     const keys = config.fields.filter((f) => !f.archived).map((f) => f.key.trim());
     if (keys.some((k) => !k) || new Set(keys).size !== keys.length) {
-      setNotice('As chaves dos campos ativos devem ser únicas e não vazias.');
+      setError('As chaves dos campos ativos devem ser únicas e não vazias.');
       return;
     }
     void run(async () => {
@@ -486,7 +576,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     changeOpportunity(o, { pipelineId: stageId ? pipelineId : null, stageId });
   }
   function startDrag(e: PointerEvent<HTMLElement>, o: Opportunity) {
-    if (!canEdit || busy || e.button !== 0) return;
+    if (!canEdit || busy || pendingMoves.current.has(o.id) || e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (
       target.closest('button,input,select,summary,a,details') &&
@@ -494,14 +584,44 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     )
       return;
     if (e.pointerType !== 'mouse' && !target.closest('[data-drag-handle]')) return;
-    drag.current = { id: o.id, x: e.clientX, y: e.clientY, active: false };
+    const bounds = e.currentTarget.getBoundingClientRect();
+    drag.current = {
+      id: o.id,
+      x: e.clientX,
+      y: e.clientY,
+      offsetX: e.clientX - bounds.left,
+      offsetY: e.clientY - bounds.top,
+      active: false,
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function continueDrag(e: PointerEvent<HTMLElement>) {
     const current = drag.current;
     if (!current) return;
     if (!current.active && Math.hypot(e.clientX - current.x, e.clientY - current.y) < 6) return;
+    if (!current.active) {
+      const copy = e.currentTarget.cloneNode(true) as HTMLElement;
+      const rect = e.currentTarget.getBoundingClientRect();
+      copy.className = 'crm card crm-drag-overlay';
+      copy.removeAttribute('data-card-id');
+      copy.removeAttribute('data-demo');
+      copy.setAttribute('inert', '');
+      copy.setAttribute('aria-hidden', 'true');
+      Object.assign(copy.style, {
+        position: 'fixed',
+        width: rect.width + 'px',
+        margin: '0',
+        pointerEvents: 'none',
+        zIndex: '10000',
+        left: '0',
+        top: '0',
+      });
+      document.body.appendChild(copy);
+      ghost.current = copy;
+    }
     current.active = true;
+    if (ghost.current)
+      ghost.current.style.transform = `translate3d(${e.clientX - current.offsetX}px,${e.clientY - current.offsetY}px,0) rotate(2deg)`;
     e.preventDefault();
     setMovingId(current.id);
     const boardElement = e.currentTarget.closest('.board');
@@ -516,6 +636,8 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   function finishDrag(e: PointerEvent<HTMLElement>, o: Opportunity) {
     const current = drag.current;
     drag.current = null;
+    ghost.current?.remove();
+    ghost.current = null;
     if (current?.active) {
       e.preventDefault();
       const lane = document
@@ -532,6 +654,9 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
       ...(!o.isDemo ? [{ id: '', name: 'Entrada sem funil' }] : []),
     ];
     if (e.key === 'Escape') {
+      drag.current = null;
+      ghost.current?.remove();
+      ghost.current = null;
       setMovingId(null);
       setDropStage(null);
       return;
@@ -584,12 +709,22 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         className={'card' + (movingId === o.id ? ' crm-dragging' : '')}
         key={o.id}
         data-card-id={o.id}
+        aria-busy={pendingIds.has(o.id)}
         data-demo={o.isDemo || undefined}
         onPointerDown={(e) => startDrag(e, o)}
         onPointerMove={continueDrag}
         onPointerUp={(e) => finishDrag(e, o)}
         onPointerCancel={() => {
           drag.current = null;
+          ghost.current?.remove();
+          ghost.current = null;
+          setMovingId(null);
+          setDropStage(null);
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          ghost.current?.remove();
+          ghost.current = null;
           setMovingId(null);
           setDropStage(null);
         }}
@@ -600,7 +735,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               type="button"
               className="crm-drag-handle"
               data-drag-handle
-              disabled={busy}
+              disabled={busy || pendingIds.has(o.id)}
               aria-label={'Mover cartão de ' + name}
               aria-pressed={movingId === o.id}
               title="Segure e arraste. Pelo teclado: Espaço, setas e Enter."
@@ -706,7 +841,10 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             </label>
           )}
           {!o.isDemo && o.manualStage && !o.result && config?.automation.stages && (
-            <button disabled={busy} onClick={() => changeOpportunity(o, { automaticStage: true })}>
+            <button
+              disabled={busy || pendingIds.has(o.id)}
+              onClick={() => changeOpportunity(o, { automaticStage: true })}
+            >
               Retomar classificação da IA
             </button>
           )}
@@ -724,168 +862,67 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   }
 
   return (
-    <section className="crm">
+    <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
       <header className="crm-heading">
         <div>
-          <span className="eyebrow">CRM</span>
-          <h1>Seu funil de vendas</h1>
-          <p>Uma visão clara de cada cliente e do próximo passo.</p>
+          {view === 'kanban' ? <h1>Seu funil de vendas</h1> : <h2>Cadastro de contatos</h2>}
         </div>
-        {canEdit && (
-          <button
-            className="crm-primary"
-            onClick={() => {
-              setView('contacts');
-              setNewContactOpen(true);
-            }}
-          >
-            ＋ Novo contato
-          </button>
-        )}
-      </header>
-      <section className="crm-metrics" aria-label="Resumo do funil">
-        <article>
-          <div>
-            <span>Em atendimento</span>
-            <small>Oportunidades em aberto</small>
-          </div>
-          <strong data-testid="crm-summary-open">{summary?.open ?? '—'}</strong>
-        </article>
-        <article>
-          <div>
-            <span>Com proposta enviada</span>
-            <small>
-              {summary?.withSentProposal === null
-                ? 'Sem permissão de consulta'
-                : 'Oportunidades com envio confirmado'}
-            </small>
-          </div>
-          <strong data-testid="crm-summary-proposals">{summary?.withSentProposal ?? '—'}</strong>
-        </article>
-        <article>
-          <div>
-            <span>Com responsável</span>
-            <small>Integrante atribuído no CRM</small>
-          </div>
-          <strong data-testid="crm-summary-assigned">{summary?.assigned ?? '—'}</strong>
-        </article>
-      </section>
-      <div className="crm-toolbar">
-        <nav className="crm-view-tabs" aria-label="Visualização do CRM">
-          <button aria-pressed={view === 'kanban'} onClick={() => setView('kanban')}>
-            Kanban
-          </button>
-          <button aria-pressed={view === 'contacts'} onClick={() => setView('contacts')}>
-            Contatos
-          </button>
-        </nav>
-        <label className="crm-pipeline">
-          <span className="sr-only">Funil</span>
-          <select
-            disabled={busy}
-            value={pipelineId}
-            onChange={(e) => {
-              if (e.target.value === pipelineId) return;
-              setPipelineId(e.target.value);
-              setBoard([]);
-              setBoardCursor(null);
-              setSummary(null);
-            }}
-          >
-            {!config?.pipelines.length && <option value="">Sem funil configurado</option>}
-            {config?.pipelines
-              .filter((p) => !p.archived || p.id === pipelineId)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        {view === 'kanban' && (
-          <details className="crm-filter">
-            <summary>Filtros{temperature || assigneeFilter ? ' •' : ''}</summary>
-            <div>
-              <label>
-                Temperatura
-                <select
-                  value={temperature}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setTemperature(e.target.value);
-                    setBoard([]);
-                    setSummary(null);
-                  }}
-                >
-                  <option value="">Todas</option>
-                  <option value="FRIO">Frio</option>
-                  <option value="MORNO">Morno</option>
-                  <option value="QUENTE">Quente</option>
-                </select>
-              </label>
-              <label>
-                Responsável
-                <select
-                  value={assigneeFilter}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setAssigneeFilter(e.target.value);
-                    setBoard([]);
-                    setSummary(null);
-                  }}
-                >
-                  <option value="">Todos</option>
-                  <option value="unassigned">Sem responsável</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setTemperature('');
-                  setAssigneeFilter('');
+        {view === 'kanban' ? (
+          <div className="crm-toolbar">
+            <label className="crm-pipeline">
+              <span className="sr-only">Funil</span>
+              <select
+                value={pipelineId}
+                disabled={busy || pendingIds.size > 0}
+                onChange={(e) => {
+                  setPipelineId(e.target.value);
+                  setBoard([]);
+                  setBoardCursor(null);
+                  setSummary(null);
                 }}
               >
-                Limpar filtros
+                {!config?.pipelines.length && <option value="">Sem funil configurado</option>}
+                {config?.pipelines
+                  .filter((p) => !p.archived || p.id === pipelineId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {canConfigure && (
+              <button
+                className="crm-settings-button"
+                aria-label="Configurar CRM"
+                aria-expanded={settingsOpen}
+                aria-controls="crm-configuration"
+                onClick={() => setSettingsOpen((v) => !v)}
+              >
+                ⚙
               </button>
-            </div>
-          </details>
+            )}
+          </div>
+        ) : (
+          canEdit && (
+            <button className="crm-primary" onClick={() => setNewContactOpen(true)}>
+              ＋ Novo contato
+            </button>
+          )
         )}
+      </header>
+      {view === 'contacts' && (
         <label className="crm-search">
-          <span className="sr-only">
-            {view === 'kanban' ? 'Buscar no funil' : 'Buscar por nome ou telefone'}
-          </span>
+          <span className="sr-only">Buscar por nome ou telefone</span>
           <input
             type="search"
             placeholder="Buscar contato…"
             maxLength={120}
-            disabled={busy}
-            value={view === 'kanban' ? boardQuery : query}
-            onChange={(e) => {
-              if (view === 'kanban') {
-                setBoardQuery(e.target.value);
-                setBoard([]);
-                setSummary(null);
-              } else setQuery(e.target.value);
-            }}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        {canConfigure && (
-          <button
-            className="crm-settings-button"
-            aria-label="Configurar CRM"
-            aria-expanded={settingsOpen}
-            aria-controls="crm-configuration"
-            onClick={() => setSettingsOpen((v) => !v)}
-          >
-            ⚙
-          </button>
-        )}
-      </div>
+      )}
       {Boolean(meta?.pendingAutomation) && (
         <div className="status" role="status">
           <p>{meta?.pendingAutomation} atualizações aguardam sincronização.</p>
@@ -906,27 +943,14 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           )}
         </div>
       )}
-      <div className="row crm-reload">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await reloadMeta();
-              setContactVersion((n) => n + 1);
-              setBoardVersion((n) => n + 1);
-              setSelected(null);
-            }, 'Dados recarregados.')
-          }
-        >
-          Recarregar dados
-        </button>
-      </div>
-      {notice && (
-        <p className="status" role="status" aria-live="polite">
-          {notice}
+      {error && (
+        <p className="status crm-error" role="alert">
+          {error}
         </p>
       )}
+      <p className="sr-only" role="status" aria-live="polite">
+        {notice}
+      </p>
 
       <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
         <h2 id="contacts-title">Contatos</h2>
@@ -1101,41 +1125,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         <h2 id="board-title" className="sr-only">
           Kanban
         </h2>
-        <div className="crm-board-actions">
-          <span className="muted">
-            Arraste os cartões entre as etapas.{' '}
-            {config?.automation.stages
-              ? 'Classificação automática ativa.'
-              : 'Classificação automática desativada.'}
-          </span>
-          {canConfigure && (
-            <button
-              disabled={busy || !activePipeline}
-              onClick={() =>
-                void run(
-                  async () => {
-                    await request('/api/crm/demo-cards', {
-                      method: demoCount ? 'DELETE' : 'POST',
-                      ...(demoCount ? {} : { body: JSON.stringify({ pipelineId }) }),
-                    });
-                    setBoardVersion((v) => v + 1);
-                  },
-                  demoCount
-                    ? 'Exemplos removidos.'
-                    : 'Exemplos criados, sem mensagens ou créditos de IA.',
-                )
-              }
-            >
-              {demoCount ? 'Remover exemplos' : 'Criar cartões de teste'}
-            </button>
-          )}
-        </div>
-        {board.some((o) => o.isDemo) && (
-          <p className="muted crm-board-note">
-            Demonstração: estes cartões não são clientes, não entram nas métricas e não enviam
-            mensagens.
-          </p>
-        )}
         {!activePipeline && (
           <p className="crm-empty">
             {canConfigure
@@ -1143,12 +1132,13 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               : 'A empresa ainda não configurou um funil.'}
           </p>
         )}
-        {Boolean(summary?.unstaged) && (
-          <p className="muted crm-board-note">
-            A entrada reúne os contatos ainda sem funil e aparece em todos os quadros.
-          </p>
-        )}
-        <div className="board" tabIndex={0} role="region" aria-label="Quadro de oportunidades">
+        <div
+          className="board"
+          ref={boardElement}
+          tabIndex={0}
+          role="region"
+          aria-label="Quadro de oportunidades"
+        >
           {boardStages.map((stage) => (
             <section
               className={'column' + (movingId && dropStage === stage.id ? ' crm-drop-target' : '')}
@@ -1161,6 +1151,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 <small>{summary ? (summary.stageCounts[stage.id] ?? 0) : '—'}</small>
               </h3>
               {board.filter((o) => o.stageId === stage.id).map(renderCard)}
+              {movingId &&
+                dropStage === stage.id &&
+                board.find((o) => o.id === movingId)?.stageId !== stage.id && (
+                  <div className="crm-drop-slot" aria-hidden="true" />
+                )}
             </section>
           ))}
           {withoutStage.length ||
@@ -1175,6 +1170,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 <small>{summary?.unstaged ?? '—'}</small>
               </h3>
               {withoutStage.map(renderCard)}
+              {movingId && dropStage === '' && <div className="crm-drop-slot" aria-hidden="true" />}
             </section>
           ) : null}
         </div>
@@ -1198,7 +1194,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         )}
       </section>
 
-      {canConfigure && config && (
+      {view === 'kanban' && canConfigure && config && (
         <section
           aria-labelledby="config-title"
           id="crm-configuration"
@@ -1206,6 +1202,46 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           hidden={!settingsOpen}
         >
           <h2 id="config-title">Configuração do proprietário</h2>
+          <details>
+            <summary>Ferramentas do quadro</summary>
+            <p className="muted">
+              {config.automation.stages
+                ? 'Classificação automática ativa.'
+                : 'Classificação automática desativada.'}
+            </p>
+            <button
+              disabled={busy || pendingIds.size > 0}
+              onClick={() =>
+                void run(async () => {
+                  await reloadMeta();
+                  setBoardVersion((v) => v + 1);
+                }, 'Dados recarregados.')
+              }
+            >
+              Recarregar dados
+            </button>
+            <button
+              disabled={busy || !activePipeline || pendingIds.size > 0}
+              onClick={() =>
+                void run(
+                  async () => {
+                    await request('/api/crm/demo-cards', {
+                      method: demoCount ? 'DELETE' : 'POST',
+                      ...(demoCount ? {} : { body: JSON.stringify({ pipelineId }) }),
+                    });
+                    setBoardVersion((v) => v + 1);
+                  },
+                  demoCount ? 'Exemplos removidos.' : 'Exemplos criados.',
+                )
+              }
+            >
+              {demoCount ? 'Remover exemplos' : 'Criar cartões de teste'}
+            </button>
+            <p className="muted">
+              Os exemplos são demonstrações, não enviam mensagens e não entram nos indicadores
+              comerciais.
+            </p>
+          </details>
           <details>
             <summary>Etiquetas</summary>
             {config.tags.map((t) => (
@@ -1538,7 +1574,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               Adicionar regra
             </button>
           </details>
-          <button type="button" disabled={busy || configLocked} onClick={saveConfiguration}>
+          <button
+            type="button"
+            disabled={busy || configLocked || pendingIds.size > 0}
+            onClick={saveConfiguration}
+          >
             Salvar configuração
           </button>
           {configLocked && <p className="muted">Recarregue para continuar configurando.</p>}

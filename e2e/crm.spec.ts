@@ -14,11 +14,15 @@ test('Ready columns persist mouse, keyboard and touch moves of isolated demo car
   const first = page.getByRole('region', { name: 'Etapa Novo contato', exact: true });
   const second = page.getByRole('region', { name: 'Etapa Qualificação', exact: true });
   await expect(first).toBeVisible();
+  await page.getByRole('button', { name: 'Configurar CRM', exact: true }).click();
+  await page.getByText('Ferramentas do quadro', { exact: true }).click();
   await page.getByRole('button', { name: 'Criar cartões de teste', exact: true }).click();
+  await page.getByRole('button', { name: 'Configurar CRM', exact: true }).click();
   const card = page.locator('.card[data-demo="true"]').filter({ hasText: 'Ana · demonstração' });
   await expect(card).toBeVisible();
   const id = await card.getAttribute('data-card-id');
-  const original = await page.getByTestId('crm-summary-open').innerText();
+  const original = (await (await page.request.get('http://localhost:3001/api/crm/board')).json())
+    .summary.open;
   const source = await card.locator('.crm-drag-handle').boundingBox();
   const target = await second.boundingBox();
   const moved = page.waitForResponse(
@@ -65,7 +69,9 @@ test('Ready columns persist mouse, keyboard and touch moves of isolated demo car
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   expect((await touched).status()).toBe(200);
   await expect(second.locator(`[data-card-id="${id}"]`)).toBeVisible();
-  await expect(page.getByTestId('crm-summary-open')).toHaveText(original);
+  expect(
+    (await (await page.request.get('http://localhost:3001/api/crm/board')).json()).summary.open,
+  ).toBe(original);
   await expect(card.getByRole('button', { name: 'Abrir conversa' })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   if (process.env.CRM_EVIDENCE_DIR)
@@ -94,10 +100,8 @@ test('Ready columns persist mouse, keyboard and touch moves of isolated demo car
       fullPage: true,
       animations: 'disabled',
     });
-  await page
-    .getByRole('searchbox', { name: 'Buscar no funil', exact: true })
-    .fill('sem-exemplos-visiveis');
-  await expect(page.locator('.card[data-demo="true"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Configurar CRM', exact: true }).click();
+  await page.getByText('Ferramentas do quadro', { exact: true }).click();
   await page.getByRole('button', { name: 'Remover exemplos', exact: true }).click();
   await expect(page.locator('.card[data-demo="true"]')).toHaveCount(0);
   await expect(
@@ -126,6 +130,8 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   );
   await settings.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
   expect((await saved).status()).toBe(200);
+  await page.getByRole('link', { name: 'Clientes', exact: true }).click();
+  await page.getByText('Contatos e leads', { exact: true }).click();
   await page.getByRole('button', { name: /Novo contato/ }).click();
   await page
     .getByRole('region', { name: 'Contatos', exact: true })
@@ -135,15 +141,13 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await page.getByRole('button', { name: 'Criar contato', exact: true }).click();
   await page.getByRole('button', { name: /Cliente CRM/ }).click();
   await page.getByLabel('Nome do contato').fill('Cliente CRM atualizado');
-  await page.getByRole('button', { name: 'Kanban', exact: true }).click();
-  await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await expect(page.getByLabel('Nome do contato')).toHaveValue('Cliente CRM atualizado');
   await page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true }).check();
   await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'CRM', exact: true }).click();
-  await page.getByRole('button', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('link', { name: 'Clientes', exact: true }).click();
+  await page.getByText('Contatos e leads', { exact: true }).click();
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
@@ -344,27 +348,14 @@ test('Kanban persists stage and assignee without changing financial results', as
     expect(after.items.find((o: { id: string }) => o.id === original.id).result).toBe(
       original.result,
     );
-  await page.getByRole('button', { name: 'Recarregar dados', exact: true }).click();
+  await page.reload();
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Funil', exact: true }).selectOption(pipeline);
+  await lane.getByText('Gerenciar cartão', { exact: true }).click();
   await expect(lane.getByRole('combobox', { name: 'Responsável', exact: true })).toHaveValue(
     'auth-e2e-owner',
   );
-  await expect(page.getByTestId('crm-summary-assigned')).toHaveText('1');
-  await page.getByText('Filtros', { exact: true }).click();
-  await page
-    .locator('.crm-filter')
-    .getByRole('combobox', { name: 'Responsável', exact: true })
-    .selectOption('unassigned');
-  await expect(page.getByTestId('crm-summary-assigned')).toHaveText('0');
-  await page.getByRole('button', { name: 'Limpar filtros', exact: true }).click();
-  await expect(page.getByTestId('crm-summary-assigned')).toHaveText('1');
-  await page
-    .getByRole('searchbox', { name: 'Buscar no funil', exact: true })
-    .fill('nao-existe-aqui');
-  await expect(page.getByTestId('crm-summary-open')).toHaveText('0');
-  await expect(page.locator('.crm .card')).toHaveCount(0);
-  await page.getByRole('searchbox', { name: 'Buscar no funil', exact: true }).fill('');
-  await expect(page.getByTestId('crm-summary-assigned')).toHaveText('1');
-  await page.getByText('Filtros', { exact: true }).click();
+  expect(after.summary.assigned).toBe(1);
   if (process.env.CRM_EVIDENCE_DIR)
     await page.screenshot({
       path: process.env.CRM_EVIDENCE_DIR + '/crm-c-desktop.png',
@@ -374,7 +365,8 @@ test('Kanban persists stage and assignee without changing financial results', as
   await page.getByRole('combobox', { name: 'Tema do painel', exact: true }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
-  await expect(page.getByTestId('crm-summary-assigned')).toHaveText('1');
+  await page.getByRole('combobox', { name: 'Funil', exact: true }).selectOption(pipeline);
+  await expect(lane.locator('.card')).toHaveCount(1);
   if (process.env.CRM_EVIDENCE_DIR)
     await page.screenshot({
       path: process.env.CRM_EVIDENCE_DIR + '/crm-c-dark.png',
@@ -382,11 +374,9 @@ test('Kanban persists stage and assignee without changing financial results', as
       animations: 'disabled',
     });
   await page.setViewportSize({ width: 320, height: 812 });
-  await page.getByText('Filtros', { exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
-  await page.getByText('Filtros', { exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Funil', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,

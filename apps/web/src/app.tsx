@@ -1539,15 +1539,18 @@ function OpportunitiesPage({
 function ClientsPage({
   clients,
   isOwner,
+  crmEnabled,
   onOpenConversation,
   onRefresh,
 }: {
   clients: ClientHistoryItem[];
   isOwner: boolean;
+  crmEnabled: boolean;
   onOpenConversation: (conversationId: string) => void;
   onRefresh: () => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [contactsOpen, setContactsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const visible = clients.filter((client) =>
@@ -1608,6 +1611,12 @@ function ClientsPage({
           />
         </label>
       </div>
+      {crmEnabled && (
+        <details onToggle={(event) => setContactsOpen(event.currentTarget.open)}>
+          <summary>Contatos e leads</summary>
+          {contactsOpen && <CrmPage mode="contacts" onOpenConversation={onOpenConversation} />}
+        </details>
+      )}
       {feedback ? (
         <p className="page-feedback" role="status">
           {feedback}
@@ -2890,6 +2899,7 @@ export function App() {
         ) : page === 'clientes' ? (
           <ClientsPage
             clients={clients}
+            crmEnabled={Boolean(session.crmEnabled)}
             isOwner={session.tenant.role !== 'MEMBER'}
             onOpenConversation={(conversationId) => {
               void openConversation(conversationId);

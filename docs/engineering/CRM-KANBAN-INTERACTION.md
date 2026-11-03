@@ -1,0 +1,27 @@
+# Kanban: interação imediata e visual limpo
+
+Revisão solicitada pelo proprietário em 03/11/2026, dentro da Issue #283 e PR #284.
+
+## Comportamento
+
+O CRM mostra título, seletor de funil, configurações recolhidas e Kanban. Foram removidos a navegação Contatos, filtros, busca duplicada, métricas no topo e aviso persistente de sucesso. Cadastro e edição de contatos e leads ficam em Clientes, sem alterar o histórico comercial dos clientes convertidos.
+
+Arrastar move o cartão imediatamente. Somente esse cartão aguarda confirmação; outros continuam disponíveis. A resposta do PUT fornece posição e revisão canônicas, dispensando o GET completo após cada movimento. Falhas restauram o cartão e reconciliam sua posição sem repetir a gravação. Leituras anteriores são descartadas por cancelamento e geração de mutação. Contagens usam atualizações funcionais e deltas independentes; exemplos continuam fora das métricas reais.
+
+O cartão flutuante acompanha o ponteiro, indica o destino e anima o encaixe e o deslocamento. Mouse, toque e teclado permanecem disponíveis. Escape, cancelamento, perda da captura ou foco e desmontagem removem o indicador. A preferência por movimento reduzido é respeitada.
+
+Referência visual observada no Brave: [demonstração oficial de CRM da BotConversa](https://botconversa.com.br/). Implementação própria, sem copiar código ou recursos da referência e sem nova dependência.
+
+## Verificação
+
+- Teste inicialmente vermelho: cartão não aparecia no destino enquanto o PUT estava retido. Após a mudança aparece antes da resposta, com zero GET adicional; recarregar confirma persistência.
+- Dois movimentos simultâneos, um com falha: apenas o cartão rejeitado retorna.
+- Cancelamento por Escape: nenhum PUT; falha 409 visível e posição restaurada.
+- Mouse, toque, teclado, temas claro/escuro e larguras de celular.
+- Classificação a partir de decisão comercial aceita, prioridade manual e retomada da IA, sem inferência ou envio adicional.
+- Contatos continuam editáveis em Clientes; resultado financeiro preservado ao mudar etapa e responsável.
+- Teste puro de contagens concorrentes e reversão parcial.
+
+Evidências sintéticas: `evidence/kanban-interaction/`. Sem dados reais de clientes. A revisão independente recebeu o código de mutação e o diff de persistência; suas recomendações de cancelamento e proteção de leituras foram incorporadas, mantendo atualizações funcionais em vez de introduzir um reducer desnecessário.
+
+Esta revisão não publica uma nova release. A produção permanece na release auditada em `../audits/2026-11-03-crm-ready-board-production.md` até nova autorização.
