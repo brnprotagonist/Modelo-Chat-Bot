@@ -23,6 +23,8 @@ Referência visual observada no Brave: [demonstração oficial de CRM da BotConv
 - Contatos continuam editáveis em Clientes; resultado financeiro preservado ao mudar etapa e responsável.
 - Teste puro de contagens concorrentes e reversão parcial.
 
+Regressão completa local no Brave: 79 cenários concluídos, sendo 78 diretos e o cenário preexistente de rolagem de conversa aprovado após retry. Os oito cenários de CRM passaram sem retries. O teste de persistência também cobre selecionar novamente o funil ativo: isso preserva o quadro em vez de esvaziá-lo. Carregamento de outra página aguarda a confirmação das movimentações, preservando as contagens otimistas.
+
 Evidências sintéticas: `evidence/kanban-interaction/`. Sem dados reais de clientes. A revisão independente recebeu o código de mutação e o diff de persistência; suas recomendações de cancelamento, proteção de leituras e reconciliação paginada foram incorporadas. Contagens já usam atualizações funcionais. A hipótese de duas revisões simultâneas no banco foi descartada após conferir o bloqueio transacional por empresa e os `FOR UPDATE` existentes, inclusive antes da primeira inserção de estado.
 
 Esta revisão não publica uma nova release. A produção permanece na release auditada em `../audits/2026-11-03-crm-ready-board-production.md` até nova autorização.

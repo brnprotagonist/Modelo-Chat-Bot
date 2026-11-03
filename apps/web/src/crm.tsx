@@ -1193,7 +1193,7 @@ export function CrmPage({
         </div>
         {boardCursor && (
           <button
-            disabled={busy}
+            disabled={busy || pendingIds.size > 0}
             onClick={() =>
               void run(async () => {
                 const data = await request<BoardPage>(boardUrl(boardCursor));
