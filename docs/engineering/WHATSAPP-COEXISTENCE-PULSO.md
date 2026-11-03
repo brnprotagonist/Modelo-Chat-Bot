@@ -3,6 +3,14 @@
 Data: 15/10/2026.
 Status: **EM VERIFICAÇÃO. Coexistence não confirmada nem ativada.**
 
+## Atualização operacional de 03/11/2026
+
+O proprietário retirou a coexistência do standby e autorizou desregistrar o número atual para testar o Business App. Vínculo confirmado: final 4656, Phone Number ID `1290327164166427`, WABA `1640575967533187`, portfólio **Pulso app** (`1085679524169775`). Isso resolve a divergência histórica de identificação descrita abaixo; não corresponde ao número antigo final 8544 do portfólio Pulso Market.
+
+Desregistro oficial concluído, resposta `success:true` e status posterior `DISCONNECTED`. O proprietário testou o app e informou que o bloqueio continua. O vínculo restante na WABA não foi excluído: o portfólio proprietário não está acessível na sessão atual do Brave. Meu Assistente e Kanban mantêm seu aceite; reconexão e coexistência dependem do app funcionando, da rota oficial e de homologação. [Registro completo](../audits/2026-11-03-pulso-number-deregistration.md).
+
+As seções seguintes preservam as observações de outubro; o estado atual é o da atualização acima e de `docs/CURRENT-STATE.md`.
+
 ## Escopo autorizado
 
 Manter o mesmo número da Pulso e verificar o caminho oficial para bot + WhatsApp Business App. O proprietário autorizou a conferência no Meta Business e realizou pessoalmente o login. O plano está em [WhatsApp Coexistence](../superpowers/plans/2026-10-15-pulso-whatsapp-coexistence.md).

@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Prioridade imediata e número desregistrado em 03/11/2026
+
+Decisão posterior do proprietário: priorizar Meu Assistente, coexistência e Kanban para validar o produto até 10/11; demais reformas ficam depois. Número atual do bot (final 4656, tenant `pulso-homolog`) desregistrado com autorização explícita; Meta respondeu sucesso e confirmou `DISCONNECTED`. O proprietário informou que o Business App ainda mostra o bloqueio de uma hora. O telefone continua na WABA Pulso do portfólio **Pulso app**, diferente de **Pulso Market** visível na sessão do Brave. A remoção/liberação restante depende do acesso administrativo ao portfólio correto. Não reconectar API exclusiva antes de concluir o teste do aplicativo. Meu Assistente e Kanban preservados; coexistência voltou à prioridade, mas ainda não está pronta ou validada. [Ação, evidências e pendências](audits/2026-11-03-pulso-number-deregistration.md).
+
 ## Ordem funcional definida pelo proprietário em 03/11/2026
 
 Antes de criar módulos novos, conciliar as funções já existentes da Pulso com a reorganização e a referência pública da BotConversa: o que foi publicado/validado, o que está parcial, o que ficou menos visível e o que deve ser reaproveitado. Primeiro reformar e validar os módulos existentes; depois concluir Automações e Integrador com aplicativos; somente então estruturar atendimento/equipe, assinaturas e consumo. Preservar a operação humana e as permissões atuais durante a espera. Coexistência permanece em standby. [Inventário, lacunas e critérios por etapa](product/FUNCTIONAL-RECONCILIATION.md).

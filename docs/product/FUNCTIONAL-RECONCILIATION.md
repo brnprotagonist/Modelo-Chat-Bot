@@ -2,6 +2,8 @@
 
 Data: 03/11/2026. Épico: [#244](https://github.com/brnprotagonist/Modelo-Chat-Bot/issues/244). Inventário de código no commit `546b935`; aplicação publicada `932d0e3`, release `20261103-crm-kanban-interaction-283`.
 
+Decisão posterior nesta data: o proprietário priorizou recuperar o Business App/coexistência, junto de Meu Assistente e Kanban, com meta em 10/11. A sequência A/B abaixo continua como mapa das reformas seguintes, mas não passa à frente dessa operação do canal. [Estado atual do desregistro e impedimento de acesso](../audits/2026-11-03-pulso-number-deregistration.md).
+
 ## Ordem definida pelo proprietário
 
 1. Levantar e conciliar as funções já existentes, inclusive as menos visíveis e as que ficaram parciais.
