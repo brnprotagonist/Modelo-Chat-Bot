@@ -2,6 +2,8 @@
 
 ## Prioridade imediata e número desregistrado em 03/11/2026
 
+O suporte enviou ao proprietário o [procedimento oficial de exclusão do número da Plataforma](https://faq.whatsapp.com/209248051996804/?locale=pt_BR), lido no Brave: ele trata do mesmo bloqueio de uma hora e orienta excluir o telefone no WhatsApp Manager. Falta essa exclusão no portfólio correto; repetir o desregistro não substitui o procedimento. A exclusão tem efeitos sobre dados da Meta e restrições de reutilização; não criar outra WABA como tentativa automática. [Requisitos e impedimento atual](audits/2026-11-03-pulso-number-deregistration.md).
+
 Decisão posterior do proprietário: priorizar Meu Assistente, coexistência e Kanban para validar o produto até 10/11; demais reformas ficam depois. Número atual do bot (final 4656, tenant `pulso-homolog`) desregistrado com autorização explícita; Meta respondeu sucesso e confirmou `DISCONNECTED`. O proprietário informou que o Business App ainda mostra o bloqueio de uma hora. O telefone continua na WABA Pulso do portfólio **Pulso app**, diferente de **Pulso Market** visível na sessão do Brave. A remoção/liberação restante depende do acesso administrativo ao portfólio correto. Não reconectar API exclusiva antes de concluir o teste do aplicativo. Meu Assistente e Kanban preservados; coexistência voltou à prioridade, mas ainda não está pronta ou validada. [Ação, evidências e pendências](audits/2026-11-03-pulso-number-deregistration.md).
 
 ## Ordem funcional definida pelo proprietário em 03/11/2026

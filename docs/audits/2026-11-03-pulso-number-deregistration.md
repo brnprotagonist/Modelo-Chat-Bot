@@ -24,6 +24,16 @@ Intenção, resposta e estado posterior estão em arquivos privados, modo 600, n
 
 ## Teste do proprietário e impedimento restante
 
+### Orientação oficial enviada posteriormente pelo suporte
+
+O proprietário apresentou [Como apagar seu número de telefone da Plataforma do WhatsApp Business](https://faq.whatsapp.com/209248051996804/?locale=pt_BR). O conteúdo foi lido integralmente no Brave em 03/11/2026, após a ferramenta de leitura web retornar apenas o título.
+
+O artigo associa o bloqueio de uma hora ao cadastro do número na Plataforma do WhatsApp Business e orienta selecionar a conta correta, abrir Configurações → Gerenciador do WhatsApp → Números de telefone e excluir o telefone. Portanto, o procedimento que ainda falta é a exclusão do vínculo na plataforma, não repetir o `deregister` já aprovado. A leitura confirma a pertinência dessa hipótese, mas não comprova a liberação desta conta.
+
+A orientação exige acesso administrativo, pode solicitar autenticação da conta Facebook e informa restrição caso haja mensagens pagas nos últimos 30 dias. Também informa perda dos dados da plataforma e restrição ao uso do número em outra conta da plataforma após exclusão. Não prometer reconexão em outra WABA; preservar a conta original e revisar o caminho de coexistência antes de recriar vínculos. Nenhum desses requisitos foi contornado ou declarado atendido sem conferência.
+
+Quando a exclusão não está disponível, o artigo direciona ao suporte dentro do Meta Business Suite. Ele também descreve solicitação assistida com prova de titularidade e consentimento para a exclusão. Nenhum comprovante privado, senha ou OTP foi solicitado no chat, e nenhuma mensagem foi enviada ao suporte pelo assistente.
+
 Após o desregistro, o proprietário tentou o WhatsApp Business App e informou que o bloqueio de uma hora continua. Portanto, não foi comprovada a causa do bloqueio nem a liberação para o aplicativo.
 
 A sessão do Brave não apresentou o portfólio Pulso app. Ao tentar abri-lo, a interface do Business Suite informou que a conta atual não consegue acessá-lo; a rota de configurações retornou ao seletor com apenas Pulso Market/Raquetada Aut. Foi solicitado acesso com a conta administradora correta, sem pedir senha ou código no chat. Isso bloqueia a remoção do vínculo restante pelo gerenciador, não o desregistro já concluído.
@@ -43,6 +53,7 @@ Recuperação da API exclusiva exigiria novo registro oficial do mesmo número e
 ## Fontes
 
 - [Meta — coleção oficial, Deregister Phone](https://www.postman.com/meta/whatsapp-business-platform/request/u5q4lqs/deregister-phone): operação usada e resposta esperada.
+- [WhatsApp — excluir número da Plataforma](https://faq.whatsapp.com/209248051996804/?locale=pt_BR): procedimento oficial enviado pelo proprietário após consultar o suporte, lido no Brave.
 - [Manychat — remoção de integração e telefone no Business Manager](https://help.manychat.com/en/articles/17742180-how-to-remove-whatsapp-integration-from-manychat): referência operacional de um provedor que distingue desconectar integração e excluir o vínculo; não prova a causa do erro desta conta nem fixa prazo para ela.
 - Consultas autenticadas ao banco/Graph API e interface do Brave nesta operação. A documentação Meta direta retornou HTTP 429; essa limitação não foi contornada.
 
