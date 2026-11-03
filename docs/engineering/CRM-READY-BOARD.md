@@ -1,5 +1,7 @@
 # CRM pronto para usar — candidata de 30/10/2026
 
+Atualização de 03/11/2026: esta candidata foi publicada mediante autorização do proprietário. A release ativa é `20261103-crm-ready-board-283`, com cinco exemplos disponíveis na empresa Pulso - Homolog. [Publicação e verificação](../audits/2026-11-03-crm-ready-board-production.md). As evidências abaixo preservam a preparação de 30/10.
+
 Pedido do proprietário após testar a release `20261029-crm-layout-c-283`: oferecer colunas prontas, arrastar cartões, categorização automática e exemplos de teste. Em 30/10, solicitou conferir tudo e avisar quando estiver pronto para publicar. Esta candidata não foi publicada; produção permanece no artefato `3884202`.
 
 ## Comportamento

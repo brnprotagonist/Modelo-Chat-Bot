@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## CRM — colunas prontas publicadas em 03/11/2026
+
+Release ativa `20261103-crm-ready-board-283`, aplicação `c56a6d7ddb21e79f2a41381da2789a6412fc81a1`, publicada às 11h48 de Brasília após autorização explícita. Migração 0032 aplicada após backup/restauração verificados. API, banco, painel e Eve saudáveis; painel público e sessão real de proprietário conferidos no Brave. Cinco colunas e cinco cartões de demonstração disponíveis em Pulso - Homolog, com movimentação persistida verificada sem alterar entidades comerciais reais. Perfis, catálogos e modelos preservados; nenhuma nova inferência, mensagem de WhatsApp ou merge. [Registro operacional](audits/2026-11-03-crm-ready-board-production.md).
+
 ## CRM — candidata pronta para validação e autorização de publicação
 
 Em 30/10/2026, o proprietário pediu concluir os testes e avisar antes de subir. A candidata adiciona funil padrão com cinco colunas, arraste por mouse/toque/teclado, classificação por decisão comercial aceita e exemplos persistentes isolados. Ensaio real Eve/DeepSeek: uma chamada, QUENTE + REQUEST_QUOTE → Proposta, sem envio ou escrita no banco. A migração 0032 continua restrita aos testes. A release ativa permanece `20261029-crm-layout-c-283` / `3884202`; não confundir esta candidata com publicação realizada. [Comportamento e evidências](engineering/CRM-READY-BOARD.md).
