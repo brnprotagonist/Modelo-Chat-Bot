@@ -1,4 +1,6 @@
 # Pulso 2.0 — Plataforma SaaS autoconfigurável
+
+> Atualização de prioridade em 03/11/2026: o proprietário determinou conciliar e reformar primeiro as funções existentes, depois Automações/Integrador e somente então atendimento/equipe, assinaturas e consumo. O checklist abaixo preserva o planejamento de outubro e não representa o estado de entrega atual. Consultar a [conciliação funcional vigente](../product/FUNCTIONAL-RECONCILIATION.md) e `docs/CURRENT-STATE.md`; Meu Assistente e Kanban já possuem aceite, coexistência continua em standby.
 Data: 2026-10-19
 Status: proposta de produto para discussão na issue #244; não autoriza deploy ou alterações no piloto.
 

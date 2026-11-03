@@ -1,8 +1,12 @@
 # Estado atual da Pulso
 
+## Ordem funcional definida pelo proprietário em 03/11/2026
+
+Antes de criar módulos novos, conciliar as funções já existentes da Pulso com a reorganização e a referência pública da BotConversa: o que foi publicado/validado, o que está parcial, o que ficou menos visível e o que deve ser reaproveitado. Primeiro reformar e validar os módulos existentes; depois concluir Automações e Integrador com aplicativos; somente então estruturar atendimento/equipe, assinaturas e consumo. Preservar a operação humana e as permissões atuais durante a espera. Coexistência permanece em standby. [Inventário, lacunas e critérios por etapa](product/FUNCTIONAL-RECONCILIATION.md).
+
 ## Kanban validado pelo proprietário em 03/11/2026
 
-Após testar a publicação `20261103-crm-kanban-interaction-283`, o proprietário confirmou: “o kanban ficou ótimo” e pediu avançar para as próximas funcionalidades. O aceite refere-se ao Kanban publicado; não declara validação de todas as demais frentes do SaaS. Meu Assistente continua validado e a coexistência do WhatsApp permanece em standby, conforme decisão anterior. A próxima frente será escolhida entre as prioridades restantes da Issue #244, com critérios e entrega próprios.
+Após testar a publicação `20261103-crm-kanban-interaction-283`, o proprietário confirmou: “o kanban ficou ótimo” e pediu avançar para as próximas funcionalidades. O aceite refere-se ao Kanban publicado; não declara validação de todas as demais frentes do SaaS. Meu Assistente continua validado e a coexistência do WhatsApp permanece em standby. A sequência seguinte foi definida na conciliação funcional acima, vinculada à Issue #244.
 
 ## CRM — Kanban imediato publicado em 03/11/2026
 
