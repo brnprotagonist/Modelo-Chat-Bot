@@ -200,6 +200,52 @@ suite('CRM tenant boundaries and persistent actions', () => {
     );
     expect(persisted.rows[0].display_name_edited).toBe(true);
   });
+  it('allows the lifecycle worker to scrub CRM personal data but rejects retaining values under RLS', async () => {
+    const id = crypto.randomUUID();
+    await admin.query(`INSERT INTO contacts(id,tenant_id,whatsapp_user_id) VALUES($1,$2,$3)`, [
+      id,
+      tenant,
+      'privacy-test-' + id,
+    ]);
+    await admin.query(
+      `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,field_values)
+       VALUES($1,$2,1,'{"address":"private"}')`,
+      [tenant, id],
+    );
+    const connection = new URL(url!);
+    connection.searchParams.set(
+      'options',
+      (connection.searchParams.get('options') ?? '') + ' -c role=pulso_crm_test_runtime',
+    );
+    const runtime = new Pool({ connectionString: connection.toString(), max: 1 });
+    const client = await runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.worker','lifecycle',true)");
+      await expect(
+        client.query(
+          `UPDATE crm_contact_profiles SET field_values='{"address":"retained"}' WHERE tenant_id=$1 AND contact_id=$2`,
+          [tenant, id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.worker','lifecycle',true)");
+      const cleared = await client.query(
+        `UPDATE crm_contact_profiles SET tags='{}',field_values='{}',manual_tags='{}',manual_fields='{}'
+         WHERE tenant_id=$1 AND contact_id=$2 RETURNING tags,field_values`,
+        [tenant, id],
+      );
+      expect(cleared.rows).toEqual([{ tags: [], field_values: {} }]);
+      await client.query('COMMIT');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+      await runtime.end();
+      await admin.query('DELETE FROM contacts WHERE tenant_id=$1 AND id=$2', [tenant, id]);
+    }
+  });
+
   it('rejects cross-tenant contacts and unauthorized member writes under RLS', async () => {
     expect(
       (await app.inject({ url: '/api/crm/contacts', headers: headers('crm-other') })).json().items,
