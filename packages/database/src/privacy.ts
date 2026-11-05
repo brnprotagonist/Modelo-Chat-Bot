@@ -111,6 +111,11 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
   const row = contact.rows[0];
   if (!row) return null;
 
+  const crmProfile = await client.query(
+    'SELECT tags,field_values AS fields FROM crm_contact_profiles WHERE tenant_id=$1 AND contact_id=$2',
+    [tenantId, contactId],
+  );
+
   const conversations = await client.query<{
     id: string;
     control_state: string;
@@ -215,6 +220,7 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
       id: row.id,
       displayName: row.display_name,
       tags: row.tags,
+      crmProfile: crmProfile.rows[0] ?? { tags: [], fields: {} },
       whatsappUserId: row.whatsapp_user_id,
       relationship: row.relationship,
       anonymizedAt: row.anonymized_at,
@@ -396,6 +402,12 @@ async function scrubCommercialMemory(client: PoolClient, tenantId: string, conta
 }
 
 async function anonymizeContactIdentity(client: PoolClient, tenantId: string, contactId: string) {
+  await client.query(
+    `UPDATE crm_contact_profiles SET tags='{}',field_values='{}',manual_tags='{}',manual_fields='{}',
+       revision=revision+1,updated_at=now() WHERE tenant_id=$1 AND contact_id=$2`,
+    [tenantId, contactId],
+  );
+
   await client.query(
     `UPDATE contacts
      SET whatsapp_user_id = 'anonymized:' || id::text,
@@ -654,7 +666,7 @@ export function createPrivacyStore(pool: Pool) {
         if (request.request_type === 'CORRECTION') {
           if (!input.correction) return { status: 'invalid' as const };
           const corrected = await client.query(
-            `UPDATE contacts SET display_name = $3, updated_at = now()
+            `UPDATE contacts SET display_name = $3, display_name_edited = true, updated_at = now()
              WHERE tenant_id = $1 AND id = $2 AND anonymized_at IS NULL`,
             [tenantId, request.contact_id, input.correction.displayName],
           );

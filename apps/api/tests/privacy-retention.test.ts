@@ -146,6 +146,13 @@ describeWithDatabase('privacy request tracer', () => {
       [contactId, tenantId],
     );
     await pool.query(
+      `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,tags,field_values)
+       VALUES($1,$2,1,ARRAY['11111111-1111-4111-8111-111111111111']::uuid[],
+         '{"22222222-2222-4222-8222-222222222222":"Endereço privado da ficha"}')
+       ON CONFLICT(tenant_id,contact_id) DO UPDATE SET tags=EXCLUDED.tags,field_values=EXCLUDED.field_values`,
+      [tenantId, contactId],
+    );
+    await pool.query(
       `INSERT INTO conversations (id, tenant_id, contact_id, control_state, updated_at)
        VALUES ($1, $2, $3, 'HUMAN_ACTIVE', now())
        ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id, updated_at = now()`,
@@ -340,6 +347,9 @@ describeWithDatabase('privacy request tracer', () => {
       },
     });
     expect(JSON.stringify(detail.json())).toContain('Rua Exemplo 10');
+    expect(JSON.stringify(detail.json().data.contact.crmProfile)).toContain(
+      'Endereço privado da ficha',
+    );
     expect(JSON.stringify(detail.json())).not.toContain('Outro Cliente Privado');
 
     const audit = await pool.query<{ action: string; correlation_id: string | null }>(
@@ -431,6 +441,17 @@ describeWithDatabase('privacy request tracer', () => {
     });
     expect(conversation.statusCode).toBe(200);
     expect(conversation.json().contact.name).toBeNull();
+    const profile = await pool.query(
+      'SELECT tags,field_values,manual_tags,manual_fields FROM crm_contact_profiles WHERE tenant_id=$1 AND contact_id=$2',
+      [tenantId, contactId],
+    );
+    expect(profile.rows[0]).toEqual({
+      tags: [],
+      field_values: {},
+      manual_tags: [],
+      manual_fields: [],
+    });
+
     expect(conversation.json().contact.whatsappUserId).toMatch(/^anonymized:/);
     expect(conversation.json().messages[0]).toMatchObject({
       body: null,
