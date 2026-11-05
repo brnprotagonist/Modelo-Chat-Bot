@@ -184,7 +184,9 @@ type ClientHistoryItem = {
   id: string;
   name: string | null;
   whatsappUserId: string;
-  relationship: 'CUSTOMER';
+  relationship: 'LEAD' | 'CUSTOMER';
+  tags: string[];
+  conversationId: string | null;
   opportunities: Array<{
     id: string;
     conversationId: string;
@@ -265,7 +267,10 @@ const loadOpportunities = () =>
     'Não foi possível carregar as oportunidades.',
   );
 const loadClients = () =>
-  getJson<ClientHistoryItem[]>('/api/clients', 'Não foi possível carregar os clientes.');
+  getJson<ClientHistoryItem[]>(
+    '/api/clients?includeLeads=true',
+    'Não foi possível carregar os clientes.',
+  );
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
 const loadConversation = (id: string, signal?: AbortSignal) =>
@@ -1541,10 +1546,52 @@ function ClientsPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
-  const visible = clients.filter((client) =>
-    `${client.name ?? ''} ${client.whatsappUserId}`.toLowerCase().includes(query.toLowerCase()),
+  const search = query.trim().toLowerCase();
+  const phone = /^[+\d().\s-]+$/.test(search) ? search.replace(/\D/g, '') : '';
+  const visible = clients.filter(
+    (client) =>
+      [client.name ?? '', client.whatsappUserId, ...client.tags].some((value) =>
+        value.toLowerCase().includes(search),
+      ) ||
+      (phone && client.whatsappUserId.includes(phone)),
   );
   const selected = clients.find((client) => client.id === selectedId) ?? null;
+
+  const [saving, setSaving] = useState(false);
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || saving) return;
+    const data = new FormData(event.currentTarget);
+    const name = String(data.get('name') ?? '').trim() || null;
+    const tags = String(data.get('tags') ?? '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
+      setFeedback('Use até 20 etiquetas, com até 40 caracteres cada.');
+      return;
+    }
+    setFeedback('');
+    setSaving(true);
+    try {
+      const response = await apiFetch(`/api/clients/${selected.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, tags }),
+      });
+      if (!response.ok) throw new Error('profile_save_failed');
+      await onRefresh().then(
+        () => setFeedback('Ficha atualizada.'),
+        () => setFeedback('Ficha salva. Atualize a página para ver os dados.'),
+      );
+    } catch {
+      setFeedback('Não foi possível salvar a ficha. Tente novamente.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function createOpportunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1586,14 +1633,14 @@ function ClientsPage({
         <div>
           <span className="eyebrow">Histórico comercial</span>
           <h2>Clientes</h2>
-          <p>Relação Cliente e oportunidades anteriores ficam separadas de uma nova necessidade.</p>
+          <p>Encontre contatos e acesse a ficha, a conversa e o histórico comercial.</p>
         </div>
         <label className="client-search">
           <span className="sr-only">Buscar clientes</span>
           <input
             aria-label="Buscar clientes"
             type="search"
-            placeholder="Buscar cliente"
+            placeholder="Nome, telefone ou etiqueta"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -1615,7 +1662,11 @@ function ClientsPage({
                 data-testid="client-card"
                 key={client.id}
                 type="button"
-                onClick={() => setSelectedId(client.id)}
+                aria-pressed={selectedId === client.id}
+                onClick={() => {
+                  setSelectedId(client.id);
+                  setFeedback('');
+                }}
               >
                 <span className="avatar">{contactLabel(client).slice(0, 1).toUpperCase()}</span>
                 <span>
@@ -1644,7 +1695,40 @@ function ClientsPage({
                     <span>{selected.whatsappUserId}</span>
                   </div>
                 </div>
-                <span className="status-chip info">Cliente</span>
+                <span className="status-chip info">
+                  {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
+                </span>
+              </div>
+              {selected.conversationId ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() =>
+                    selected.conversationId && onOpenConversation(selected.conversationId)
+                  }
+                >
+                  Abrir conversa do contato
+                </button>
+              ) : null}
+              {isOwner ? (
+                <form key={selected.id} className="new-opportunity-form" onSubmit={saveProfile}>
+                  <label>
+                    Nome
+                    <input name="name" maxLength={120} defaultValue={selected.name ?? ''} />
+                  </label>
+                  <label>
+                    Etiquetas (separe por vírgulas)
+                    <input name="tags" defaultValue={selected.tags.join(', ')} />
+                  </label>
+                  <button type="submit" disabled={saving}>
+                    Salvar ficha
+                  </button>
+                </form>
+              ) : (
+                <p>{selected.tags.length ? selected.tags.join(', ') : 'Sem etiquetas'}</p>
+              )}
+              <div className="client-history-heading">
+                <h3>Histórico comercial</h3>
               </div>
               <div className="history-list">
                 {selected.opportunities.length === 0 ? (
@@ -1689,7 +1773,7 @@ function ClientsPage({
                   ))
                 )}
               </div>
-              {isOwner ? (
+              {isOwner && selected.relationship === 'CUSTOMER' && selected.conversationId ? (
                 <form
                   key={selected.id}
                   className="new-opportunity-form"

@@ -1298,7 +1298,39 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const actor = await resolveTenantRequestActor(request, reply);
     if (!actor) return;
     const { user, tenant, scope } = actor;
-    return database.listClients(user.id, tenant.id, scope);
+    const query = request.query as { includeLeads?: string };
+    return database.listClients(user.id, tenant.id, scope, query.includeLeads === 'true');
+  });
+
+  const clientProfileSchema = z
+    .object({
+      name: z.string().trim().min(1).max(120).nullable(),
+      tags: z.array(z.string().trim().min(1).max(40)).max(20),
+    })
+    .strict();
+
+  app.put('/api/clients/:contactId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const contactId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { contactId: string }).contactId);
+    const profile = clientProfileSchema.safeParse(request.body);
+    if (!contactId.success || !profile.success)
+      return reply.code(400).send({ error: 'invalid_client_profile' });
+    const { name, tags } = profile.data;
+    const result = await database.updateClientProfile(
+      user.id,
+      tenant.id,
+      contactId.data,
+      { name, tags: [...new Set(tags)] },
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'client_not_found' });
+    return reply.code(204).send();
   });
 
   const newOpportunitySchema = z.object({ interest: z.string().trim().min(1).max(500) }).strict();

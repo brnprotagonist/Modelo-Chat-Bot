@@ -99,11 +99,12 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
   const contact = await client.query<{
     id: string;
     display_name: string | null;
+    tags: string[];
     whatsapp_user_id: string;
     relationship: 'LEAD' | 'CUSTOMER';
     anonymized_at: Date | null;
   }>(
-    `SELECT id, display_name, whatsapp_user_id, relationship, anonymized_at
+    `SELECT id, display_name, tags, whatsapp_user_id, relationship, anonymized_at
      FROM contacts WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],
   );
@@ -213,6 +214,7 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
     contact: {
       id: row.id,
       displayName: row.display_name,
+      tags: row.tags,
       whatsappUserId: row.whatsapp_user_id,
       relationship: row.relationship,
       anonymizedAt: row.anonymized_at,
@@ -398,6 +400,7 @@ async function anonymizeContactIdentity(client: PoolClient, tenantId: string, co
     `UPDATE contacts
      SET whatsapp_user_id = 'anonymized:' || id::text,
          display_name = NULL,
+         tags = '{}',
          anonymized_at = COALESCE(anonymized_at, now())
      WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],

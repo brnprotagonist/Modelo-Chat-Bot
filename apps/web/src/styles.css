@@ -1914,7 +1914,9 @@ select {
 
 .lost-form select,
 .lost-form textarea,
+.new-opportunity-form input,
 .new-opportunity-form textarea {
+  min-width: 0;
   padding: 8px 9px;
 }
 
@@ -2209,6 +2211,8 @@ select {
   .lost-form button,
   .client-search input,
   .history-item button,
+  .client-history > button,
+  .new-opportunity-form input,
   .new-opportunity-form textarea,
   .new-opportunity-form button {
     min-height: 44px;

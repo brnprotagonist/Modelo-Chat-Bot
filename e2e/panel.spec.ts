@@ -306,6 +306,19 @@ test('Oportunidades and Clientes expose the approved commercial history without 
     /R\$\s*1\.200,00/,
   );
   await expect(page.getByLabel('Nova necessidade comercial')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Nome', exact: true }).fill('Cliente revisado');
+  await page.getByLabel('Etiquetas (separe por vírgulas)').fill('retorno, orçamento');
+  await page.getByRole('button', { name: 'Salvar ficha' }).click();
+  await expect(page.getByText('Ficha atualizada.')).toBeVisible();
+  await page.reload();
+  await page.getByRole('link', { name: 'Clientes' }).click();
+  await page.getByLabel('Buscar clientes').fill('retorno');
+  await page.getByTestId('client-card').filter({ hasText: 'Cliente revisado' }).click();
+  await expect(page.getByLabel('Etiquetas (separe por vírgulas)')).toHaveValue(
+    'retorno, orçamento',
+  );
+  await page.getByRole('button', { name: 'Abrir conversa do contato' }).click();
+  await expect(page.getByRole('heading', { name: 'Cliente revisado' }).first()).toBeVisible();
 });
 
 test('Oportunidades stays actionable by touch at 320px', async ({ page }) => {
@@ -370,7 +383,8 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   expect(searchBox).not.toBeNull();
   expect(searchBox!.height).toBeGreaterThanOrEqual(44);
 
-  const client = page.getByTestId('client-card').first();
+  await search.fill('+55 (13) 00005-7001');
+  const client = page.getByTestId('client-card');
   await expect(client).toBeVisible();
   const clientBox = await client.boundingBox();
   expect(clientBox).not.toBeNull();
@@ -381,7 +395,9 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   await expect(history).toBeVisible();
   const need = page.getByLabel('Nova necessidade comercial');
   const create = page.getByRole('button', { name: 'Criar oportunidade' });
-  for (const control of [need, create]) {
+  const save = page.getByRole('button', { name: 'Salvar ficha' });
+  const conversation = page.getByRole('button', { name: 'Abrir conversa do contato' });
+  for (const control of [need, create, save, conversation]) {
     const box = await control.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);

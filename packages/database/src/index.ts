@@ -366,7 +366,8 @@ export function createDatabase(connectionString: string) {
             `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
              VALUES ($1, $2, $3)
              ON CONFLICT (tenant_id, whatsapp_user_id) DO UPDATE
-             SET display_name = COALESCE(EXCLUDED.display_name, contacts.display_name), updated_at = now()
+             SET display_name = CASE WHEN contacts.display_name_edited THEN contacts.display_name
+               ELSE COALESCE(EXCLUDED.display_name, contacts.display_name) END, updated_at = now()
              RETURNING id`,
             [tenantId, message.from, message.contactName],
           );

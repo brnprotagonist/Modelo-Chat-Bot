@@ -275,6 +275,44 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
     });
     const owner = authenticatedSession('auth-opp-owner');
 
+    const lead = await pool.query<{ id: string }>(
+      `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, '5513995600028', 'Contato sem venda') RETURNING id`,
+      [tenantId],
+    );
+    const directory = await owner.inject(app, {
+      method: 'GET',
+      url: '/api/clients?includeLeads=true',
+    });
+    expect(directory.statusCode).toBe(200);
+    expect(directory.json()).toContainEqual(
+      expect.objectContaining({
+        id: lead.rows[0]!.id,
+        relationship: 'LEAD',
+        opportunities: [],
+      }),
+    );
+    expect(directory.json()).not.toContainEqual(expect.objectContaining({ id: otherContactId }));
+
+    const profile = { name: 'Nome atualizado', tags: ['retorno', 'retorno'] };
+    const memberUpdate = await authenticatedSession('auth-opp-member').inject(app, {
+      method: 'PUT',
+      url: `/api/clients/${customerContactId}`,
+      payload: profile,
+    });
+    expect(memberUpdate.statusCode).toBe(403);
+    const update = await owner.inject(app, {
+      method: 'PUT',
+      url: `/api/clients/${customerContactId}`,
+      payload: profile,
+    });
+    expect(update.statusCode).toBe(204);
+    const crossTenantUpdate = await owner.inject(app, {
+      method: 'PUT',
+      url: `/api/clients/${otherContactId}`,
+      payload: profile,
+    });
+    expect(crossTenantUpdate.statusCode).toBe(404);
     const clientsBefore = await owner.inject(app, { method: 'GET', url: '/api/clients' });
     expect(clientsBefore.statusCode).toBe(200);
     const clientBefore = clientsBefore
@@ -283,6 +321,9 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
     expect(clientBefore).toEqual(
       expect.objectContaining({
         relationship: 'CUSTOMER',
+        name: profile.name,
+        tags: ['retorno'],
+        conversationId,
         opportunities: [
           expect.objectContaining({
             id: wonOpportunityId,
