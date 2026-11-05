@@ -1555,7 +1555,6 @@ function ClientsPage({
   onRefresh: () => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [contactsOpen, setContactsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const search = query.trim().toLowerCase();
@@ -1639,6 +1638,142 @@ function ClientsPage({
     }
   }
 
+  const historyPanel = (
+    <section className="client-history" role="region" aria-label="Histórico do cliente">
+      {crmEnabled && feedback && <p role="status">{feedback}</p>}
+      {!selected ? (
+        <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
+      ) : (
+        <>
+          <div className="client-history-heading">
+            <div className="contact-heading">
+              <span className="avatar large">
+                {contactLabel(selected).slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <h3>{contactLabel(selected)}</h3>
+                <span>{selected.whatsappUserId}</span>
+              </div>
+            </div>
+            <span className="status-chip info">
+              {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
+            </span>
+          </div>
+          {selected.conversationId ? (
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => selected.conversationId && onOpenConversation(selected.conversationId)}
+            >
+              Abrir conversa do contato
+            </button>
+          ) : null}
+          {isOwner && !crmEnabled ? (
+            <form key={selected.id} className="new-opportunity-form" onSubmit={saveProfile}>
+              <label>
+                Nome
+                <input name="name" maxLength={120} defaultValue={selected.name ?? ''} />
+              </label>
+              <label>
+                Etiquetas (separe por vírgulas)
+                <input name="tags" defaultValue={selected.tags.join(', ')} />
+              </label>
+              <button type="submit" disabled={saving}>
+                Salvar ficha
+              </button>
+            </form>
+          ) : (
+            !crmEnabled && (
+              <p>{selected.tags.length ? selected.tags.join(', ') : 'Sem etiquetas'}</p>
+            )
+          )}
+          <div className="client-history-heading">
+            <h3>Histórico comercial</h3>
+          </div>
+          <div className="history-list">
+            {selected.opportunities.length === 0 ? (
+              <p className="empty-state compact-empty">Nenhuma oportunidade registrada.</p>
+            ) : (
+              selected.opportunities.map((opportunity) => (
+                <article className="history-item" key={opportunity.id}>
+                  <div>
+                    <strong>{opportunity.interest ?? 'Necessidade comercial'}</strong>
+                    <span className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}>
+                      {opportunity.result ?? opportunity.temperature}
+                    </span>
+                  </div>
+                  <dl className="compact-data">
+                    <div>
+                      <dt>Estágio</dt>
+                      <dd>{opportunity.commercialStage}</dd>
+                    </div>
+                    <div>
+                      <dt>Valor histórico</dt>
+                      <dd>
+                        {opportunity.lastApprovedValueCents === null
+                          ? 'Sem preço aprovado'
+                          : money.format(opportunity.lastApprovedValueCents / 100)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Resultado</dt>
+                      <dd>{opportunity.result ?? 'Em aberto'}</dd>
+                    </div>
+                  </dl>
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => onOpenConversation(opportunity.conversationId)}
+                  >
+                    Abrir conversa
+                  </button>
+                </article>
+              ))
+            )}
+          </div>
+          {isOwner && selected.relationship === 'CUSTOMER' && selected.conversationId ? (
+            <form
+              key={selected.id}
+              className="new-opportunity-form"
+              onSubmit={(event) => void createOpportunity(event)}
+            >
+              <div>
+                <span className="eyebrow">Nova oportunidade</span>
+                <h3>Registrar nova necessidade</h3>
+                <p>O valor de oportunidades antigas não é reaproveitado automaticamente.</p>
+              </div>
+              <label>
+                Nova necessidade comercial
+                <textarea
+                  aria-label="Nova necessidade comercial"
+                  name="interest"
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Ex.: reformar duas cadeiras"
+                  required
+                />
+              </label>
+              <button type="submit">Criar oportunidade</button>
+            </form>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+
+  if (crmEnabled)
+    return (
+      <CrmPage
+        mode="contacts"
+        onOpenConversation={onOpenConversation}
+        onSelectContact={(id) => {
+          setSelectedId(id);
+          void onRefresh().catch(() => setFeedback('Não foi possível atualizar o histórico.'));
+        }}
+        contactHistory={historyPanel}
+      />
+    );
+
   return (
     <section className="standard-page clients-page">
       <div className="page-title-row">
@@ -1658,12 +1793,6 @@ function ClientsPage({
           />
         </label>
       </div>
-      {crmEnabled && (
-        <details onToggle={(event) => setContactsOpen(event.currentTarget.open)}>
-          <summary>Contatos e leads</summary>
-          {contactsOpen && <CrmPage mode="contacts" onOpenConversation={onOpenConversation} />}
-        </details>
-      )}
       {feedback ? (
         <p className="page-feedback" role="status">
           {feedback}
@@ -1698,127 +1827,7 @@ function ClientsPage({
             ))
           )}
         </section>
-        <section className="client-history" role="region" aria-label="Histórico do cliente">
-          {!selected ? (
-            <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
-          ) : (
-            <>
-              <div className="client-history-heading">
-                <div className="contact-heading">
-                  <span className="avatar large">
-                    {contactLabel(selected).slice(0, 1).toUpperCase()}
-                  </span>
-                  <div>
-                    <h3>{contactLabel(selected)}</h3>
-                    <span>{selected.whatsappUserId}</span>
-                  </div>
-                </div>
-                <span className="status-chip info">
-                  {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
-                </span>
-              </div>
-              {selected.conversationId ? (
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() =>
-                    selected.conversationId && onOpenConversation(selected.conversationId)
-                  }
-                >
-                  Abrir conversa do contato
-                </button>
-              ) : null}
-              {isOwner ? (
-                <form key={selected.id} className="new-opportunity-form" onSubmit={saveProfile}>
-                  <label>
-                    Nome
-                    <input name="name" maxLength={120} defaultValue={selected.name ?? ''} />
-                  </label>
-                  <label>
-                    Etiquetas (separe por vírgulas)
-                    <input name="tags" defaultValue={selected.tags.join(', ')} />
-                  </label>
-                  <button type="submit" disabled={saving}>
-                    Salvar ficha
-                  </button>
-                </form>
-              ) : (
-                <p>{selected.tags.length ? selected.tags.join(', ') : 'Sem etiquetas'}</p>
-              )}
-              <div className="client-history-heading">
-                <h3>Histórico comercial</h3>
-              </div>
-              <div className="history-list">
-                {selected.opportunities.length === 0 ? (
-                  <p className="empty-state compact-empty">Nenhuma oportunidade registrada.</p>
-                ) : (
-                  selected.opportunities.map((opportunity) => (
-                    <article className="history-item" key={opportunity.id}>
-                      <div>
-                        <strong>{opportunity.interest ?? 'Necessidade comercial'}</strong>
-                        <span
-                          className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}
-                        >
-                          {opportunity.result ?? opportunity.temperature}
-                        </span>
-                      </div>
-                      <dl className="compact-data">
-                        <div>
-                          <dt>Estágio</dt>
-                          <dd>{opportunity.commercialStage}</dd>
-                        </div>
-                        <div>
-                          <dt>Valor histórico</dt>
-                          <dd>
-                            {opportunity.lastApprovedValueCents === null
-                              ? 'Sem preço aprovado'
-                              : money.format(opportunity.lastApprovedValueCents / 100)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Resultado</dt>
-                          <dd>{opportunity.result ?? 'Em aberto'}</dd>
-                        </div>
-                      </dl>
-                      <button
-                        className="secondary"
-                        type="button"
-                        onClick={() => onOpenConversation(opportunity.conversationId)}
-                      >
-                        Abrir conversa
-                      </button>
-                    </article>
-                  ))
-                )}
-              </div>
-              {isOwner && selected.relationship === 'CUSTOMER' && selected.conversationId ? (
-                <form
-                  key={selected.id}
-                  className="new-opportunity-form"
-                  onSubmit={(event) => void createOpportunity(event)}
-                >
-                  <div>
-                    <span className="eyebrow">Nova oportunidade</span>
-                    <h3>Registrar nova necessidade</h3>
-                    <p>O valor de oportunidades antigas não é reaproveitado automaticamente.</p>
-                  </div>
-                  <label>
-                    Nova necessidade comercial
-                    <textarea
-                      aria-label="Nova necessidade comercial"
-                      name="interest"
-                      rows={2}
-                      maxLength={500}
-                      placeholder="Ex.: reformar duas cadeiras"
-                      required
-                    />
-                  </label>
-                  <button type="submit">Criar oportunidade</button>
-                </form>
-              ) : null}
-            </>
-          )}
-        </section>
+        {historyPanel}
       </div>
     </section>
   );

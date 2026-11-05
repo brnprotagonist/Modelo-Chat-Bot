@@ -439,8 +439,16 @@ export function createCrmStore(pool: Pool) {
         const r = await c.query(
           `SELECT a.id,a.display_name AS name,a.whatsapp_user_id AS phone,COALESCE(p.revision,0) AS revision,COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(p.field_values,'{}'::jsonb) AS fields
         FROM contacts a LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
-        WHERE a.tenant_id=$1 AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR a.whatsapp_user_id ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR a.id>$3::uuid) ORDER BY a.id LIMIT 51`,
-          [tenant, q, cursor],
+        WHERE a.tenant_id=$1 AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR a.whatsapp_user_id ILIKE '%'||$2||'%'
+          OR ($4<>'' AND a.whatsapp_user_id LIKE '%'||$4||'%')
+          OR EXISTS (
+            SELECT 1 FROM crm_settings settings,
+              jsonb_array_elements(settings.configuration->'tags') tag
+            WHERE settings.tenant_id=a.tenant_id
+              AND tag->>'id'=ANY(COALESCE(p.tags,'{}'::uuid[])::text[])
+              AND tag->>'name' ILIKE '%'||$2||'%'
+          )) AND ($3::uuid IS NULL OR a.id>$3::uuid) ORDER BY a.id LIMIT 51`,
+          [tenant, q, cursor, /^[+\d().\s-]+$/.test(q) ? q.replace(/\D/g, '') : ''],
         );
         return {
           items: r.rows.slice(0, 50),
@@ -506,7 +514,7 @@ export function createCrmStore(pool: Pool) {
           if (!input.name.trim() || input.name.length > 120)
             throw new CrmValidationError('invalid_name');
           await c.query(
-            'UPDATE contacts SET display_name=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2',
+            'UPDATE contacts SET display_name=$3,display_name_edited=true,updated_at=now() WHERE tenant_id=$1 AND id=$2',
             [tenant, contactId, input.name.trim()],
           );
         }

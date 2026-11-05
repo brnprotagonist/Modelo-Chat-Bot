@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
   type PointerEvent,
   type KeyboardEvent,
 } from 'react';
@@ -142,9 +143,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export function CrmPage({
   onOpenConversation,
   mode = 'kanban',
+  onSelectContact,
+  contactHistory,
 }: {
   onOpenConversation: (id: string) => void;
   mode?: 'kanban' | 'contacts';
+  onSelectContact?: (id: string) => void;
+  contactHistory?: ReactNode;
 }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
@@ -364,7 +369,7 @@ export function CrmPage({
 
   useEffect(() => {
     setHistory([]);
-    if (!selected?.id) return;
+    if (!selected?.id || contactHistory !== undefined) return;
     let active = true;
     request<{ items: ContactHistory[] }>(`/api/crm/contacts/${selected.id}/history`)
       .then((data) => {
@@ -449,19 +454,23 @@ export function CrmPage({
     if (!selected || !canEdit) return;
     const draft = selected;
     void run(async () => {
-      await request(`/api/crm/contacts/${encodeURIComponent(draft.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          revision: draft.revision,
-          name: draft.name,
-          tags: draft.tags,
-          fields: draft.fields,
-        }),
-      });
-      setSelected(null);
+      const saved = await request<{ revision: number }>(
+        `/api/crm/contacts/${encodeURIComponent(draft.id)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            revision: draft.revision,
+            name: draft.name,
+            tags: draft.tags,
+            fields: draft.fields,
+          }),
+        },
+      );
+      setSelected({ ...draft, revision: saved.revision });
+      onSelectContact?.(draft.id);
       setContactVersion((n) => n + 1);
       setBoardVersion((n) => n + 1);
-    }, 'Contato salvo. Selecione-o novamente para continuar.');
+    }, 'Contato salvo.');
   }
 
   function createContact(e: FormEvent) {
@@ -880,9 +889,7 @@ export function CrmPage({
   return (
     <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
       <header className="crm-heading">
-        <div>
-          {view === 'kanban' ? <h1>Seu funil de vendas</h1> : <h2>Cadastro de contatos</h2>}
-        </div>
+        <div>{view === 'kanban' ? <h1>Seu funil de vendas</h1> : <h2>Clientes</h2>}</div>
         {view === 'kanban' ? (
           <div className="crm-toolbar">
             <label className="crm-pipeline">
@@ -930,10 +937,10 @@ export function CrmPage({
       </header>
       {view === 'contacts' && (
         <label className="crm-search">
-          <span className="sr-only">Buscar por nome ou telefone</span>
+          <span className="sr-only">Buscar clientes</span>
           <input
             type="search"
-            placeholder="Buscar contato…"
+            placeholder="Nome, telefone ou etiqueta"
             maxLength={120}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -965,7 +972,7 @@ export function CrmPage({
           {error}
         </p>
       )}
-      <p className="sr-only" role="status" aria-live="polite">
+      <p className={view === 'contacts' ? 'status' : 'sr-only'} role="status" aria-live="polite">
         {notice}
       </p>
 
@@ -977,7 +984,14 @@ export function CrmPage({
             <ul className="list">
               {contacts.map((c) => (
                 <li key={c.id}>
-                  <button type="button" onClick={() => setSelected(clone(c))}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelected(clone(c));
+                      onSelectContact?.(c.id);
+                    }}
+                  >
                     {c.name} <small className="muted">{c.phone}</small>
                   </button>
                 </li>
@@ -1109,7 +1123,8 @@ export function CrmPage({
                 {canEdit && <button disabled={busy}>Salvar contato</button>}
               </form>
             )}
-            {selected && (
+            {selected && contactHistory}
+            {selected && contactHistory === undefined && (
               <details open>
                 <summary>Últimas oportunidades</summary>
                 {!history.length && <p className="muted">Nenhuma oportunidade registrada.</p>}

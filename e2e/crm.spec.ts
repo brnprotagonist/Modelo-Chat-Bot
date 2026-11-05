@@ -131,7 +131,6 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await settings.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
   expect((await saved).status()).toBe(200);
   await page.getByRole('link', { name: 'Clientes', exact: true }).click();
-  await page.getByText('Contatos e leads', { exact: true }).click();
   await page.getByRole('button', { name: /Novo contato/ }).click();
   await page
     .getByRole('region', { name: 'Contatos', exact: true })
@@ -147,8 +146,11 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Clientes', exact: true }).click();
-  await page.getByText('Contatos e leads', { exact: true }).click();
+  await page.getByLabel('Buscar clientes').fill('+55 (11) 99999-8831');
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
+  await page.getByLabel('Buscar clientes').fill('Prioritário CRM');
+  await page.getByRole('button', { name: /Cliente CRM atualizado/ }).click();
+  await expect(page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true })).toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

@@ -164,7 +164,7 @@ suite('CRM tenant boundaries and persistent actions', () => {
         await app.inject({ method: 'POST', url: '/api/crm/contacts', headers: headers(), payload })
       ).json().id,
     ).toBe(contact);
-    const body = { revision: 0, tags: [tag], fields: { [field]: 20 } };
+    const body = { revision: 0, name: 'Nome escolhido', tags: [tag], fields: { [field]: 20 } };
     const response = await app.inject({
       method: 'PUT',
       url: '/api/crm/contacts/' + contact,
@@ -184,6 +184,21 @@ suite('CRM tenant boundaries and persistent actions', () => {
     ).toBe(409);
     const list = await app.inject({ url: '/api/crm/contacts?q=Cliente', headers: headers() });
     expect(list.json().items[0].fields[field]).toBe(20);
+    for (const query of ['Nome escolhido', '+55 (11) 99999-0031', 'Quente']) {
+      const found = await app.inject({
+        url: '/api/crm/contacts?q=' + encodeURIComponent(query),
+        headers: headers(),
+      });
+      expect(found.statusCode).toBe(200);
+      expect(found.json().items).toContainEqual(
+        expect.objectContaining({ id: contact, name: body.name, tags: [tag] }),
+      );
+    }
+    const persisted = await admin.query(
+      'SELECT display_name_edited FROM contacts WHERE tenant_id=$1 AND id=$2',
+      [tenant, contact],
+    );
+    expect(persisted.rows[0].display_name_edited).toBe(true);
   });
   it('rejects cross-tenant contacts and unauthorized member writes under RLS', async () => {
     expect(

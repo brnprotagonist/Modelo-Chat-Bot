@@ -299,7 +299,7 @@ test('Oportunidades and Clientes expose the approved commercial history without 
 
   await page.getByRole('link', { name: 'Clientes' }).click();
   await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
-  const client = page.getByTestId('client-card').filter({ hasText: 'Métrica Cliente 1' });
+  const client = page.getByRole('button', { name: /Métrica Cliente 1/ });
   await expect(client).toBeVisible();
   await client.click();
   await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText('WON');
@@ -307,17 +307,13 @@ test('Oportunidades and Clientes expose the approved commercial history without 
     /R\$\s*1\.200,00/,
   );
   await expect(page.getByLabel('Nova necessidade comercial')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Nome', exact: true }).fill('Cliente revisado');
-  await page.getByLabel('Etiquetas (separe por vírgulas)').fill('retorno, orçamento');
-  await page.getByRole('button', { name: 'Salvar ficha' }).click();
-  await expect(page.getByText('Ficha atualizada.')).toBeVisible();
+  await page.getByLabel('Nome do contato').fill('Cliente revisado');
+  await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
+  await expect(page.getByText('Contato salvo.', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Clientes' }).click();
-  await page.getByLabel('Buscar clientes').fill('retorno');
-  await page.getByTestId('client-card').filter({ hasText: 'Cliente revisado' }).click();
-  await expect(page.getByLabel('Etiquetas (separe por vírgulas)')).toHaveValue(
-    'retorno, orçamento',
-  );
+  await page.getByLabel('Buscar clientes').fill('Cliente revisado');
+  await page.getByRole('button', { name: /Cliente revisado/ }).click();
   await page.getByRole('button', { name: 'Abrir conversa do contato' }).click();
   await expect(page.getByRole('heading', { name: 'Cliente revisado' }).first()).toBeVisible();
 });
@@ -385,7 +381,10 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   expect(searchBox!.height).toBeGreaterThanOrEqual(44);
 
   await search.fill('+55 (13) 00005-7001');
-  const client = page.getByTestId('client-card');
+  const client = page
+    .getByRole('region', { name: 'Contatos', exact: true })
+    .getByRole('list')
+    .getByRole('button');
   await expect(client).toBeVisible();
   const clientBox = await client.boundingBox();
   expect(clientBox).not.toBeNull();
@@ -396,7 +395,7 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   await expect(history).toBeVisible();
   const need = page.getByLabel('Nova necessidade comercial');
   const create = page.getByRole('button', { name: 'Criar oportunidade' });
-  const save = page.getByRole('button', { name: 'Salvar ficha' });
+  const save = page.getByRole('button', { name: 'Salvar contato', exact: true });
   const conversation = page.getByRole('button', { name: 'Abrir conversa do contato' });
   for (const control of [need, create, save, conversation]) {
     const box = await control.boundingBox();
