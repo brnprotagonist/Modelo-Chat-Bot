@@ -1,5 +1,12 @@
 # Estado atual da Pulso
 
+## Clientes e dados publicado em 05/11/2026
+
+Após autorização do proprietário, release ativa 20261105-clientes-288, aplicação 5e5a398b46f4200a2bebb5d8b1a46471ec53ebbd, publicada aproximadamente às 19h05 de Brasília. Clientes reúne a ficha canônica do CRM, busca por telefone formatado e etiqueta, conversa e histórico comercial, com paleta escura na área de contatos.
+
+A única empresa na base de produção é Pulso - Homolog. Backup/restauração e migração candidata aprovados antes do corte. As 33 migrações estão aplicadas. API, banco, painel e Eve saudáveis; sessão real de proprietário e navegação da ficha para a conversa conferidas no Brave. Perfis, catálogos e modelos preservados. Coexistência em standby. [Registro operacional](audits/2026-11-05-clientes-production.md).
+
+
 ## Kanban validado pelo proprietário em 03/11/2026
 
 Após testar a publicação `20261103-crm-kanban-interaction-283`, o proprietário confirmou: “o kanban ficou ótimo” e pediu avançar para as próximas funcionalidades. O aceite refere-se ao Kanban publicado; não declara validação de todas as demais frentes do SaaS. Meu Assistente continua validado e a coexistência do WhatsApp permanece em standby, conforme decisão anterior. A próxima frente será escolhida entre as prioridades restantes da Issue #244, com critérios e entrega próprios.

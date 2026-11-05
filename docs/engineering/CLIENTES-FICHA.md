@@ -29,6 +29,9 @@ A interface anterior continua disponível quando o CRM está desabilitado, prese
 - [Prévia com dados de teste](evidence/clientes/clientes-ficha.png).
 - A revisão independente foi tentada e ficou indisponível por erro HTTP 429 da ferramenta. Não há parecer independente aprovado nesta rodada.
 
-## Publicação
+## Publicação em produção
 
 Candidata na branch feat/clientes-288, baseada no CRM existente. Produção exige as migrations aditivas 0027_contact_profile e 0033_crm_profile_privacy, backup e validação da candidata conforme o fluxo do repositório. Esta rodada prepara e testa a entrega no PR.
+
+
+Publicada com autorização em 05/11/2026 na release 20261105-clientes-288, aplicação 5e5a398. A área de contatos usa paleta escura. Pulso - Homolog é a única empresa na base de produção. Backup/restauração, migração e verificação autenticada no Brave concluídos. [Auditoria da publicação](../audits/2026-11-05-clientes-production.md).
