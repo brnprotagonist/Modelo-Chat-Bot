@@ -40,7 +40,8 @@
   --focus: #2788d8;
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.crm-contacts {
   color-scheme: dark;
   --page-bg: #111a23;
   --surface: #18232d;
