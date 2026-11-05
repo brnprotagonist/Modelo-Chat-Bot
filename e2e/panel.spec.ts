@@ -54,6 +54,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     'Conversas',
     'Oportunidades',
     'Clientes',
+    'CRM',
     'Meu Assistente',
     'Métricas',
     'Configurações',
@@ -428,6 +429,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText([
     'Clientes',
+    'CRM',
     'Métricas',
     'Meu Assistente',
     'Configurações',

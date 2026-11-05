@@ -1,5 +1,53 @@
 # Estado atual da Pulso
 
+## Kanban validado pelo proprietário em 03/11/2026
+
+Após testar a publicação `20261103-crm-kanban-interaction-283`, o proprietário confirmou: “o kanban ficou ótimo” e pediu avançar para as próximas funcionalidades. O aceite refere-se ao Kanban publicado; não declara validação de todas as demais frentes do SaaS. Meu Assistente continua validado e a coexistência do WhatsApp permanece em standby, conforme decisão anterior. A próxima frente será escolhida entre as prioridades restantes da Issue #244, com critérios e entrega próprios.
+
+## CRM — Kanban imediato publicado em 03/11/2026
+
+Release ativa `20261103-crm-kanban-interaction-283`, aplicação `932d0e328db1983350d8cbcd094347c73b705085`, publicada às 13h57 de Brasília após autorização explícita. Kanban simplificado, movimento imediato com confirmação por cartão e arraste animado; contatos ficam em Clientes. Backup/restauração de 39 tabelas e 31 migrações aprovados. API, banco, painel e Eve saudáveis; acesso público e bundle conferidos no Brave. Movimento de exemplo persistido e revertido, sem alterar entidades comerciais reais. Perfis, catálogos, ambiente e modelos preservados. Zero inferências, envios ou merge. [Registro operacional](audits/2026-11-03-crm-kanban-interaction-production.md).
+
+## CRM — colunas prontas publicadas em 03/11/2026
+
+Release ativa `20261103-crm-ready-board-283`, aplicação `c56a6d7ddb21e79f2a41381da2789a6412fc81a1`, publicada às 11h48 de Brasília após autorização explícita. Migração 0032 aplicada após backup/restauração verificados. API, banco, painel e Eve saudáveis; painel público e sessão real de proprietário conferidos no Brave. Cinco colunas e cinco cartões de demonstração disponíveis em Pulso - Homolog, com movimentação persistida verificada sem alterar entidades comerciais reais. Perfis, catálogos e modelos preservados; nenhuma nova inferência, mensagem de WhatsApp ou merge. [Registro operacional](audits/2026-11-03-crm-ready-board-production.md).
+
+## CRM — candidata pronta para validação e autorização de publicação
+
+Em 30/10/2026, o proprietário pediu concluir os testes e avisar antes de subir. A candidata adiciona funil padrão com cinco colunas, arraste por mouse/toque/teclado, classificação por decisão comercial aceita e exemplos persistentes isolados. Ensaio real Eve/DeepSeek: uma chamada, QUENTE + REQUEST_QUOTE → Proposta, sem envio ou escrita no banco. A migração 0032 continua restrita aos testes. A release ativa permanece `20261029-crm-layout-c-283` / `3884202`; não confundir esta candidata com publicação realizada. [Comportamento e evidências](engineering/CRM-READY-BOARD.md).
+
+## CRM — layout C publicado em 29/10/2026
+
+Release `20261029-crm-layout-c-283`, artefato `38842025217b6579ab281ea21799c70abad3470d`, publicada às 16h03 de Brasília para teste do proprietário. CRM habilitado; automações por empresa continuam optativas e desligadas por padrão. API, banco, painel e Eve responderam HTTP 200 internamente; painel e API públicos também responderam HTTP 200, com login conferido no Brave. Perfis, catálogos e modelos preservados. Sem merge ou envio de WhatsApp. O teste autenticado de produção aguarda o proprietário. [Registro operacional](audits/2026-10-29-crm-layout-c-production.md).
+
+## Meu Assistente validado pelo proprietário
+
+Após testar a release `20261028-assistant-publication-280`, o proprietário confirmou: “certo, agora está funcionando”, declarou a função validada e autorizou avançar para WhatsApp coexistente e ativação do bot. Essa validação substitui a pendência de aceite funcional do Meu Assistente. Não comprova coexistência: o PR #269 / Issue #267 ainda exige integração com a publicação atual, configuração Meta e ensaio real em número elegível do WhatsApp Business App.
+
+## Meu Assistente — publicação clara e preço válido em 28/10/2026
+
+Release ativa `20261028-assistant-publication-280`, artefato `44c6fa2efc839e21f9c19ccaf9d3ca94e07dbe9f`, verificada às 19h03 de Brasília. Corrigido falso bloqueio do valor aprovado quando o nome completo do serviço usa pontuação natural. Preservadas as rejeições de outro serviço, preço, base e duração incorretos. Revisão compacta, regras/histórico recolhidos e estado real de publicação; confirmação incerta exige consulta antes de outro POST. CI integral aprovada: 344 testes, 37 evals, 71 E2E (um retry preexistente de rolagem); 29 E2E focados no Brave sem retries. Backup/restauração, revisão e smoke comercial isolado aprovados, quatro endpoints internos HTTP 200 após corte. Versão comercial 2 do proprietário preservada; nenhum envio real de WhatsApp ou merge. [Registro operacional](audits/2026-10-28-assistant-publication-production.md).
+
+## Meu Assistente — áudio e configuração comercial publicados em 28/10/2026
+
+Release ativa `20261028-assistant-alignment-280`, artefato `22b491fd36d876140ad68aa5cf3462f801115e2b`, verificada às 17h12 de Brasília. Corrigida a rejeição de gravações WebM reais e adicionada preparação WAV e recuperação temporária do áudio após erro. Negócio, serviços, preços, base de cobrança, duração e regras integram o rascunho; simulador usa esse snapshot salvo e publicação/rollback ativam perfil e catálogo juntos. WhatsApp carrega a configuração publicada pelo mesmo montador de contexto. CI integral aprovada: 343 testes, 37 evals e 71 E2E (um retry no teste preexistente de rolagem); 32 cenários focados no Brave sem retries. Smoke real de três chamadas aprovado: áudio português → Luna → atendimento com preço correto. Backup restaurado e migração candidata aprovados, quatro endpoints HTTP 200 após corte. Sem merge ou mudança dos dados comerciais do proprietário. [Registro operacional](audits/2026-10-28-assistant-alignment-production.md).
+
+## Meu Assistente — contexto comercial publicado em 28/10/2026
+
+Release ativa `20261028-assistant-context-280`, artefato `758e6d080a1a1099d3573eb1d6811aed4c02414f`, verificada às 14h13 de Brasília. O teste real e o atendimento aproveitam a necessidade já informada, preservam o assunto em respostas de volume e avançam para proposta/humano segundo o Playbook. Sem IA adicional e com retries do adapter direto desativados. CI integral aprovada: 325 testes, 37 evals e 69 E2E; smoke real final de uma chamada Eve/DeepSeek e revisão independente aprovados. Backup restaurado, serviços ativos e quatro endpoints internos HTTP 200 após corte. Sem merge ou publicação de dados comerciais do proprietário. [Registro operacional](audits/2026-10-28-sales-context-production.md).
+
+## Meu Assistente — teste real e conversa contextual em 28/10/2026
+
+Release ativa `20261028-assistant-real-ai-280`, artefato `98a81b0a605bcb8b628513cf944bdca0d24587fc`, verificado às 00h48 de Brasília. O painel oferece somente teste real com IA, com salvamento explícito do rascunho e uma consulta por envio. A configuradora preserva dados não alterados e permite perguntas específicas sobre detalhes pendentes, sem substituir respostas parciais pela pergunta composta fixa. CI integral e smoke real de duas chamadas Luna + uma Eve/DeepSeek aprovados; backup/restauração conferidos antes do corte. Saúde e acesso autenticado no Brave verificados. Modelos e regras comerciais preservados, sem publicação de dados do proprietário pelo teste. Release anterior mantida para rollback. [Registro e evidências](audits/2026-10-28-assistant-real-ai-production.md).
+
+## Meu Assistente — tema integrado publicado em 27/10/2026
+
+A pedido do proprietário, Meu Assistente agora acompanha o tema claro/escuro da página, preservando o studio aprovado. Release ativa `20261027-assistant-studio-theme-280`, artefato `7ffc83d2ef46f65a6c6883c5b636bde2061ad423`, verificado em produção às 19h10 de Brasília. CI integral aprovada, 27 testes focados e revisão independente aprovados. API/painel internos retornam 200, serviços ativos e acesso autenticado pelo Brave confirmam o tema no studio e nos painéis laterais. A versão `20261027-assistant-studio-280` permanece para rollback. Modelo, backend, dados e regras comerciais preservados. Registro: [publicação e ajuste de tema](audits/2026-10-27-assistant-studio-production.md).
+
+## Meu Assistente — studio publicado em 27/10/2026
+
+O redesenho aprovado da Issue #280 / PR #281 está ativo na OCI desde 18h18 de Brasília, release `20261027-assistant-studio-280`, artefato `b6b1014a140ebe146bb133621112582b34b4ce93`. Tela principal com chat, coleta empresarial inicial e prévia local; catálogo, resumo, ajustes e publicação em painéis laterais. CI integral, smoke real de Luna/transcrição e restauração do backup aprovados antes do corte. Saúde interna e acesso autenticado pelo Brave verificados após publicação. Eve permanece em DeepSeek; nenhuma configuração comercial foi publicada pelo smoke. Release anterior preservada para rollback. Detalhes: [registro do studio](audits/2026-10-27-assistant-studio-production.md).
+
 ## Meu Assistente publicado em 27/10/2026
 
 A configuradora do PR #278 foi publicada com autorização na OCI, release `20261027-configurator-276`. Chat com Luna isolada e transcrição real foram verificados no painel canônico como OWNER. Backup/restauração e migration candidata na cópia foram aprovados antes do corte. Eve continua em DeepSeek e Meta/Playbook não mudaram. Evidências e ajuste do smoke: [registro de publicação](audits/2026-10-27-assistant-configurator-production.md).

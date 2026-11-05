@@ -23,6 +23,77 @@ Falar de forma próxima e objetiva.
 Nunca inventar condição comercial.`;
 
 describe('generic Playbook context selection', () => {
+  it.each(['50', 'Cerca de 50 clientes por mês'])(
+    'keeps quote guidance after short answer %s',
+    async (answer) => {
+      const context = buildContextPack({
+        tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+        contact: { name: null },
+        playbookVersion: '1.0',
+        playbookMarkdown: await readFile(
+          new URL('../../../docs/clients/pulso-demo/PLAYBOOK.md', import.meta.url),
+          'utf8',
+        ),
+        approvedSources: ['PLAYBOOK.md'],
+        opportunitySummary: null,
+        recentMessages: [
+          {
+            direction: 'INBOUND',
+            body: 'Perco muito tempo conversando com interessados em treinamentos. Quanto custa uma solução?',
+            sentAt: new Date(0),
+          },
+          {
+            direction: 'OUTBOUND',
+            body: 'Quantos clientes você atende por mês?',
+            sentAt: new Date(1000),
+          },
+          { direction: 'INBOUND', body: answer, sentAt: new Date(2000) },
+        ],
+      });
+      expect(context.playbook.runtime_content).toContain('## 7. Preço e proposta comercial');
+      expect(context.recent_messages).toHaveLength(3);
+      expect(context.motor_rules.join(' ')).toContain(
+        'Não peça ao cliente para desenhar a solução',
+      );
+    },
+  );
+
+  it('does not let older commercial questions displace a new service request', async () => {
+    const base = {
+      tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+      contact: { name: null },
+      playbookVersion: '1.0',
+      playbookMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: null,
+    };
+    const current = {
+      direction: 'INBOUND' as const,
+      body: 'Quero trocar a espuma do sofá.',
+      sentAt: new Date(20),
+    };
+    const history = [
+      'Qual preço?',
+      'Qual prazo?',
+      'Qual região vocês atendem?',
+      'Como funciona a garantia?',
+      'Aceita Pix?',
+    ].flatMap((body, index) => [
+      { direction: 'INBOUND' as const, body, sentAt: new Date(index * 2) },
+      {
+        direction: 'OUTBOUND' as const,
+        body: 'Resposta anterior.',
+        sentAt: new Date(index * 2 + 1),
+      },
+    ]);
+    expect(
+      buildContextPack({ ...base, recentMessages: [...history, current] }).playbook.runtime_content,
+    ).toBe(buildContextPack({ ...base, recentMessages: [current] }).playbook.runtime_content);
+  });
+
   it('separates published profile intent from immutable Motor rules and approved prices', () => {
     const base = {
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },

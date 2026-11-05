@@ -5,6 +5,7 @@ import {
   normalizeConfiguration,
   createConfiguratorProvider,
   applyConfiguratorResult,
+  companyBriefComplete,
 } from '../src/assistant-configurator.js';
 import { audioDuration } from '../src/assistant-audio.js';
 import { parseConfiguratorEnv } from '../src/config/env.js';
@@ -12,17 +13,200 @@ import { parseConfiguratorEnv } from '../src/config/env.js';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('configurator proposals are untrusted configuration', () => {
+  it('asks only the missing handoff detail after the owner already answered promise limits', () => {
+    const state = initialConfiguratorState('Empresa A');
+    state.configuration = {
+      ...state.configuration,
+      assistantName: 'Enzo',
+      businessSummary: 'Desenvolvimento de soluções para empresas.',
+      objectiveText: 'Entender o problema e encaminhar uma proposta.',
+      pricingPolicy: 'QUOTE_REQUIRED',
+      requiredCustomerData: 'Nome e descrição do problema.',
+      handoffRules:
+        'Não prometer resolução completa; trabalhar para desenvolver a melhor solução possível.',
+      pendingFields: ['handoff'],
+      companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData'],
+    };
+    const next = applyConfiguratorResult(
+      state,
+      'Não pode prometer resolução 100%.',
+      {
+        output: {
+          configuration: state.configuration,
+          reply: 'Limite registrado.',
+          nextQuestion: 'Em quais situações devemos chamar uma pessoa da equipe?',
+          nextRequirement: 'handoff',
+        },
+        inputTokens: 20,
+        outputTokens: 20,
+      },
+      'Empresa A',
+    );
+    expect(next.nextQuestion).toBe('Em quais situações devemos chamar uma pessoa da equipe?');
+    expect(next.messages.at(-1)?.content).not.toContain('o que o assistente não pode prometer');
+    expect(next.configuration.handoffRules).toContain('Não prometer resolução completa');
+  });
+  it('does not ask an answered requirement or identify the selected company again', () => {
+    const state = initialConfiguratorState('Empresa A');
+    state.configuration.assistantName = 'Enzo';
+    state.configuration.businessSummary = 'Desenvolvimento de soluções para empresas.';
+    state.configuration.pendingFields = ['identity', 'pricing'];
+    state.configuration.companyFieldsReviewed = [
+      'business',
+      'objective',
+      'customerData',
+      'handoff',
+    ];
+    const next = applyConfiguratorResult(
+      state,
+      'Já informei o nome.',
+      {
+        output: {
+          configuration: state.configuration,
+          reply: 'Como quer chamar o assistente?',
+          nextQuestion: 'Como quer chamar o assistente?',
+          nextRequirement: 'identity',
+        },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(next.missingFields).not.toContain('identity');
+    expect(next.configuration.pendingFields).not.toContain('identity');
+    expect(next.nextRequirement).toBe('pricing');
+    expect(next.messages.at(-1)?.content).not.toContain('Como quer chamar');
+  });
+  it('preserves accumulated facts and catalog items that the current message does not change', () => {
+    const state = initialConfiguratorState('Empresa A');
+    state.configuration = {
+      ...state.configuration,
+      businessSummary: 'Tapeçaria residencial.',
+      instructionsText: 'Faça uma pergunta por vez.',
+      pricingPolicy: 'FIXED',
+      proposedCatalogEntries: [
+        {
+          kind: 'SERVICE',
+          name: 'Limpeza',
+          priceCents: 15000,
+          currency: 'BRL',
+          unit: 'SESSION',
+          scope: '',
+          durationDays: null,
+        },
+      ],
+    };
+    const next = applyConfiguratorResult(
+      state,
+      'Não prometa prazo sem confirmação.',
+      {
+        output: {
+          configuration: {
+            ...state.configuration,
+            businessSummary: '',
+            instructionsText: '',
+            proposedCatalogEntries: [],
+            handoffRules: 'Não prometer prazo sem confirmação.',
+          },
+          updatedFields: ['handoffRules'],
+          reply: 'Limite registrado.',
+          nextQuestion: 'Quem é seu público?',
+          nextRequirement: 'business',
+        },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(next.configuration.businessSummary).toBe(state.configuration.businessSummary);
+    expect(next.configuration.instructionsText).toBe(state.configuration.instructionsText);
+    expect(next.configuration.proposedCatalogEntries).toEqual(
+      state.configuration.proposedCatalogEntries,
+    );
+    expect(next.configuration.handoffRules).toContain('Não prometer prazo');
+    const removed = applyConfiguratorResult(
+      next,
+      'Retire os preços fixos; passe a usar orçamento.',
+      {
+        output: {
+          configuration: {
+            ...next.configuration,
+            pricingPolicy: 'QUOTE_REQUIRED',
+            proposedCatalogEntries: [],
+          },
+          updatedFields: ['pricingPolicy', 'proposedCatalogEntries'],
+          reply: 'Política corrigida.',
+          nextQuestion: null,
+          nextRequirement: null,
+        },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(removed.configuration.proposedCatalogEntries).toEqual([]);
+    expect(removed.configuration.pricingPolicy).toBe('QUOTE_REQUIRED');
+  });
+  it('stops asking after the base and personalization are answered', () => {
+    const state = initialConfiguratorState('Empresa A');
+    state.configuration = {
+      ...state.configuration,
+      assistantName: 'Enzo',
+      businessSummary: 'Tapeçaria residencial.',
+      objectiveText: 'Entender o pedido.',
+      requiredCustomerData: 'Nome e cidade.',
+      handoffRules: 'Chamar humano para preço; não prometer prazo.',
+      pricingPolicy: 'QUOTE_REQUIRED',
+      pendingFields: [],
+    };
+    const next = applyConfiguratorResult(
+      state,
+      'Está tudo certo.',
+      {
+        output: {
+          configuration: state.configuration,
+          reply: 'Qual tom prefere?',
+          nextQuestion: 'Qual tom prefere?',
+          nextRequirement: 'personality',
+        },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(next.nextQuestion).toBeNull();
+    expect(next.nextRequirement).toBeNull();
+    expect(next.messages.at(-1)?.content).not.toContain('Qual tom prefere');
+  });
   it.each([
-    ['Anotei. O que sua empresa faz?', 'O que sua empresa faz?', 'Anotei. O que sua empresa faz?'],
-    ['Anotei.', 'O que sua empresa faz?', 'Anotei.\nO que sua empresa faz?'],
+    [
+      'Anotei. Como quer chamar seu assistente?',
+      'Como quer chamar seu assistente?',
+      'Anotei. Como quer chamar seu assistente?',
+    ],
+    ['Anotei.', 'Como quer chamar seu assistente?', 'Anotei.\nComo quer chamar seu assistente?'],
     ['Tudo revisado.', null, 'Tudo revisado.'],
   ])('keeps one question when the reply already includes it', (reply, nextQuestion, expected) => {
     const state = initialConfiguratorState('Empresa A');
+    state.configuration.companyFieldsReviewed = [
+      'business',
+      'objective',
+      'pricing',
+      'customerData',
+      'handoff',
+    ];
+    state.configuration.pendingFields = nextQuestion ? ['identity'] : [];
+    state.configuration.assistantName = nextQuestion ? '' : 'Lia';
     const next = applyConfiguratorResult(
       state,
       'Lia',
       {
-        output: { configuration: state.configuration, reply, nextQuestion },
+        output: {
+          configuration: state.configuration,
+          reply,
+          nextQuestion,
+          nextRequirement: nextQuestion ? 'identity' : null,
+        },
         inputTokens: 10,
         outputTokens: 10,
       },
@@ -39,11 +223,64 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(env.ASSISTANT_CONFIGURATOR_MODEL).toBe('openai/gpt-6-luna');
     expect(() => parseConfiguratorEnv({ AI_GATEWAY_API_KEY: 'sales-key-only' })).toThrow();
   });
-  it('starts naturally with identity and all seven requirements pending', () => {
+  it('starts with the essential company brief before assistant personalization', () => {
     const state = initialConfiguratorState('Empresa A');
-    expect(state.messages[0]?.content).toContain('Como quer chamar seu assistente?');
+    expect(state.messages[0]?.content).toContain('Vamos configurar sua empresa');
+    expect(state.messages[0]?.content).toContain('preços');
+    expect(state.messages[0]?.content).not.toContain('Como quer chamar');
     expect(state.configuration.companyName).toBe('Empresa A');
     expect(state.missingFields).toHaveLength(7);
+  });
+  it.each(['Qual nome prefere?', 'Agora escolha o tom do assistente.'])(
+    'keeps the next question on the company brief when the provider skips ahead: %s',
+    (reply) => {
+      const state = initialConfiguratorState('Empresa A');
+      const next = applyConfiguratorResult(
+        state,
+        'Oi',
+        {
+          output: {
+            configuration: state.configuration,
+            reply,
+            nextQuestion: 'Qual tom prefere?',
+            nextRequirement: 'personality',
+          },
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        'Empresa A',
+      );
+      expect(next.nextQuestion).toBe(state.nextQuestion);
+      expect(next.messages.at(-1)?.content).not.toContain('Qual nome prefere');
+      expect(next.messages.at(-1)?.content).not.toContain('Agora escolha o tom');
+      expect(
+        companyBriefComplete({
+          ...state.configuration,
+          businessSummary: 'PENDENTE',
+          objectiveText: 'PENDENTE',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'PENDENTE',
+          handoffRules: 'PENDENTE',
+        }),
+      ).toBe(false);
+    },
+  );
+  it('accepts explicitly pending company answers before personalization, without hiding gaps', () => {
+    const initial = initialConfiguratorState('Empresa A');
+    expect(companyBriefComplete(initial.configuration)).toBe(false);
+    const configuration = configurationSchema.parse({
+      ...initial.configuration,
+      companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData', 'handoff'],
+    });
+    expect(companyBriefComplete(configuration)).toBe(true);
+    expect(normalizeConfiguration(configuration, 'Empresa A').missingFields).toHaveLength(7);
+    expect(
+      configurationSchema.safeParse({ ...configuration, companyFieldsReviewed: ['publish'] })
+        .success,
+    ).toBe(false);
+    const legacy: Record<string, unknown> = { ...configuration };
+    delete legacy.companyFieldsReviewed;
+    expect(configurationSchema.parse(legacy).companyFieldsReviewed).toEqual([]);
   });
 
   it('derives gaps rather than trusting model readiness and rejects extra authority', () => {
@@ -116,6 +353,8 @@ describe('configurator proposals are untrusted configuration', () => {
       configuration: state.configuration,
       reply: 'Anotei.',
       nextQuestion: 'O que sua empresa faz?',
+      nextRequirement: 'business',
+      updatedFields: [],
     };
     const fetcher = vi.fn().mockResolvedValue(
       new Response(
@@ -155,7 +394,54 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(request.reasoning.effort).toBe('low');
     expect(request.max_output_tokens).toBe(2500);
     expect(request.text.format.type).toBe('json_schema');
+    const context = JSON.parse(request.input[0].content);
+    expect(context.configuration).toEqual(state.configuration);
+    expect(context.lastQuestion).toBe(state.nextQuestion);
+    expect(context.recentMessages[0]).toEqual({
+      role: 'assistant',
+      content: state.messages[0]!.content,
+    });
+    expect(context.recentMessages[0]).not.toHaveProperty('id');
+    expect(context.recentMessages[0]).not.toHaveProperty('createdAt');
     expect(fetcher).toHaveBeenCalledTimes(1);
+    const largeState = initialConfiguratorState('Empresa A');
+    largeState.configuration.businessSummary = 'Descrição longa do negócio. '.repeat(60);
+    largeState.configuration.instructionsText = 'Faça uma pergunta de cada vez. '.repeat(50);
+    fetcher.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'resp_large',
+          object: 'response',
+          status: 'completed',
+          output: [
+            {
+              id: 'msg_large',
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [
+                {
+                  type: 'output_text',
+                  text: JSON.stringify({ ...output, configuration: largeState.configuration }),
+                  annotations: [],
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 2000, output_tokens: 1800, total_tokens: 3800 },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await provider.configure({
+      state: largeState,
+      message: 'Preserve os dados e ajuste o nome',
+      signal: AbortSignal.timeout(5000),
+    });
+    const largeRequest = JSON.parse(fetcher.mock.calls[1]![1].body);
+    expect(largeRequest.max_output_tokens).toBeGreaterThan(2500);
+    expect(largeRequest.max_output_tokens).toBeLessThanOrEqual(8000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it('does not retry a provider failure', async () => {
     const fetcher = vi.fn().mockResolvedValue(

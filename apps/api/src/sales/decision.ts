@@ -192,26 +192,55 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
   const remainder = replyText.replace(prices, '');
   if (/(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d)/i.test(remainder)) return false;
   const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const reply = normalize(replyText);
-  return matches.every((match) => {
+  const label = (text: string) =>
+    normalize(text)
+      .replace(/[(),]/g, ' ')
+      .replace(/\bde\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  return matches.every((match, matchIndex) => {
     // A price needs its approved item in the same clause, not elsewhere in the reply.
-    const clause = normalize(
+    const clause = label(
       replyText
         .slice(0, match.index)
-        .split(/[.!?;\n]|\s*,\s+/iu)
+        .split(/[.!?;\n]/u)
         .at(-1) ?? '',
     );
     const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
     const cents = Math.round(Number(raw) * 100);
     if (!Number.isSafeInteger(cents)) return false;
-    return (context.approved_catalog ?? []).some((item) => {
-      const name = normalize(item.name);
-      const position = clause.lastIndexOf(name);
+    const priceTail = normalize(
+      replyText.slice(match.index, matches[matchIndex + 1]?.index ?? replyText.length),
+    );
+    const catalog = [
+      ...(context.approved_catalog ?? []),
+      ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
+    ];
+    return catalog.some((item) => {
+      const name = label(item.name);
+      const position = (' ' + clause + ' ').lastIndexOf(' ' + name + ' ');
+      const predicate = clause.slice(position + name.length).trim();
       return (
         item.priceCents === cents &&
         position >= 0 &&
-        !/\s+(?:e|mas)\s+/u.test(clause.slice(position + name.length)) &&
-        (item.unit !== 'UNSPECIFIED' || !/\bpor\s+(?:sessao|unidade)\b/u.test(reply))
+        /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
+          predicate,
+        ) &&
+        !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
+        !catalog.some((other) => {
+          const otherName = label(other.name);
+          return (
+            otherName !== name && (' ' + clause + ' ').lastIndexOf(' ' + otherName + ' ') > position
+          );
+        }) &&
+        !/\bpor\s+(?:dia|pessoa|funcionario|colaborador|participante)\b/u.test(priceTail) &&
+        (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
+        (!/\bpor\s+unidade\b/u.test(priceTail) || item.unit === 'UNIT') &&
+        (!/\bpor\s+curso\b/u.test(priceTail) || item.unit === 'COURSE') &&
+        (item.unit !== 'COURSE' ||
+          [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
+            (duration) => Number(duration[1]) === item.durationDays,
+          ))
       );
     });
   });
@@ -232,10 +261,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }
 
-  if (
-    unapprovedCommercialValue.test(replyText) &&
-    !usesOnlyOwnerApprovedCatalogPrices(replyText, context)
-  ) {
+  const hasCommercialValue = unapprovedCommercialValue.test(replyText);
+  const hasValidatedCatalogPrice =
+    hasCommercialValue && usesOnlyOwnerApprovedCatalogPrices(replyText, context);
+  if (hasCommercialValue && !hasValidatedCatalogPrice) {
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
@@ -287,8 +316,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
   const styleWarnings: string[] = [
-    ...conversationStyleWarnings(decision.reply_parts, lastCustomerMessage).filter((warning) =>
-      runtimeBlockingStyleWarnings.has(warning),
+    ...conversationStyleWarnings(decision.reply_parts, lastCustomerMessage).filter(
+      (warning) =>
+        runtimeBlockingStyleWarnings.has(warning) &&
+        // Naming the requested item is necessary to give an exact, validated price.
+        !(hasValidatedCatalogPrice && warning === 'high_customer_repetition'),
     ),
   ];
   if (decision.reply_parts.length > 2) {

@@ -1,19 +1,24 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
-import { guidedAssistantReply, type PreviewPersonality } from './assistant-preview.js';
+import { AssistantIcon } from './assistant-panel.js';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type Simulation = { replyParts: string[]; revision: number; remaining: number };
-type Mode = 'guided' | 'ai';
 
 export function AssistantSimulator(props: {
   revision: number;
   assistantName: string;
-  personality: PreviewPersonality;
+  companyName?: string;
+  personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
   objectiveText: string;
   canUseAi: boolean;
+  simulationAvailable: boolean;
+  canSaveDraft: boolean;
+  savingDraft: boolean;
+  saveError: string;
+  publicationStatus?: string;
+  onSaveDraft: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>('guided');
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
@@ -24,6 +29,10 @@ export function AssistantSimulator(props: {
   const controller = useRef<AbortController | null>(null);
   const sequence = useRef(0);
   const inFlight = useRef(false);
+  const conversationRevision = useRef(props.revision);
+  const pendingText = useRef<string | null>(null);
+  const pendingHistory = useRef<Message[] | null>(null);
+  const log = useRef<HTMLDivElement>(null);
 
   useEffect(
     () => () => {
@@ -34,37 +43,56 @@ export function AssistantSimulator(props: {
   );
 
   useEffect(() => {
-    if (mode === 'ai' && !props.canUseAi) {
+    const changedRevision = conversationRevision.current !== props.revision;
+    conversationRevision.current = props.revision;
+    if (changedRevision || (!props.canUseAi && inFlight.current)) {
       sequence.current += 1;
       controller.current?.abort();
       controller.current = null;
       inFlight.current = false;
       setPending(false);
-      setMessages([]);
-      setMode('guided');
-      setError('O rascunho mudou. Salve as alterações para testar novamente com IA.');
+      if (pendingText.current !== null) setText(pendingText.current);
+      if (pendingHistory.current !== null) setMessages(pendingHistory.current);
+      pendingText.current = null;
+      pendingHistory.current = null;
+      if (changedRevision) {
+        setMessages([]);
+        setInvalidated(false);
+        setError('');
+      } else {
+        setError(
+          'O rascunho mudou. Salve as alterações antes de enviar novamente. Sua mensagem foi preservada.',
+        );
+      }
     }
-  }, [mode, props.canUseAi]);
+  }, [props.canUseAi, props.revision]);
+
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages.length, pending]);
 
   const limit = messages.length >= 19;
   const canSend =
-    !pending && !invalidated && !limit && text.trim().length > 0 && text.length <= 1000;
+    props.simulationAvailable &&
+    props.canUseAi &&
+    props.revision > 0 &&
+    !pending &&
+    !invalidated &&
+    !limit &&
+    text.trim().length > 0 &&
+    text.length <= 1000;
 
   function resetConversation() {
     sequence.current += 1;
     controller.current?.abort();
     controller.current = null;
     inFlight.current = false;
+    pendingText.current = null;
+    pendingHistory.current = null;
     setPending(false);
     setMessages([]);
     setText('');
-    setError('');
-  }
-
-  function selectMode(next: Mode) {
-    if (pending || (next === 'ai' && !props.canUseAi) || mode === next) return;
-    resetConversation();
-    setMode(next);
+    if (!invalidated) setError('');
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -73,19 +101,13 @@ export function AssistantSimulator(props: {
     const content = text.trim();
     const previous = messages;
     const next: Message[] = [...previous, { role: 'user', content }];
-
-    if (mode === 'guided') {
-      const reply = guidedAssistantReply(content, props.personality, props.objectiveText);
-      setMessages([...next, { role: 'assistant', content: reply }]);
-      setText('');
-      setError('');
-      return;
-    }
-    if (!props.canUseAi || props.revision < 1) return;
+    const requestRevision = props.revision;
     const abort = new AbortController();
     const id = ++sequence.current;
     controller.current = abort;
     inFlight.current = true;
+    pendingText.current = content;
+    pendingHistory.current = previous;
     setPending(true);
     setError('');
     setText('');
@@ -98,29 +120,31 @@ export function AssistantSimulator(props: {
       const response = await apiFetch('/api/settings/assistant/simulations', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ revision: props.revision, messages: next }),
+        body: JSON.stringify({ revision: requestRevision, messages: next }),
         signal: abort.signal,
       });
       if (!current()) return;
       if (!response.ok) {
         if ([403, 404, 409].includes(response.status)) setInvalidated(true);
         if (response.status === 409)
-          throw new Error('Rascunho alterado. Recarregue as configurações antes de testar.');
+          throw new Error('Rascunho alterado. Recarregue o painel antes de testar novamente.');
         if (response.status === 403 || response.status === 404)
-          throw new Error('Simulador indisponível para esta sessão.');
+          throw new Error('Teste com IA indisponível para esta sessão. Recarregue o painel.');
         if (response.status === 429)
           throw new Error('Já existe um teste em andamento ou o limite por hora foi atingido.');
-        throw new Error('Não foi possível simular agora. Nenhuma mensagem foi enviada a clientes.');
+        throw new Error(
+          'Não foi possível testar agora. Sua mensagem foi preservada; reenvie quando quiser tentar novamente.',
+        );
       }
       const result = (await response.json()) as Simulation;
       if (!current()) return;
       if (
-        result.revision !== props.revision ||
+        result.revision !== requestRevision ||
         !Array.isArray(result.replyParts) ||
         !result.replyParts.length ||
         !result.replyParts.every((part) => typeof part === 'string' && part.trim())
       ) {
-        throw new Error('Resposta inválida do simulador.');
+        throw new Error('Resposta inválida do simulador. Sua mensagem foi preservada.');
       }
       setMessages([...next, { role: 'assistant', content: result.replyParts.join('\n\n') }]);
       setRemaining(result.remaining);
@@ -133,56 +157,57 @@ export function AssistantSimulator(props: {
       if (current()) {
         controller.current = null;
         inFlight.current = false;
+        pendingText.current = null;
+        pendingHistory.current = null;
         setPending(false);
       }
     }
   }
 
   return (
-    <section className="assistant-simulator" aria-labelledby="assistant-simulator-title">
+    <section className="assistant-simulator" aria-label="Prévia ao vivo">
       <div className="assistant-simulator-header">
         <div>
-          <h3 id="assistant-simulator-title">Simular atendimento</h3>
-          <p>Nenhuma mensagem vai para o WhatsApp.</p>
+          <h3>Teste com IA</h3>
+          <p>Conversa isolada • não envia mensagens a clientes</p>
         </div>
-      </div>
-      <div className="assistant-simulator-modes" role="group" aria-label="Modo do simulador">
-        <button
-          type="button"
-          className={mode === 'guided' ? 'selected' : 'secondary'}
-          aria-pressed={mode === 'guided'}
-          disabled={pending}
-          onClick={() => selectMode('guided')}
-        >
-          Prévia gratuita
-        </button>
-        <button
-          type="button"
-          className={mode === 'ai' ? 'selected' : 'secondary'}
-          aria-pressed={mode === 'ai'}
-          disabled={pending || !props.canUseAi}
-          onClick={() => selectMode('ai')}
-        >
-          Teste com IA
-        </button>
+        <span className="assistant-preview-live">
+          <i aria-hidden="true" />
+          {pending
+            ? 'IA respondendo'
+            : props.canUseAi
+              ? 'IA · rascunho salvo'
+              : 'IA · aguardando rascunho'}
+        </span>
       </div>
       <p className="assistant-simulator-caption">
-        {mode === 'guided'
-          ? 'Prévia ilustrativa de um roteiro básico, sem IA e sem consumo de créditos. Não interpreta instruções livres.'
-          : 'Respostas reais do modelo usando apenas o rascunho salvo. Cada envio consome uma simulação e créditos de IA.'}
+        Cada envio consulta a IA e consome créditos. Use o rascunho salvo para testar o atendimento.
       </p>
-      {!props.canUseAi ? (
-        <p className="assistant-simulator-caption">
-          Para habilitar o teste com IA, salve o rascunho e confirme que o simulador está
-          disponível.
-        </p>
+      {props.publicationStatus ? (
+        <p className="assistant-simulator-caption">{props.publicationStatus}</p>
       ) : null}
-      <div className="assistant-phone" aria-label="Prévia de conversa em celular">
-        <div className="assistant-phone-status" aria-hidden="true">
-          <span>9:41</span>
-          <span>●●●</span>
+      {!props.simulationAvailable ? (
+        <p role="status">O teste com IA não está disponível para esta sessão.</p>
+      ) : !props.canUseAi ? (
+        <div className="settings-feedback">
+          <p>Salve as alterações do assistente para testar esta versão com IA.</p>
+          <button
+            type="button"
+            disabled={!props.canSaveDraft || props.savingDraft || pending}
+            onClick={props.onSaveDraft}
+          >
+            {props.savingDraft ? 'Salvando rascunho…' : 'Salvar rascunho para testar'}
+          </button>
+          <small>Salvar mantém o atendimento atual; publicar exige sua confirmação separada.</small>
+          {props.saveError ? (
+            <p role="alert" className="error">
+              {props.saveError}
+            </p>
+          ) : null}
         </div>
-        <div className="assistant-phone-contact">
+      ) : null}
+      <div className="assistant-phone" aria-label="Conversa de teste com IA">
+        <div className="assistant-phone-contact" key={props.assistantName + props.personality}>
           <span className="assistant-phone-back" aria-hidden="true">
             ‹
           </span>
@@ -191,10 +216,14 @@ export function AssistantSimulator(props: {
           </span>
           <div className="assistant-phone-identity">
             <strong>{props.assistantName}</strong>
-            <small>Atendimento de demonstração</small>
+            <small>
+              {props.companyName ? props.companyName + ' · ' : ''}
+              {props.canUseAi ? 'Rascunho salvo' : 'Alterações ainda não salvas'}
+            </small>
           </div>
         </div>
         <div
+          ref={log}
           className="assistant-simulator-log"
           role="log"
           aria-label="Conversa de teste"
@@ -202,26 +231,26 @@ export function AssistantSimulator(props: {
         >
           <span className="assistant-phone-date">Hoje</span>
           {messages.length === 0 ? (
-            <p className="assistant-phone-empty">Envie uma mensagem como se fosse o cliente.</p>
+            <p className="assistant-phone-empty">
+              Envie uma mensagem para conversar com a IA usando o rascunho salvo.
+            </p>
           ) : (
             messages.map((message, index) => (
               <div key={index} className={'assistant-simulator-message ' + message.role}>
-                <strong>
-                  {message.role === 'user' ? 'Cliente fictício' : props.assistantName}
-                </strong>
+                <strong>{message.role === 'user' ? 'Você' : props.assistantName}</strong>
                 <p>{message.content}</p>
               </div>
             ))
           )}
           {pending ? (
             <p className="assistant-phone-pending" role="status">
-              Digitando resposta de teste…
+              A IA está preparando a resposta…
             </p>
           ) : null}
         </div>
         <form onSubmit={send} aria-label="Mensagem de teste">
           <label htmlFor="assistant-simulator-input" className="assistant-simulator-input-label">
-            Mensagem do cliente fictício
+            Mensagem de teste
           </label>
           <div className="assistant-phone-compose">
             <textarea
@@ -229,12 +258,22 @@ export function AssistantSimulator(props: {
               rows={1}
               maxLength={1000}
               value={text}
-              disabled={pending || invalidated || limit}
-              placeholder="Mensagem"
+              disabled={pending || !props.simulationAvailable || invalidated || limit}
+              placeholder="Converse com seu assistente…"
               onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
             />
-            <button type="submit" disabled={!canSend}>
-              {pending ? 'Simulando…' : 'Enviar teste'}
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label={pending ? 'Consultando IA…' : 'Enviar teste'}
+            >
+              <AssistantIcon name="send" />
             </button>
           </div>
         </form>
@@ -243,22 +282,25 @@ export function AssistantSimulator(props: {
         <button
           type="button"
           className="secondary"
-          disabled={pending || messages.length === 0}
+          disabled={pending || (!messages.length && !text.trim())}
           onClick={resetConversation}
         >
           Nova conversa
         </button>
-        {mode === 'ai' && remaining !== null ? (
+        {remaining !== null ? (
           <small role="status">{remaining} testes restantes nesta hora para sua empresa.</small>
         ) : null}
-        {mode === 'guided' ? <small>0 créditos consumidos nesta prévia.</small> : null}
       </div>
       {error ? (
         <p role="alert" className="error settings-feedback">
           {error}
         </p>
       ) : null}
-      {invalidated ? <p role="status">Recarregue a configuração para continuar.</p> : null}
+      {invalidated ? (
+        <p role="status">
+          Recarregue o painel para revisar a configuração atual antes de testar novamente.
+        </p>
+      ) : null}
       {limit ? <p role="status">Inicie uma nova conversa para continuar testando.</p> : null}
     </section>
   );

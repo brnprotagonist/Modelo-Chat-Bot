@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { salesDecisionSchemaForContext, salesInstructions } from '../src/sales/openai.js';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { buildContextPack } from '../src/sales/context.js';
+import {
+  createOpenAISalesDecider,
+  salesDecisionSchemaForContext,
+  salesInstructions,
+} from '../src/sales/openai.js';
 
 const baseDecision = {
   reply_parts: ['Me conta um pouco mais sobre o que você precisa'],
@@ -21,6 +28,44 @@ const baseDecision = {
 };
 
 describe('OpenAI sales decision schema', () => {
+  it('does not retry a failed provider request', async () => {
+    let calls = 0;
+    const server = createServer((_request, response) => {
+      calls++;
+      response.writeHead(503, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'synthetic failure' } }));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing_test_port');
+    try {
+      const decide = createOpenAISalesDecider({
+        apiKey: 'test-only',
+        baseURL: `http://127.0.0.1:${address.port}/v1`,
+        model: 'test-only',
+      });
+      await expect(
+        decide(
+          buildContextPack({
+            tenant: { id: 'test', name: 'Test' },
+            contact: { name: null },
+            playbookVersion: 'test',
+            playbookMarkdown: '# Test',
+            approvedSources: [],
+            opportunitySummary: null,
+            recentMessages: [],
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(calls).toBe(1);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
   it('keeps the current human WhatsApp behavior in the direct one-call prompt', () => {
     expect(salesInstructions).toContain('prefira uma pergunta aberta');
     expect(salesInstructions).toContain('0 ou 1 emoji');

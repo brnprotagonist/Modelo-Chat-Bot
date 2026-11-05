@@ -92,6 +92,7 @@ const mediaAdapters = providerEnv
   : null;
 
 const app = await buildApp({
+  crmEnabled: env.CRM_ENABLED,
   databaseUrl: env.DATABASE_URL,
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
   assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,

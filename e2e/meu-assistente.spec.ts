@@ -25,14 +25,11 @@ async function settings(page: Page, mobile = false) {
 
 async function openAssistant(page: Page, mobile = false) {
   await settings(page, mobile);
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
-  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
-  if (
-    (await advanced.count()) &&
-    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
-  )
-    await advanced.click();
-  return page.getByRole('form', { name: 'Rascunho do assistente' });
+  const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
+  await expect(advanced).toBeVisible();
+  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  if (!(await form.isVisible())) await advanced.click();
+  return form;
 }
 
 test('owner edits suggestions and persists only a draft across a new session', async ({ page }) => {
@@ -70,13 +67,11 @@ test('owner edits suggestions and persists only a draft across a new session', a
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   const response = await saved;
   expect(response.status()).toBe(200);
-  expect(Object.keys(response.request().postDataJSON()).sort()).toEqual([
-    'assistantName',
-    'instructionsText',
-    'objectiveText',
-    'personality',
-    'revision',
-  ]);
+  expect(
+    Object.keys(response.request().postDataJSON())
+      .filter((key) => key !== 'companyConfiguration')
+      .sort(),
+  ).toEqual(['assistantName', 'instructionsText', 'objectiveText', 'personality', 'revision']);
   expect(response.request().postDataJSON().revision).toBe(initial.draft?.revision ?? 0);
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
   const after = await (await page.request.get('http://localhost:3001/api/settings')).json();
@@ -206,13 +201,7 @@ test('failed initial loading can be retried without exposing an unchecked entry'
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
   await page.unroute('**/api/settings/assistant');
   await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
-  const advanced = page.locator('summary').filter({ hasText: 'Configurações avançadas' });
-  if (
-    (await advanced.count()) &&
-    !(await advanced.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))
-  )
-    await advanced.click();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toBeVisible();
 });
 
@@ -381,11 +370,13 @@ test('mobile supports keyboard editing without horizontal overflow', async ({ pa
   ).toBe(false);
 });
 
-test('owner teaches a service and publishes the verified price without spending AI credits', async ({
+test('owner saves a verified service in the complete draft without spending AI credits', async ({
   page,
 }) => {
   await signIn(page);
   await openAssistant(page);
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   const catalog = page.locator('.assistant-catalog');
   await expect(
     catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
@@ -404,16 +395,24 @@ test('owner teaches a service and publishes the verified price without spending 
     catalog.getByLabel('Preço em reais (deixe vazio se precisar de orçamento)'),
   ).toHaveValue('150,00');
   await expect(catalog.getByLabel('Base do preço')).toHaveValue('UNSPECIFIED');
+  await catalog.getByLabel('Base do preço').selectOption('UNIT');
   await catalog.getByRole('button', { name: 'Adicionar à prévia do catálogo' }).click();
   await expect(catalog).toContainText('depilação a laser');
   await expect(catalog).toContainText('R$');
-  await catalog.getByRole('checkbox', { name: /Confirmo os preços/ }).check();
-  await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
-  await expect(catalog).toContainText('publicado para esta empresa.');
+  await catalog.getByRole('button', { name: 'Aplicar serviços ao rascunho' }).click();
+  await expect(catalog).toContainText('Serviços aplicados ao rascunho');
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('region', { name: 'Prévia ao vivo' })
+    .getByRole('button', { name: 'Salvar rascunho para testar' })
+    .click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toContainText(
+    'IA · rascunho salvo',
+  );
   expect(inferenceRequests).toHaveLength(0);
   await page.reload();
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
-  await page.getByRole('button', { name: 'Abrir Meu Assistente' }).click();
+  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
 });
 
@@ -453,6 +452,7 @@ test('owner publishes profile instructions and restores approved history in desk
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await publication.getByText('Histórico e restauração', { exact: true }).click();
   await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
   await publication
     .getByRole('checkbox', { name: /Confirmo restaurar a versão selecionada/ })
