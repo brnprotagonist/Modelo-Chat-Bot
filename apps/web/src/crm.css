@@ -631,3 +631,12 @@
     flex-direction: column;
   }
 }
+
+@media (max-width: 640px) {
+  .crm-contacts input:not([type='checkbox']),
+  .crm-contacts select,
+  .crm-contacts textarea,
+  .crm-contacts button {
+    min-height: 44px;
+  }
+}
