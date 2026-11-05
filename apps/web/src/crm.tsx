@@ -972,9 +972,11 @@ export function CrmPage({
           {error}
         </p>
       )}
-      <p className={view === 'contacts' ? 'status' : 'sr-only'} role="status" aria-live="polite">
-        {notice}
-      </p>
+      {notice && (
+        <p className={view === 'contacts' ? 'status' : 'sr-only'} role="status" aria-live="polite">
+          {notice}
+        </p>
+      )}
 
       <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
         <h2 id="contacts-title">Contatos</h2>
@@ -1060,66 +1062,74 @@ export function CrmPage({
                   />
                 </label>
                 <p>{selected.phone}</p>
-                <fieldset disabled={!canEdit || busy}>
-                  <legend>Etiquetas</legend>
-                  {config?.tags
-                    .filter((t) => !t.archived || selected.tags.includes(t.id))
-                    .map((t) => (
-                      <label key={t.id}>
-                        <input
-                          type="checkbox"
-                          checked={selected.tags.includes(t.id)}
-                          disabled={t.archived && !selected.tags.includes(t.id)}
-                          onChange={(e) =>
-                            setSelected(
-                              (c) =>
-                                c && {
-                                  ...c,
-                                  tags: e.target.checked
-                                    ? [...new Set([...c.tags, t.id])]
-                                    : c.tags.filter((id) => id !== t.id),
-                                },
-                            )
-                          }
-                        />
-                        {t.name}
-                        {t.archived ? ' (arquivada)' : ''}
-                      </label>
-                    ))}
-                </fieldset>
-                <fieldset disabled={!canEdit || busy}>
-                  <legend>Campos personalizados</legend>
-                  {config?.fields
-                    .filter((f) => !f.archived || f.id in selected.fields)
-                    .map((f) => {
-                      const value = selected.fields[f.id];
-                      return (
-                        <label key={f.id}>
-                          {f.name}
-                          {f.type === 'BOOLEAN' ? (
-                            <select
-                              disabled={f.archived}
-                              value={value === undefined ? '' : String(value)}
-                              onChange={(e) => setContactField(f, e.target.value)}
-                            >
-                              <option value="">Não informado</option>
-                              <option value="true">Sim</option>
-                              <option value="false">Não</option>
-                            </select>
-                          ) : (
-                            <input
-                              disabled={f.archived}
-                              type={
-                                f.type === 'NUMBER' ? 'number' : f.type === 'DATE' ? 'date' : 'text'
-                              }
-                              value={value === undefined ? '' : String(value)}
-                              onChange={(e) => setContactField(f, e.target.value)}
-                            />
-                          )}
+                {Boolean(config?.tags.length) && (
+                  <fieldset disabled={!canEdit || busy}>
+                    <legend>Etiquetas</legend>
+                    {config?.tags
+                      .filter((t) => !t.archived || selected.tags.includes(t.id))
+                      .map((t) => (
+                        <label key={t.id}>
+                          <input
+                            type="checkbox"
+                            checked={selected.tags.includes(t.id)}
+                            disabled={t.archived && !selected.tags.includes(t.id)}
+                            onChange={(e) =>
+                              setSelected(
+                                (c) =>
+                                  c && {
+                                    ...c,
+                                    tags: e.target.checked
+                                      ? [...new Set([...c.tags, t.id])]
+                                      : c.tags.filter((id) => id !== t.id),
+                                  },
+                              )
+                            }
+                          />
+                          {t.name}
+                          {t.archived ? ' (arquivada)' : ''}
                         </label>
-                      );
-                    })}
-                </fieldset>
+                      ))}
+                  </fieldset>
+                )}
+                {Boolean(config?.fields.length) && (
+                  <fieldset disabled={!canEdit || busy}>
+                    <legend>Campos personalizados</legend>
+                    {config?.fields
+                      .filter((f) => !f.archived || f.id in selected.fields)
+                      .map((f) => {
+                        const value = selected.fields[f.id];
+                        return (
+                          <label key={f.id}>
+                            {f.name}
+                            {f.type === 'BOOLEAN' ? (
+                              <select
+                                disabled={f.archived}
+                                value={value === undefined ? '' : String(value)}
+                                onChange={(e) => setContactField(f, e.target.value)}
+                              >
+                                <option value="">Não informado</option>
+                                <option value="true">Sim</option>
+                                <option value="false">Não</option>
+                              </select>
+                            ) : (
+                              <input
+                                disabled={f.archived}
+                                type={
+                                  f.type === 'NUMBER'
+                                    ? 'number'
+                                    : f.type === 'DATE'
+                                      ? 'date'
+                                      : 'text'
+                                }
+                                value={value === undefined ? '' : String(value)}
+                                onChange={(e) => setContactField(f, e.target.value)}
+                              />
+                            )}
+                          </label>
+                        );
+                      })}
+                  </fieldset>
+                )}
                 {canEdit && <button disabled={busy}>Salvar contato</button>}
               </form>
             )}

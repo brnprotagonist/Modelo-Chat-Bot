@@ -640,3 +640,14 @@
     min-height: 44px;
   }
 }
+
+.crm-contacts .new-opportunity-form,
+.crm-contacts .history-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.crm-contacts .client-history {
+  padding: 16px 0 0;
+  border: 0;
+  box-shadow: none;
+}

@@ -1645,20 +1645,22 @@ function ClientsPage({
         <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
       ) : (
         <>
-          <div className="client-history-heading">
-            <div className="contact-heading">
-              <span className="avatar large">
-                {contactLabel(selected).slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <h3>{contactLabel(selected)}</h3>
-                <span>{selected.whatsappUserId}</span>
+          {!crmEnabled && (
+            <div className="client-history-heading">
+              <div className="contact-heading">
+                <span className="avatar large">
+                  {contactLabel(selected).slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <h3>{contactLabel(selected)}</h3>
+                  <span>{selected.whatsappUserId}</span>
+                </div>
               </div>
+              <span className="status-chip info">
+                {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
+              </span>
             </div>
-            <span className="status-chip info">
-              {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
-            </span>
-          </div>
+          )}
           {selected.conversationId ? (
             <button
               className="secondary"
