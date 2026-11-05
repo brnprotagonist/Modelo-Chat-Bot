@@ -314,6 +314,10 @@ test('Oportunidades and Clientes expose the approved commercial history without 
   await page.getByRole('link', { name: 'Clientes' }).click();
   await page.getByLabel('Buscar clientes').fill('Cliente revisado');
   await page.getByRole('button', { name: /Cliente revisado/ }).click();
+  await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText(
+    /R\$\s*1\.200,00/,
+  );
+  await page.screenshot({ path: 'test-results/clientes-ficha.png', fullPage: true });
   await page.getByRole('button', { name: 'Abrir conversa do contato' }).click();
   await expect(page.getByRole('heading', { name: 'Cliente revisado' }).first()).toBeVisible();
 });

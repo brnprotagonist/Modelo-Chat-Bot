@@ -164,7 +164,7 @@ suite('CRM tenant boundaries and persistent actions', () => {
         await app.inject({ method: 'POST', url: '/api/crm/contacts', headers: headers(), payload })
       ).json().id,
     ).toBe(contact);
-    const body = { revision: 0, name: 'Nome escolhido', tags: [tag], fields: { [field]: 20 } };
+    const body = { revision: 0, name: 'Cliente escolhido', tags: [tag], fields: { [field]: 20 } };
     const response = await app.inject({
       method: 'PUT',
       url: '/api/crm/contacts/' + contact,
@@ -184,7 +184,7 @@ suite('CRM tenant boundaries and persistent actions', () => {
     ).toBe(409);
     const list = await app.inject({ url: '/api/crm/contacts?q=Cliente', headers: headers() });
     expect(list.json().items[0].fields[field]).toBe(20);
-    for (const query of ['Nome escolhido', '+55 (11) 99999-0031', 'Quente']) {
+    for (const query of ['Cliente escolhido', '+55 (11) 99999-0031', 'Quente']) {
       const found = await app.inject({
         url: '/api/crm/contacts?q=' + encodeURIComponent(query),
         headers: headers(),
