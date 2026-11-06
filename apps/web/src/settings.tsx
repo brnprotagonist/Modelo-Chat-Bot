@@ -2,8 +2,6 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 import { startAutoRefresh } from './auto-refresh.js';
 
-export type ThemePreference = 'light' | 'dark' | 'system';
-
 type TeamPermission =
   | 'ASSUMIR_CHAT'
   | 'APROVAR_PAGAMENTOS'
@@ -92,13 +90,7 @@ async function loadSettings(): Promise<SettingsView> {
   return response.json() as Promise<SettingsView>;
 }
 
-export function SettingsPage({
-  theme,
-  setTheme,
-}: {
-  theme: ThemePreference;
-  setTheme: (theme: ThemePreference) => void;
-}) {
+export function SettingsPage() {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -364,25 +356,6 @@ export function SettingsPage({
 
   return (
     <section className="settings-page" aria-label="Configurações da empresa">
-      <section className="settings-card">
-        <div>
-          <span className="eyebrow">Geral</span>
-          <h2>Aparência</h2>
-        </div>
-        <label className="theme-field">
-          Tema
-          <select
-            aria-label="Tema do painel"
-            value={theme}
-            onChange={(event) => setTheme(event.target.value as ThemePreference)}
-          >
-            <option value="light">Claro</option>
-            <option value="dark">Escuro</option>
-            <option value="system">Automático do sistema</option>
-          </select>
-        </label>
-      </section>
-
       {error ? (
         <p className="error settings-feedback" role="alert">
           {error}

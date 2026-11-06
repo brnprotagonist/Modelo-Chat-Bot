@@ -76,9 +76,9 @@ test('studio starts with the essential brief and keeps editors behind accessible
 test('studio and panels follow the panel theme in desktop and mobile', async ({ page }) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
   await signIn(page);
-  for (const theme of ['dark', 'light']) {
+  for (const theme of ['light']) {
     await page.getByRole('link', { name: 'Configurações', exact: true }).click();
-    await page.getByLabel('Tema do painel').selectOption(theme);
+    await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     const chat = await openConfigurator(page);
     const bodyBackground = await page
       .locator('body')
@@ -107,20 +107,20 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
     });
   }
   await page.getByRole('link', { name: 'Configurações', exact: true }).click();
-  await page.getByLabel('Tema do painel').selectOption('dark');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await openConfigurator(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
-    path: 'test-results/assistant-studio-dark-mobile.png',
+    path: 'test-results/assistant-studio-light-mobile.png',
     fullPage: true,
     animations: 'disabled',
   });
   await page.getByRole('button', { name: 'Simulador', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
-    path: 'test-results/assistant-studio-dark-mobile-preview.png',
+    path: 'test-results/assistant-studio-light-mobile-preview.png',
     fullPage: true,
     animations: 'disabled',
   });

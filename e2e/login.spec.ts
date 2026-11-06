@@ -279,10 +279,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
-  const theme = page.getByLabel('Tema do painel');
-  await theme.selectOption('dark');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await theme.selectOption('light');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
   const inviteForm = page.locator('form.team-invite-form');
@@ -337,7 +334,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
 
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByLabel('Tema do painel')).toBeVisible();
+    await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

@@ -299,7 +299,7 @@ test('Oportunidades and Clientes expose the approved commercial history without 
 
   await page.getByRole('link', { name: 'Clientes' }).click();
   await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
-  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(17, 26, 35)');
+  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
   const client = page.getByRole('button', { name: /Métrica Cliente 1/ });
   await expect(client).toBeVisible();
   await client.click();
@@ -501,7 +501,7 @@ for (const width of [320, 360, 390, 430]) {
           page.getByRole('heading', { name: 'Meu Assistente', exact: true }),
         ).toBeVisible();
       } else {
-        await expect(page.getByLabel('Tema do painel')).toBeVisible();
+        await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
       }
       await expectNoGlobalOverflow(page);
     }

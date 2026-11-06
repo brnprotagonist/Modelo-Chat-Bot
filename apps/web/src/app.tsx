@@ -18,7 +18,7 @@ import {
 import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
-import { SettingsPage, type ThemePreference } from './settings.js';
+import { SettingsPage } from './settings.js';
 import { AssistantSettingsCard } from './assistant.js';
 import { CrmPage } from './crm.js';
 
@@ -791,23 +791,28 @@ function CommercialContext({
                 <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
               </dd>
             </div>
-            <div className="context-reason">
-              <dt>Motivo da classificação</dt>
-              <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
-            </div>
             <div className="context-next-action">
               <dt>Próxima ação</dt>
               <dd>{opportunity?.nextBestAction ?? 'Continuar atendimento.'}</dd>
             </div>
-            <div>
-              <dt>Oportunidade atual</dt>
-              <dd>{opportunity?.commercialStage ?? 'Sem oportunidade ativa'}</dd>
-            </div>
-            <div>
-              <dt>Estado da conversa</dt>
-              <dd>{controlState}</dd>
-            </div>
           </dl>
+          <details className="context-details">
+            <summary>Outros detalhes</summary>
+            <dl className="context-list">
+              <div className="context-reason">
+                <dt>Motivo da classificação</dt>
+                <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
+              </div>
+              <div>
+                <dt>Oportunidade atual</dt>
+                <dd>{opportunity?.commercialStage ?? 'Sem oportunidade ativa'}</dd>
+              </div>
+              <div>
+                <dt>Estado da conversa</dt>
+                <dd>{controlState === 'HUMAN_ACTIVE' ? 'Atendimento humano' : 'Com assistente'}</dd>
+              </div>
+            </dl>
+          </details>
           {controlState === 'HUMAN_ACTIVE' ? (
             <div className="context-actions">
               {detail?.humanOwnerAuthSubject === session.user.id ? (
@@ -2045,10 +2050,6 @@ export function App() {
   const [metricsError, setMetricsError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
-  const [theme, setTheme] = useState<ThemePreference>(() => {
-    const saved = window.localStorage.getItem('pulso-theme');
-    return saved === 'light' || saved === 'dark' ? saved : 'system';
-  });
 
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
@@ -2114,18 +2115,6 @@ export function App() {
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      document.documentElement.dataset.theme =
-        theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
-    };
-    window.localStorage.setItem('pulso-theme', theme);
-    apply();
-    if (theme === 'system') media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [theme]);
 
   useEffect(() => {
     const expireSession = (event: Event) => {
@@ -2819,7 +2808,7 @@ export function App() {
         <div className="brand-lockup">
           <img
             className="brand-logo brand-logo-sidebar"
-            src="/pulso-wordmark-dark.svg"
+            src="/pulso-wordmark-light.svg"
             alt="Pulso"
           />
           <span>Painel ADM</span>
@@ -2886,18 +2875,11 @@ export function App() {
             <h1>Painel ADM</h1>
             <h2>{session.tenant.name}</h2>
           </div>
-          <label className="header-search">
-            <span className="sr-only">Buscar no painel</span>
-            <input
-              type="search"
-              aria-label="Buscar no painel"
-              placeholder="Buscar clientes ou conversas"
-            />
-          </label>
           <button
             className="notification-button secondary"
             type="button"
             aria-label={`${pendingTotal} notificações pendentes`}
+            onClick={() => setPage('hoje')}
           >
             <span aria-hidden="true">!</span>
             {pendingTotal ? <strong>{pendingTotal}</strong> : null}
@@ -3032,7 +3014,7 @@ export function App() {
                 <p>Geral, WhatsApp, Playbook, equipe e permissões.</p>
               </div>
             </div>
-            <SettingsPage key={getSessionGeneration()} theme={theme} setTheme={setTheme} />
+            <SettingsPage key={getSessionGeneration()} />
           </section>
         )}
       </main>

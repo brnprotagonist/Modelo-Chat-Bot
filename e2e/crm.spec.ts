@@ -81,12 +81,12 @@ test('Ready columns persist mouse, keyboard and touch moves of isolated demo car
       animations: 'disabled',
     });
   await page.getByRole('link', { name: 'Configurações', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Tema do painel', exact: true }).selectOption('dark');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.locator('.card[data-demo="true"]')).toHaveCount(5);
   if (process.env.CRM_EVIDENCE_DIR)
     await page.screenshot({
-      path: process.env.CRM_EVIDENCE_DIR + '/crm-ready-dark.png',
+      path: process.env.CRM_EVIDENCE_DIR + '/crm-ready-light-reload.png',
       fullPage: true,
       animations: 'disabled',
     });
@@ -364,14 +364,14 @@ test('Kanban persists stage and assignee without changing financial results', as
       fullPage: true,
     });
   await page.getByRole('link', { name: 'Configurações', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Tema do painel', exact: true }).selectOption('dark');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await page.getByRole('combobox', { name: 'Funil', exact: true }).selectOption(pipeline);
   await expect(lane.locator('.card')).toHaveCount(1);
   if (process.env.CRM_EVIDENCE_DIR)
     await page.screenshot({
-      path: process.env.CRM_EVIDENCE_DIR + '/crm-c-dark.png',
+      path: process.env.CRM_EVIDENCE_DIR + '/crm-c-light-reload.png',
       fullPage: true,
       animations: 'disabled',
     });
