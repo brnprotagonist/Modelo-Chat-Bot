@@ -8,7 +8,7 @@ async function openSavedAssistant(page: Page) {
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.locator('.app-header')).toBeVisible();
   const current = await (await page.request.get(endpoint)).json();
   const saved = await page.request.put(endpoint, {
     data: {

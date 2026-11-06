@@ -11,7 +11,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function settings(page: Page, mobile = false) {
@@ -334,7 +334,7 @@ test('a delayed draft response cannot populate a new tenant session', async ({ p
     await page.getByLabel('E-mail', { exact: true }).fill('other@example.test');
     await page.getByLabel('Senha').fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+    await expect(page.locator('.app-header')).toBeVisible();
     const form = await openAssistant(page);
     await form.getByLabel('Nome do assistente').fill('Edição da nova empresa');
     await form.getByLabel('Objetivo do assistente').fill('Objetivo local da nova empresa.');

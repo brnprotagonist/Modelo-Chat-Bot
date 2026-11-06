@@ -11,7 +11,7 @@ test('saved business, prices and course scope reach the test before one coherent
   await page.getByLabel('E-mail').fill('other@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.locator('.app-header')).toBeVisible();
   const before = await (await page.request.get(endpoint)).json();
   const beforeCatalog = await (await page.request.get(endpoint + '/catalog')).json();
   await page.getByRole('link', { name: 'Meu Assistente' }).click();

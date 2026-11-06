@@ -1,5 +1,7 @@
 import {
   type FormEvent,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,9 +20,13 @@ import {
 import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
-import { SettingsPage } from './settings.js';
-import { AssistantSettingsCard } from './assistant.js';
-import { CrmPage } from './crm.js';
+const SettingsPage = lazy(() =>
+  import('./settings.js').then((module) => ({ default: module.SettingsPage })),
+);
+const AssistantSettingsCard = lazy(() =>
+  import('./assistant.js').then((module) => ({ default: module.AssistantSettingsCard })),
+);
+const CrmPage = lazy(() => import('./crm.js').then((module) => ({ default: module.CrmPage })));
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
@@ -40,15 +46,7 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page =
-  | 'hoje'
-  | 'conversas'
-  | 'oportunidades'
-  | 'clientes'
-  | 'metricas'
-  | 'configuracoes'
-  | 'assistente'
-  | 'crm';
+type Page = 'hoje' | 'conversas' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente' | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -171,24 +169,6 @@ type ActionCenter = {
   };
 };
 
-type OpportunityBoardItem = {
-  id: string;
-  conversationId: string;
-  contactId: string;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
-  commercialStage: string;
-  temperature: Temperature;
-  result: 'WON' | 'LOST' | null;
-  interest: string | null;
-  lastApprovedValueCents: number | null;
-  currentPending: { kind: string; reasonCode: string | null } | null;
-  lostReason: string | null;
-  lostNote: string | null;
-  createdAt: string;
-  closedAt: string | null;
-  lastActivityAt: string;
-};
-
 type ClientHistoryItem = {
   id: string;
   name: string | null;
@@ -266,19 +246,19 @@ function sessionContextKey(session: SessionView | null) {
   return `${session.scope}:${session.tenant.id}`;
 }
 
-const loadConversations = () =>
-  getJson<Conversation[]>('/api/conversations', 'Não foi possível carregar as conversas.');
-const loadActionCenter = () =>
-  getJson<ActionCenter>('/api/action-center', 'Não foi possível carregar as pendências.');
-const loadOpportunities = () =>
-  getJson<{ items: OpportunityBoardItem[] }>(
-    '/api/opportunities',
-    'Não foi possível carregar as oportunidades.',
-  );
-const loadClients = () =>
+const loadConversations = (signal?: AbortSignal) =>
+  getJson<Conversation[]>('/api/conversations', 'Não foi possível carregar as conversas.', {
+    signal,
+  });
+const loadActionCenter = (signal?: AbortSignal) =>
+  getJson<ActionCenter>('/api/action-center', 'Não foi possível carregar as pendências.', {
+    signal,
+  });
+const loadClients = (signal?: AbortSignal) =>
   getJson<ClientHistoryItem[]>(
     '/api/clients?includeLeads=true',
     'Não foi possível carregar os clientes.',
+    { signal },
   );
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
@@ -529,7 +509,6 @@ function ConversationList({
     <section className="conversation-list-panel" aria-label="Lista de conversas">
       <div className="panel-heading compact">
         <div>
-          <span className="eyebrow">Inbox</span>
           <h2>Conversas</h2>
         </div>
         <span className="count-pill">{conversations.length}</span>
@@ -924,7 +903,6 @@ function TodayPage({
   session,
   conversations,
   actionCenter,
-  opportunities,
   selectedId,
   detail,
   pendingConversationIds,
@@ -935,13 +913,11 @@ function TodayPage({
   onOpenPendingConversation,
   onControl,
   onSend,
-  setPage,
   onRefresh,
 }: {
   session: TenantSessionView;
   conversations: Conversation[];
   actionCenter: ActionCenter | null;
-  opportunities: OpportunityBoardItem[];
   selectedId: string | null;
   detail: ConversationDetail | null;
   pendingConversationIds: Set<string>;
@@ -952,28 +928,10 @@ function TodayPage({
   onOpenPendingConversation: (id: string) => void;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
-  setPage: (page: Page) => void;
   onRefresh: () => Promise<void>;
 }) {
   const quote = actionCenter?.quotesAwaitingValue.items[0] ?? null;
   const payment = actionCenter?.paymentsAwaitingVerification.items[0] ?? null;
-  const quoteCount =
-    opportunities.filter((opportunity) => opportunity.lastApprovedValueCents !== null).length +
-    (actionCenter?.quotesAwaitingValue.count ?? 0);
-  const funnel = {
-    conversation: opportunities.filter(
-      (opportunity) =>
-        opportunity.result === null && !/QUOTE|PAYMENT|DECISION/.test(opportunity.commercialStage),
-    ).length,
-    quote: opportunities.filter(
-      (opportunity) => opportunity.result === null && /QUOTE/.test(opportunity.commercialStage),
-    ).length,
-    decision: opportunities.filter(
-      (opportunity) =>
-        opportunity.result === null && /PAYMENT|DECISION/.test(opportunity.commercialStage),
-    ).length,
-    won: opportunities.filter((opportunity) => opportunity.result === 'WON').length,
-  };
   const openFirst = (conversationId: string | null | undefined) => {
     if (!conversationId) return;
     onOpenPendingConversation(conversationId);
@@ -1102,20 +1060,6 @@ function TodayPage({
           tone="hot"
           onClick={() => openFirst(actionCenter?.hotLeadsWithoutNextStep.items[0]?.conversationId)}
         />
-      </div>
-
-      <div className="quick-grid" aria-label="Números rápidos">
-        {[
-          ['Conversas', conversations.length],
-          ['Oportunidades', opportunities.length],
-          ['Orçamentos', quoteCount],
-          ['Vendas', opportunities.filter((opportunity) => opportunity.result === 'WON').length],
-        ].map(([label, value]) => (
-          <article className="quick-stat" data-testid="quick-stat" key={label}>
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </article>
-        ))}
       </div>
 
       {loading && conversations.length === 0 ? (
@@ -1291,259 +1235,6 @@ function TodayPage({
             <p className="empty-state compact-empty">Nenhum pagamento aguardando confirmação.</p>
           )}
         </article>
-
-        <article className="operation-card funnel-card">
-          <div className="operation-card-header">
-            <div>
-              <span className="eyebrow">Pipeline</span>
-              <h2>Funil de oportunidades</h2>
-            </div>
-            <button className="text-button" type="button" onClick={() => setPage('oportunidades')}>
-              Ver completo
-            </button>
-          </div>
-          <div className="funnel-mini">
-            {[
-              ['Em conversa', funnel.conversation],
-              ['Orçamento', funnel.quote],
-              ['Aguardando decisão', funnel.decision],
-              ['WON', funnel.won],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </article>
-      </div>
-    </section>
-  );
-}
-
-function opportunityLane(opportunity: OpportunityBoardItem) {
-  if (opportunity.result === 'WON') return 'WON';
-  if (opportunity.result === 'LOST') return 'LOST';
-  if (
-    opportunity.currentPending?.kind === 'PAYMENT_VERIFICATION' ||
-    /PAYMENT|DECISION/.test(opportunity.commercialStage)
-  ) {
-    return 'Aguardando decisão';
-  }
-  if (
-    opportunity.currentPending?.kind === 'QUOTE_REQUEST' ||
-    /QUOTE/.test(opportunity.commercialStage)
-  ) {
-    return 'Orçamento';
-  }
-  return 'Em conversa';
-}
-
-function OpportunitiesPage({
-  opportunities,
-  isOwner,
-  onOpenConversation,
-  onRefresh,
-}: {
-  opportunities: OpportunityBoardItem[];
-  isOwner: boolean;
-  onOpenConversation: (conversationId: string) => void;
-  onRefresh: () => Promise<void>;
-}) {
-  const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'WON' | 'LOST'>('ALL');
-  const [lostTarget, setLostTarget] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState('');
-  const visible = opportunities.filter(
-    (opportunity) =>
-      filter === 'ALL' ||
-      (filter === 'OPEN' && opportunity.result === null) ||
-      opportunity.result === filter,
-  );
-  const lanes = ['Em conversa', 'Orçamento', 'Aguardando decisão', 'WON', 'LOST'] as const;
-
-  async function markLost(event: FormEvent<HTMLFormElement>, opportunityId: string) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const reason = String(form.get('reason') ?? 'OTHER');
-    const note = String(form.get('note') ?? '').trim();
-    setFeedback('');
-    try {
-      const response = await apiFetch(`/api/opportunities/${opportunityId}/lost`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reason, note: note || null }),
-      });
-      if (!response.ok) {
-        setFeedback('Não foi possível marcar a oportunidade como perdida.');
-        return;
-      }
-      setLostTarget(null);
-      setFeedback('Oportunidade marcada como perdida.');
-      await onRefresh().catch(() => {
-        setFeedback('Oportunidade atualizada, mas o painel não conseguiu recarregar tudo.');
-      });
-    } catch {
-      setFeedback('Não foi possível conectar para atualizar a oportunidade.');
-    }
-  }
-
-  return (
-    <section className="standard-page opportunities-page">
-      <div className="page-title-row">
-        <div>
-          <span className="eyebrow">Pipeline</span>
-          <h2>Oportunidades</h2>
-          <p>
-            Necessidades comerciais separadas por estágio, sem transformar o painel em CRM genérico.
-          </p>
-        </div>
-        <div className="result-filters" aria-label="Filtros de oportunidades">
-          {[
-            ['ALL', 'Todas'],
-            ['OPEN', 'Abertas'],
-            ['WON', 'WON'],
-            ['LOST', 'LOST'],
-          ].map(([value, label]) => (
-            <button
-              className={filter === value ? 'active' : 'secondary'}
-              key={value}
-              type="button"
-              onClick={() => setFilter(value as typeof filter)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {feedback ? (
-        <p className="page-feedback" role="status">
-          {feedback}
-        </p>
-      ) : null}
-      <div className="opportunity-board" role="region" aria-label="Board de oportunidades">
-        {lanes.map((lane) => {
-          const cards = visible.filter((opportunity) => opportunityLane(opportunity) === lane);
-          return (
-            <section className="opportunity-lane" key={lane} aria-label={lane}>
-              <div className="lane-heading">
-                <h3>{lane}</h3>
-                <span>{cards.length}</span>
-              </div>
-              <div className="lane-cards">
-                {cards.length === 0 ? (
-                  <p className="lane-empty">Nenhuma oportunidade</p>
-                ) : (
-                  cards.map((opportunity) => (
-                    <article
-                      className="opportunity-card"
-                      data-testid="opportunity-card"
-                      key={opportunity.id}
-                    >
-                      <div className="opportunity-card-heading">
-                        <div>
-                          <strong>{contactLabel(opportunity.contact)}</strong>
-                          <span>{opportunity.interest ?? 'Interesse ainda não identificado'}</span>
-                        </div>
-                        <span
-                          className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}
-                        >
-                          {opportunity.temperature}
-                        </span>
-                      </div>
-                      <dl className="opportunity-data">
-                        <div>
-                          <dt>Estágio</dt>
-                          <dd>{opportunity.result ?? opportunity.commercialStage}</dd>
-                        </div>
-                        <div>
-                          <dt>Último valor</dt>
-                          <dd>
-                            {opportunity.lastApprovedValueCents === null
-                              ? 'Sem valor vigente'
-                              : money.format(opportunity.lastApprovedValueCents / 100)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Última atividade</dt>
-                          <dd>
-                            {new Date(opportunity.lastActivityAt).toLocaleDateString('pt-BR')}
-                          </dd>
-                        </div>
-                        {opportunity.currentPending ? (
-                          <div>
-                            <dt>Pendência</dt>
-                            <dd>{opportunity.currentPending.kind}</dd>
-                          </div>
-                        ) : null}
-                        {opportunity.lostReason ? (
-                          <div>
-                            <dt>Motivo de perda</dt>
-                            <dd>
-                              {lostReasonLabels[opportunity.lostReason] ?? opportunity.lostReason}
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                      <div className="opportunity-actions">
-                        <button
-                          className="secondary"
-                          type="button"
-                          onClick={() => onOpenConversation(opportunity.conversationId)}
-                        >
-                          Abrir conversa
-                        </button>
-                        {isOwner && opportunity.result === null ? (
-                          <button
-                            className="secondary danger"
-                            type="button"
-                            onClick={() => setLostTarget(opportunity.id)}
-                          >
-                            Marcar como perdida
-                          </button>
-                        ) : null}
-                      </div>
-                      {lostTarget === opportunity.id ? (
-                        <form
-                          className="lost-form"
-                          onSubmit={(event) => void markLost(event, opportunity.id)}
-                        >
-                          <label>
-                            Motivo
-                            <select name="reason" defaultValue="NO_RESPONSE">
-                              <option value="PRICE">Preço</option>
-                              <option value="TIMING_POSTPONED">Timing / adiamento</option>
-                              <option value="COMPETITOR">Concorrente</option>
-                              <option value="TRUST">Confiança</option>
-                              <option value="FINANCIAL_CONSTRAINT">Restrição financeira</option>
-                              <option value="NO_FIT">Sem fit</option>
-                              <option value="NO_RESPONSE">Sem resposta</option>
-                              <option value="OTHER">Outro</option>
-                            </select>
-                          </label>
-                          <label>
-                            Observação opcional
-                            <textarea name="note" rows={2} maxLength={500} />
-                          </label>
-                          <div className="form-actions">
-                            <button type="submit">Confirmar LOST</button>
-                            <button
-                              className="secondary"
-                              type="button"
-                              onClick={() => setLostTarget(null)}
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </form>
-                      ) : null}
-                    </article>
-                  ))
-                )}
-              </div>
-            </section>
-          );
-        })}
       </div>
     </section>
   );
@@ -1750,7 +1441,6 @@ function ClientsPage({
               <div>
                 <span className="eyebrow">Nova oportunidade</span>
                 <h3>Registrar nova necessidade</h3>
-                <p>O valor de oportunidades antigas não é reaproveitado automaticamente.</p>
               </div>
               <label>
                 Nova necessidade comercial
@@ -1790,7 +1480,6 @@ function ClientsPage({
         <div>
           <span className="eyebrow">Histórico comercial</span>
           <h2>Clientes</h2>
-          <p>Encontre contatos e acesse a ficha, a conversa e o histórico comercial.</p>
         </div>
         <label className="client-search">
           <span className="sr-only">Buscar clientes</span>
@@ -1858,9 +1547,7 @@ function MetricsPage({
     <section className="metrics-page" aria-label="Métricas do piloto">
       <div className="page-title-row">
         <div>
-          <span className="eyebrow">Desempenho</span>
           <h2>Métricas</h2>
-          <p>Resultado real do período, sem tendência inventada.</p>
         </div>
         <label className="period-field">
           Período
@@ -1901,9 +1588,6 @@ function MetricsPage({
               <strong>{metrics.quotesAwaitingApproval}</strong>
             </article>
           </div>
-          <p className="baseline-note">
-            Sem comparação histórica: o primeiro período real do piloto forma o baseline.
-          </p>
           <div className="metric-secondary-grid">
             <article className="metric-card">
               <span>Taxa orçamento → venda</span>
@@ -1913,17 +1597,17 @@ function MetricsPage({
                   : percent.format(metrics.quoteToWonRate.rate)}
               </strong>
               <small>
-                {metrics.quoteToWonRate.won} WON / {metrics.quoteToWonRate.quotesPresented}{' '}
+                {metrics.quoteToWonRate.won} vendas / {metrics.quoteToWonRate.quotesPresented}{' '}
                 apresentados
               </small>
             </article>
             <article className="metric-card">
-              <span>Quote Ready no período</span>
+              <span>Pedidos prontos para orçamento</span>
               <strong>{metrics.quoteReadyCount}</strong>
               <small>necessidades prontas para orçamento</small>
             </article>
             <article className="metric-card">
-              <span>Tempo mediano até Quote Ready</span>
+              <span>Tempo até o pedido ficar pronto</span>
               <strong>{formatDuration(metrics.medianTimeToQuoteReadySeconds)}</strong>
             </article>
             <article className="metric-card">
@@ -1934,7 +1618,7 @@ function MetricsPage({
               </small>
             </article>
             <article className="metric-card">
-              <span>Handoffs humanos</span>
+              <span>Atendimentos transferidos</span>
               <strong>{metrics.humanHandoffs}</strong>
             </article>
             {metrics.hotLeadsWithoutNextStep > 0 ? (
@@ -1973,12 +1657,10 @@ function MetricsPage({
 const navigation: Array<{ page: Page; label: string }> = [
   { page: 'hoje', label: 'Hoje' },
   { page: 'conversas', label: 'Conversas' },
-  { page: 'oportunidades', label: 'Oportunidades' },
   { page: 'clientes', label: 'Clientes' },
   { page: 'crm', label: 'CRM' },
   { page: 'assistente', label: 'Meu Assistente' },
   { page: 'metricas', label: 'Métricas' },
-  { page: 'configuracoes', label: 'Configurações' },
 ];
 
 function consumeInviteTokenFromLocation() {
@@ -2028,12 +1710,10 @@ export function App() {
   const [page, setPage] = useState<Page>('hoje');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
-  const [opportunities, setOpportunities] = useState<OpportunityBoardItem[]>([]);
   const [clients, setClients] = useState<ClientHistoryItem[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
-  const [lastPanelRefreshAt, setLastPanelRefreshAt] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
@@ -2075,12 +1755,10 @@ export function App() {
     humanMessageAttemptRef.current = null;
     setConversations([]);
     setActionCenter(null);
-    setOpportunities([]);
     setClients([]);
     setSettingsSummary(null);
     setPanelLoading(true);
     setPanelError('');
-    setLastPanelRefreshAt(null);
     setSupportError('');
     setSelectedId(null);
     setDetail(null);
@@ -2143,19 +1821,78 @@ export function App() {
   }, [commitSession]);
 
   useEffect(() => {
+    if (!session) return;
+    let disposed = false;
+    let running = false;
+    const generation = getSessionGeneration();
+    const revalidate = async () => {
+      if (disposed || running || document.visibilityState !== 'visible') return;
+      running = true;
+      try {
+        const next = await loadSession();
+        if (disposed || generation !== getSessionGeneration()) return;
+        if (JSON.stringify(next) !== JSON.stringify(session)) {
+          clearPanelData();
+          commitSession(next);
+          setPage('hoje');
+        }
+      } catch {
+        // A temporary network failure is not proof that the session expired.
+      } finally {
+        running = false;
+      }
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, [session, clearPanelData, commitSession]);
+
+  useEffect(() => {
     if (
       !session ||
       session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED')
+      session.tenant.operationalStatus === 'SUSPENDED'
     )
       return;
     const contextKey = sessionContextKey(session);
-    const isCurrentContext = () => sessionContextRef.current === contextKey;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const value = await loadSettingsSummary();
+        if (!disposed && sessionContextRef.current === contextKey) setSettingsSummary(value);
+      } catch {
+        // An unavailable connection status must not block the active workspace.
+      }
+    };
+    void refresh();
+    const autoRefresh = startAutoRefresh(refresh);
+    return () => {
+      disposed = true;
+      autoRefresh.stop();
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      session.tenant.operationalStatus === 'SUSPENDED'
+    )
+      return;
+    setPanelError('');
+    if (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') {
+      setPanelLoading(false);
+      return;
+    }
+    const contextKey = sessionContextKey(session);
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && sessionContextRef.current === contextKey;
     let running = false;
     let pending = false;
-    let disposed = false;
     const refresh = async (force = false) => {
-      if (disposed || !isCurrentContext()) return;
+      if (!isCurrent()) return;
       if (running) {
         pending = true;
         return;
@@ -2163,72 +1900,63 @@ export function App() {
       if (!force && document.visibilityState !== 'visible') return;
       running = true;
       let failed = false;
-      const markFailed = () => {
-        failed = true;
+      const onFailure = () => {
+        if (isCurrent()) failed = true;
       };
-      const conversationsTask = loadConversations()
-        .then((conversationItems) => {
-          if (disposed || !isCurrentContext()) return;
-          setConversations(conversationItems);
-          setSelectedId((current) => {
-            const next = current ?? conversationItems[0]?.id ?? null;
-            selectedIdRef.current = next;
-            return next;
-          });
-        })
-        .catch(markFailed)
-        .finally(() => {
-          if (!disposed && isCurrentContext()) setPanelLoading(false);
-        });
-      const auxiliaryTasks = [
-        loadActionCenter()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setActionCenter(value);
-          })
-          .catch(markFailed),
-        loadOpportunities()
-          .then((board) => {
-            if (!disposed && isCurrentContext()) setOpportunities(board.items);
-          })
-          .catch(markFailed),
-        loadClients()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setClients(value);
-          })
-          .catch(markFailed),
-        loadSettingsSummary()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setSettingsSummary(value);
-          })
-          .catch(markFailed),
-      ];
+      const tasks: Promise<void>[] = [];
+      if (page === 'hoje' || page === 'conversas') {
+        tasks.push(
+          loadConversations(controller.signal)
+            .then((items) => {
+              if (!isCurrent()) return;
+              setConversations(items);
+              setSelectedId((current) => {
+                const next = current ?? items[0]?.id ?? null;
+                selectedIdRef.current = next;
+                return next;
+              });
+            })
+            .catch(onFailure)
+            .finally(() => {
+              if (isCurrent()) setPanelLoading(false);
+            }),
+          loadActionCenter(controller.signal)
+            .then((value) => {
+              if (isCurrent()) setActionCenter(value);
+            })
+            .catch(onFailure),
+        );
+      } else {
+        tasks.push(
+          loadClients(controller.signal)
+            .then((items) => {
+              if (isCurrent()) setClients(items);
+            })
+            .catch(onFailure),
+        );
+      }
       try {
-        await Promise.all([conversationsTask, ...auxiliaryTasks]);
-        if (disposed || !isCurrentContext()) return;
-        if (failed) {
-          setPanelError('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
-        } else {
-          setPanelError('');
-          setLastPanelRefreshAt(Date.now());
-        }
+        await Promise.all(tasks);
+        if (isCurrent())
+          setPanelError(failed ? 'Não foi possível atualizar os dados. Tente novamente.' : '');
       } finally {
         running = false;
-        if (pending) {
+        if (pending && isCurrent()) {
           pending = false;
           void refresh();
         }
       }
     };
+    void refresh(true);
     const autoRefresh = startAutoRefresh(() => refresh());
     const wake = () => {
-      if (document.visibilityState !== 'visible' || !isCurrentContext()) return;
+      if (document.visibilityState !== 'visible' || !isCurrent()) return;
       autoRefresh.restart();
       void refresh();
     };
-    void refresh(true);
     document.addEventListener('visibilitychange', wake);
     return () => {
-      disposed = true;
+      controller.abort();
       autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
@@ -2244,6 +1972,7 @@ export function App() {
       setDetail(null);
       return;
     }
+    if (page !== 'hoje' && page !== 'conversas') return;
     const contextKey = sessionContextKey(session);
     const conversationId = selectedId;
     const isCurrentConversation = () =>
@@ -2282,7 +2011,7 @@ export function App() {
       autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [session, selectedId]);
+  }, [session, selectedId, page]);
 
   useEffect(() => {
     if (page === 'conversas' && conversationEntryView === 'chat') {
@@ -2528,17 +2257,15 @@ export function App() {
 
   async function refreshCollections() {
     const contextKey = sessionContextRef.current;
-    const [conversationItems, center, board, customerItems] = await Promise.all([
-      loadConversations(),
-      loadActionCenter(),
-      loadOpportunities(),
-      loadClients(),
-    ]);
-    if (sessionContextRef.current !== contextKey) return;
-    setConversations(conversationItems);
-    setActionCenter(center);
-    setOpportunities(board.items);
-    setClients(customerItems);
+    if (page === 'hoje' || page === 'conversas') {
+      const [items, center] = await Promise.all([loadConversations(), loadActionCenter()]);
+      if (sessionContextRef.current !== contextKey) return;
+      setConversations(items);
+      setActionCenter(center);
+    } else if (page === 'clientes') {
+      const items = await loadClients();
+      if (sessionContextRef.current === contextKey) setClients(items);
+    }
   }
 
   async function controlConversation(action: 'takeover' | 'return-to-ai') {
@@ -2799,12 +2526,6 @@ export function App() {
     );
   }
 
-  const pendingTotal =
-    (actionCenter?.quotesAwaitingValue.count ?? 0) +
-    (actionCenter?.paymentsAwaitingVerification.count ?? 0) +
-    (actionCenter?.humanAttention.count ?? 0) +
-    (actionCenter?.hotLeadsWithoutNextStep.count ?? 0);
-
   return (
     <div className="shell">
       <aside className="desktop-sidebar">
@@ -2838,15 +2559,12 @@ export function App() {
             <strong>
               {settingsSummary?.whatsapp.connected ? 'WhatsApp conectado' : 'WhatsApp desconectado'}
             </strong>
-            <span>
-              {settingsSummary?.whatsapp.integrationCount ?? 0} número comercial configurado
-            </span>
           </div>
         </div>
       </aside>
 
       <main className="app-main" id={page}>
-        {session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess ? (
+        {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
               <strong>
@@ -2874,152 +2592,144 @@ export function App() {
           </p>
         ) : null}
         <header className="app-header">
-          <div className="title-stack">
-            <h1>Painel ADM</h1>
-            <h2>{session.tenant.name}</h2>
+          <div className="company-heading">
+            <h1>{session.tenant.name}</h1>
+            <button
+              className="icon-button secondary company-settings"
+              type="button"
+              aria-label="Configurações da empresa"
+              title="Configurações"
+              aria-pressed={page === 'configuracoes'}
+              onClick={() => {
+                setPage('configuracoes');
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <path d="m9 3-.6 2.5-2 .9L4 5.7 2 9l1.8 1.8v2.4L2 15l2 3.3 2.4-.7 2 .9L9 21h4l.6-2.5 2-.9 2.4.7 2-3.3-1.8-1.8v-2.4L20 9l-2-3.3-2.4.7-2-.9L13 3Z" />
+                <circle cx="11" cy="12" r="3" />
+              </svg>
+            </button>
           </div>
-          <button
-            className="notification-button secondary"
-            type="button"
-            aria-label={`${pendingTotal} notificações pendentes`}
-            onClick={() => setPage('hoje')}
-          >
-            <span aria-hidden="true">!</span>
-            {pendingTotal ? <strong>{pendingTotal}</strong> : null}
-          </button>
           <div className="user-menu">
-            <span className="avatar">
+            {session.platformAdminAccess ? (
+              <button
+                className="secondary"
+                type="button"
+                disabled={supportTransitioning}
+                onClick={() => void exitSupport()}
+                aria-label="Voltar à administração"
+              >
+                Administração
+              </button>
+            ) : null}
+            <span className="avatar" aria-hidden="true">
               {(session.user.name ?? session.user.email).slice(0, 1).toUpperCase()}
             </span>
-            <div>
-              <strong>{session.user.name ?? session.user.email}</strong>
-              <span>
-                {session.tenant.role === 'PLATFORM_ADMIN'
-                  ? 'Admin Pulso'
-                  : session.tenant.role === 'OWNER'
-                    ? 'Proprietário'
-                    : 'Integrante'}
-              </span>
-            </div>
-            <button
-              className="icon-button secondary"
-              type="button"
-              aria-label="Abrir menu da conta"
-            >
-              ⌄
-            </button>
+            <strong>{session.user.name ?? session.user.email}</strong>
           </div>
         </header>
 
-        {lastPanelRefreshAt !== null || panelError ? (
-          <div
-            className={`freshness-banner ${panelError ? 'stale' : 'fresh'}`}
-            role={panelError ? 'alert' : 'status'}
-          >
-            <strong>{panelError ? 'Painel desatualizado' : 'Painel sincronizado'}</strong>
-            <span>
-              {panelError
-                ? `${panelError} Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`
-                : `Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`}
-            </span>
-          </div>
+        {panelError ? (
+          <p className="page-feedback error" role="alert">
+            {panelError}
+          </p>
         ) : null}
-
-        {page === 'hoje' ? (
-          <TodayPage
-            session={session}
-            conversations={conversations}
-            actionCenter={actionCenter}
-            opportunities={opportunities}
-            selectedId={selectedId}
-            detail={detail}
-            pendingConversationIds={pendingConversationIds}
-            loading={panelLoading}
-            error={panelError}
-            conversationError={conversationError}
-            onOpen={openConversation}
-            onOpenPendingConversation={openPendingConversation}
-            onControl={controlConversation}
-            onSend={sendHumanMessage}
-            setPage={setPage}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'conversas' ? (
-          <section className="standard-page">
-            <div className="page-title-row">
-              <div>
-                <span className="eyebrow">Atendimento</span>
-                <h2>Conversas</h2>
-                <p>Histórico, contexto comercial e controle humano no mesmo fluxo.</p>
-              </div>
-            </div>
-            <ConversationWorkspace
+        <Suspense
+          fallback={
+            <p className="workspace-loading" role="status">
+              Carregando…
+            </p>
+          }
+        >
+          {page === 'hoje' ? (
+            <TodayPage
+              session={session}
               conversations={conversations}
+              actionCenter={actionCenter}
               selectedId={selectedId}
               detail={detail}
-              session={session}
-              initialMobileView={conversationEntryView}
               pendingConversationIds={pendingConversationIds}
-              error={conversationError}
+              loading={panelLoading}
+              error=""
+              conversationError={conversationError}
               onOpen={openConversation}
+              onOpenPendingConversation={openPendingConversation}
               onControl={controlConversation}
               onSend={sendHumanMessage}
+              onRefresh={refreshCollections}
             />
-          </section>
-        ) : page === 'oportunidades' ? (
-          <OpportunitiesPage
-            opportunities={opportunities}
-            isOwner={session.tenant.role !== 'MEMBER'}
-            onOpenConversation={(conversationId) => {
-              void openConversation(conversationId);
-              setPage('conversas');
-            }}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'clientes' ? (
-          <ClientsPage
-            clients={clients}
-            crmEnabled={Boolean(session.crmEnabled)}
-            isOwner={session.tenant.role !== 'MEMBER'}
-            onOpenConversation={(conversationId) => {
-              void openConversation(conversationId);
-              setPage('conversas');
-            }}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'metricas' ? (
-          <MetricsPage
-            metricPeriod={metricPeriod}
-            setMetricPeriod={selectMetricPeriod}
-            metrics={metrics}
-            metricsError={metricsError}
-          />
-        ) : page === 'crm' && session.crmEnabled ? (
-          <section className="standard-page">
-            <CrmPage
-              key={getSessionGeneration()}
+          ) : page === 'conversas' ? (
+            <section className="standard-page">
+              <div className="page-title-row">
+                <div>
+                  <h2>Conversas</h2>
+                </div>
+              </div>
+              <ConversationWorkspace
+                conversations={conversations}
+                selectedId={selectedId}
+                detail={detail}
+                session={session}
+                initialMobileView={conversationEntryView}
+                pendingConversationIds={pendingConversationIds}
+                error={conversationError}
+                onOpen={openConversation}
+                onControl={controlConversation}
+                onSend={sendHumanMessage}
+              />
+            </section>
+          ) : page === 'clientes' ? (
+            <ClientsPage
+              clients={clients}
+              crmEnabled={Boolean(session.crmEnabled)}
+              isOwner={session.tenant.role !== 'MEMBER'}
               onOpenConversation={(conversationId) => {
                 void openConversation(conversationId);
                 setPage('conversas');
               }}
+              onRefresh={refreshCollections}
             />
-          </section>
-        ) : page === 'assistente' ? (
-          <section className="standard-page">
-            <AssistantSettingsCard key={getSessionGeneration()} />
-          </section>
-        ) : (
-          <section className="standard-page">
-            <div className="page-title-row">
-              <div>
-                <span className="eyebrow">Empresa</span>
-                <h2>Configurações</h2>
-                <p>Geral, WhatsApp, Playbook, equipe e permissões.</p>
+          ) : page === 'metricas' ? (
+            <MetricsPage
+              metricPeriod={metricPeriod}
+              setMetricPeriod={selectMetricPeriod}
+              metrics={metrics}
+              metricsError={metricsError}
+            />
+          ) : page === 'crm' && session.crmEnabled ? (
+            <section className="standard-page">
+              <CrmPage
+                key={getSessionGeneration()}
+                onOpenConversation={(conversationId) => {
+                  void openConversation(conversationId);
+                  setPage('conversas');
+                }}
+              />
+            </section>
+          ) : page === 'assistente' ? (
+            <section className="standard-page">
+              <AssistantSettingsCard key={getSessionGeneration()} />
+            </section>
+          ) : (
+            <section className="standard-page">
+              <div className="page-title-row">
+                <div>
+                  <h2>Configurações</h2>
+                </div>
               </div>
-            </div>
-            <SettingsPage key={getSessionGeneration()} />
-          </section>
-        )}
+              <SettingsPage key={getSessionGeneration()} />
+            </section>
+          )}
+        </Suspense>
       </main>
       <nav className="mobile-navigation" aria-label="Navegação mobile">
         <button
@@ -3043,14 +2753,14 @@ export function App() {
           Conversas
         </button>
         <button
-          className={page === 'oportunidades' ? 'active' : ''}
+          className={page === (session.crmEnabled ? 'crm' : 'clientes') ? 'active' : ''}
           type="button"
           onClick={() => {
-            setPage('oportunidades');
+            setPage(session.crmEnabled ? 'crm' : 'clientes');
             setMobileMenuOpen(false);
           }}
         >
-          Oportunidades
+          {session.crmEnabled ? 'CRM' : 'Clientes'}
         </button>
         <button
           className={mobileMenuOpen ? 'active' : ''}
@@ -3079,17 +2789,7 @@ export function App() {
             >
               Clientes
             </button>
-            {session.crmEnabled && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPage('crm');
-                  setMobileMenuOpen(false);
-                }}
-              >
-                CRM
-              </button>
-            )}
+
             <button
               type="button"
               onClick={() => {
@@ -3107,15 +2807,6 @@ export function App() {
               }}
             >
               Meu Assistente
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPage('configuracoes');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Configurações
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar

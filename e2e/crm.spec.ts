@@ -80,7 +80,7 @@ test('Ready columns persist mouse, keyboard and touch moves of isolated demo car
       fullPage: true,
       animations: 'disabled',
     });
-  await page.getByRole('link', { name: 'Configurações', exact: true }).click();
+  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.locator('.card[data-demo="true"]')).toHaveCount(5);
@@ -306,7 +306,7 @@ test('Kanban persists stage and assignee without changing financial results', as
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toBeVisible();
+  await expect(page.locator('.app-header')).toBeVisible();
   const api = 'http://localhost:3001/api/crm';
   const meta = await (await page.request.get(api)).json();
   const pipeline = crypto.randomUUID(),
@@ -363,7 +363,7 @@ test('Kanban persists stage and assignee without changing financial results', as
       path: process.env.CRM_EVIDENCE_DIR + '/crm-c-desktop.png',
       fullPage: true,
     });
-  await page.getByRole('link', { name: 'Configurações', exact: true }).click();
+  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByRole('link', { name: 'CRM', exact: true }).click();

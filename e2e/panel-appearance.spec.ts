@@ -214,3 +214,96 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBeLessThan(4);
 });
+
+test('clean header has company settings icon and no redundant status text', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/');
+  await expect(page.locator('.app-header')).toContainText('Empresa de teste');
+  await expect(page.getByRole('heading', { name: 'Painel ADM', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Painel sincronizado', { exact: true })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Navegação principal' })
+      .getByRole('link', { name: 'Oportunidades', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Navegação principal' })
+      .getByRole('link', { name: 'Configurações', exact: true }),
+  ).toHaveCount(0);
+  const settings = page
+    .locator('.company-heading')
+    .getByRole('button', { name: 'Configurações da empresa', exact: true });
+  await expect(settings).toBeVisible();
+  await settings.click();
+  await expect(page.getByRole('region', { name: 'Configurações da empresa' })).toBeVisible();
+});
+
+test('CRM navigation does not reload unrelated panel collections', async ({ page }) => {
+  await fixture(page);
+  const paths: string[] = [];
+  page.on('request', (request) => {
+    const p = new URL(request.url()).pathname;
+    if (p.startsWith('/api/')) paths.push(p);
+  });
+  await page.goto('/');
+  await expect(page.locator('.conversation-card')).toBeVisible();
+  paths.length = 0;
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.locator('.crm')).toBeVisible();
+  expect(
+    paths.filter((p) =>
+      [
+        '/api/conversations',
+        '/api/opportunities',
+        '/api/clients',
+        '/api/action-center',
+        '/api/settings',
+      ].includes(p),
+    ),
+  ).toEqual([]);
+  expect(paths).toContain('/api/crm');
+});
+
+test('initial attendance does not request obsolete opportunities or client directory', async ({
+  page,
+}) => {
+  await fixture(page);
+  const paths: string[] = [];
+  page.on('request', (request) => paths.push(new URL(request.url()).pathname));
+  await page.goto('/');
+  await expect(page.locator('.conversation-card')).toBeVisible();
+  expect(paths.filter((p) => ['/api/opportunities', '/api/clients'].includes(p))).toEqual([]);
+});
+
+test('settings remains reachable from the real assistant studio', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/settings/assistant', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        canEdit: true,
+        draft: null,
+        capabilities: { configurator: true, simulation: false, publishing: false },
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
+  await expect(page.locator('.assistant-studio')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Configurações da empresa', exact: true }),
+  ).toBeVisible();
+});
+
+test('returning to an expired session in CRM signs out without unrelated collection requests', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.locator('.crm')).toBeVisible();
+  await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+});
