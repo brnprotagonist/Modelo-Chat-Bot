@@ -24,3 +24,8 @@ Esses números não representam medição de latência do banco ou de autentica�
 CI, revisão e publicação serão registrados após conclusão. Testes de navegação legados acompanham a remoção explícita da tela de Oportunidades; testes de regras de negócio, isolamento e permissões permanecem.
 
 Revisão independente tentada nesta entrega: indisponível por HTTP 429 no Codex Native2. Nenhum parecer independente aprovado. A revisão do autor e os testes de isolamento/sessão permanecem necessários.
+
+## Ajustes encontrados pelo CI
+A execução inicial aprovou banco, avaliações e recuperação, mas identificou uma regra antiga do estúdio que ocultava todo o cabeçalho; isso escondia a engrenagem e o retorno administrativo. A regra foi removida. Dois cenários locais reproduziram primeiro o problema do cabeçalho e a ausência de detecção de sessão expirada em telas sem coleções globais.
+
+A sessão agora é revalidada por /api/me ao voltar à aba, com guarda de geração e descarte de resposta antiga, sem refazer consultas comerciais de telas alheias. Nove testes locais de navegador passaram após as correções. A expectativa de um texto de baseline explicitamente removido foi atualizada para sua ausência.

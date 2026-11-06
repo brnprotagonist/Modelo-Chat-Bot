@@ -3418,9 +3418,6 @@ select {
   background: var(--page-bg);
   color: var(--text);
 }
-.app-main:has(.assistant-studio) .app-header {
-  display: none;
-}
 .app-main:has(.assistant-studio) .freshness-banner.fresh {
   display: none;
 }

@@ -249,7 +249,7 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   await expect(page.getByText('Preço', { exact: true })).toBeVisible();
   await expect(
     page.getByText('Sem comparação histórica: o primeiro período real do piloto forma o baseline.'),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });

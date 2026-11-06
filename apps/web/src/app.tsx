@@ -1821,6 +1821,35 @@ export function App() {
   }, [commitSession]);
 
   useEffect(() => {
+    if (!session) return;
+    let disposed = false;
+    let running = false;
+    const generation = getSessionGeneration();
+    const revalidate = async () => {
+      if (disposed || running || document.visibilityState !== 'visible') return;
+      running = true;
+      try {
+        const next = await loadSession();
+        if (disposed || generation !== getSessionGeneration()) return;
+        if (JSON.stringify(next) !== JSON.stringify(session)) {
+          clearPanelData();
+          commitSession(next);
+          setPage('hoje');
+        }
+      } catch {
+        // A temporary network failure is not proof that the session expired.
+      } finally {
+        running = false;
+      }
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, [session, clearPanelData, commitSession]);
+
+  useEffect(() => {
     if (
       !session ||
       session.scope === 'PLATFORM' ||

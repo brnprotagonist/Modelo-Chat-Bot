@@ -275,3 +275,35 @@ test('initial attendance does not request obsolete opportunities or client direc
   await expect(page.locator('.conversation-card')).toBeVisible();
   expect(paths.filter((p) => ['/api/opportunities', '/api/clients'].includes(p))).toEqual([]);
 });
+
+test('settings remains reachable from the real assistant studio', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/settings/assistant', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        canEdit: true,
+        draft: null,
+        capabilities: { configurator: true, simulation: false, publishing: false },
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
+  await expect(page.locator('.assistant-studio')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Configurações da empresa', exact: true }),
+  ).toBeVisible();
+});
+
+test('returning to an expired session in CRM signs out without unrelated collection requests', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.locator('.crm')).toBeVisible();
+  await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+});
