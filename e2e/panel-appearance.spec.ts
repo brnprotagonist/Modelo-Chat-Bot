@@ -344,3 +344,19 @@ test('contact sheet spans both columns at intermediate desktop widths', async ({
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
 });
+
+test('mobile keeps the same names in the more menu', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Mais', exact: true })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
+    'Contatos',
+    'Relatórios',
+    'Assistente',
+    'Fechar',
+  ]);
+});

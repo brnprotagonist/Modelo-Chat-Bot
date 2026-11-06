@@ -2801,7 +2801,7 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Clientes
+              Contatos
             </button>
 
             <button
@@ -2811,7 +2811,7 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Métricas
+              Relatórios
             </button>
             <button
               type="button"
@@ -2820,7 +2820,7 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Meu Assistente
+              Assistente
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar
