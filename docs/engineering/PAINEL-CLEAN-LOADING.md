@@ -16,7 +16,7 @@ CRM, Assistente e Configurações são módulos sob demanda, via React.lazy/Susp
 ## Evidência local
 Três testes falharam antes da mudança: cabeçalho redundante, cinco consultas gerais ao abrir CRM e consulta de oportunidades/clientes no atendimento inicial. Após a mudança, sete cenários de navegador passaram, incluindo menu, engrenagem, carregamento por tela, movimento reduzido e scroll mobile. Onze testes unitários do frontend, tipagem e lint passaram.
 
-JavaScript de entrada: 358,34 KB → 251,70 KB, cerca de 30% menor. Gzip: 104,12 KB → 75,98 KB, cerca de 27% menor. O código das três áreas continua disponível em chunks separados. No teste de navegação CRM, cinco consultas gerais → zero; as APIs próprias do CRM continuam sendo consultadas.
+JavaScript de entrada: 358,34 KB → 252,11 KB, cerca de 30% menor. Gzip: 104,12 KB → 76,06 KB, cerca de 27% menor. O código das três áreas continua disponível em chunks separados. No teste de navegação CRM, cinco consultas gerais → zero; as APIs próprias do CRM continuam sendo consultadas.
 
 Esses números não representam medição de latência do banco ou de autenticação. A leitura pública inicial de /api/me levou aproximadamente 2,35 s na observação desta sessão. O trabalho reduz payload e consultas redundantes, sem prometer eliminar o tempo de rede/banco.
 
@@ -29,3 +29,5 @@ Revisão independente tentada nesta entrega: indisponível por HTTP 429 no Codex
 A execução inicial aprovou banco, avaliações e recuperação, mas identificou uma regra antiga do estúdio que ocultava todo o cabeçalho; isso escondia a engrenagem e o retorno administrativo. A regra foi removida. Dois cenários locais reproduziram primeiro o problema do cabeçalho e a ausência de detecção de sessão expirada em telas sem coleções globais.
 
 A sessão agora é revalidada por /api/me ao voltar à aba, com guarda de geração e descarte de resposta antiga, sem refazer consultas comerciais de telas alheias. Nove testes locais de navegador passaram após as correções. A expectativa de um texto de baseline explicitamente removido foi atualizada para sua ausência.
+
+Publicação concluída e conferida. Resultado final: 365 testes, 37 avaliações e 88 cenários de navegador aprovados. Auditoria em ../audits/2026-11-06-painel-clean-production.md.
