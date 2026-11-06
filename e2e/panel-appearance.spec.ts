@@ -327,3 +327,16 @@ test('approved navigation groups attendance and lets the contact sheet reopen', 
   await expect(page.getByTestId('pending-card')).toHaveCount(4);
   await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });
+
+test('contact sheet spans both columns at intermediate desktop widths', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto('/');
+  await page.locator('.conversation-card').click();
+  const workspace = await page.locator('.conversation-workspace').boundingBox();
+  const sheet = await page.getByLabel('Contexto comercial').boundingBox();
+  expect(sheet!.width).toBeGreaterThan(workspace!.width - 5);
+  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
+  await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+});

@@ -381,8 +381,8 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
   await expect(mobileNavigation).toBeVisible();
   await expect(mobileNavigation.getByRole('button')).toHaveText([
-    'Pendências',
     'Atendimento',
+    'Contatos',
     'CRM',
     'Mais',
   ]);
@@ -681,7 +681,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
       body: '{"error":"session_expired"}',
     });
   });
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,

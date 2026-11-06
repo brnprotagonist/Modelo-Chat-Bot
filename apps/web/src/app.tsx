@@ -2743,17 +2743,7 @@ export function App() {
       </main>
       <nav className="mobile-navigation" aria-label="Navegação mobile">
         <button
-          className={page === 'hoje' ? 'active' : ''}
-          type="button"
-          onClick={() => {
-            setPage('hoje');
-            setMobileMenuOpen(false);
-          }}
-        >
-          Pendências
-        </button>
-        <button
-          className={page === 'conversas' ? 'active' : ''}
+          className={page === 'conversas' || page === 'hoje' ? 'active' : ''}
           type="button"
           onClick={() => {
             setPage('conversas');
@@ -2761,6 +2751,16 @@ export function App() {
           }}
         >
           Atendimento
+        </button>
+        <button
+          className={page === 'clientes' ? 'active' : ''}
+          type="button"
+          onClick={() => {
+            setPage('clientes');
+            setMobileMenuOpen(false);
+          }}
+        >
+          Contatos
         </button>
         <button
           className={page === (session.crmEnabled ? 'crm' : 'clientes') ? 'active' : ''}

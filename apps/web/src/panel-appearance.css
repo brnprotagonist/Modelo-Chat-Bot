@@ -381,7 +381,7 @@ button {
   .conversation-workspace.contact-closed {
     grid-template-columns: 240px minmax(260px, 1fr);
   }
-  .conversation-workspace .contact-pane:not([hidden]) {
+  .conversation-workspace .contact-pane:not([hidden]) .commercial-context {
     grid-column: 1 / -1;
   }
   .conversation-workspace .commercial-context {

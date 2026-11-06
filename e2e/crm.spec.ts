@@ -114,9 +114,7 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Seu funil de vendas', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Configurar CRM', exact: true }).click();
   const settings = page.locator('section[aria-labelledby="config-title"]');
   await settings
