@@ -178,3 +178,9 @@ details[open] > :not(summary) {
 .context-summary {
   background: transparent;
 }
+
+/* Page translation can round touch-target geometry while the page is entering. */
+.app-main > section,
+.app-main > .standard-page {
+  animation-name: pulso-message-enter;
+}

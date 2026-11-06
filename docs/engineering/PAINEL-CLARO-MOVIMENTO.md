@@ -19,3 +19,5 @@ Validação e publicação serão registradas após execução. Os testes visuai
 
 ## Correção encontrada no CI
 A execução 42226783388 passou nos testes de banco, avaliações, readiness e restauração, mas apontou duas expectativas antigas de texto de estado e a falha de rolagem mobile existente. As expectativas agora usam rótulos legíveis. A falha de rolagem foi reproduzida localmente: o histórico era marcado como aberto enquanto seu painel estava oculto. O posicionamento inicial agora espera clientHeight positivo e acompanha a troca de painel. A posição manual não muda no refresh. Quatro cenários locais passaram após a correção.
+
+A segunda execução remota aprovou rolagem e estados, mas identificou arredondamento de getBoundingClientRect em alvos de toque (43,999984 px durante translate da página). Entradas de página passaram a usar apenas opacidade; menus e painéis continuam com deslocamento curto. O limite de toque de 44 px não foi relaxado.
