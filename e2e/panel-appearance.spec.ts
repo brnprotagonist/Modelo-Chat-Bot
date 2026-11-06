@@ -165,6 +165,7 @@ test('reduced motion removes animation throughout workspace and CRM contacts', a
   await expect(page.locator('.conversation-card')).toHaveCSS('transition-duration', '0s');
   await page.getByRole('link', { name: 'Contatos', exact: true }).click();
   await expect(page.locator('.crm-contacts')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toHaveCount(1);
   await expect(page.locator('.crm-contacts')).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 251)');
 });

@@ -979,7 +979,9 @@ export function CrmPage({
       )}
 
       <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
-        <h2 id="contacts-title">Contatos</h2>
+        <span id="contacts-title" className="sr-only">
+          Contatos
+        </span>
         <div className="grid">
           <div className="panel">
             {!contacts.length && <p className="muted">Nenhum contato encontrado.</p>}
