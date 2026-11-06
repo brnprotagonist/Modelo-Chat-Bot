@@ -54,7 +54,7 @@ test('founder switches to their own company with OWNER access and returns to pla
   await expect(page.locator('.support-banner')).toHaveCount(0);
   await expect(page.locator('.app-header')).toContainText('Empresa do fundador');
   await page.getByRole('link', { name: 'Assistente' }).click();
-  await expect(page.getByRole('heading', { name: 'Assistente' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();

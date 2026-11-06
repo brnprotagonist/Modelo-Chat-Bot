@@ -297,6 +297,7 @@ test('settings remains reachable from the real assistant studio', async ({ page 
   await page.goto('/');
   await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   await expect(page.locator('.assistant-studio')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Configurações da empresa', exact: true }),
   ).toBeVisible();
