@@ -25,3 +25,7 @@ Main local: 9a4e6b2. Entrega recente de Clientes inspecionada: feat/clientes-288
 Referencia publica: https://ajuda.botconversa.com.br/aula/entendendo-o-painel-de-controle e https://ajuda.botconversa.com.br/curso/primeiros-passos-botconversa/visao-geral-botconversa
 
 Geracao: ferramenta integrada image_gen, tres prompts independentes em prompts.json. Estilos propostos, ainda sem escolha do usuario.
+
+## Revisao do usuario
+
+A proposta inicial foi considerada pouco profissional. A organizacao da ultima opcao foi preferida. Decisao posterior: tema BRANCO, profissional, com verde discreto, sem mascotes, neon ou decoracao ludica. A imagem 04 escura estava em geracao antes dessa decisao e fica apenas como historico superado. A proposta 05 branca representa a direcao atual. Sao conceitos, sem implementacao ou deploy.
