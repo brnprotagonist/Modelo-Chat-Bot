@@ -122,6 +122,10 @@ test('workspace uses official light logo and short interaction transitions', asy
     'background-color',
     'rgb(255, 255, 255)',
   );
+  await expect(page.getByRole('button', { name: 'Assumir conversa', exact: true })).toHaveCSS(
+    'background-color',
+    'rgb(98, 99, 223)',
+  );
   await expect(page.locator('.brand-logo-sidebar')).toHaveAttribute(
     'src',
     '/pulso-wordmark-light.svg',

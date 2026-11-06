@@ -777,14 +777,18 @@ function CommercialContext({
             </div>
           </div>
           <dl className="context-list">
-            <div>
-              <dt>Interesse</dt>
-              <dd>{interest ?? 'Não informado'}</dd>
-            </div>
-            <div className="context-next-action">
-              <dt>Próxima ação</dt>
-              <dd>{opportunity?.nextBestAction ?? 'Sem ação definida'}</dd>
-            </div>
+            {interest ? (
+              <div>
+                <dt>Interesse</dt>
+                <dd>{interest}</dd>
+              </div>
+            ) : null}
+            {opportunity?.nextBestAction ? (
+              <div className="context-next-action">
+                <dt>Próxima ação</dt>
+                <dd>{opportunity.nextBestAction}</dd>
+              </div>
+            ) : null}
           </dl>
           <details className="context-details">
             <summary>Detalhes comerciais</summary>

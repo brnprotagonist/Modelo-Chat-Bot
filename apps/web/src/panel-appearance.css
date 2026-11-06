@@ -247,7 +247,8 @@ details[open] > :not(summary) {
 }
 
 /* Approved clean workspace: keep domain colors on commercial statuses. */
-:root {
+:root,
+:root[data-theme='light'] {
   --green: #6263df;
   --green-strong: #4e50bd;
   --green-soft: #efefff;
