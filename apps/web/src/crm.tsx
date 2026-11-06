@@ -937,7 +937,7 @@ export function CrmPage({
       </header>
       {view === 'contacts' && (
         <label className="crm-search">
-          <span className="sr-only">Buscar clientes</span>
+          <span className="sr-only">Buscar contatos</span>
           <input
             type="search"
             placeholder="Nome, telefone ou etiqueta"
