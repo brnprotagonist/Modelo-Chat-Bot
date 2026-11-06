@@ -1628,6 +1628,16 @@ describeWithDatabase('guided first contact entry flow', () => {
     ]);
 
     const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ sent: boolean }>(
+        `SELECT entry_flow_sent_at IS NOT NULL AS sent FROM conversations
+         JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                      AND contacts.id = conversations.contact_id
+         WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+        [tenantId, '5513997070701'],
+      );
+      return result.rows[0]?.sent === true;
+    });
     const outbound = await pool.query<{ message_type: string; text_body: string }>(
       `SELECT message_type, text_body
        FROM messages
