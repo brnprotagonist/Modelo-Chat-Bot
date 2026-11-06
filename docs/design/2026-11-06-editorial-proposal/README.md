@@ -66,3 +66,9 @@ Textos vindos da API, configuradora, dados da empresa e modelos exigem rastreame
 6. Registrar commits e PRs focados. Publicação pertence a uma etapa posterior autorizada.
 
 Aceite: textos com finalidade clara, resultados verdadeiros, ausência de títulos duplicados, ações frequentes fáceis de encontrar, proteção financeira e isolamento preservados e carregamento sem regressão.
+
+## Prévia navegável
+
+Abra preview.html no navegador (duplo clique). Protótipo visual descartável, sem conexão com API ou dados reais. As mensagens ficam apenas na memória da página. Ações comerciais exibem aviso de demonstração.
+
+Capturas: preview-desktop.png e preview-mobile.png. Verificação: navegação das áreas, pendências, envio local, aba de publicação, ausência de erro JavaScript e ausência de overflow horizontal em 390px.
