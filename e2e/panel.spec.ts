@@ -294,7 +294,7 @@ test('Clientes preserves approved commercial history without reusing old value',
 
   await page.getByRole('link', { name: 'Contatos' }).click();
   await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible();
-  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 251)');
   const client = page.getByRole('button', { name: /Métrica Cliente 1/ });
   await expect(client).toBeVisible();
   await client.click();
