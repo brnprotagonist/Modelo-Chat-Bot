@@ -527,7 +527,7 @@ function ConversationList({
         {[
           ['all', 'Todos'],
           ['hot', 'Quentes'],
-          ['admin', 'Aguardando ADM'],
+          ['admin', 'Pendentes'],
           ['human', 'Humano'],
           ['ai', 'IA'],
         ].map(([value, label]) => (
@@ -593,6 +593,7 @@ function ConversationChat({
   onSend,
   onTakeover,
   view,
+  onShowContact,
 }: {
   detail: ConversationDetail | null;
   session: TenantSessionView;
@@ -600,6 +601,7 @@ function ConversationChat({
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onTakeover: () => void;
   view: 'list' | 'chat' | 'context';
+  onShowContact: () => void;
 }) {
   const historyRef = useRef<HTMLDivElement>(null);
   const openedConversationIdRef = useRef<string | null>(null);
@@ -630,14 +632,17 @@ function ConversationChat({
               </span>
               <div>
                 <h2>{contactLabel(detail.contact)}</h2>
-                <span>Última atividade pelo WhatsApp</span>
+                <span>
+                  {detail.controlState === 'HUMAN_ACTIVE'
+                    ? 'Atendimento humano'
+                    : 'Assistente ativo'}
+                </span>
               </div>
             </div>
             <div className="conversation-badges">
-              <span className="control-badge">
-                {detail.controlState === 'HUMAN_ACTIVE' ? 'Atendimento humano' : 'IA ativa'}
-              </span>
-              <span className="whatsapp-badge">WhatsApp</span>
+              <button className="secondary contact-toggle" type="button" onClick={onShowContact}>
+                Ver contato
+              </button>
             </div>
           </div>
           <div ref={historyRef} className="message-history" aria-label="Histórico da conversa">
@@ -688,9 +693,6 @@ function ConversationChat({
           {detail.controlState === 'HUMAN_ACTIVE' &&
           detail.humanOwnerAuthSubject === session.user.id ? (
             <form key={detail.id} className="message-composer" onSubmit={onSend}>
-              <button className="icon-button secondary" type="button" aria-label="Anexar arquivo">
-                +
-              </button>
               <label>
                 <span className="sr-only">Responder como humano</span>
                 <textarea
@@ -698,17 +700,17 @@ function ConversationChat({
                   name="body"
                   rows={1}
                   maxLength={4096}
-                  placeholder="Digite uma mensagem"
+                  placeholder="Escreva uma mensagem…"
                   required
                 />
               </label>
-              <button type="submit">Enviar mensagem</button>
+              <button type="submit">Enviar</button>
             </form>
           ) : (
             <div className="composer-locked">
               {detail.controlState === 'AI_ACTIVE' ? (
                 <>
-                  <span>A IA está atendendo. Para responder como humano, assuma a conversa.</span>
+                  <span>Assuma a conversa para responder.</span>
                   <button type="button" onClick={onTakeover}>
                     Assumir conversa
                   </button>
@@ -729,11 +731,13 @@ function CommercialContext({
   detail,
   session,
   onControl,
+  onClose,
 }: {
   conversation: Conversation | null;
   detail: ConversationDetail | null;
   session: TenantSessionView;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
+  onClose: () => void;
 }) {
   const opportunity = conversation?.opportunity ?? null;
   const interest = interestFromOpportunity(opportunity);
@@ -748,6 +752,17 @@ function CommercialContext({
         <p className="empty-state compact-empty">Selecione uma conversa para ver o contexto.</p>
       ) : (
         <>
+          <div className="contact-sheet-heading">
+            <strong>Contato</strong>
+            <button
+              className="secondary"
+              type="button"
+              aria-label="Recolher ficha do contato"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div>
           <div className="context-profile">
             <span className="avatar large" aria-hidden="true">
               {contactLabel(conversation.contact).slice(0, 1).toUpperCase()}
@@ -764,29 +779,29 @@ function CommercialContext({
           <dl className="context-list">
             <div>
               <dt>Interesse</dt>
-              <dd>{interest ?? 'Ainda não identificado'}</dd>
-            </div>
-            <div className="context-summary">
-              <dt>Resumo</dt>
-              <dd>
-                <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
-              </dd>
+              <dd>{interest ?? 'Não informado'}</dd>
             </div>
             <div className="context-next-action">
               <dt>Próxima ação</dt>
-              <dd>{opportunity?.nextBestAction ?? 'Continuar atendimento.'}</dd>
+              <dd>{opportunity?.nextBestAction ?? 'Sem ação definida'}</dd>
             </div>
           </dl>
           <details className="context-details">
-            <summary>Outros detalhes</summary>
+            <summary>Detalhes comerciais</summary>
             <dl className="context-list">
+              <div className="context-summary">
+                <dt>Resumo</dt>
+                <dd>
+                  <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
+                </dd>
+              </div>
               <div className="context-reason">
                 <dt>Motivo da classificação</dt>
                 <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
               </div>
               <div>
-                <dt>Oportunidade atual</dt>
-                <dd>{opportunity?.commercialStage ?? 'Sem oportunidade ativa'}</dd>
+                <dt>Etapa comercial</dt>
+                <dd>{opportunity?.commercialStage ?? 'Sem negociação ativa'}</dd>
               </div>
               <div>
                 <dt>Estado da conversa</dt>
@@ -839,9 +854,10 @@ function ConversationWorkspace({
   initialMobileView?: 'list' | 'chat';
 }) {
   const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
+  const [contactOpen, setContactOpen] = useState(true);
   const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
   return (
-    <div className="conversation-workspace">
+    <div className={`conversation-workspace ${contactOpen ? 'contact-open' : 'contact-closed'}`}>
       <div className="mobile-workspace-toolbar" aria-label="Navegação da conversa">
         {mobileView !== 'list' ? (
           <button className="secondary" type="button" onClick={() => setMobileView('list')}>
@@ -851,8 +867,15 @@ function ConversationWorkspace({
           <span />
         )}
         {mobileView === 'chat' ? (
-          <button className="secondary" type="button" onClick={() => setMobileView('context')}>
-            Ver contexto comercial
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => {
+              setContactOpen(true);
+              setMobileView('context');
+            }}
+          >
+            Ver contato
           </button>
         ) : mobileView === 'context' ? (
           <button className="secondary" type="button" onClick={() => setMobileView('chat')}>
@@ -883,16 +906,25 @@ function ConversationWorkspace({
           onSend={onSend}
           onTakeover={() => onControl('takeover')}
           view={mobileView}
+          onShowContact={() => {
+            setContactOpen(true);
+            setMobileView('context');
+          }}
         />
       </div>
       <div
-        className={`workspace-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
+        className={`workspace-pane contact-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
+        hidden={!contactOpen}
       >
         <CommercialContext
           conversation={selected}
           detail={detail}
           session={session}
           onControl={onControl}
+          onClose={() => {
+            setContactOpen(false);
+            setMobileView('chat');
+          }}
         />
       </div>
     </div>
@@ -900,34 +932,16 @@ function ConversationWorkspace({
 }
 
 function TodayPage({
-  session,
-  conversations,
   actionCenter,
-  selectedId,
-  detail,
-  pendingConversationIds,
   loading,
   error,
-  conversationError,
-  onOpen,
   onOpenPendingConversation,
-  onControl,
-  onSend,
   onRefresh,
 }: {
-  session: TenantSessionView;
-  conversations: Conversation[];
   actionCenter: ActionCenter | null;
-  selectedId: string | null;
-  detail: ConversationDetail | null;
-  pendingConversationIds: Set<string>;
   loading: boolean;
   error: string;
-  conversationError: string;
-  onOpen: (id: string) => void;
   onOpenPendingConversation: (id: string) => void;
-  onControl: (action: 'takeover' | 'return-to-ai') => void;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
   onRefresh: () => Promise<void>;
 }) {
   const quote = actionCenter?.quotesAwaitingValue.items[0] ?? null;
@@ -1029,7 +1043,7 @@ function TodayPage({
   }
 
   return (
-    <section className="today-page" aria-label="Hoje" aria-busy={loading}>
+    <section className="today-page" aria-label="Pendências" aria-busy={loading}>
       {error ? (
         <p className="page-feedback error" role="alert">
           {error}
@@ -1062,24 +1076,11 @@ function TodayPage({
         />
       </div>
 
-      {loading && conversations.length === 0 ? (
-        <div className="workspace-loading" role="status">
-          Carregando atendimento…
-        </div>
-      ) : (
-        <ConversationWorkspace
-          conversations={conversations}
-          selectedId={selectedId}
-          detail={detail}
-          session={session}
-          pendingConversationIds={pendingConversationIds}
-          error={conversationError}
-          onOpen={onOpen}
-          onControl={onControl}
-          onSend={onSend}
-        />
-      )}
-
+      {loading ? (
+        <p className="workspace-loading" role="status">
+          Carregando pendências…
+        </p>
+      ) : null}
       {operationFeedback ? (
         <p className="page-feedback operation-feedback" role="status">
           {operationFeedback}
@@ -1479,7 +1480,7 @@ function ClientsPage({
       <div className="page-title-row">
         <div>
           <span className="eyebrow">Histórico comercial</span>
-          <h2>Clientes</h2>
+          <h2>Contatos</h2>
         </div>
         <label className="client-search">
           <span className="sr-only">Buscar clientes</span>
@@ -1547,7 +1548,7 @@ function MetricsPage({
     <section className="metrics-page" aria-label="Métricas do piloto">
       <div className="page-title-row">
         <div>
-          <h2>Métricas</h2>
+          <h2>Relatórios</h2>
         </div>
         <label className="period-field">
           Período
@@ -1655,12 +1656,11 @@ function MetricsPage({
 }
 
 const navigation: Array<{ page: Page; label: string }> = [
-  { page: 'hoje', label: 'Hoje' },
-  { page: 'conversas', label: 'Conversas' },
-  { page: 'clientes', label: 'Clientes' },
+  { page: 'conversas', label: 'Atendimento' },
+  { page: 'clientes', label: 'Contatos' },
   { page: 'crm', label: 'CRM' },
-  { page: 'assistente', label: 'Meu Assistente' },
-  { page: 'metricas', label: 'Métricas' },
+  { page: 'assistente', label: 'Assistente' },
+  { page: 'metricas', label: 'Relatórios' },
 ];
 
 function consumeInviteTokenFromLocation() {
@@ -1707,7 +1707,7 @@ export function App() {
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<Page>('hoje');
+  const [page, setPage] = useState<Page>('conversas');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
   const [clients, setClients] = useState<ClientHistoryItem[]>([]);
@@ -2543,7 +2543,11 @@ export function App() {
             .map((item) => (
               <a
                 key={item.page}
-                className={page === item.page ? 'active' : undefined}
+                className={
+                  page === item.page || (item.page === 'conversas' && page === 'hoje')
+                    ? 'active'
+                    : undefined
+                }
                 href={`#${item.page}`}
                 onClick={(event) => navTo(event, item.page, setPage)}
               >
@@ -2643,6 +2647,26 @@ export function App() {
             {panelError}
           </p>
         ) : null}
+        {page === 'hoje' || page === 'conversas' ? (
+          <div className="attendance-tabs" aria-label="Áreas de atendimento">
+            <button
+              className={page === 'conversas' ? 'active' : ''}
+              type="button"
+              aria-pressed={page === 'conversas'}
+              onClick={() => setPage('conversas')}
+            >
+              Conversas
+            </button>
+            <button
+              className={page === 'hoje' ? 'active' : ''}
+              type="button"
+              aria-pressed={page === 'hoje'}
+              onClick={() => setPage('hoje')}
+            >
+              Pendências
+            </button>
+          </div>
+        ) : null}
         <Suspense
           fallback={
             <p className="workspace-loading" role="status">
@@ -2652,28 +2676,14 @@ export function App() {
         >
           {page === 'hoje' ? (
             <TodayPage
-              session={session}
-              conversations={conversations}
               actionCenter={actionCenter}
-              selectedId={selectedId}
-              detail={detail}
-              pendingConversationIds={pendingConversationIds}
               loading={panelLoading}
               error=""
-              conversationError={conversationError}
-              onOpen={openConversation}
               onOpenPendingConversation={openPendingConversation}
-              onControl={controlConversation}
-              onSend={sendHumanMessage}
               onRefresh={refreshCollections}
             />
           ) : page === 'conversas' ? (
             <section className="standard-page">
-              <div className="page-title-row">
-                <div>
-                  <h2>Conversas</h2>
-                </div>
-              </div>
               <ConversationWorkspace
                 conversations={conversations}
                 selectedId={selectedId}
@@ -2740,7 +2750,7 @@ export function App() {
             setMobileMenuOpen(false);
           }}
         >
-          Hoje
+          Pendências
         </button>
         <button
           className={page === 'conversas' ? 'active' : ''}
@@ -2750,7 +2760,7 @@ export function App() {
             setMobileMenuOpen(false);
           }}
         >
-          Conversas
+          Atendimento
         </button>
         <button
           className={page === (session.crmEnabled ? 'crm' : 'clientes') ? 'active' : ''}
@@ -2760,7 +2770,7 @@ export function App() {
             setMobileMenuOpen(false);
           }}
         >
-          {session.crmEnabled ? 'CRM' : 'Clientes'}
+          {session.crmEnabled ? 'CRM' : 'Contatos'}
         </button>
         <button
           className={mobileMenuOpen ? 'active' : ''}

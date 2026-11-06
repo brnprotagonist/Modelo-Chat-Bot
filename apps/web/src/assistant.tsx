@@ -206,7 +206,7 @@ export function AssistantSettingsCard() {
         }
         if (response.status === 404) {
           setSettings(null);
-          setLoadError('Meu Assistente ainda não está disponível para esta empresa.');
+          setLoadError('Assistente ainda não está disponível para esta empresa.');
           return;
         }
         if (!response.ok) throw new Error('assistant_load_failed');
@@ -508,14 +508,14 @@ export function AssistantSettingsCard() {
         </button>
       </div>
     ) : loading ? (
-      <section className="settings-card" role="status" aria-label="Meu Assistente">
-        <h2>Meu Assistente</h2>
+      <section className="settings-card" role="status" aria-label="Assistente">
+        <h2>Assistente</h2>
         <p>Carregando as configurações…</p>
       </section>
     ) : !settings ? null : (
-      <section className="settings-card" aria-label="Meu Assistente">
-        <h2>Meu Assistente</h2>
-        <p>Esta função está em preparação para sua empresa.</p>
+      <section className="settings-card" aria-label="Assistente">
+        <h2>Assistente</h2>
+        <p>Assistente indisponível para esta empresa.</p>
       </section>
     );
   }
@@ -842,8 +842,7 @@ export function AssistantSettingsCard() {
     >
       <header className="assistant-studio-header">
         <div>
-          <h2 id="assistant-title">Meu Assistente</h2>
-          <p>Configure conversando. Veja o resultado ao lado.</p>
+          <h2 id="assistant-title">Assistente</h2>
         </div>
         <div className="assistant-studio-tools">
           <button
@@ -1139,7 +1138,7 @@ export function AssistantSettingsCard() {
               {studio ? draftEditor : null}
               {settings.capabilities?.publishing ? publicationEditor : null}
               <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
-                <h3 id="assistant-guidance-title">Orientações da equipe</h3>
+                <h3 id="assistant-guidance-title">Instruções de atendimento</h3>
                 <p>
                   Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas
                   ficam pendentes de revisão e não mudam o bot automaticamente.

@@ -39,7 +39,11 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 }
 
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
@@ -50,12 +54,11 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     .getByRole('navigation', { name: 'Navegação principal' })
     .getByRole('link');
   await expect(navigation).toHaveText([
-    'Hoje',
-    'Conversas',
-    'Clientes',
+    'Atendimento',
+    'Contatos',
     'CRM',
-    'Meu Assistente',
-    'Métricas',
+    'Assistente',
+    'Relatórios',
   ]);
   await expect(page.getByText('Robinson & Robinson Tapeçaria', { exact: true })).toBeVisible();
 
@@ -70,6 +73,19 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   const quickStats = page.getByTestId('quick-stat');
   await expect(quickStats).toHaveCount(0);
 
+  await expect(page.getByRole('heading', { name: 'Orçamento' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Pagamento aguardando confirmação' }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Funil de oportunidades' })).toHaveCount(0);
+  await expect(page.getByLabel('Valor do orçamento')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aprovar e enviar orçamento' })).toBeVisible();
+  await expect(page.getByLabel('Valor recebido')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar pagamento' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Registrar divergência' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Marcar não localizado' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Conversas', exact: true }).click();
   const list = page.getByLabel('Lista de conversas');
   const chat = page.getByLabel('Conversa aberta');
   const context = page.getByLabel('Contexto comercial');
@@ -87,21 +103,9 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   expect(listBox!.x).toBeLessThan(chatBox!.x);
   expect(chatBox!.x).toBeLessThan(contextBox!.x);
 
-  await expect(page.getByRole('heading', { name: 'Orçamento' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Pagamento aguardando confirmação' }),
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Funil de oportunidades' })).toHaveCount(0);
-  await expect(page.getByLabel('Valor do orçamento')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Aprovar e enviar orçamento' })).toBeVisible();
-  await expect(page.getByLabel('Valor recebido')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirmar pagamento' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Registrar divergência' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Marcar não localizado' })).toBeVisible();
-
-  await navigation.filter({ hasText: /^Hoje$/ }).focus();
+  await navigation.filter({ hasText: /^Atendimento$/ }).focus();
   await page.keyboard.press('Tab');
-  await expect(navigation.filter({ hasText: /^Conversas$/ })).toBeFocused();
+  await expect(navigation.filter({ hasText: /^Contatos$/ })).toBeFocused();
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -115,7 +119,7 @@ for (const width of [320, 360, 390, 430]) {
     await signIn(page);
 
     await expect(page.getByTestId('pending-card')).toHaveCount(4);
-    await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+    await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 
     const navButtons = page
       .getByRole('navigation', { name: 'Navegação mobile' })
@@ -139,9 +143,7 @@ test('mobile pending card opens the target conversation directly', async ({ page
 
   await page.getByTestId('pending-card').filter({ hasText: 'Orçamentos aguardando valor' }).click();
 
-  await expect(
-    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
   const back = page.getByRole('button', { name: 'Voltar para lista' });
   await expect(back).toBeVisible();
@@ -153,7 +155,7 @@ test('mobile pending card opens the target conversation directly', async ({ page
 test('commercial context presents AI facts as a readable summary', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
-  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
 
   await page
     .getByLabel('Lista de conversas')
@@ -161,6 +163,10 @@ test('commercial context presents AI facts as a readable summary', async ({ page
     .filter({ hasText: 'Métrica Cliente 3' })
     .click();
 
+  await page
+    .getByLabel('Contexto comercial')
+    .getByText('Detalhes comerciais', { exact: true })
+    .click();
   const summary = page.getByLabel('Contexto comercial').locator('.context-summary');
   await expect(summary).toContainText('Resumo');
   await expect(summary.locator('p')).toHaveCount(1);
@@ -183,7 +189,7 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
 
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Conversas' })
+    .getByRole('button', { name: 'Atendimento' })
     .click();
 
   const search = page.getByLabel('Buscar conversas');
@@ -202,7 +208,7 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   const contactName = (await first.locator('strong').innerText()).trim();
   await first.click();
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
-  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText(contactName);
   await page.getByRole('button', { name: 'Voltar para conversa' }).click();
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
@@ -253,7 +259,7 @@ test('opening a conversation starts at the latest message and refresh does not h
   await signIn(page);
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Conversas' })
+    .getByRole('button', { name: 'Atendimento' })
     .click();
   await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
 
@@ -286,8 +292,8 @@ test('Clientes preserves approved commercial history without reusing old value',
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
 
-  await page.getByRole('link', { name: 'Clientes' }).click();
-  await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
+  await page.getByRole('link', { name: 'Contatos' }).click();
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible();
   await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
   const client = page.getByRole('button', { name: /Métrica Cliente 1/ });
   await expect(client).toBeVisible();
@@ -301,7 +307,7 @@ test('Clientes preserves approved commercial history without reusing old value',
   await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
   await expect(page.getByText('Contato salvo.', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'Clientes' }).click();
+  await page.getByRole('link', { name: 'Contatos' }).click();
   await page.getByLabel('Buscar clientes').fill('Cliente revisado');
   await page.getByRole('button', { name: /Cliente revisado/ }).click();
   await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText(
@@ -330,7 +336,7 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
   await page
     .getByRole('dialog', { name: 'Mais opções' })
-    .getByRole('button', { name: 'Clientes' })
+    .getByRole('button', { name: 'Contatos' })
     .click();
 
   const search = page.getByLabel('Buscar clientes');
@@ -375,8 +381,8 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
   await expect(mobileNavigation).toBeVisible();
   await expect(mobileNavigation.getByRole('button')).toHaveText([
-    'Hoje',
-    'Conversas',
+    'Pendências',
+    'Atendimento',
     'CRM',
     'Mais',
   ]);
@@ -385,22 +391,20 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText([
-    'Clientes',
-    'Métricas',
-    'Meu Assistente',
+    'Contatos',
+    'Relatórios',
+    'Assistente',
     'Fechar',
   ]);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
-  await mobileNavigation.getByRole('button', { name: 'Conversas' }).click();
-  await expect(
-    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
-  ).toBeVisible();
+  await mobileNavigation.getByRole('button', { name: 'Atendimento' }).click();
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toBeVisible();
   await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ver contexto comercial' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await expect(page.getByRole('button', { name: 'Ver contato' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Voltar para conversa' })).toBeVisible();
 
@@ -420,10 +424,10 @@ for (const width of [320, 360, 390, 430]) {
       await expectTouchTarget(button);
     }
 
-    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Pendências' })).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    await mobileNavigation.getByRole('button', { name: 'Conversas' }).click();
+    await mobileNavigation.getByRole('button', { name: 'Atendimento' }).click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
     await expectNoGlobalOverflow(page);
 
@@ -431,21 +435,19 @@ for (const width of [320, 360, 390, 430]) {
     await expect(page.locator('.crm')).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    for (const destination of ['Clientes', 'Métricas', 'Meu Assistente'] as const) {
+    for (const destination of ['Contatos', 'Relatórios', 'Assistente'] as const) {
       await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
       await page
         .getByRole('dialog', { name: 'Mais opções' })
         .getByRole('button', { name: destination })
         .click();
 
-      if (destination === 'Clientes') {
+      if (destination === 'Contatos') {
         await expect(page.getByLabel('Buscar clientes')).toBeVisible();
-      } else if (destination === 'Métricas') {
+      } else if (destination === 'Relatórios') {
         await expect(page.getByLabel('Período das métricas')).toBeVisible();
-      } else if (destination === 'Meu Assistente') {
-        await expect(
-          page.getByRole('heading', { name: 'Meu Assistente', exact: true }),
-        ).toBeVisible();
+      } else if (destination === 'Assistente') {
+        await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
       }
       await expectNoGlobalOverflow(page);
     }
@@ -499,7 +501,7 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
 test('late conversation detail cannot overwrite a newer selection', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
-  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
 
   const conversations = (await page.evaluate(async () => {
     const response = await fetch('http://localhost:3001/api/conversations', {
@@ -669,7 +671,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
     await route.continue();
   });
 
-  await page.getByRole('link', { name: 'Métricas' }).click();
+  await page.getByRole('link', { name: 'Relatórios' }).click();
   await intercepted;
 
   await page.route('**/api/action-center', async (route) => {
@@ -679,7 +681,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
       body: '{"error":"session_expired"}',
     });
   });
-  await page.getByRole('link', { name: 'Hoje', exact: true }).click();
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
   await refreshVisiblePanel(page);
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
     timeout: 7_000,

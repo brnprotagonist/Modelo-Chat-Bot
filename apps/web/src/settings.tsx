@@ -347,7 +347,7 @@ export function SettingsPage() {
         setError('Não foi possível registrar o pedido de alteração.');
         return;
       }
-      setNotice('Pedido de alteração do Playbook registrado.');
+      setNotice('Solicitação de alteração enviada.');
       await refresh();
     } catch {
       setError('Não foi possível registrar o pedido. Verifique sua conexão e tente novamente.');
@@ -382,7 +382,7 @@ export function SettingsPage() {
               </p>
             </div>
             <div>
-              <span className="eyebrow">Playbook ativo</span>
+              <span className="eyebrow">Regras de atendimento</span>
               {settings.playbook ? (
                 <>
                   <h2>{settings.playbook.version}</h2>
@@ -408,7 +408,7 @@ export function SettingsPage() {
                   ) : null}
                 </>
               ) : (
-                <p>Nenhum Playbook ativo.</p>
+                <p>Nenhum Regras de atendimento.</p>
               )}
             </div>
           </section>
@@ -417,9 +417,10 @@ export function SettingsPage() {
             <div className="settings-section-heading">
               <div>
                 <span className="eyebrow">Pagamento</span>
-                <h2 id="payment-methods-title">Chaves PIX</h2>
+                <h2 id="payment-methods-title">Chaves Pix</h2>
                 <p>
-                  A IA usa somente a chave padrão quando o Playbook autorizar a cobrança via Pix.
+                  A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
+                  cobrança via Pix.
                 </p>
               </div>
             </div>
@@ -506,7 +507,6 @@ export function SettingsPage() {
             <div>
               <span className="eyebrow">Privacidade</span>
               <h2 id="retention-title">Política de retenção</h2>
-              <p>Prazos padrão aprovados para o MVP.</p>
             </div>
             <dl className="retention-grid">
               <div>

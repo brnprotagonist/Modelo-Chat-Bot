@@ -14,7 +14,7 @@ test('saved business, prices and course scope reach the test before one coherent
   await expect(page.locator('.app-header')).toBeVisible();
   const before = await (await page.request.get(endpoint)).json();
   const beforeCatalog = await (await page.request.get(endpoint + '/catalog')).json();
-  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await page.getByRole('link', { name: 'Assistente' }).click();
   const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
   await chat
     .getByLabel('Mensagem para a configuradora')
@@ -22,7 +22,7 @@ test('saved business, prices and course scope reach the test before one coherent
       'Alinhamento empresarial: consultoria por R$ 150 por unidade e treinamento empresarial completo por R$ 550 por curso de três dias. Assistente Blessing, profissional e objetiva.',
     );
   const configured = page.waitForResponse(endpoint + '/configurator/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar', exact: true, exact: true }).click();
   expect((await configured).status()).toBe(200);
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   const saved = page.waitForResponse(

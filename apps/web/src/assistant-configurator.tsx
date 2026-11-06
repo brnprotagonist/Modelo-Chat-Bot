@@ -234,11 +234,11 @@ export function AssistantConfigurator(props: {
       props.onSession(result);
       apply(result);
       setPendingAudio(null);
-      setNotice('Conversa salva. A prévia foi atualizada.');
+      setNotice('Conversa salva.');
     } catch {
       if (active()) {
         setMessage(content);
-        setError('Falha de conexão. Sua mensagem foi preservada.');
+        setError('Sem conexão. Mensagem preservada.');
       }
     } finally {
       inFlight.current = false;
@@ -416,7 +416,7 @@ export function AssistantConfigurator(props: {
       aria-busy={busy}
     >
       <header className="assistant-chat-heading">
-        <h3>Converse com a configuradora</h3>
+        <h3>Configurar assistente</h3>
         <span className="assistant-chat-saved">
           <i aria-hidden="true" />
           {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
@@ -733,7 +733,7 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
           {state.missingFields.map((key) => labels[key] ?? key).join(', ')}.
         </p>
       ) : (
-        <p>Pronto para revisão humana.</p>
+        <p>Aguardando revisão.</p>
       )}
     </section>
   );

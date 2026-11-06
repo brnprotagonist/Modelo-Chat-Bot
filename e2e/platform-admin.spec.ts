@@ -53,8 +53,8 @@ test('founder switches to their own company with OWNER access and returns to pla
   await page.getByRole('button', { name: 'Acessar painel Empresa do fundador' }).click();
   await expect(page.locator('.support-banner')).toHaveCount(0);
   await expect(page.locator('.app-header')).toContainText('Empresa do fundador');
-  await page.getByRole('link', { name: 'Meu Assistente' }).click();
-  await expect(page.getByRole('heading', { name: 'Meu Assistente' })).toBeVisible();
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  await expect(page.getByRole('heading', { name: 'Assistente' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
@@ -65,7 +65,7 @@ test('Meu Assistente explains permission denial instead of appearing blank in su
 }) => {
   await signInPlatform(page);
   await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
-  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await page.getByRole('link', { name: 'Assistente' }).click();
   await expect(page.getByRole('alert')).toContainText(
     'Este acesso não tem permissão para configurar a IA.',
   );

@@ -17,9 +17,9 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 async function settings(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Meu Assistente' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Assistente' }).click();
   } else {
-    await page.getByRole('link', { name: 'Meu Assistente' }).click();
+    await page.getByRole('link', { name: 'Assistente' }).click();
   }
 }
 
@@ -244,7 +244,7 @@ test('support mode does not gain an assistant editor', async ({ page }) => {
   const denied = page.waitForResponse((response) => response.url() === endpoint);
   await settings(page);
   expect((await denied).status()).toBe(403);
-  await expect(page.getByRole('heading', { name: 'Meu Assistente', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
 });
 
@@ -411,7 +411,7 @@ test('owner saves a verified service in the complete draft without spending AI c
   );
   expect(inferenceRequests).toHaveLength(0);
   await page.reload();
-  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await page.getByRole('link', { name: 'Assistente' }).click();
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
 });

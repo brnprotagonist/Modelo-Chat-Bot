@@ -114,7 +114,7 @@ test('light appearance overrides stored and OS dark preference on login', async 
 test('workspace uses official light logo and short interaction transitions', async ({ page }) => {
   await fixture(page);
   await page.goto('/');
-  await page.getByRole('link', { name: 'Conversas', exact: true }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(page.locator('.conversation-card')).toBeVisible();
   await page.locator('.conversation-card').click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Quero reformar meu sofá.');
@@ -155,11 +155,11 @@ test('reduced motion removes animation throughout workspace and CRM contacts', a
   await fixture(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await page.getByRole('link', { name: 'Conversas', exact: true }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(page.locator('.conversation-card')).toBeVisible();
   await expect(page.locator('.conversation-card')).toHaveCSS('animation-name', 'none');
   await expect(page.locator('.conversation-card')).toHaveCSS('transition-duration', '0s');
-  await page.getByRole('link', { name: 'Clientes', exact: true }).click();
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
   await expect(page.locator('.crm-contacts')).toBeVisible();
   await expect(page.locator('.crm-contacts')).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
@@ -192,7 +192,7 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   await page.goto('/');
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Conversas', exact: true })
+    .getByRole('button', { name: 'Atendimento', exact: true })
     .click();
   // The detail has loaded while only the conversation list is visible.
   await expect(page.getByLabel('Histórico da conversa')).toBeAttached();
@@ -289,7 +289,7 @@ test('settings remains reachable from the real assistant studio', async ({ page 
     }),
   );
   await page.goto('/');
-  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
+  await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   await expect(page.locator('.assistant-studio')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Configurações da empresa', exact: true }),
@@ -306,4 +306,24 @@ test('returning to an expired session in CRM signs out without unrelated collect
   await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: {} }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+});
+
+test('approved navigation groups attendance and lets the contact sheet reopen', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto('/');
+  await expect(
+    page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link'),
+  ).toHaveText(['Atendimento', 'Contatos', 'CRM', 'Assistente', 'Relatórios']);
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toBeVisible();
+  await page.locator('.conversation-card').click();
+  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  await expect(page.getByLabel('Contexto comercial')).toBeHidden();
+  await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
+  await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+  await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });

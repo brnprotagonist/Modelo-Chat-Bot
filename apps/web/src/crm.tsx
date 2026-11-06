@@ -889,7 +889,7 @@ export function CrmPage({
   return (
     <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
       <header className="crm-heading">
-        <div>{view === 'kanban' ? <h1>Seu funil de vendas</h1> : <h2>Clientes</h2>}</div>
+        <div>{view === 'kanban' ? <h1>CRM</h1> : <h2>Contatos</h2>}</div>
         {view === 'kanban' ? (
           <div className="crm-toolbar">
             <label className="crm-pipeline">
@@ -1047,7 +1047,7 @@ export function CrmPage({
           </div>
 
           <div className="panel">
-            <h3>Ficha do contato</h3>
+            <h3>Contato</h3>
             {!selected && <p className="muted">Selecione um contato.</p>}
             {selected && (
               <form onSubmit={saveContact}>
@@ -1243,7 +1243,7 @@ export function CrmPage({
           className="crm-configuration"
           hidden={!settingsOpen}
         >
-          <h2 id="config-title">Configuração do proprietário</h2>
+          <h2 id="config-title">Configurar CRM</h2>
           <details>
             <summary>Ferramentas do quadro</summary>
             <p className="muted">

@@ -20,7 +20,7 @@ async function openSavedAssistant(page: Page) {
     },
   });
   expect(saved.status()).toBe(200);
-  await page.getByRole('link', { name: 'Meu Assistente' }).click();
+  await page.getByRole('link', { name: 'Assistente' }).click();
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
   return simulator;
