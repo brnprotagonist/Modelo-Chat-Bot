@@ -164,3 +164,53 @@ test('reduced motion removes animation throughout workspace and CRM contacts', a
   await expect(page.locator('.crm-contacts')).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
 });
+
+test('mobile opens a preloaded hidden history at the latest message without hijacking refresh', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const messages = Array.from({ length: 40 }, (_, i) => ({
+    id: 'scroll-' + i,
+    direction: 'INBOUND',
+    type: 'text',
+    body: 'Mensagem de teste ' + i,
+    media: null,
+    sentAt: '2026-11-06T12:00:00Z',
+  }));
+  await page.route('**/api/conversations/visual-chat', (route) =>
+    route.fulfill({
+      json: {
+        id: 'visual-chat',
+        controlState: 'AI_ACTIVE',
+        humanOwnerAuthSubject: null,
+        contact: { name: 'Marina Alves', whatsappUserId: '5511999990000' },
+        messages,
+      },
+    }),
+  );
+  await page.goto('/');
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('button', { name: 'Conversas', exact: true })
+    .click();
+  // The detail has loaded while only the conversation list is visible.
+  await expect(page.getByLabel('Histórico da conversa')).toBeAttached();
+  await page.getByLabel('Lista de conversas').locator('.conversation-card').click();
+  const history = page.getByLabel('Histórico da conversa');
+  await expect(history).toBeVisible();
+  await expect
+    .poll(() =>
+      history.evaluate(
+        (el) =>
+          el.scrollHeight > el.clientHeight &&
+          el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
+      ),
+    )
+    .toBe(true);
+  await history.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBeLessThan(4);
+});

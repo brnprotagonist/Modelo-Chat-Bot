@@ -613,12 +613,14 @@ function ConversationChat({
   error,
   onSend,
   onTakeover,
+  view,
 }: {
   detail: ConversationDetail | null;
   session: TenantSessionView;
   error: string;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onTakeover: () => void;
+  view: 'list' | 'chat' | 'context';
 }) {
   const historyRef = useRef<HTMLDivElement>(null);
   const openedConversationIdRef = useRef<string | null>(null);
@@ -627,14 +629,14 @@ function ConversationChat({
   useLayoutEffect(() => {
     if (!conversationId || openedConversationIdRef.current === conversationId) return;
     const history = historyRef.current;
-    if (!history) return;
+    if (!history || history.clientHeight === 0) return;
     openedConversationIdRef.current = conversationId;
     history.scrollTop = history.scrollHeight;
     const frame = window.requestAnimationFrame(() => {
       history.scrollTop = history.scrollHeight;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [conversationId]);
+  }, [conversationId, view]);
 
   return (
     <section className="conversation-detail" aria-label="Conversa aberta">
@@ -901,6 +903,7 @@ function ConversationWorkspace({
           error={error}
           onSend={onSend}
           onTakeover={() => onControl('takeover')}
+          view={mobileView}
         />
       </div>
       <div

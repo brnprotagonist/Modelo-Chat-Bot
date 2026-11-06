@@ -16,3 +16,6 @@ Validação e publicação serão registradas após execução. Os testes visuai
 - Revisão independente tentada: indisponível por HTTP 429 no Codex Native2; não há parecer independente aprovado.
 - Prévia desktop/mobile em evidence/painel-claro/.
 - Publicação será somente de dist, com checksum, troca atômica e rollback. API e configuração não serão reiniciadas/alteradas.
+
+## Correção encontrada no CI
+A execução 42226783388 passou nos testes de banco, avaliações, readiness e restauração, mas apontou duas expectativas antigas de texto de estado e a falha de rolagem mobile existente. As expectativas agora usam rótulos legíveis. A falha de rolagem foi reproduzida localmente: o histórico era marcado como aberto enquanto seu painel estava oculto. O posicionamento inicial agora espera clientHeight positivo e acompanha a troca de painel. A posição manual não muda no refresh. Quatro cenários locais passaram após a correção.

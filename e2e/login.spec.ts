@@ -211,9 +211,9 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   ).toBeVisible();
 
   await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -313,7 +313,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
     .click();
   await page.locator('.conversation-card').first().click();
   await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
 
   const paymentStatus = await page.evaluate(async () => {
     const response = await fetch(
