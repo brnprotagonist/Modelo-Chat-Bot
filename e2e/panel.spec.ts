@@ -308,7 +308,7 @@ test('Clientes preserves approved commercial history without reusing old value',
   await expect(page.getByText('Contato salvo.', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Contatos' }).click();
-  await page.getByLabel('Buscar clientes').fill('Cliente revisado');
+  await page.getByLabel('Buscar contatos').fill('Cliente revisado');
   await page.getByRole('button', { name: /Cliente revisado/ }).click();
   await expect(page.getByRole('region', { name: 'Histórico do cliente' })).toContainText(
     /R\$\s*1\.200,00/,
@@ -339,7 +339,7 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
     .getByRole('button', { name: 'Contatos' })
     .click();
 
-  const search = page.getByLabel('Buscar clientes');
+  const search = page.getByLabel('Buscar contatos');
   const searchBox = await search.boundingBox();
   expect(searchBox).not.toBeNull();
   expect(searchBox!.height).toBeGreaterThanOrEqual(44);
@@ -443,7 +443,7 @@ for (const width of [320, 360, 390, 430]) {
         .click();
 
       if (destination === 'Contatos') {
-        await expect(page.getByLabel('Buscar clientes')).toBeVisible();
+        await expect(page.getByLabel('Buscar contatos')).toBeVisible();
       } else if (destination === 'Relatórios') {
         await expect(page.getByLabel('Período das métricas')).toBeVisible();
       } else if (destination === 'Assistente') {

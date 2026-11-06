@@ -1483,9 +1483,9 @@ function ClientsPage({
           <h2>Contatos</h2>
         </div>
         <label className="client-search">
-          <span className="sr-only">Buscar clientes</span>
+          <span className="sr-only">Buscar contatos</span>
           <input
-            aria-label="Buscar clientes"
+            aria-label="Buscar contatos"
             type="search"
             placeholder="Nome, telefone ou etiqueta"
             value={query}

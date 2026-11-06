@@ -421,3 +421,12 @@ button {
     min-width: 44px;
   }
 }
+
+.message-composer {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+@media (max-width: 760px) {
+  .message-composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

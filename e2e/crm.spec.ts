@@ -144,9 +144,9 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Contatos', exact: true }).click();
-  await page.getByLabel('Buscar clientes').fill('+55 (11) 99999-8831');
+  await page.getByLabel('Buscar contatos').fill('+55 (11) 99999-8831');
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
-  await page.getByLabel('Buscar clientes').fill('Prioritário CRM');
+  await page.getByLabel('Buscar contatos').fill('Prioritário CRM');
   await page.getByRole('button', { name: /Cliente CRM atualizado/ }).click();
   await expect(page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true })).toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
