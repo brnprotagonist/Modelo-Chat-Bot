@@ -211,9 +211,9 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   ).toBeVisible();
 
   await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -279,10 +279,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
-  const theme = page.getByLabel('Tema do painel');
-  await theme.selectOption('dark');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await theme.selectOption('light');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
   const inviteForm = page.locator('form.team-invite-form');
@@ -316,7 +313,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
     .click();
   await page.locator('.conversation-card').first().click();
   await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
 
   const paymentStatus = await page.evaluate(async () => {
     const response = await fetch(
@@ -337,7 +334,7 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
 
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByLabel('Tema do painel')).toBeVisible();
+    await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

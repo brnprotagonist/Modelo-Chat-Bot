@@ -10,7 +10,7 @@
     sans-serif;
   color-scheme: light;
   font-synthesis: none;
-  --page-bg: #f3f6f8;
+  --page-bg: #f7f8fa;
   --surface: #ffffff;
   --surface-soft: #f7f9fa;
   --surface-strong: #eef2f4;
@@ -19,11 +19,11 @@
   --muted-strong: #4f5e6b;
   --border: #dfe6ea;
   --border-strong: #cbd5db;
-  --sidebar: #10273c;
-  --sidebar-soft: #19344c;
-  --sidebar-text: #e9f0f5;
-  --sidebar-muted: #a9bac8;
-  --green: #1f8a5b;
+  --sidebar: #ffffff;
+  --sidebar-soft: #eaf4ef;
+  --sidebar-text: #17212b;
+  --sidebar-muted: #596773;
+  --green: #147d64;
   --green-strong: #176b47;
   --green-soft: #e5f4ec;
   --blue: #3478c7;
@@ -36,41 +36,8 @@
   --red-soft: #fdeaea;
   --purple: #6e58a8;
   --purple-soft: #efeafb;
-  --shadow: 0 10px 30px rgba(24, 44, 61, 0.07);
+  --shadow: 0 2px 8px rgba(24, 44, 61, 0.035);
   --focus: #2788d8;
-}
-
-:root[data-theme='dark'],
-.crm-contacts {
-  color-scheme: dark;
-  --page-bg: #111a23;
-  --surface: #18232d;
-  --surface-soft: #202d38;
-  --surface-strong: #293844;
-  --text: #eef4f7;
-  --muted: #aab9c4;
-  --muted-strong: #c6d1d8;
-  --border: #334653;
-  --border-strong: #405867;
-  --sidebar: #0d2031;
-  --sidebar-soft: #173349;
-  --sidebar-text: #f1f6f9;
-  --sidebar-muted: #a9bdcc;
-  --green: #4fbd86;
-  --green-strong: #69cd98;
-  --green-soft: #183b2c;
-  --blue: #71aef1;
-  --blue-soft: #1d354e;
-  --yellow: #f1c55e;
-  --yellow-soft: #46391d;
-  --orange: #f0a06c;
-  --orange-soft: #4a2d20;
-  --red: #f28a8a;
-  --red-soft: #482626;
-  --purple: #b09ae8;
-  --purple-soft: #342b4d;
-  --shadow: 0 12px 34px rgba(0, 0, 0, 0.22);
-  --focus: #72b9f4;
 }
 
 * {
@@ -180,10 +147,6 @@ button.text-button {
   width: 96px;
   height: 20px;
   background: url('/pulso-wordmark-light.svg') left center / contain no-repeat;
-}
-
-:root[data-theme='dark'] .brand-wordmark {
-  background-image: url('/pulso-wordmark-dark.svg');
 }
 
 .eyebrow {
