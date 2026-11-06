@@ -1,5 +1,9 @@
 # Estado atual da Pulso
 
+## Painel clean publicado em 06/11/2026
+
+Frontend f94fd09 publicado após aprovação da prévia. Atendimento com abas Conversas/Pendências, cinco áreas, ficha recolhível e revisão editorial. CI completa: 365 testes, 37 avaliações e 91 cenários de navegador aprovados. API e banco permanecem na release 20261105-clientes-288; somente dist foi trocado, sem reinício. Conferência pública autenticada e móvel concluída. [Registro operacional](audits/2026-11-06-painel-editorial-production.md).
+
 ## Clientes e dados publicado em 05/11/2026
 
 Após autorização do proprietário, release ativa 20261105-clientes-288, aplicação 5e5a398b46f4200a2bebb5d8b1a46471ec53ebbd, publicada aproximadamente às 19h05 de Brasília. Clientes reúne a ficha canônica do CRM, busca por telefone formatado e etiqueta, conversa e histórico comercial, com paleta escura na área de contatos.
