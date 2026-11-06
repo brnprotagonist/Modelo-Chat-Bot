@@ -1738,6 +1738,18 @@ describeWithDatabase('guided first contact entry flow', () => {
       entryFlow.messages[2]!.body,
     ]);
 
+    // Sending completes before the worker commits the final outbound message.
+    await waitFor(async () => {
+      const result = await pool.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM messages
+         WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])`,
+        [
+          tenantId,
+          ['wamid.entry.retry.out.1', 'wamid.entry.retry.out.2', 'wamid.entry.retry.out.3'],
+        ],
+      );
+      return result.rows[0]?.count === 3;
+    });
     const outbound = await pool.query<{ text_body: string }>(
       `SELECT text_body
        FROM messages
