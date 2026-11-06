@@ -232,3 +232,9 @@ Antes de adicionar nova regra ao prompt, pergunte:
 4. Existe um eval real que falha hoje e passará com a mudança?
 
 Evite corrigir uma resposta ruim empilhando exceções. Prefira remover conflito, encurtar contexto e testar o comportamento observável.
+
+## Painel claro publicado — 06/11/2026
+
+Issue #291 / PR #292: frontend 0e74bb1216b6b5fa5d53eb942fa960a1e19d9c41 publicado em pulsoadm.dashblock.fun. Tema exclusivamente claro, inclusive Clientes, com SVG oficial e movimento CSS discreto respeitando prefers-reduced-motion. O seletor de tema e a busca global sem função foram retirados; detalhes comerciais secundários são recolhíveis. A rolagem inicial do histórico mobile espera a exibição do painel, preservando scroll manual em refresh.
+
+Somente dist foi trocado atomicamente. A API continua na release 20261105-clientes-288, sem reinício, migração de banco ou alteração de runtime/modelos. Os commits de aplicação e frontend são acompanhados separadamente nesta publicação. Evidência e recuperação em [auditoria do painel claro](audits/2026-11-06-painel-claro-production.md). CI completo aprovado: 365 testes, 37 avaliações e 83 cenários de navegador.
