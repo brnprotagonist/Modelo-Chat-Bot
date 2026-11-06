@@ -51,7 +51,8 @@ test('founder switches to their own company with OWNER access and returns to pla
 }) => {
   await signInPlatform(page);
   await page.getByRole('button', { name: 'Acessar painel Empresa do fundador' }).click();
-  await expect(page.locator('.support-banner')).toContainText('Minha empresa · Proprietário');
+  await expect(page.locator('.support-banner')).toHaveCount(0);
+  await expect(page.locator('.app-header')).toContainText('Empresa do fundador');
   await page.getByRole('link', { name: 'Meu Assistente' }).click();
   await expect(page.getByRole('heading', { name: 'Meu Assistente' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
@@ -238,7 +239,7 @@ test('expired platform session cannot be restored by delayed support validation'
   await page.waitForTimeout(400);
 
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Painel ADM' })).toHaveCount(0);
+  await expect(page.locator('.app-header')).toHaveCount(0);
   expect(
     await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
   ).toBeNull();
