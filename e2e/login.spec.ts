@@ -275,7 +275,8 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await signIn(page);
   await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Conectado' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Número cadastrado' })).toBeVisible();
+  await expect(page.getByText('A conexão operacional ainda precisa ser verificada.')).toBeVisible();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
