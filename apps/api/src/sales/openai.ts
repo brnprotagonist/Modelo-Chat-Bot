@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
-import type { ContextPack } from './contracts.js';
+import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
 
 export type SalesModelUsage = {
@@ -68,7 +68,7 @@ export function createOpenAISalesDecider(input: {
     maxRetries: 0,
   });
 
-  return async (context: ContextPack): Promise<unknown> => {
+  return async (context: ContextPack, telemetry?: SalesDecisionTelemetry): Promise<unknown> => {
     const response = await client.responses.parse({
       model: input.model,
       input: [
@@ -80,10 +80,17 @@ export function createOpenAISalesDecider(input: {
       },
     });
 
-    input.onUsage?.({
+    const usage = {
       inputTokens: response.usage?.input_tokens ?? null,
       outputTokens: response.usage?.output_tokens ?? null,
       totalTokens: response.usage?.total_tokens ?? null,
+    };
+    input.onUsage?.(usage);
+    telemetry?.onUsage({
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      costMicroUsd: null,
+      providerCalls: 1,
     });
     return response.output_parsed ?? null;
   };

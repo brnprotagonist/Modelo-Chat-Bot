@@ -137,3 +137,98 @@ describe('OpenAI sales decision schema', () => {
     ).toBe(false);
   });
 });
+
+describe('direct usage belongs to the calling consultation', () => {
+  it('keeps concurrent callbacks separate and preserves the existing evaluation usage hook', async () => {
+    const server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => {
+        body += chunk;
+      });
+      request.on('end', () => {
+        const input = JSON.parse(body);
+        const context = JSON.parse(input.input[1].content);
+        const first = context.tenant.id === 'one';
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            id: 'response-' + context.tenant.id,
+            object: 'response',
+            created_at: 1,
+            status: 'completed',
+            model: 'test-only',
+            output: [
+              {
+                id: 'message-test',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: JSON.stringify({
+                      ...baseDecision,
+                      knowledge_sources_used: ['playbook:test'],
+                    }),
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: first ? 11 : 22,
+              output_tokens: first ? 1 : 2,
+              total_tokens: first ? 12 : 24,
+            },
+          }),
+        );
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing_test_port');
+    const context = (id: string) =>
+      buildContextPack({
+        tenant: { id, name: 'Test' },
+        contact: { name: null },
+        playbookVersion: 'test',
+        playbookMarkdown: '# Test',
+        approvedSources: [],
+        opportunitySummary: null,
+        recentMessages: [],
+      });
+    const legacy: unknown[] = [],
+      one: unknown[] = [],
+      two: unknown[] = [];
+    try {
+      const decide = createOpenAISalesDecider({
+        apiKey: 'test-only',
+        baseURL: `http://127.0.0.1:${address.port}/v1`,
+        model: 'test-only',
+        onUsage: (usage) => legacy.push(usage),
+      });
+      const replies = await Promise.all([
+        decide(context('one'), { onUsage: (usage) => one.push(usage) }),
+        decide(context('two'), { onUsage: (usage) => two.push(usage) }),
+      ]);
+      expect(replies).toHaveLength(2);
+      expect(one).toEqual([
+        { inputTokens: 11, outputTokens: 1, costMicroUsd: null, providerCalls: 1 },
+      ]);
+      expect(two).toEqual([
+        { inputTokens: 22, outputTokens: 2, costMicroUsd: null, providerCalls: 1 },
+      ]);
+      expect(legacy).toEqual(
+        expect.arrayContaining([
+          { inputTokens: 11, outputTokens: 1, totalTokens: 12 },
+          { inputTokens: 22, outputTokens: 2, totalTokens: 24 },
+        ]),
+      );
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((e) => (e ? reject(e) : resolve())),
+      );
+    }
+  });
+});

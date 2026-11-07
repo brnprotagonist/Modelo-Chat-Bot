@@ -25,9 +25,19 @@ Tokens e custo ausentes permanecem null. Zero somente aparece como medição qua
 
 Os cenários incluem concorrência, tenants separados, MEMBER, revisão obsoleta, limites inválidos, estorno antes do início, reinício após início incerto, fim idempotente, mudança de período e consulta direta sob RLS.
 
+## Segunda entrega: medição por consulta
+
+O wrapper persiste o início antes de chamar o adapter. Cota negada, reserva expirada, abort antes do início ou banco indisponível impedem a consulta. Depois do início, falha do provedor ou da gravação do resultado mantém a tentativa contabilizada; não há retry automático.
+
+O caminho direto informa tokens por callback da própria consulta, sem acumulador entre empresas; o hook antigo de avaliações continua funcionando. A Eve agrega eventos por turno/etapa, deduplica replay, ignora bloqueio local de sessão que não iniciou outro modelo e não soma cache novamente ao total de entrada.
+
+Medição incompleta de uma etapa torna o campo agregado desconhecido. Custo positivo é arredondado para cima em micros de dólar (US$ 0,000001); zero só é confirmado quando informado. São métricas da integração, não fatura nem teto monetário. O modelo do ledger identifica o modelo solicitado/configurado.
+
+Provas: 13/13 wrapper/Eve após RED inicial; segunda regressão demonstrou ausência do callback direto e contagem indevida do bloqueio local. Depois da correção, 20/20 cenários focados e **424/424 na suíte completa** aprovados; tipos API e lint focado aprovados. O teste direto usa servidor HTTP local e comprova isolamento dos callbacks concorrentes, sem provedor real.
+
 ## Próximas entregas deste mesmo escopo
 
-Wrapper por consulta com medição real dos adapters; ligação no runtime, simulador, configuradora e mídia; pausa segura e pendência humana; configurações e indicadores do período; provas integradas, revisão e CI.
+Ligação no runtime, simulador, configuradora e mídia; pausa segura e pendência humana; configurações e indicadores do período; provas integradas, revisão e CI.
 
 O SDK Eve 0.64.0 usa eventos step.completed com usage.costUsd extraído dos metadados gateway.cost. Nenhuma estimativa local será apresentada como custo faturado. Passos repetidos precisam de deduplicação e ausência de medição continua explícita.
 

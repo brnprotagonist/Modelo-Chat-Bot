@@ -1,3 +1,4 @@
+import type { AiUsageMeasurement } from '@pulso/database';
 import { z } from 'zod';
 import type { CompanyConfiguration } from '../assistant-company.js';
 
@@ -172,9 +173,11 @@ type WhatsAppReplyButtonsSender = (input: {
   buttons: Array<{ id: string; title: string }>;
 }) => Promise<{ messageId: string }>;
 
+export type SalesDecisionTelemetry = { onUsage: (usage: AiUsageMeasurement) => void };
+
 export type SalesExternalAdapters = {
   model?: string;
-  decide(context: ContextPack): Promise<unknown>;
+  decide(context: ContextPack, telemetry?: SalesDecisionTelemetry): Promise<unknown>;
   sendWhatsAppText: WhatsAppTextSender;
   sendWhatsAppReplyButtons?: WhatsAppReplyButtonsSender;
 };

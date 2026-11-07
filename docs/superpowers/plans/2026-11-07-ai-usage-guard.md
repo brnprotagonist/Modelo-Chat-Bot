@@ -48,11 +48,11 @@
 
 **Interfaces:** `runMeteredAiCall<T>({database,tenantId,source,model,signal?,run:(reportUsage)=>Promise<T>}): Promise<T>`; erro tipado `AiUsageLimitError`. Callback por chamada, sem acumulador global. Mantém o callback existente de OpenAI para avaliações.
 
-- [ ] Escrever testes: reserva negada chama provedor zero vezes; exceção/timeout conta tentativa com uso desconhecido; início expirado não chama provedor; abort antes do início libera somente RESERVED.
-- [ ] Rodar e observar falha antes do wrapper.
-- [ ] Implementar reserve → start persistido → run → finish. Falha de persistência impede iniciar; falha após consulta nunca libera capacidade.
-- [ ] Testar e extrair de eventos Eve apenas step.started/step.completed/step.failed: modelo e números finitos não negativos. Somar passos; nenhuma leitura de conteúdo ou metadata bruto. Valores parciais/ausentes não viram zero ou custo completo.
-- [ ] Rodar os testes e commitar wrapper/medição.
+- [x] Escrever testes: reserva negada chama provedor zero vezes; exceção/timeout conta tentativa com uso desconhecido; início expirado não chama provedor; abort antes do início libera somente RESERVED.
+- [x] Rodar e observar falha antes do wrapper.
+- [x] Implementar reserve → start persistido → run → finish. Falha de persistência impede iniciar; falha após consulta nunca libera capacidade.
+- [x] Testar e extrair de eventos Eve apenas step.started/step.completed/step.failed: modelo e números finitos não negativos. Somar passos; nenhuma leitura de conteúdo ou metadata bruto. Valores parciais/ausentes não viram zero ou custo completo.
+- [x] Rodar os testes e commitar wrapper/medição.
 
 ### Task 3: Todos os pontos de consulta e pausa segura
 
