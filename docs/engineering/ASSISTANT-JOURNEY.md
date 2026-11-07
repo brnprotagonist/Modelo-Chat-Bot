@@ -31,8 +31,8 @@ Os botões nativos mantêm navegação por teclado; os painéis existentes resta
 
 - Regressão de navegação: falha esperada antes da implementação; aprovação depois.
 - Regressão do indicador: falha esperada após resposta válida sem o indicador; aprovação depois.
-- Cinco cenários do simulador aprovados: envio explícito, revisão nova, falha sem retry automático, envio concorrente único, navegação sem mutação e resposta de revisão inválida.
+- Seis cenários do simulador aprovados: envio explícito, revisão nova, falha sem retry automático, envio concorrente único, navegação sem mutação, resposta de revisão inválida e resposta atrasada cancelada.
 - Prévia: [desktop](evidence/assistant-journey/desktop.png) e [celular](evidence/assistant-journey/mobile.png).
-- Resultado integrado e revisão independente registrados na pasta de evidência após sua conclusão.
+- CI aprovado: 402 testes, 37 avaliações, 34 migrações, restauração de 39 tabelas e 102 cenários de navegador. Resultado integrado, revisão independente e limitações da execução local Windows registrados na pasta de evidência.
 
 A próxima frente é controle de consumo da IA. A coexistência do WhatsApp Business permanece por último, conforme decisão do proprietário.
