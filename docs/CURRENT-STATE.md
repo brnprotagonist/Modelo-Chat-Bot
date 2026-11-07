@@ -8,6 +8,8 @@ A issue #301 continua Clientes sobre a base auditada do PR #300: histórico cons
 
 A issue #303 consolida a jornada do assistente em quatro atalhos: configurar, revisar, testar e publicar. O teste explícito identifica somente a revisão salva que recebeu uma resposta válida na sessão atual; editar ou salvar outra revisão invalida a indicação. A confirmação do proprietário para publicar permanece separada. [Detalhes e prévia](engineering/ASSISTANT-JOURNEY.md). É candidata de desenvolvimento, ainda não publicada.
 
+A issue #305 acrescenta medição por consulta e teto mensal configurável pelo proprietário em Configurações da empresa. Zero pausa novas consultas; intake e atendimento manual permanecem disponíveis, com pendência de consumo somente no painel. Custo ausente continua desconhecido e o limite de consultas não equivale a teto financeiro estrito. [Implementação e provas](engineering/AI-USAGE-IMPLEMENTATION.md). É candidata de desenvolvimento, ainda não publicada, com migração 0035 restrita ao laboratório/CI.
+
 Os registros de produção abaixo continuam válidos para os artefatos indicados. A nova ordem não autoriza automaticamente deploy, migração de produção ou merge compartilhado.
 
 

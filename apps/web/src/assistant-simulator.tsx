@@ -131,8 +131,15 @@ export function AssistantSimulator(props: {
           throw new Error('Rascunho alterado. Recarregue o painel antes de testar novamente.');
         if (response.status === 403 || response.status === 404)
           throw new Error('Teste com IA indisponível para esta sessão. Recarregue o painel.');
-        if (response.status === 429)
-          throw new Error('Já existe um teste em andamento ou o limite por hora foi atingido.');
+        if (response.status === 429) {
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          if (!current()) return;
+          throw new Error(
+            body?.error === 'ai_usage_limit'
+              ? 'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar em Configurações da empresa → Consumo de IA.'
+              : 'Já existe um teste em andamento ou o limite por hora foi atingido.',
+          );
+        }
         throw new Error(
           'Não foi possível testar agora. Sua mensagem foi preservada; reenvie quando quiser tentar novamente.',
         );

@@ -4,7 +4,7 @@ Candidata em desenvolvimento sobre o PR #304. Não publicada e não representa c
 
 ## Primeira entrega: reserva e ledger
 
-Migração 0035 cria política por empresa e ledger de consultas, ambos com RLS forçada. O proprietário pode configurar teto mensal de 0 a 1.000.000 consultas ou deixar sem teto explícito. A API e o painel serão ligados nas próximas entregas.
+Migração 0035 cria política por empresa e ledger de consultas, ambos com RLS forçada. O proprietário pode configurar teto mensal de 0 a 1.000.000 consultas ou deixar sem teto explícito. A API e o painel reutilizam Configurações da empresa.
 
 A reserva é persistida antes do início da consulta. RESERVED expira em 60 segundos; iniciar exige reserva válida. STARTED, SUCCEEDED e FAILED permanecem contabilizados, inclusive depois de reinício ou falha de resultado desconhecido. Apenas uma reserva comprovadamente não iniciada pode devolver capacidade.
 
@@ -47,10 +47,22 @@ As regressões observaram o comportamento anterior: três endpoints ainda respon
 
 **Sete cenários focados aprovados**: bloqueio em todos os caminhos, mídia aceita sem inferência, transcrição usando a última vaga e impedindo decisão posterior, entrada determinística sem gasto, nenhuma notificação externa de consumo, demais notificações preservadas e takeover humano autorizado. Tipos API/banco e lint focado aprovados. A suíte completa passou com **431/431 testes** e as avaliações com **37/37**. O tracer de pausa também passou com role NOBYPASSRLS e gate de runtime ativo, sem permissão de escrita no histórico de migrações.
 
-## Próximas entregas deste mesmo escopo
+## Quarta entrega: controles no painel
 
-Configurações e indicadores do período; provas integradas, revisão e CI.
+Configurações da empresa agora apresenta o mês UTC, consultas, distribuição por origem, resultados e medições disponíveis. O proprietário pode salvar um limite inteiro ou escolher explicitamente sem limite mensal; 0 pausa novas consultas. A partir de 80% há aviso no painel.
 
-O SDK Eve 0.64.0 usa eventos step.completed com usage.costUsd extraído dos metadados gateway.cost. Nenhuma estimativa local será apresentada como custo faturado. Passos repetidos precisam de deduplicação e ausência de medição continua explícita.
+A API usa a empresa autenticada e compara a empresa esperada pela tela, além da revisão. Uma troca de sessão entre abas não pode transformar uma edição antiga em alteração do teto de outra empresa. MEMBER e suporte autorizado leem sem alterar. Toda mudança de limite é auditada.
+
+O card recebe a empresa do contexto exibido no painel e recusa qualquer GET de outra empresa, mesmo antes de /api/me perceber uma troca de login em outra aba. O PUT usa esse mesmo contexto. O card carrega ao abrir e por atualização explícita. 503 preserva os últimos dados com aviso; 401/403/404 e suspensão 423 limpam os dados privados. Uma gravação com resultado incerto ou revisão conflitante exige leitura antes de nova tentativa, sem repetição automática. A geração de sessão e o cancelamento impedem respostas antigas de preencher a empresa seguinte.
+
+Na revisão independente, três regressões reproduziram consulta iniciada após o prazo e ausência de tokens transformada em zero. O timeout do simulador agora cancela a reserva pendente; o wrapper confere novamente o sinal imediatamente antes do adapter. Uma tentativa cujo início já foi persistido continua contabilizada, mesmo cancelada nessa janela. A configuradora preserva ausência até o ledger, aplicando defaults somente ao acumulador legado de estimativas.
+
+**443/443 testes e 30/30 cenários integrados de navegador aprovados**, incluindo dez específicos de consumo. Avaliações 37/37, readiness com 35 migrações, tipos, lint e preflight aprovados. [Evidências e previews](evidence/ai-usage/validation.md).
+
+A migração 0035 precisa ser aplicada antes de ativar esta versão. O valor padrão sem teto mantém a operação existente; os registros não recuperam gastos históricos e não contêm mensagens, mídia ou identidade de clientes. A implantação continua separada da candidata.
+
+O SDK Eve 0.64.0 usa eventos step.completed com usage.costUsd extraído dos metadados gateway.cost. Nenhuma estimativa local é apresentada como custo faturado. Passos repetidos são deduplicados e ausência de medição continua explícita.
+
+Não representa conclusão integral de C05 financeiro. Um teto monetário estrito depende de capacidade e contrato do provedor.
 
 A coexistência WhatsApp Business permanece por último.

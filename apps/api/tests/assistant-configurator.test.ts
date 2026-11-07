@@ -7,6 +7,7 @@ import {
   applyConfiguratorResult,
   companyBriefComplete,
 } from '../src/assistant-configurator.js';
+import { reportedUsage } from '../src/ai-usage.js';
 import { audioDuration } from '../src/assistant-audio.js';
 import { parseConfiguratorEnv } from '../src/config/env.js';
 
@@ -442,6 +443,58 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(largeRequest.max_output_tokens).toBeGreaterThan(2500);
     expect(largeRequest.max_output_tokens).toBeLessThanOrEqual(8000);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('preserves missing provider tokens for the ledger while keeping legacy counters usable', async () => {
+    const state = initialConfiguratorState('Empresa A');
+    const output = {
+      configuration: state.configuration,
+      reply: 'Anotei.',
+      nextQuestion: 'O que sua empresa faz?',
+      nextRequirement: 'business',
+      updatedFields: [],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            id: 'resp_no_usage',
+            object: 'response',
+            status: 'completed',
+            output: [
+              {
+                id: 'msg_no_usage',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: JSON.stringify(output), annotations: [] }],
+              },
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const provider = createConfiguratorProvider({
+      apiKey: 'fixture',
+      baseURL: 'https://gateway.example.test/v1',
+      transcribe: async () => ({ text: '' }),
+    });
+    const result = await provider.configure({
+      state,
+      message: 'Olá.',
+      signal: AbortSignal.timeout(5000),
+    });
+    expect(reportedUsage(result)).toMatchObject({
+      inputTokens: null,
+      outputTokens: null,
+      costMicroUsd: null,
+    });
+    expect(applyConfiguratorResult(state, 'Olá.', result, 'Empresa A').usage).toMatchObject({
+      inputTokens: state.usage.inputTokens,
+      outputTokens: state.usage.outputTokens,
+      actualCostUsd: null,
+    });
   });
   it('does not retry a provider failure', async () => {
     const fetcher = vi.fn().mockResolvedValue(

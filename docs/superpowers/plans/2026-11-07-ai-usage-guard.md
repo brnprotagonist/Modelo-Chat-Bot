@@ -68,13 +68,13 @@
 
 ### Task 4: Configurações, prova integrada e revisão
 
-**Files:** criar `apps/api/src/ai-usage-routes.ts`, `apps/web/src/ai-usage.tsx`, `e2e/ai-usage.spec.ts`; registrar em `apps/api/src/app.ts` e na área de empresa existente `apps/web/src/app.tsx`; acrescentar estilos pontuais.
+**Files:** criar `apps/api/src/ai-usage-routes.ts`, `apps/web/src/ai-usage.tsx`, `e2e/ai-usage.spec.ts`; registrar em `apps/api/src/app.ts` e na área de empresa existente `apps/web/src/settings.tsx`; passar a empresa exibida por `apps/web/src/app.tsx`; acrescentar estilos pontuais.
 
-**Interfaces:** GET/PUT `/api/settings/ai-usage` autenticados. GET agrega período UTC, limite, revisão, resultado/uso por origem, custo reportado e contagem de consultas sem medição. PUT valida `{monthlyCallLimit:number|null,revision:number}`; somente OWNER altera.
+**Interfaces:** GET/PUT `/api/settings/ai-usage` autenticados. GET agrega período UTC, limite, revisão, resultado/uso por origem, custo reportado e contagem de consultas sem medição. PUT valida `{monthlyCallLimit:number|null,revision:number,expectedTenantId:string}`; somente OWNER altera. O contexto esperado é comparado à empresa autenticada; nunca escolhe o tenant alvo.
 
-- [ ] Escrever regressões API para 401/403/tenant cruzado, valores inválidos/409; observar falhas, registrar rotas e validar.
-- [ ] Escrever E2E: proprietário define 0, simulador é bloqueado sem inference, painel mostra pausa; aumenta limite e faz consulta fake explícita; MEMBER lê sem salvar. Erro conserva tela sem inventar zero; sessão nova não recebe cache antigo.
-- [ ] Implementar card com estados honestos, aviso a 80%, confirmação do valor salvo pelo servidor, 0=pausa e sem limite explícito. Acesso por teclado e 375px; sem polling frequente.
+- [x] Escrever regressões API para 401/403/tenant cruzado, valores inválidos/409; observar falhas, registrar rotas e validar.
+- [x] Escrever E2E: proprietário define 0, simulador é bloqueado sem inference, painel mostra pausa; aumenta limite e faz consulta fake explícita; MEMBER lê sem salvar. Erro conserva tela sem inventar zero; sessão nova não recebe cache antigo.
+- [x] Implementar card com estados honestos, aviso a 80%, confirmação do valor salvo pelo servidor, 0=pausa e sem limite explícito. Acesso por teclado e 375px; sem polling frequente.
 - [ ] Rodar tipos/lint/formato/preflight, testes/evals, migration/readiness/restore e E2E; verificar previews desktop/mobile.
 - [ ] Revisão independente, corrigir achados com prova, registrar evidência, atualizar CURRENT-STATE e abrir PR sobre #304. Só marcar ready com CI do HEAD aprovado.
 

@@ -55,6 +55,7 @@ export async function simulateAssistant(input: {
   }>;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   decider: SimulationDecider;
+  onTimeout?: () => void;
 }): Promise<string[]> {
   const context: ContextPack = buildContextPack({
     tenant: input.tenant,
@@ -97,7 +98,10 @@ export async function simulateAssistant(input: {
     const result = await Promise.race([
       acceptSalesDecision(input.decider.decide, context),
       new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('simulation_timeout')), 30_000);
+        timeout = setTimeout(() => {
+          input.onTimeout?.();
+          reject(new Error('simulation_timeout'));
+        }, 30_000);
       }),
     ]);
     const text = result.decision.reply_parts.join(' ');

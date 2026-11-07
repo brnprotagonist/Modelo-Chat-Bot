@@ -2880,7 +2880,7 @@ export function App() {
                   <h2>Configurações</h2>
                 </div>
               </div>
-              <SettingsPage key={getSessionGeneration()} />
+              <SettingsPage key={getSessionGeneration()} tenantId={session.tenant.id} />
             </section>
           )}
         </Suspense>

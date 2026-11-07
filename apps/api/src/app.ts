@@ -1,3 +1,4 @@
+import { registerAiUsageRoutes } from './ai-usage-routes.js';
 import { AiUsageLimitError, runMeteredAiCall } from './ai-usage.js';
 import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
@@ -128,6 +129,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
   }
   registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
+  registerAiUsageRoutes(app, database, resolveTenantRequestActor);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
   const invitationService = createInvitationService({
@@ -912,7 +914,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     let outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE' = 'FAILED';
     let releaseLease = true;
     try {
+      const simulationAbort = new AbortController();
       const replyParts = await simulateAssistant({
+        onTimeout: () => simulationAbort.abort(),
         tenant: actor.tenant,
         draft: {
           ...reservation.draft,
@@ -938,6 +942,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
               database,
               tenantId: actor.tenant.id,
               source: 'SIMULATION',
+              signal: simulationAbort.signal,
               model: simulationDecider.model ?? 'unreported:simulation',
               run: (reportUsage) => simulationDecider.decide(context, { onUsage: reportUsage }),
             }),
@@ -962,13 +967,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       };
     } catch (error) {
       if (error instanceof AiUsageLimitError)
-        return reply
-          .code(429)
-          .send({
-            error: 'ai_usage_limit',
-            message:
-              'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar o limite nas configurações da empresa.',
-          });
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar o limite nas configurações da empresa.',
+        });
       // A timeout cannot cancel every provider adapter. Keep its lease until it
       // expires instead of immediately allowing another expensive inference.
       if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;

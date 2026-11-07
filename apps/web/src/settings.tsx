@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
 import { startAutoRefresh } from './auto-refresh.js';
 
@@ -90,7 +91,7 @@ async function loadSettings(): Promise<SettingsView> {
   return response.json() as Promise<SettingsView>;
 }
 
-export function SettingsPage() {
+export function SettingsPage(props: { tenantId: string }) {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -366,6 +367,8 @@ export function SettingsPage() {
           {notice}
         </p>
       ) : null}
+
+      <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
 
       {!settings ? (
         <p className="empty-state">Carregando configurações…</p>

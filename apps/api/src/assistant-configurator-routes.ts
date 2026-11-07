@@ -218,13 +218,11 @@ export function registerConfiguratorRoutes(
         return reply.code(403).send({ error: 'missing_permission' });
       }
       if (error instanceof AiUsageLimitError)
-        return reply
-          .code(429)
-          .send({
-            error: 'ai_usage_limit',
-            message:
-              'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
-          });
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+        });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'configurator_failed',
         message:
@@ -356,13 +354,11 @@ export function registerConfiguratorRoutes(
         return reply.code(403).send({ error: 'missing_permission' });
       }
       if (error instanceof AiUsageLimitError)
-        return reply
-          .code(429)
-          .send({
-            error: 'ai_usage_limit',
-            message:
-              'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
-          });
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+        });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'transcription_failed',
         message: 'Não foi possível transcrever. Você pode escrever sua resposta.',

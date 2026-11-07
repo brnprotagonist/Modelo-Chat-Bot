@@ -60,6 +60,7 @@ export async function runMeteredAiCall<T>(input: {
   let failure: unknown;
   let outcome: 'SUCCEEDED' | 'FAILED' = 'SUCCEEDED';
   try {
+    input.signal?.throwIfAborted();
     result = await input.run(reportUsage);
   } catch (cause) {
     failure = cause;
