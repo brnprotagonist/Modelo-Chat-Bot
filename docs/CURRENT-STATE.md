@@ -1,5 +1,14 @@
 # Estado atual da Pulso
 
+## Ordem de desenvolvimento acordada em 07/11/2026
+
+O proprietário autorizou continuar as frentes de evolução e deixou a coexistência do WhatsApp Business por último. A sequência de trabalho é concluir a melhoria da ficha de Clientes, consolidar a jornada de configurar/revisar/testar/ativar o assistente e implementar controles de consumo de IA. As entregas devem preservar os fluxos comerciais, isolamento e validação integrada.
+
+A issue #301 continua Clientes sobre a base auditada do PR #300: histórico consultado somente para o contato selecionado e próxima ação já persistida para oportunidades em aberto. É candidata de desenvolvimento, ainda não publicada. A ficha/lista existentes são reaproveitadas; não há nova inferência nem envio nessa entrega.
+
+Os registros de produção abaixo continuam válidos para os artefatos indicados. A nova ordem não autoriza automaticamente deploy, migração de produção ou merge compartilhado.
+
+
 ## Painel clean publicado em 06/11/2026
 
 Frontend f94fd09 publicado após aprovação da prévia. Atendimento com abas Conversas/Pendências, cinco áreas, ficha recolhível e revisão editorial. CI completa: 365 testes, 37 avaliações e 91 cenários de navegador aprovados. API e banco permanecem na release 20261105-clientes-288; somente dist foi trocado, sem reinício. Conferência pública autenticada e móvel concluída. [Registro operacional](audits/2026-11-06-painel-editorial-production.md).
