@@ -1,6 +1,6 @@
 # Implementação do consumo — issue #305
 
-Candidata em desenvolvimento sobre o PR #304. Não publicada e não representa conclusão integral do controle financeiro C05.
+Candidata validada sobre o PR #304. Não publicada e não representa conclusão integral do controle financeiro C05.
 
 ## Primeira entrega: reserva e ledger
 
@@ -58,6 +58,8 @@ O card recebe a empresa do contexto exibido no painel e recusa qualquer GET de o
 Na revisão independente, três regressões reproduziram consulta iniciada após o prazo e ausência de tokens transformada em zero. O timeout do simulador agora cancela a reserva pendente; o wrapper confere novamente o sinal imediatamente antes do adapter. Uma tentativa cujo início já foi persistido continua contabilizada, mesmo cancelada nessa janela. A configuradora preserva ausência até o ledger, aplicando defaults somente ao acumulador legado de estimativas.
 
 **443/443 testes e 30/30 cenários integrados de navegador aprovados**, incluindo dez específicos de consumo. Avaliações 37/37, readiness com 35 migrações, tipos, lint e preflight aprovados. [Evidências e previews](evidence/ai-usage/validation.md).
+
+CI ec807d7 aprovada em push e PR: 112 cenários de navegador Linux e restauração de 41 tabelas. A revisão independente final não identificou bloqueadores.
 
 A migração 0035 precisa ser aplicada antes de ativar esta versão. O valor padrão sem teto mantém a operação existente; os registros não recuperam gastos históricos e não contêm mensagens, mídia ou identidade de clientes. A implantação continua separada da candidata.
 

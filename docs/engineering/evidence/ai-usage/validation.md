@@ -11,7 +11,7 @@ Candidata da issue #305, sobre #304. Laboratório PostgreSQL 18 descartável, au
 - UI: pausa em zero e retomada pelo painel, alerta a 80%, custo ausente explícito, membro sem controles, 503 preservando cache, 403 limpando cache, primeira leitura indisponível sem inventar dados, 409 sem sobrescrita, PUT com resposta incerta exigindo leitura e resposta antiga descartada após nova sessão.
 - Previews desktop 1280px e mobile 375px inspecionados; teclado, controles com pelo menos 44px e ausência de overflow horizontal verificados.
 - Tipos de todos os pacotes, lint completo e preflight aprovados. Formato dos 543 arquivos versionáveis/relevantes aprovado em lotes; diagnósticos privados e ignorados de trabalhos anteriores foram preservados.
-- Avaliações **37/37** e migração/readiness **35/35** aprovados. Restauração e CI do HEAD são registrados no PR antes de marcar a candidata pronta.
+- Avaliações **37/37** e migração/readiness **35/35** aprovados. CI do commit ec807d7 aprovada em push e PR: **112/112 E2E Linux**, 35 migrações e restauração conferindo **41 tabelas**. [Execução do PR](https://github.com/brnprotagonist/Modelo-Chat-Bot/actions/runs/42412819209).
 
 ![Consumo desktop](desktop.png)
 

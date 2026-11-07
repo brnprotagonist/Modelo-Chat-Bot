@@ -75,7 +75,7 @@
 - [x] Escrever regressões API para 401/403/tenant cruzado, valores inválidos/409; observar falhas, registrar rotas e validar.
 - [x] Escrever E2E: proprietário define 0, simulador é bloqueado sem inference, painel mostra pausa; aumenta limite e faz consulta fake explícita; MEMBER lê sem salvar. Erro conserva tela sem inventar zero; sessão nova não recebe cache antigo.
 - [x] Implementar card com estados honestos, aviso a 80%, confirmação do valor salvo pelo servidor, 0=pausa e sem limite explícito. Acesso por teclado e 375px; sem polling frequente.
-- [ ] Rodar tipos/lint/formato/preflight, testes/evals, migration/readiness/restore e E2E; verificar previews desktop/mobile.
-- [ ] Revisão independente, corrigir achados com prova, registrar evidência, atualizar CURRENT-STATE e abrir PR sobre #304. Só marcar ready com CI do HEAD aprovado.
+- [x] Rodar tipos/lint/formato/preflight, testes/evals, migration/readiness/restore e E2E; verificar previews desktop/mobile.
+- [x] Revisão independente, corrigir achados com prova, registrar evidência, atualizar CURRENT-STATE e abrir PR sobre #304. Só marcar ready com CI do HEAD aprovado.
 
 Não declarar C05 financeiro integral concluído. Limite monetário estrito depende de capacidade/contrato do provedor e precisa de avaliação própria após medir consumo real.
