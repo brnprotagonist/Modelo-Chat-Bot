@@ -345,10 +345,9 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   expect(searchBox!.height).toBeGreaterThanOrEqual(44);
 
   await search.fill('+55 (13) 00005-7001');
-  const client = page
-    .getByRole('region', { name: 'Contatos', exact: true })
-    .getByRole('list')
-    .getByRole('button');
+  const contacts = page.getByRole('region', { name: 'Contatos', exact: true }).getByRole('list');
+  await expect(contacts.getByRole('button')).toHaveCount(1);
+  const client = contacts.getByRole('button', { name: /5513000057001/ });
   await expect(client).toBeVisible();
   const clientBox = await client.boundingBox();
   expect(clientBox).not.toBeNull();
@@ -362,6 +361,7 @@ test('Clientes stays actionable by touch at 320px', async ({ page }) => {
   const save = page.getByRole('button', { name: 'Salvar contato', exact: true });
   const conversation = page.getByRole('button', { name: 'Abrir conversa do contato' });
   for (const control of [need, create, save, conversation]) {
+    await expect(control).toBeVisible();
     const box = await control.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
