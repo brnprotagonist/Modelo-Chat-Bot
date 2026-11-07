@@ -441,4 +441,64 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       ).statusCode,
     ).toBe(200);
   });
+
+  it('blocks configurator text at the monthly ceiling without calling its provider', async () => {
+    await pool.query(
+      'UPDATE assistant_configurator_sessions SET message_attempts=0,audio_attempts=0,session_attempts=0,reserved_micro_usd=0,last_attempt_at=NULL,active_run=NULL,lease_until=NULL WHERE tenant_id=$1',
+      [tenant],
+    );
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      [tenant],
+    );
+    configure.mockImplementation(async ({ state }) => ({
+      inputTokens: 10,
+      outputTokens: 10,
+      output: { configuration: state.configuration, reply: 'Anotei.', nextQuestion: null },
+    }));
+    const before = configure.mock.calls.length;
+    const state = (await app.inject({ url: endpoint, headers: owner })).json();
+    try {
+      const response = await post(state.revision);
+      expect(response.statusCode, response.body).toBe(429);
+      expect(response.json()).toMatchObject({ error: 'ai_usage_limit' });
+      expect(configure.mock.calls).toHaveLength(before);
+    } finally {
+      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
+        tenant,
+      ]);
+    }
+  });
+
+  it('blocks configurator audio at the monthly ceiling before transcription', async () => {
+    await pool.query(
+      'UPDATE assistant_configurator_sessions SET message_attempts=0,audio_attempts=0,session_attempts=0,reserved_micro_usd=0,last_attempt_at=NULL,active_run=NULL,lease_until=NULL WHERE tenant_id=$1',
+      [tenant],
+    );
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      [tenant],
+    );
+    transcribe.mockResolvedValue({ text: 'Teste de áudio.', inputTokens: 2, outputTokens: 1 });
+    const before = transcribe.mock.calls.length;
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: endpoint + '/transcriptions',
+        headers: owner,
+        payload: {
+          audioBase64: wav().toString('base64'),
+          mimeType: 'audio/wav',
+          durationSeconds: 1,
+        },
+      });
+      expect(response.statusCode, response.body).toBe(429);
+      expect(response.json()).toMatchObject({ error: 'ai_usage_limit' });
+      expect(transcribe.mock.calls).toHaveLength(before);
+    } finally {
+      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
+        tenant,
+      ]);
+    }
+  });
 });

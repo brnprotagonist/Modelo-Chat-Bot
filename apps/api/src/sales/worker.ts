@@ -1,3 +1,4 @@
+import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
@@ -187,6 +188,10 @@ async function processJob(
   try {
     await processPendingMediaForSalesJob(database, mediaAdapters, job);
   } catch (error) {
+    if (error instanceof AiUsageLimitError) {
+      await database.pauseSalesGenerationForAiLimit(job);
+      return;
+    }
     await database.retrySalesGeneration(
       job,
       error instanceof Error ? error.message : 'Media processing failed',
@@ -278,7 +283,17 @@ async function processJob(
         'sales context built',
       );
       const decisionStartedAt = performance.now();
-      const accepted = await acceptSalesDecision(adapters.decide, context);
+      const accepted = await acceptSalesDecision(
+        (prepared) =>
+          runMeteredAiCall({
+            database,
+            tenantId: job.tenantId,
+            source: 'SALES',
+            model: adapters.model ?? 'unreported:sales',
+            run: (reportUsage) => adapters.decide(prepared, { onUsage: reportUsage }),
+          }),
+        context,
+      );
       const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
       if (accepted.styleWarnings) {
@@ -372,6 +387,10 @@ async function processJob(
       await database.ensureQuoteRequest(job, opportunityId);
     }
   } catch (error) {
+    if (error instanceof AiUsageLimitError) {
+      await database.pauseSalesGenerationForAiLimit(job);
+      return;
+    }
     if (error instanceof RejectedDecisionError) {
       logger?.warn(
         { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },

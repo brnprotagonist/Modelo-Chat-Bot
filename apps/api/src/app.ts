@@ -1,3 +1,4 @@
+import { AiUsageLimitError, runMeteredAiCall } from './ai-usage.js';
 import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
@@ -907,6 +908,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         error: 'simulation_limit',
         message: 'Aguarde o teste atual ou a renovação do limite de 30 testes por hora.',
       });
+    const simulationDecider = options.assistantSimulationDecider;
     let outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE' = 'FAILED';
     let releaseLease = true;
     try {
@@ -929,7 +931,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             ? (reservation.catalog?.entries ?? [])
             : [],
         messages: parsed.data.messages,
-        decider: options.assistantSimulationDecider,
+        decider: {
+          ...simulationDecider,
+          decide: (context) =>
+            runMeteredAiCall({
+              database,
+              tenantId: actor.tenant.id,
+              source: 'SIMULATION',
+              model: simulationDecider.model ?? 'unreported:simulation',
+              run: (reportUsage) => simulationDecider.decide(context, { onUsage: reportUsage }),
+            }),
+        },
       });
       const current = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
       if (current.status !== 'ok' || !current.canEdit)
@@ -949,6 +961,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         model: options.assistantSimulationDecider.model ?? 'current-sales-model',
       };
     } catch (error) {
+      if (error instanceof AiUsageLimitError)
+        return reply
+          .code(429)
+          .send({
+            error: 'ai_usage_limit',
+            message:
+              'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar o limite nas configurações da empresa.',
+          });
       // A timeout cannot cancel every provider adapter. Keep its lease until it
       // expires instead of immediately allowing another expensive inference.
       if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;

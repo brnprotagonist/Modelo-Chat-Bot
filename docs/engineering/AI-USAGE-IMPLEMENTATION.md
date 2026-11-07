@@ -35,9 +35,21 @@ Medição incompleta de uma etapa torna o campo agregado desconhecido. Custo pos
 
 Provas: 13/13 wrapper/Eve após RED inicial; segunda regressão demonstrou ausência do callback direto e contagem indevida do bloqueio local. Depois da correção, 20/20 cenários focados e **424/424 na suíte completa** aprovados; tipos API e lint focado aprovados. O teste direto usa servidor HTTP local e comprova isolamento dos callbacks concorrentes, sem provedor real.
 
+## Terceira entrega: aplicação nos fluxos existentes
+
+A reserva foi ligada a decisão comercial, simulador, configuradora de texto/áudio, transcrição e interpretação de imagem/documento. Os modelos configurados e as cotas anteriores foram preservados.
+
+No teto, o worker conclui a geração sem chamada, resposta automática ou retry contínuo e registra uma pendência de consumo na mesma transação. O controle AI_ACTIVE/HUMAN_ACTIVE continua pertencendo à ação autorizada do operador. O aviso de consumo permanece somente no painel; o scheduler exclui esse tipo/motivo do claim e do cálculo de próxima execução, preservando outras notificações.
+
+O takeover autorizado já fecha as pendências da conversa. A próxima resposta bem-sucedida também resolve a pendência de consumo. Alterar o teto não dispara inferência nem reenvio automático.
+
+As regressões observaram o comportamento anterior: três endpoints ainda respondiam 200 no teto zero; mídias e worker ainda chamavam o modelo. Depois da ligação, uma comparação de BIGINT retornado como string impedia a pendência, embora bloqueasse o provedor; a comparação foi alinhada ao mapper existente do job.
+
+**Sete cenários focados aprovados**: bloqueio em todos os caminhos, mídia aceita sem inferência, transcrição usando a última vaga e impedindo decisão posterior, entrada determinística sem gasto, nenhuma notificação externa de consumo, demais notificações preservadas e takeover humano autorizado. Tipos API/banco e lint focado aprovados. A suíte completa passou com **431/431 testes** e as avaliações com **37/37**. O tracer de pausa também passou com role NOBYPASSRLS e gate de runtime ativo, sem permissão de escrita no histórico de migrações.
+
 ## Próximas entregas deste mesmo escopo
 
-Ligação no runtime, simulador, configuradora e mídia; pausa segura e pendência humana; configurações e indicadores do período; provas integradas, revisão e CI.
+Configurações e indicadores do período; provas integradas, revisão e CI.
 
 O SDK Eve 0.64.0 usa eventos step.completed com usage.costUsd extraído dos metadados gateway.cost. Nenhuma estimativa local será apresentada como custo faturado. Passos repetidos precisam de deduplicação e ausência de medição continua explícita.
 

@@ -56,15 +56,15 @@
 
 ### Task 3: Todos os pontos de consulta e pausa segura
 
-**Files:** `apps/api/src/sales/worker.ts`, `apps/api/src/app.ts`, `apps/api/src/assistant-configurator-routes.ts`, `apps/api/src/media.ts`, `apps/api/src/media-providers.ts`, `apps/api/src/assistant-configurator.ts` e testes de integração relacionados.
+**Files:** `packages/database/src/sales.ts`, `packages/database/src/notifications.ts`, `apps/api/src/sales/worker.ts`, `apps/api/src/app.ts`, `apps/api/src/assistant-configurator-routes.ts`, `apps/api/src/media.ts`, `apps/api/src/media-providers.ts`, `apps/api/src/assistant-configurator.ts` e testes de integração relacionados.
 
-**Interfaces:** usar wrapper da tarefa 2 uma vez por consulta externa; os adapters de mídia aceitam callback opcional de uso, preservando o retorno atual. Manter a cota existente do simulador/configuradora.
+**Interfaces:** acrescentar `pauseSalesGenerationForAiLimit(job): Promise<void>` no store comercial: conclusão da geração e pendência CRITICAL_BLOCK/AI_USAGE_LIMIT no mesmo commit de banco, sem alterar controle humano/IA. O scheduler de notificações exclui somente esse par de tipo/motivo, tanto no cálculo de próxima execução quanto no claim. Resolução em próxima resposta bem-sucedida ou ação humana autorizada. Usar wrapper da tarefa 2 uma vez por consulta externa; os adapters de mídia aceitam callback opcional de uso, preservando o retorno atual. Manter a cota existente do simulador/configuradora.
 
-- [ ] Acrescentar regressão em cada caminho que prova zero chamadas quando teto=0 e uma tentativa para cada retry explícito.
-- [ ] Observar falha; ligar a reserva imediatamente antes da chamada externa, depois das validações/preparação sem custo.
-- [ ] Tratar limite no worker com encerramento seguro e pendência humana existentes, sem resposta WhatsApp ou retry contínuo. Rotas retornam 429 com código distinguível e mensagem útil.
-- [ ] Testar mídia que consome a última vaga, decisão seguinte bloqueada, envio determinístico sem IA e HUMAN_ACTIVE preservados; nenhuma alternativa contorna o wrapper.
-- [ ] Rodar integrações/evals e commitar ligação dos caminhos.
+- [x] Acrescentar regressão em cada caminho que prova zero chamadas quando teto=0 e uma tentativa para cada retry explícito.
+- [x] Observar falha; ligar a reserva imediatamente antes da chamada externa, depois das validações/preparação sem custo.
+- [x] Tratar limite no worker com encerramento seguro e pendência humana existentes, sem resposta WhatsApp ou retry contínuo. Rotas retornam 429 com código distinguível e mensagem útil.
+- [x] Testar mídia que consome a última vaga, decisão seguinte bloqueada, envio determinístico sem IA e HUMAN_ACTIVE preservados; nenhuma alternativa contorna o wrapper.
+- [x] Rodar integrações/evals e commitar ligação dos caminhos.
 
 ### Task 4: Configurações, prova integrada e revisão
 

@@ -21,6 +21,7 @@ const configuratorProvider = configuratorEnv
   ? createConfiguratorProvider({
       apiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
       baseURL: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,
+      transcriptionModel: configuratorEnv.ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL,
       transcribe: createGatewayTranscriber({
         aiGatewayApiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
         aiGatewayBaseUrl: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,

@@ -1,8 +1,10 @@
+import { AiUsageLimitError, reportedUsage, runMeteredAiCall } from './ai-usage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import {
   applyConfiguratorResult,
+  CONFIGURATOR_MODEL,
   configurationSchema,
   normalizeConfiguration,
   nextConfiguratorQuestion,
@@ -162,7 +164,22 @@ export function registerConfiguratorRoutes(
     try {
       const previous = state(reserved.current, actor.tenant.name);
       const result = await Promise.race([
-        input.provider.configure({ state: previous, message: parsed.data.message, signal }),
+        runMeteredAiCall({
+          database: input.database,
+          tenantId: actor.tenant.id,
+          source: 'CONFIGURATOR_TEXT',
+          model: input.provider.configureModel ?? CONFIGURATOR_MODEL,
+          signal,
+          run: async (reportUsage) => {
+            const result = await input.provider!.configure({
+              state: previous,
+              message: parsed.data.message,
+              signal,
+            });
+            reportUsage(reportedUsage(result));
+            return result;
+          },
+        }),
         new Promise<never>((_, reject) =>
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
@@ -200,6 +217,14 @@ export function registerConfiguratorRoutes(
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
+      if (error instanceof AiUsageLimitError)
+        return reply
+          .code(429)
+          .send({
+            error: 'ai_usage_limit',
+            message:
+              'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+          });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'configurator_failed',
         message:
@@ -258,7 +283,22 @@ export function registerConfiguratorRoutes(
     const signal = AbortSignal.timeout(30_000);
     try {
       const result = await Promise.race([
-        input.provider.transcribe({ bytes, mimeType: parsed.data.mimeType, signal }),
+        runMeteredAiCall({
+          database: input.database,
+          tenantId: actor.tenant.id,
+          source: 'CONFIGURATOR_AUDIO',
+          model: input.provider.transcriptionModel ?? 'unreported:configurator-audio',
+          signal,
+          run: async (reportUsage) => {
+            const result = await input.provider!.transcribe({
+              bytes,
+              mimeType: parsed.data.mimeType,
+              signal,
+            });
+            reportUsage(reportedUsage(result));
+            return result;
+          },
+        }),
         new Promise<never>((_, reject) =>
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
@@ -315,6 +355,14 @@ export function registerConfiguratorRoutes(
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
+      if (error instanceof AiUsageLimitError)
+        return reply
+          .code(429)
+          .send({
+            error: 'ai_usage_limit',
+            message:
+              'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+          });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'transcription_failed',
         message: 'Não foi possível transcrever. Você pode escrever sua resposta.',

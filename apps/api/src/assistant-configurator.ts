@@ -216,6 +216,8 @@ export const configuratorOutputSchema = z
   })
   .strict();
 export type ConfiguratorProvider = {
+  configureModel?: string;
+  transcriptionModel?: string;
   configure(input: { state: ConfiguratorState; message: string; signal: AbortSignal }): Promise<{
     output: unknown;
     inputTokens: number;
@@ -234,6 +236,7 @@ export function createConfiguratorProvider(input: {
   apiKey: string;
   baseURL: string;
   transcribe: ConfiguratorProvider['transcribe'];
+  transcriptionModel?: string;
 }): ConfiguratorProvider {
   const client = new OpenAI({
     apiKey: input.apiKey,
@@ -242,6 +245,8 @@ export function createConfiguratorProvider(input: {
     timeout: 30_000,
   });
   return {
+    configureModel: CONFIGURATOR_MODEL,
+    transcriptionModel: input.transcriptionModel ?? 'unreported:configurator-audio',
     transcribe: input.transcribe,
     async configure({ state, message, signal }) {
       const result = await client.responses.parse(

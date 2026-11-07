@@ -1537,6 +1537,206 @@ describeWithDatabase('sales worker tracer', () => {
     expect(sends.join(' ')).not.toMatch(/intent|nope/);
     await app.close();
   });
+  it('pauses a generation at the monthly ceiling without inference, send, notification or retry loop', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const database = createDatabase(databaseUrl!);
+    await pool.query('UPDATE active_playbooks SET playbook_version_id=$1 WHERE tenant_id=$2', [
+      playbookId,
+      tenantId,
+    ]);
+    await pool.query(
+      "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
+    );
+    const current = await database.getAiUsage('auth-daniel', tenantId);
+    await database.setAiUsageLimit('auth-daniel', tenantId, {
+      monthlyCallLimit: 0,
+      revision: current!.revision,
+    });
+    let calls = 0,
+      sends = 0;
+    const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name as string;
+    expect(schema).toMatch(/^[a-z0-9_]+$/);
+    await pool.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pulso_usage_runtime_test') THEN
+      CREATE ROLE pulso_usage_runtime_test LOGIN PASSWORD 'disposable-usage-runtime' NOBYPASSRLS;
+    END IF; END $$`);
+    await pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO pulso_usage_runtime_test`);
+    await pool.query(
+      `GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA "${schema}" TO pulso_usage_runtime_test`,
+    );
+    await pool.query('REVOKE INSERT,UPDATE ON schema_migrations FROM pulso_usage_runtime_test');
+    const restrictedUrl = new URL(databaseUrl!);
+    restrictedUrl.username = 'pulso_usage_runtime_test';
+    restrictedUrl.password = 'disposable-usage-runtime';
+    const app = await buildApp({
+      databaseUrl: restrictedUrl.toString(),
+      requireRestrictedDatabaseRole: true,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        model: 'fake:quota-sales',
+        decide: async () => {
+          calls++;
+          return validDecision;
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'must-not-send-quota' };
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110099', [
+              { id: 'wamid.usage.quota-sales', body: 'Quero reformar meu sofá' },
+            ]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(async () =>
+        Boolean(
+          (
+            await pool.query(
+              "SELECT 1 FROM conversation_jobs WHERE latest_external_message_id='wamid.usage.quota-sales' AND processed_generation=generation AND processing_generation IS NULL",
+            )
+          ).rowCount,
+        ),
+      );
+      expect(calls).toBe(0);
+      expect(sends).toBe(0);
+      const job = (
+        await pool.query(
+          "SELECT conversation_id,retry_count,send_state FROM conversation_jobs WHERE latest_external_message_id='wamid.usage.quota-sales'",
+        )
+      ).rows[0];
+      expect(job).toMatchObject({ retry_count: 0, send_state: 'NONE' });
+      expect(
+        (
+          await pool.query(
+            "SELECT reason_code FROM actionable_pendencies WHERE conversation_id=$1 AND status='OPEN'",
+            [job.conversation_id],
+          )
+        ).rows,
+      ).toEqual([{ reason_code: 'AI_USAGE_LIMIT' }]);
+      expect(await database.nextNotificationWakeAt()).toBeNull();
+      expect(await database.claimNotificationDispatches()).toEqual([]);
+      expect((await database.getAiUsage('auth-daniel', tenantId))?.usedCalls).toBe(
+        current!.usedCalls,
+      );
+      await database.ensureActionablePendency({
+        tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'non-budget-test',
+        targetType: 'CONVERSATION',
+        targetId: job.conversation_id,
+        conversationId: job.conversation_id,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'KNOWLEDGE_GAP',
+      });
+      expect(await database.claimNotificationDispatches()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ reasonCode: 'KNOWLEDGE_GAP' })]),
+      );
+      expect(
+        (
+          await pool.query('SELECT control_state FROM conversations WHERE id=$1', [
+            job.conversation_id,
+          ])
+        ).rows[0].control_state,
+      ).toBe('AI_ACTIVE');
+      expect(
+        await database.takeoverConversation('auth-daniel', tenantId, job.conversation_id),
+      ).toMatchObject({ status: 'ok', controlState: 'HUMAN_ACTIVE' });
+      expect(
+        (
+          await pool.query(
+            "SELECT status FROM actionable_pendencies WHERE conversation_id=$1 AND reason_code='AI_USAGE_LIMIT'",
+            [job.conversation_id],
+          )
+        ).rows,
+      ).toEqual([{ status: 'ASSUMED' }]);
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-daniel', tenantId);
+      await database.setAiUsageLimit('auth-daniel', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await database.close();
+      await pool.end();
+    }
+  });
+
+  it('keeps an approved deterministic entry flow available at the monthly ceiling without spending an AI consultation', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const database = createDatabase(databaseUrl!);
+    await publishPlaybookVersion(databaseUrl!, {
+      tenantId,
+      version: 'usage-static-entry',
+      contentMarkdown: playbookMarkdown,
+      sourceRefs: [playbookPath],
+      publishedBy: 'test-operator',
+      entryFlow: { messages: [{ type: 'text', body: 'Oi! Me conta o que você precisa.' }] },
+    });
+    const current = await database.getAiUsage('auth-daniel', tenantId);
+    await database.setAiUsageLimit('auth-daniel', tenantId, {
+      monthlyCallLimit: 0,
+      revision: current!.revision,
+    });
+    let calls = 0;
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          calls++;
+          return validDecision;
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'wamid.usage.static.reply' };
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110098', [{ id: 'wamid.usage.static', body: 'Oi' }]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(() => sends.length === 1);
+      expect(sends).toEqual(['Oi! Me conta o que você precisa.']);
+      expect(calls).toBe(0);
+      expect((await database.getAiUsage('auth-daniel', tenantId))?.usedCalls).toBe(
+        current!.usedCalls,
+      );
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-daniel', tenantId);
+      await database.setAiUsageLimit('auth-daniel', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await pool.query('UPDATE active_playbooks SET playbook_version_id=$1 WHERE tenant_id=$2', [
+        playbookId,
+        tenantId,
+      ]);
+      await database.close();
+      await pool.end();
+    }
+  });
 });
 
 describeWithDatabase('guided first contact entry flow', () => {

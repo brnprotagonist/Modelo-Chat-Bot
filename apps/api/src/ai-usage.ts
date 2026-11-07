@@ -78,3 +78,24 @@ export async function runMeteredAiCall<T>(input: {
   if (outcome === 'FAILED') throw failure;
   return result;
 }
+
+export function reportedCostMicroUsd(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  const scaled = value * 1_000_000;
+  const micros =
+    value === 0 ? 0 : Math.max(1, Math.ceil(scaled - Number.EPSILON * Math.max(1, scaled)));
+  return Number.isSafeInteger(micros) ? micros : null;
+}
+
+export function reportedUsage(input: {
+  inputTokens?: number | null | undefined;
+  outputTokens?: number | null | undefined;
+  actualCostUsd?: number | null | undefined;
+}): AiUsageMeasurement {
+  return {
+    inputTokens: safeCount(input.inputTokens),
+    outputTokens: safeCount(input.outputTokens),
+    costMicroUsd: reportedCostMicroUsd(input.actualCostUsd),
+    providerCalls: 1,
+  };
+}

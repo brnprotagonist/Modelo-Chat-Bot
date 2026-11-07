@@ -1074,6 +1074,33 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
+    async pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+        const paused = await client.query<{ generation: string }>(
+          `UPDATE conversation_jobs
+          SET processed_generation=GREATEST(processed_generation,$2),
+              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
+              last_error='AI consultation limit reached',updated_at=now()
+          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
+            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
+          RETURNING generation`,
+          [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
+        );
+        if (Number(paused.rows[0]?.generation) !== job.generation) return;
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: 'ai-usage:' + job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'AI_USAGE_LIMIT',
+        });
+      });
+    },
+
     async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
       await withWorker(pool, async (client) => {
         await client.query(
@@ -1194,7 +1221,12 @@ export function createSalesStore(pool: Pool) {
             status: 'RESOLVED',
             kind: 'CRITICAL_BLOCK',
             conversationId: job.conversationId,
-            reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
+            reasonCodes: [
+              'SALES_DECISION_REJECTED',
+              'SALES_RETRY_BLOCKED',
+              'SALES_SEND_UNCERTAIN',
+              'AI_USAGE_LIMIT',
+            ],
           });
         }
       });

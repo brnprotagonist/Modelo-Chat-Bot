@@ -1,3 +1,4 @@
+import { reportedCostMicroUsd } from '../ai-usage.js';
 import { Client } from 'eve/client';
 import type { AiUsageMeasurement } from '@pulso/database';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
@@ -151,15 +152,10 @@ function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasur
       completeCost = false;
     else usd += cost;
   }
-  const scaled = usd * 1_000_000;
-  // Ceiling at micro-USD precision, excluding binary addition noise. A positive
-  // sub-micro amount never becomes an asserted zero charge.
-  const micros =
-    usd === 0 ? 0 : Math.max(1, Math.ceil(scaled - Number.EPSILON * Math.max(1, scaled)));
   return {
     inputTokens: sumTokens('inputTokens'),
     outputTokens: sumTokens('outputTokens'),
-    costMicroUsd: completeCost && Number.isSafeInteger(micros) ? micros : null,
+    costMicroUsd: completeCost ? reportedCostMicroUsd(usd) : null,
     providerCalls: values.length ? values.length : null,
   };
 }
