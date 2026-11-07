@@ -374,12 +374,17 @@ export function SettingsPage() {
           <section className="settings-card settings-status-grid">
             <div>
               <span className="eyebrow">WhatsApp</span>
-              <h2>{settings.whatsapp.connected ? 'Conectado' : 'Desconectado'}</h2>
+              <h2>
+                {settings.whatsapp.integrationCount > 0 ? 'Número cadastrado' : 'Não configurado'}
+              </h2>
               <p>
                 {settings.whatsapp.integrationCount === 1
                   ? '1 número comercial configurado.'
                   : `${settings.whatsapp.integrationCount} números comerciais configurados.`}
               </p>
+              {settings.whatsapp.integrationCount > 0 ? (
+                <p>A conexão operacional ainda precisa ser verificada.</p>
+              ) : null}
             </div>
             <div>
               <span className="eyebrow">Regras de atendimento</span>

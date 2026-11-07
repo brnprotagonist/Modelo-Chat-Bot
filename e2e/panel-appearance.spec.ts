@@ -363,3 +363,29 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     'Fechar',
   ]);
 });
+
+test('preserves the selected area through reload and browser history', async ({ page }) => {
+  await fixture(page, true);
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+  await nav.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await expect(page).toHaveURL(/#clientes$/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page).toHaveURL(/#crm$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#clientes$/);
+  await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/#crm$/);
+});
+
+test('does not claim operational WhatsApp connectivity from a stored integration', async ({
+  page,
+}) => {
+  await fixture(page, true);
+  await page.goto('/');
+  await expect(page.getByText('WhatsApp aguardando verificação', { exact: true })).toBeVisible();
+  await expect(page.getByText('WhatsApp conectado', { exact: true })).toHaveCount(0);
+});

@@ -270,6 +270,12 @@ export function createOpportunityStore(pool: Pool) {
            ORDER BY opportunities.created_at DESC`,
           [tenantId, includeLeads],
         );
+        const byContact = new Map<string, OpportunityRow[]>();
+        for (const row of opportunities.rows) {
+          const group = byContact.get(row.contact_id) ?? [];
+          group.push(row);
+          byContact.set(row.contact_id, group);
+        }
         return contacts.rows.map((contact) => ({
           id: contact.id,
           name: contact.display_name,
@@ -277,24 +283,22 @@ export function createOpportunityStore(pool: Pool) {
           relationship: contact.relationship,
           tags: contact.tags,
           conversationId: contact.conversation_id,
-          opportunities: opportunities.rows
-            .filter((row) => row.contact_id === contact.id)
-            .map((row) => {
-              const item = mapOpportunity(row);
-              return {
-                id: item.id,
-                conversationId: item.conversationId,
-                commercialStage: item.commercialStage,
-                temperature: item.temperature,
-                result: item.result,
-                interest: item.interest,
-                lastApprovedValueCents: item.lastApprovedValueCents,
-                lostReason: item.lostReason,
-                lostNote: item.lostNote,
-                createdAt: item.createdAt,
-                closedAt: item.closedAt,
-              };
-            }),
+          opportunities: (byContact.get(contact.id) ?? []).map((row) => {
+            const item = mapOpportunity(row);
+            return {
+              id: item.id,
+              conversationId: item.conversationId,
+              commercialStage: item.commercialStage,
+              temperature: item.temperature,
+              result: item.result,
+              interest: item.interest,
+              lastApprovedValueCents: item.lastApprovedValueCents,
+              lostReason: item.lostReason,
+              lostNote: item.lostNote,
+              createdAt: item.createdAt,
+              closedAt: item.closedAt,
+            };
+          }),
         }));
       });
     },

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { moveBoardSummary, type BoardSummary } from './crm-board-state.js';
 import { apiFetch } from './api.js';
+import { startAutoRefresh } from './auto-refresh.js';
 import './crm.css';
 
 type FieldValue = string | number | boolean;
@@ -253,10 +254,10 @@ export function CrmPage({
       )
         setBoardVersion((v) => v + 1);
     };
-    const timer = setInterval(refresh, 60000);
+    const timer = startAutoRefresh(refresh);
     window.addEventListener('focus', refresh);
     return () => {
-      clearInterval(timer);
+      timer.stop();
       window.removeEventListener('focus', refresh);
     };
   }, [view, busy, movingId]);

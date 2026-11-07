@@ -9,13 +9,14 @@ overrides:
   better-auth@>=1.3.8-beta.3 <1.7.7: 1.7.7
   better-call@>=1.3.0 <1.4.0: 1.4.0
   '@better-fetch/fetch@>=1.3.0 <1.3.2': 1.3.2
-  fast-uri@>=3.0.0 <3.1.8: 3.1.8
-  fast-uri@>=4.0.0 <4.1.5: 4.1.5
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  fast-uri@>=4.0.0 <4.2.3: 4.2.3
   undici@>=7.0.0 <7.30.1: 7.30.1
   undici@>=8.0.0 <8.12.2: 8.12.2
   zod@>=4.0.0 <4.6.6: 4.6.6
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   vite@>=7.0.0 <7.3.7: 7.3.7
+  '@vitest/mocker@>=2.1.0-beta.7 <4.1.12': 4.1.12
   esbuild@0.27.7: 0.28.1
 
 importers:
@@ -57,8 +58,8 @@ importers:
         specifier: 8.67.0
         version: 8.67.0(eslint@10.9.0)(typescript@6.0.3)
       vitest:
-        specifier: 4.1.11
-        version: 4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
 
   apps/api:
     dependencies:
@@ -70,7 +71,7 @@ importers:
         version: 11.1.0
       '@neondatabase/auth':
         specifier: 0.5.0-beta
-        version: 0.5.0-beta(2271421b1093b0425d903405a6b87451)
+        version: 0.5.0-beta(75221f1980f993b9a028a40dc1f49107)
       '@pulso/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -78,8 +79,8 @@ importers:
         specifier: 0.64.0
         version: 0.64.0(ai@7.0.111(zod@4.6.6))
       fastify:
-        specifier: 5.12.5
-        version: 5.12.5
+        specifier: 5.12.6
+        version: 5.12.6
       openai:
         specifier: 7.5.0
         version: 7.5.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.3)(zod@4.6.6)
@@ -2147,11 +2148,11 @@ packages:
     peerDependencies:
       vite: 7.3.7
 
-  '@vitest/expect@4.1.11':
-    resolution: {integrity: sha512-VX2x5vNJXET47KAFzwERI+KRMtTTCSWTfSMKsW7JsUsXV4psq++e3DvZpuTDOpHcxytiDs6p2nhVb2tVDiiUYw==}
+  '@vitest/expect@4.1.12':
+    resolution: {integrity: sha512-vFlTt+YEu9WBpNjdGayNmlMVzrWPi1+sv853/7t2FU7hpO5gAFBKHzQmkCq5Xjpr+evegF2994LQT3hF3mRlqQ==}
 
-  '@vitest/mocker@4.1.11':
-    resolution: {integrity: sha512-2XJVD55d1o5AZous5CCGKS74g/riOj9odEt2bQpCVZeblHyHdnMeFl4jl0XjU21stf4mbjUkew2eXQZt65g5CQ==}
+  '@vitest/mocker@4.1.12':
+    resolution: {integrity: sha512-fKShNpKZzupWZuY0z7egydvL0sqW4INEZBEExMBMAa6izlENEVHwoXgdaTCaBZ5fwlr4xf2o1wXC83n9RpO+NA==}
     peerDependencies:
       msw: ^2.4.9
       vite: 7.3.7
@@ -2161,20 +2162,20 @@ packages:
       vite:
         optional: true
 
-  '@vitest/pretty-format@4.1.11':
-    resolution: {integrity: sha512-yiZzPbGTS9Sr/JpFl8zHrcIkAofNbFV6k21vIgQN/cY/oxZeXhJv5sc/MBJ5jFKWmWs+oJHw0UXLZjmf931+Vw==}
+  '@vitest/pretty-format@4.1.12':
+    resolution: {integrity: sha512-XW9O8+Mxx4VpCtkYdMJLZQQwsVryP9wk7cPKDxtXFfwSak6yRh5+2fep/Y0XF/ElBvJHq8bcYdi6aeuai0opZA==}
 
-  '@vitest/runner@4.1.11':
-    resolution: {integrity: sha512-LztvUgdwMNJMIkj3hQnnxiC2Xy1zNxq928W/xhjCLaNCzqTZOudjwbQf6v9IntZGPw132i2Lq2rgTRZHD3JHNw==}
+  '@vitest/runner@4.1.12':
+    resolution: {integrity: sha512-NKlVKCr5QnCe8jijdMnmkpHHU+WTqiLFR6G0pHji9uRjXK9xJl1k1nTw6F3pOOj2PDcsDt2GKQMI7wIsaT491w==}
 
-  '@vitest/snapshot@4.1.11':
-    resolution: {integrity: sha512-pN7ikn1ON7h8ee4gIAp4AzyK+zBtJPzVbqOgu5LCEh4VaJVbPQcgYQYJIMGQPXVeJJq1fnfazis7a5pFNPahog==}
+  '@vitest/snapshot@4.1.12':
+    resolution: {integrity: sha512-ko1y1Qgb/slzQ9mr+b89Cuqud8WG1TKtsPD8r7ZUBdvVOGt85Af2HwCqHujrhwJq95hs/9RM7fcAPg57o1vlzw==}
 
-  '@vitest/spy@4.1.11':
-    resolution: {integrity: sha512-apNa/prQy2qCeywhnixOHPRCgGNhvg7T4Dapfl1GahLp/R+uhBm5cPyFoNVyqsNd2h1nJxL6BqqdIjiABL60YA==}
+  '@vitest/spy@4.1.12':
+    resolution: {integrity: sha512-RGq9x4JNGNTZHEJxvN0oSiJjeSCExm0n2gZKKJZHY9cX5AVA6M7VJILBT3ZJ/tJ/0J9uWT7fETV9/btoi//vSg==}
 
-  '@vitest/utils@4.1.11':
-    resolution: {integrity: sha512-zTCVGpyFsGWBhllOyKlTw/vnr6D9qxsfSDyfbyZmTyjHw5N/VuvzHpHoQjm2ZJzn4RJgx5w4r7V0er69CmLgPQ==}
+  '@vitest/utils@4.1.12':
+    resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
 
   '@wojtekmaj/react-recaptcha-v3@0.1.4':
     resolution: {integrity: sha512-zszMOdgI+y1Dz3496pRFr3t68n9+OmX/puLQNnOBDC7WrjM+nOKGyjIMCTe+3J14KDvzcxETeiglyDMGl0Yh/Q==}
@@ -2571,17 +2572,17 @@ packages:
   fast-querystring@1.1.2:
     resolution: {integrity: sha512-g6KuKWmFXc0fID8WWH0jit4g0AGBoJhCkJMb1RmbsSEUNvQ+ZC8D6CUZ+GtF8nMzSPXnhiePyyqqipzNNEnHjg==}
 
-  fast-uri@3.1.8:
-    resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
-  fast-uri@4.1.5:
-    resolution: {integrity: sha512-vZeoMRB4epNr7QfdHxel7te/RcX16CxyXI07JCCTFWZA2s4v1azGNESRj+2EoaHSaWFL/Z3GmKT2jF6A202jLg==}
+  fast-uri@4.2.3:
+    resolution: {integrity: sha512-I1PXwP5eAhlNlcdpjt9CgB59op2ZvZfxw+BkqGFVIUOgNpCVTcTqp3HhTX7brxj5vsip+nSY4nTvff+eIA76hg==}
 
   fastify-plugin@5.1.0:
     resolution: {integrity: sha512-FAIDA8eovSt5qcDgcBvDuX/v0Cjz0ohGhENZ/wpc3y+oZCY2afZ9Baqql3g/lC+OHRnciQol4ww7tuthOb9idw==}
 
-  fastify@5.12.5:
-    resolution: {integrity: sha512-OB2k1dlxs5/NAABqeKV2FUHkSD2BbENsCak8yULVcymn3fHIPDVa9TI3SDnJSWYSllZmSYuZXy2gTnsT+Sut1A==}
+  fastify@5.12.6:
+    resolution: {integrity: sha512-XeErl1DDsxdbhE9RPRJ05iNnfMhHRHHewVNNAJXaGTOaCY4wHb6rEizphhgzBq5YQe4JyqQWPpGd+hLh2PXXJA==}
 
   fastq@1.20.1:
     resolution: {integrity: sha512-GGToxJ/w1x32s/D2EKND7kTil4n8OVk/9mycTc4VDza13lOvpUZTGX3mFSCtV9ksdGBVzvsyAVLM6mHFThxXxw==}
@@ -3384,20 +3385,20 @@ packages:
       yaml:
         optional: true
 
-  vitest@4.1.11:
-    resolution: {integrity: sha512-fhACrNXUidIbGSBr5FlbuBkO7VWC1ZyLl0DO4CU2DrQoAPxX84Ysxs+HeGQpii5lZWV1Q4gBZTTu49mF+A6Edw==}
+  vitest@4.1.12:
+    resolution: {integrity: sha512-5eWdz2yb3ajxWF3C8C4TjkXl7FGm3n2E/VlazALrQHzK7nYMSGFnCZto0bbPNl77AwkOZVLk0YnBAejUu0NiWA==}
     engines: {node: ^20.0.0 || ^22.0.0 || >=24.0.0}
     hasBin: true
     peerDependencies:
       '@edge-runtime/vm': '*'
       '@opentelemetry/api': ^1.9.0
       '@types/node': ^20.0.0 || ^22.0.0 || >=24.0.0
-      '@vitest/browser-playwright': 4.1.11
-      '@vitest/browser-preview': 4.1.11
-      '@vitest/browser-webdriverio': 4.1.11
-      '@vitest/coverage-istanbul': 4.1.11
-      '@vitest/coverage-v8': 4.1.11
-      '@vitest/ui': 4.1.11
+      '@vitest/browser-playwright': 4.1.12
+      '@vitest/browser-preview': 4.1.12
+      '@vitest/browser-webdriverio': ^4.1.11
+      '@vitest/coverage-istanbul': 4.1.12
+      '@vitest/coverage-v8': 4.1.12
+      '@vitest/ui': 4.1.12
       happy-dom: '*'
       jsdom: '*'
       vite: 7.3.7
@@ -3760,11 +3761,11 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@better-auth/api-key@1.7.2(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@2.0.2(zod@4.6.6))':
+  '@better-auth/api-key@1.7.2(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@2.0.2(zod@4.6.6))':
     dependencies:
       '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.4.2
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       better-call: 2.0.2(zod@4.6.6)
       zod: 4.6.6
 
@@ -3802,14 +3803,14 @@ snapshots:
       '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.4.2
 
-  '@better-auth/passkey@1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)':
+  '@better-auth/passkey@1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)':
     dependencies:
       '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.4.2
       '@better-fetch/fetch': 1.3.2
       '@simplewebauthn/browser': 13.3.0
       '@simplewebauthn/server': 13.3.3
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       better-call: 1.4.0(zod@4.6.6)
       nanostores: 1.5.2
       zod: 4.6.6
@@ -3845,21 +3846,21 @@ snapshots:
 
   '@captchafox/types@1.6.0': {}
 
-  '@daveyplate/better-auth-tanstack@1.3.6(@tanstack/query-core@5.102.7)(@tanstack/react-query@5.102.7(react@19.1.1))(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(react-dom@19.1.1(react@19.1.1))(react@19.1.1)':
+  '@daveyplate/better-auth-tanstack@1.3.6(@tanstack/query-core@5.102.7)(@tanstack/react-query@5.102.7(react@19.1.1))(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(react-dom@19.1.1(react@19.1.1))(react@19.1.1)':
     dependencies:
       '@tanstack/query-core': 5.102.7
       '@tanstack/react-query': 5.102.7(react@19.1.1)
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       react: 19.1.1
       react-dom: 19.1.1(react@19.1.1)
 
-  '@daveyplate/better-auth-ui@3.4.0(912f56cff9c631d8da8add616496ac1f)':
+  '@daveyplate/better-auth-ui@3.4.0(aea0a1bf0b2b4aa65d069b33e3f60a70)':
     dependencies:
-      '@better-auth/api-key': 1.7.2(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@2.0.2(zod@4.6.6))
-      '@better-auth/passkey': 1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)
+      '@better-auth/api-key': 1.7.2(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@2.0.2(zod@4.6.6))
+      '@better-auth/passkey': 1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)
       '@better-fetch/fetch': 1.3.2
       '@captchafox/react': 1.13.0(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
-      '@daveyplate/better-auth-tanstack': 1.3.6(@tanstack/query-core@5.102.7)(@tanstack/react-query@5.102.7(react@19.1.1))(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
+      '@daveyplate/better-auth-tanstack': 1.3.6(@tanstack/query-core@5.102.7)(@tanstack/react-query@5.102.7(react@19.1.1))(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       '@hcaptcha/react-hcaptcha': 2.2.0
       '@hookform/resolvers': 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.86.0(react@19.1.1))(zod@4.6.6)
       '@instantdb/react': 1.0.66(react@19.1.1)
@@ -3884,7 +3885,7 @@ snapshots:
       '@triplit/client': 1.0.50(typescript@6.0.3)
       '@triplit/react': 1.0.51(react@19.1.1)(typescript@6.0.3)
       '@wojtekmaj/react-recaptcha-v3': 0.1.4(@types/react@19.1.12)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       better-call: 2.0.2(zod@4.6.6)
       bowser: 2.14.1
       class-variance-authority: 0.7.1
@@ -4101,7 +4102,7 @@ snapshots:
     dependencies:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      fast-uri: 4.1.5
+      fast-uri: 4.2.3
 
   '@fastify/cors@11.1.0':
     dependencies:
@@ -4235,15 +4236,15 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@neondatabase/auth-ui@0.3.0-beta(13ee5cc79d77c3927cb04e6ab79c9212)':
+  '@neondatabase/auth-ui@0.3.0-beta(091627c5c5805c9768fc4895b9f619ae)':
     dependencies:
-      '@better-auth/passkey': 1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)
+      '@better-auth/passkey': 1.6.23(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))))(better-call@1.4.0(zod@4.6.6))(nanostores@1.5.2)
       '@captchafox/react': 1.13.0(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
-      '@daveyplate/better-auth-ui': 3.4.0(912f56cff9c631d8da8add616496ac1f)
+      '@daveyplate/better-auth-ui': 3.4.0(aea0a1bf0b2b4aa65d069b33e3f60a70)
       '@hcaptcha/react-hcaptcha': 1.17.4(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       '@hookform/resolvers': 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.86.0(react@19.1.1))(zod@4.6.6)
       '@marsidev/react-turnstile': 1.6.1(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
-      '@neondatabase/auth': 0.5.0-beta(2271421b1093b0425d903405a6b87451)
+      '@neondatabase/auth': 0.5.0-beta(75221f1980f993b9a028a40dc1f49107)
       '@radix-ui/react-avatar': 1.2.6(@types/react-dom@19.1.9(@types/react@19.1.12))(@types/react@19.1.12)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       '@radix-ui/react-checkbox': 1.3.11(@types/react-dom@19.1.9(@types/react@19.1.12))(@types/react@19.1.12)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       '@radix-ui/react-context': 1.2.2(@types/react@19.1.12)(react@19.1.1)
@@ -4258,7 +4259,7 @@ snapshots:
       '@radix-ui/react-use-callback-ref': 1.1.4(@types/react@19.1.12)(react@19.1.1)
       '@radix-ui/react-use-layout-effect': 1.1.4(@types/react@19.1.12)(react@19.1.1)
       '@wojtekmaj/react-recaptcha-v3': 0.1.4(@types/react@19.1.12)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       better-call: 1.4.0(zod@4.6.6)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
@@ -4331,12 +4332,12 @@ snapshots:
       - vue
       - yup
 
-  '@neondatabase/auth@0.5.0-beta(2271421b1093b0425d903405a6b87451)':
+  '@neondatabase/auth@0.5.0-beta(75221f1980f993b9a028a40dc1f49107)':
     dependencies:
       '@better-fetch/fetch': 1.3.2
-      '@neondatabase/auth-ui': 0.3.0-beta(13ee5cc79d77c3927cb04e6ab79c9212)
+      '@neondatabase/auth-ui': 0.3.0-beta(091627c5c5805c9768fc4895b9f619ae)
       '@supabase/auth-js': 2.79.0
-      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
+      better-auth: 1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)))
       jose: 6.2.5
       zod: 4.6.6
     optionalDependencies:
@@ -5413,44 +5414,44 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitest/expect@4.1.11':
+  '@vitest/expect@4.1.12':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@types/chai': 5.2.3
-      '@vitest/spy': 4.1.11
-      '@vitest/utils': 4.1.11
+      '@vitest/spy': 4.1.12
+      '@vitest/utils': 4.1.12
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.11(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))':
+  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))':
     dependencies:
-      '@vitest/spy': 4.1.11
+      '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
       vite: 7.3.7(@types/node@24.10.1)(tsx@4.20.6)
 
-  '@vitest/pretty-format@4.1.11':
+  '@vitest/pretty-format@4.1.12':
     dependencies:
       tinyrainbow: 3.1.1
 
-  '@vitest/runner@4.1.11':
+  '@vitest/runner@4.1.12':
     dependencies:
-      '@vitest/utils': 4.1.11
+      '@vitest/utils': 4.1.12
       pathe: 2.0.3
 
-  '@vitest/snapshot@4.1.11':
+  '@vitest/snapshot@4.1.12':
     dependencies:
-      '@vitest/pretty-format': 4.1.11
-      '@vitest/utils': 4.1.11
+      '@vitest/pretty-format': 4.1.12
+      '@vitest/utils': 4.1.12
       magic-string: 0.30.21
       pathe: 2.0.3
 
-  '@vitest/spy@4.1.11': {}
+  '@vitest/spy@4.1.12': {}
 
-  '@vitest/utils@4.1.11':
+  '@vitest/utils@4.1.12':
     dependencies:
-      '@vitest/pretty-format': 4.1.11
+      '@vitest/pretty-format': 4.1.12
       convert-source-map: 2.0.0
       tinyrainbow: 3.1.1
 
@@ -5493,7 +5494,7 @@ snapshots:
   ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
-      fast-uri: 3.1.8
+      fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
@@ -5520,7 +5521,7 @@ snapshots:
 
   baseline-browser-mapping@2.11.19: {}
 
-  better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))):
+  better-auth@1.7.7(pg@8.16.3)(react-dom@19.1.1(react@19.1.1))(react@19.1.1)(vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))):
     dependencies:
       '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/drizzle-adapter': 1.7.7(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-call@1.4.0(zod@4.6.6))(jose@6.2.5)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)
@@ -5543,7 +5544,7 @@ snapshots:
       pg: 8.16.3
       react: 19.1.1
       react-dom: 19.1.1(react@19.1.1)
-      vitest: 4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
+      vitest: 4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
@@ -5821,7 +5822,7 @@ snapshots:
       '@fastify/merge-json-schemas': 0.2.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      fast-uri: 4.1.5
+      fast-uri: 4.2.3
       json-schema-ref-resolver: 3.0.0
       rfdc: 1.4.1
 
@@ -5831,13 +5832,13 @@ snapshots:
     dependencies:
       fast-decode-uri-component: 1.0.1
 
-  fast-uri@3.1.8: {}
+  fast-uri@3.1.9: {}
 
-  fast-uri@4.1.5: {}
+  fast-uri@4.2.3: {}
 
   fastify-plugin@5.1.0: {}
 
-  fastify@5.12.5:
+  fastify@5.12.6:
     dependencies:
       '@fastify/ajv-compiler': 4.0.6
       '@fastify/error': 4.2.0
@@ -6542,15 +6543,15 @@ snapshots:
       fsevents: 2.3.3
       tsx: 4.20.6
 
-  vitest@4.1.11(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)):
+  vitest@4.1.12(@types/node@24.10.1)(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6)):
     dependencies:
-      '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
-      '@vitest/pretty-format': 4.1.11
-      '@vitest/runner': 4.1.11
-      '@vitest/snapshot': 4.1.11
-      '@vitest/spy': 4.1.11
-      '@vitest/utils': 4.1.11
+      '@vitest/expect': 4.1.12
+      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@24.10.1)(tsx@4.20.6))
+      '@vitest/pretty-format': 4.1.12
+      '@vitest/runner': 4.1.12
+      '@vitest/snapshot': 4.1.12
+      '@vitest/spy': 4.1.12
+      '@vitest/utils': 4.1.12
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
       magic-string: 0.30.21

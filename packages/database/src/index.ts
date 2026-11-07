@@ -1,3 +1,4 @@
+import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -335,6 +336,9 @@ export function createDatabase(connectionString: string) {
   }
 
   return {
+    async assertRuntimeRole() {
+      await assertRuntimeDatabaseRole(pool);
+    },
     async ready() {
       const result = await pool.query('SELECT 1 AS ok');
       return result.rows[0]?.ok === 1;
@@ -355,14 +359,8 @@ export function createDatabase(connectionString: string) {
       try {
         await client.query('BEGIN');
         await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-        const integration = await client.query<{
-          tenant_id: string;
-          operational_status: 'ACTIVE' | 'SUSPENDED';
-        }>(
-          `SELECT whatsapp_integrations.tenant_id, tenants.operational_status
-           FROM whatsapp_integrations
-           JOIN tenants ON tenants.id = whatsapp_integrations.tenant_id
-           WHERE whatsapp_integrations.phone_number_id = $1`,
+        const integration = await client.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
           [phoneNumberId],
         );
         const tenantId = integration.rows[0]?.tenant_id;
@@ -372,12 +370,16 @@ export function createDatabase(connectionString: string) {
         }
         await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+          'SELECT operational_status FROM tenants WHERE id=$1',
+          [tenantId],
+        );
         const activePlaybook = await client.query(
           'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
           [tenantId],
         );
         const salesReady =
-          integration.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
+          tenant.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
@@ -1524,7 +1526,10 @@ export function createDatabase(connectionString: string) {
            WHERE media.tenant_id = $1
              AND messages.conversation_id = $2
              AND media.id = $3
-             AND media.storage_status = 'STORED'`,
+             AND media.storage_status = 'STORED'
+             AND media.raw_delete_requested_at IS NULL
+             AND media.content_expired_at IS NULL
+             AND messages.content_expired_at IS NULL`,
           [tenantId, conversationId, mediaId],
         );
         const row = result.rows[0];

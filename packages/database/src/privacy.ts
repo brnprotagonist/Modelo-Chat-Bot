@@ -289,6 +289,50 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
   };
 }
 
+async function scrubSavedDecisions(
+  client: PoolClient,
+  tenantId: string,
+  contactId: string,
+  reason: 'privacy_deletion' | 'retention_expired',
+): Promise<boolean> {
+  await client.query(
+    "SELECT set_config('app.worker','lifecycle',true),set_config('app.tenant_id',$1,true)",
+    [tenantId],
+  );
+  const jobs = await client.query<{ send_state: string }>(
+    `SELECT jobs.send_state FROM conversation_jobs jobs
+     JOIN conversations c ON c.tenant_id=jobs.tenant_id AND c.id=jobs.conversation_id
+     WHERE jobs.tenant_id=$1 AND c.contact_id=$2 FOR UPDATE OF jobs`,
+    [tenantId, contactId],
+  );
+  if (jobs.rows.some((job) => job.send_state === 'SENDING')) return false;
+  await client.query(
+    `UPDATE conversation_jobs jobs
+     SET decision=NULL,decision_generation=NULL,
+         processed_generation=GREATEST(processed_generation,generation),
+         processing_generation=NULL,claim_token=NULL,lease_until=NULL,
+         last_error=$3,updated_at=now()
+     FROM conversations c
+     WHERE jobs.tenant_id=$1 AND c.tenant_id=jobs.tenant_id
+       AND c.id=jobs.conversation_id AND c.contact_id=$2`,
+    [
+      tenantId,
+      contactId,
+      reason === 'privacy_deletion'
+        ? 'Conversation stopped by approved privacy deletion'
+        : 'Commercial memory expired',
+    ],
+  );
+  await client.query(
+    `UPDATE crm_automation_events
+     SET decision=NULL,payload=jsonb_build_object('reason',$3::text),
+         status=CASE WHEN status='PENDING' THEN 'SKIPPED' ELSE status END
+     WHERE tenant_id=$1 AND contact_id=$2`,
+    [tenantId, contactId, reason],
+  );
+  return true;
+}
+
 async function stopPendingCommercialWork(
   client: PoolClient,
   tenantId: string,
@@ -509,10 +553,7 @@ async function expireMessageContent(client: PoolClient, limit: number) {
 }
 
 async function expireCommercialMemory(client: PoolClient, limit: number) {
-  const candidates = await client.query<{ id: string; tenant_id: string }>(
-    `SELECT contacts.id, contacts.tenant_id
-     FROM contacts
-     WHERE contacts.anonymized_at IS NULL
+  const eligible = `contacts.anonymized_at IS NULL
        AND GREATEST(
          contacts.updated_at,
          COALESCE((
@@ -542,17 +583,44 @@ async function expireCommercialMemory(client: PoolClient, limit: number) {
            WHERE payment_verifications.tenant_id = contacts.tenant_id
              AND payment_verifications.contact_id = contacts.id
          ), contacts.updated_at)
-       ) <= now() - interval '12 months'
-     ORDER BY contacts.updated_at
-     LIMIT $1
-     FOR UPDATE OF contacts SKIP LOCKED`,
+       ) <= now() - interval '12 months'`;
+  const candidates = await client.query<{ id: string; tenant_id: string }>(
+    `SELECT contacts.id,contacts.tenant_id FROM contacts
+     WHERE ${eligible}
+       AND NOT EXISTS (
+         SELECT 1 FROM conversations
+         JOIN conversation_jobs ON conversation_jobs.tenant_id=conversations.tenant_id
+           AND conversation_jobs.conversation_id=conversations.id
+         WHERE conversations.tenant_id=contacts.tenant_id
+           AND conversations.contact_id=contacts.id AND conversation_jobs.send_state='SENDING'
+       )
+       ORDER BY contacts.updated_at LIMIT $1`,
     [limit],
   );
-  for (const row of candidates.rows) {
+  let expired = 0;
+  const lockedTenants = new Set<string>();
+  const ordered = candidates.rows.sort(
+    (a, b) => a.tenant_id.localeCompare(b.tenant_id) || a.id.localeCompare(b.id),
+  );
+  for (const row of ordered) {
+    // CRM mutations acquire this lock before touching events or contact profiles.
+    if (!lockedTenants.has(row.tenant_id)) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['crm:' + row.tenant_id]);
+      lockedTenants.add(row.tenant_id);
+    }
+    // Recheck activity after waiting for the tenant lock; do not expire fresh data.
+    const contact = await client.query(
+      `SELECT contacts.id FROM contacts WHERE contacts.id=$1 AND contacts.tenant_id=$2
+       AND ${eligible} FOR UPDATE OF contacts SKIP LOCKED`,
+      [row.id, row.tenant_id],
+    );
+    if (!contact.rowCount) continue;
+    if (!(await scrubSavedDecisions(client, row.tenant_id, row.id, 'retention_expired'))) continue;
     await scrubCommercialMemory(client, row.tenant_id, row.id);
     await anonymizeContactIdentity(client, row.tenant_id, row.id);
+    expired += 1;
   }
-  return candidates.rowCount ?? 0;
+  return expired;
 }
 
 async function expireCriticalAudit(client: PoolClient, limit: number) {
@@ -673,9 +741,14 @@ export function createPrivacyStore(pool: Pool) {
           if (corrected.rowCount !== 1) return { status: 'conflict' as const };
         }
         if (request.request_type === 'DELETION') {
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['crm:' + tenantId]);
           if (!(await stopPendingCommercialWork(client, tenantId, request.contact_id))) {
             return { status: 'conflict' as const };
           }
+          if (
+            !(await scrubSavedDecisions(client, tenantId, request.contact_id, 'privacy_deletion'))
+          )
+            throw new Error('Privacy deletion encountered an active external send');
           await scrubRawConversationContent(client, tenantId, request.contact_id);
           await scrubCommercialMemory(client, tenantId, request.contact_id);
           await anonymizeContactIdentity(client, tenantId, request.contact_id);

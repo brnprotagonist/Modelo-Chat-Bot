@@ -446,11 +446,27 @@ function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
   );
 }
 
+function pageFromLocation(): Page {
+  const value = window.location.hash.slice(1);
+  const pages: Page[] = [
+    'hoje',
+    'conversas',
+    'clientes',
+    'metricas',
+    'configuracoes',
+    'assistente',
+    'crm',
+  ];
+  return pages.includes(value as Page) ? (value as Page) : 'conversas';
+}
+
 function navTo(
   event: React.MouseEvent<HTMLAnchorElement>,
   page: Page,
   setPage: (page: Page) => void,
 ) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return;
   event.preventDefault();
   setPage(page);
 }
@@ -1711,7 +1727,20 @@ export function App() {
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<Page>('conversas');
+  const [page, setPageState] = useState<Page>(pageFromLocation);
+  const setPage = useCallback((next: Page) => {
+    setPageState(next);
+    if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
+  }, []);
+  useEffect(() => {
+    const sync = () => setPageState(pageFromLocation());
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
   const [clients, setClients] = useState<ClientHistoryItem[]>([]);
@@ -2560,12 +2589,12 @@ export function App() {
             ))}
         </nav>
         <div className="whatsapp-status" aria-label="Status do WhatsApp">
-          <span
-            className={`status-dot ${settingsSummary?.whatsapp.connected ? 'connected' : ''}`}
-          />
+          <span className="status-dot" />
           <div>
             <strong>
-              {settingsSummary?.whatsapp.connected ? 'WhatsApp conectado' : 'WhatsApp desconectado'}
+              {settingsSummary?.whatsapp.integrationCount
+                ? 'WhatsApp aguardando verificação'
+                : 'WhatsApp não configurado'}
             </strong>
           </div>
         </div>

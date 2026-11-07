@@ -55,6 +55,7 @@ function renderQuoteProposal(input: {
 export type BuildAppOptions = {
   crmEnabled?: boolean;
   databaseUrl: string;
+  requireRestrictedDatabaseRole?: boolean;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
   authCookieSameSite?: 'strict' | 'lax' | 'none';
@@ -117,6 +118,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl);
+  if (options.requireRestrictedDatabaseRole) {
+    try {
+      await database.assertRuntimeRole();
+    } catch (error) {
+      await database.close();
+      throw error;
+    }
+  }
   registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
@@ -177,6 +186,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-correlation-id', request.id);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (
       authCookieSameSite === 'none' &&
       request.url.startsWith('/api/') &&
@@ -1256,6 +1269,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'identity_not_found') {
       return reply.code(404).send({ error: 'member_identity_not_found' });
     }
+    if (result.status === 'membership_conflict')
+      return reply.code(409).send({ error: 'member_membership_conflict' });
     if (result.status === 'already_member')
       return reply.code(409).send({ error: 'already_member' });
     return reply.code(201).send(result.member);

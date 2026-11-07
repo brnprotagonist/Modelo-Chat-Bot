@@ -183,14 +183,21 @@ function sanitizePersistentMemoryUpdates(
   return safe;
 }
 
+// Every extra monetary assertion needs its own approved catalog match.
+const commercialValuePattern =
+  /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
+
 // A fixed advertised catalog price is different from a negotiated quote.
 function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
   if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
   const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
   const matches = [...replyText.matchAll(prices)];
   if (!matches.length) return false;
-  const remainder = replyText.replace(prices, '');
-  if (/(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d)/i.test(remainder)) return false;
+  const remainder = replyText
+    .replace(prices, '[approved-price]')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '');
+  if (commercialValuePattern.test(remainder)) return false;
   const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const label = (text: string) =>
     normalize(text)
@@ -252,16 +259,17 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
   const decision = repairStyleDeterministically(parsed.data);
-  const unapprovedCommercialValue =
-    /(?:R\$\s*\d|\b\d[\d.,]*\s*reais\b|\bdesconto\s+de\s+\d|\b\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?desconto)/i;
   const replyText = decision.reply_parts.join('\n');
+  const normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  // Currency spelling is not authorization. Every detected value still needs
+  // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
     /(?:^|\n)\s*['"]?(?:intent|commercial_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
   if (internalDecisionField.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }
 
-  const hasCommercialValue = unapprovedCommercialValue.test(replyText);
+  const hasCommercialValue = commercialValuePattern.test(normalizedReply);
   const hasValidatedCatalogPrice =
     hasCommercialValue && usesOnlyOwnerApprovedCatalogPrices(replyText, context);
   if (hasCommercialValue && !hasValidatedCatalogPrice) {
@@ -269,9 +277,24 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   }
 
   const unauthorizedPaymentConfirmation =
-    /(?:\b(?:pagamento|pix|recebimento)\b.{0,30}\bconfirmad[oa]\b|\bconfirmad[oa]\b.{0,30}\b(?:pagamento|pix|recebimento)\b)/i;
-  if (unauthorizedPaymentConfirmation.test(replyText)) {
+    /(?:\b(?:pagamento|pix|recebimento|deposito|transferencia)\b[^.!?\n]{0,60}\b(?:confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa]|caiu)\b|\b(?:recebemos|recebi|confirmamos|confirmo|confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa])\b[^.!?\n]{0,60}\b(?:pagamento|pix|recebimento|deposito|transferencia)\b)/i;
+  if (
+    unauthorizedPaymentConfirmation.test(normalizedReply) ||
+    /\b(?:pedido|compra|fatura)\b[^.!?\n]{0,40}\b(?:pago|paga|quitado|quitada)\b/i.test(
+      normalizedReply,
+    )
+  ) {
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
+  }
+
+  // The runtime has no structured warranty, delivery commitment or stock
+  // authorization. Those promises require a human, unlike catalog course duration.
+  const unsupportedCommitment =
+    /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
+  if (unsupportedCommitment.test(normalizedReply)) {
+    throw new RejectedDecisionError(
+      'AI reply attempted an unapproved warranty, deadline or availability commitment',
+    );
   }
 
   const attemptedPixData = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i.test(replyText);
