@@ -18,6 +18,7 @@ export function AssistantSimulator(props: {
   saveError: string;
   publicationStatus?: string;
   onSaveDraft: () => void;
+  onTested?: (revision: number) => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
@@ -148,6 +149,7 @@ export function AssistantSimulator(props: {
       }
       setMessages([...next, { role: 'assistant', content: result.replyParts.join('\n\n') }]);
       setRemaining(result.remaining);
+      props.onTested?.(requestRevision);
     } catch (cause) {
       if (!current()) return;
       setMessages(previous);

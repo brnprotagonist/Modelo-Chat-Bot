@@ -34,6 +34,10 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
     if (request.url() === endpoint + '/simulations') calls.push(request.postDataJSON());
   });
   const simulator = await openSavedAssistant(page);
+  const testStep = page
+    .getByRole('list', { name: 'Etapas da configuração' })
+    .getByRole('button', { name: /^Testar\b/ });
+  await expect(testStep).not.toContainText('Testado nesta sessão');
   const log = simulator.getByRole('log', { name: 'Conversa de teste' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   await expect(simulator.getByRole('button', { name: 'Prévia gratuita' })).toHaveCount(0);
@@ -48,6 +52,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect((await response).status()).toBe(200);
   await expect(log).toContainText('Oi! Para começarmos, me conte o que você precisa.');
   expect(calls).toHaveLength(1);
+  await expect(testStep).toContainText('Testado nesta sessão');
   expect(calls[0]!.messages).toHaveLength(1);
   await expect(simulator).toContainText('testes restantes nesta hora');
   await input.fill('Pode me explicar o próximo passo?');
@@ -67,6 +72,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
     .getByLabel('Objetivo do assistente')
     .fill('Entender a necessidade e encaminhar para uma pessoa da equipe.');
   await page.keyboard.press('Escape');
+  await expect(testStep).not.toContainText('Testado nesta sessão');
   await input.fill('Testar a versão atualizada.');
   await expect(simulator.getByRole('button', { name: 'Enviar teste', exact: true })).toBeDisabled();
   const save = page.waitForResponse(
@@ -80,10 +86,12 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   await expect(log).not.toContainText('Gostaria de entender como funciona');
   await expect(input).toHaveValue('Testar a versão atualizada.');
   expect(calls).toHaveLength(2);
+  await expect(testStep).not.toContainText('Testado nesta sessão');
   response = page.waitForResponse(endpoint + '/simulations');
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await response).status()).toBe(200);
   expect(calls).toHaveLength(3);
+  await expect(testStep).toContainText('Testado nesta sessão');
   expect(calls[2]!.revision).toBeGreaterThan(calls[0]!.revision);
   expect(calls[2]!.messages).toHaveLength(1);
 
@@ -175,5 +183,139 @@ test('two rapid submits share one in-flight inference', async ({ page }) => {
     expect(calls).toBe(1);
   } finally {
     release();
+  }
+});
+
+test('journey links configuration review test and publication without automatic inference', async ({
+  page,
+}) => {
+  const simulator = await openSavedAssistant(page);
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method()))
+      calls.push(request.method() + ' ' + new URL(request.url()).pathname);
+  });
+  const steps = page.getByRole('list', { name: 'Etapas da configuração' });
+  await expect(steps.getByRole('button')).toHaveCount(4);
+  const configure = steps.getByRole('button', { name: /^Configurar\b/ });
+  const review = steps.getByRole('button', { name: /^Revisar\b/ });
+  const tryDraft = steps.getByRole('button', { name: /^Testar\b/ });
+  const publish = steps.getByRole('button', { name: /^Publicar\b/ });
+  await configure.click();
+  await expect(page.getByLabel('Mensagem para a configuradora')).toBeFocused();
+  await review.click();
+  await expect(page.getByRole('dialog', { name: 'Dados da empresa' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(review).toBeFocused();
+  await tryDraft.click();
+  await expect(
+    simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true }),
+  ).toBeFocused();
+  await publish.click();
+  await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(calls).toEqual([]);
+  await page.screenshot({
+    path: 'docs/engineering/evidence/assistant-journey/desktop.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  for (const button of await steps.getByRole('button').all()) {
+    const box = await button.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  await tryDraft.click();
+  await expect(simulator).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.screenshot({
+    path: 'docs/engineering/evidence/assistant-journey/mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
+test('invalid simulation responses never mark a draft as tested', async ({ page }) => {
+  const simulator = await openSavedAssistant(page);
+  const testStep = page
+    .getByRole('list', { name: 'Etapas da configuração' })
+    .getByRole('button', { name: /^Testar\b/ });
+  await page.route(
+    '**/api/settings/assistant/simulations',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          revision: -1,
+          replyParts: ['Resposta fora desta revisão.'],
+          remaining: 9,
+        }),
+      }),
+    { times: 1 },
+  );
+  await simulator
+    .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
+    .fill('Testar sem aceitar resposta de outra revisão.');
+  await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
+  await expect(simulator.getByRole('alert')).toBeVisible();
+  await expect(testStep).not.toContainText('Testado nesta sessão');
+  await expect(simulator.getByRole('log')).not.toContainText('Resposta fora desta revisão.');
+});
+
+test('a cancelled response cannot mark the saved revision after an edit is reverted', async ({
+  page,
+}) => {
+  const simulator = await openSavedAssistant(page);
+  const testStep = page
+    .getByRole('list', { name: 'Etapas da configuração' })
+    .getByRole('button', { name: /^Testar\b/ });
+  let release!: () => void;
+  let complete!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const delivered = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  await page.route('**/api/settings/assistant/simulations', async (route) => {
+    const { revision } = route.request().postDataJSON();
+    await waiting;
+    try {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ revision, replyParts: ['Resposta cancelada.'], remaining: 9 }),
+      });
+    } finally {
+      complete();
+    }
+  });
+  try {
+    const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
+    await input.fill('Mensagem durante edição.');
+    await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
+    await expect(simulator.getByRole('button', { name: 'Consultando IA…' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+    await page.getByLabel('Objetivo do assistente').fill('Edição temporária antes da resposta.');
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('Mensagem durante edição.');
+    release();
+    await delivered;
+    await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+    await page
+      .getByLabel('Objetivo do assistente')
+      .fill('Entender o pedido e encaminhar para atendimento.');
+    await page.keyboard.press('Escape');
+    await expect(
+      simulator.getByRole('button', { name: 'Enviar teste', exact: true }),
+    ).toBeEnabled();
+    await expect(testStep).not.toContainText('Testado nesta sessão');
+    await expect(simulator.getByRole('log')).not.toContainText('Resposta cancelada.');
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
   }
 });

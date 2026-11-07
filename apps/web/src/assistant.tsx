@@ -103,6 +103,9 @@ export function AssistantSettingsCard() {
     null,
   );
   const [revision, setRevision] = useState(0);
+  const [testedDraft, setTestedDraft] = useState<{ revision: number; session: number } | null>(
+    null,
+  );
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -129,6 +132,7 @@ export function AssistantSettingsCard() {
     setPublishApproved(false);
   }, []);
   const simulatorRef = useRef<HTMLElement>(null);
+  const configuratorRef = useRef<HTMLDivElement>(null);
   const manualTouched = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
@@ -171,6 +175,28 @@ export function AssistantSettingsCard() {
     setNotice(
       'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
     );
+  }
+
+  function openConfiguration() {
+    setPanel(null);
+    setMobileView('chat');
+    requestAnimationFrame(() => {
+      configuratorRef.current?.scrollIntoView({ block: 'start' });
+      configuratorRef.current
+        ?.querySelector<HTMLTextAreaElement>('textarea')
+        ?.focus({ preventScroll: true });
+    });
+  }
+
+  function openSimulator() {
+    setPanel(null);
+    setMobileView('simulator');
+    requestAnimationFrame(() => {
+      simulatorRef.current?.scrollIntoView({ block: 'start' });
+      simulatorRef.current
+        ?.querySelector<HTMLTextAreaElement>('textarea')
+        ?.focus({ preventScroll: true });
+    });
   }
 
   function openAdvanced() {
@@ -342,6 +368,12 @@ export function AssistantSettingsCard() {
     JSON.stringify(companyConfiguration) ===
       JSON.stringify(settings.draft.companyConfiguration ?? null),
   );
+  const testedCurrentDraft = Boolean(
+    savedMatchesEditor &&
+    testedDraft?.revision === settings?.draft?.revision &&
+    testedDraft?.session === getSessionGeneration(),
+  );
+
   const draftIsPublished = Boolean(
     savedMatchesEditor &&
     settings?.draft &&
@@ -827,11 +859,19 @@ export function AssistantSettingsCard() {
   const companyComplete = Boolean(
     configuratorState && companyBriefComplete(configuratorState.configuration),
   );
-  const step = !companyComplete
+  const setupReady = Boolean(
+    companyComplete &&
+    valid &&
+    !configuratorState?.missingFields.some((key) => ['identity', 'personality'].includes(key)),
+  );
+  const step = !setupReady
     ? 1
-    : configuratorState?.missingFields.some((key) => ['identity', 'personality'].includes(key))
+    : !savedMatchesEditor
       ? 2
-      : 3;
+      : draftIsPublished || testedCurrentDraft
+        ? 4
+        : 3;
+  const journeyBusy = !settings.canEdit || loading || saving || publishing || configuratorBusy;
   const studio = Boolean(settings.capabilities?.configurator);
   const closePanel = () => setPanel(null);
 
@@ -920,14 +960,66 @@ export function AssistantSettingsCard() {
       {studio ? (
         <>
           <ol className="assistant-studio-steps" aria-label="Etapas da configuração">
-            {['Sua empresa', 'Personalização', 'Revisão'].map((label, index) => (
+            {[
+              {
+                label: 'Configurar',
+                status: setupReady
+                  ? 'Dados definidos'
+                  : companyComplete
+                    ? 'Personalização pendente'
+                    : 'Dados da empresa',
+                action: openConfiguration,
+                disabled: journeyBusy,
+                completed: setupReady,
+              },
+              {
+                label: 'Revisar',
+                status: settings.draft
+                  ? savedMatchesEditor
+                    ? 'Rascunho salvo'
+                    : 'Salvar alterações'
+                  : 'Sem rascunho',
+                action: () => setPanel('company'),
+                disabled: journeyBusy,
+                completed: savedMatchesEditor,
+              },
+              {
+                label: 'Testar',
+                status: !settings.capabilities?.simulation
+                  ? 'Indisponível'
+                  : savedMatchesEditor
+                    ? testedCurrentDraft
+                      ? 'Testado nesta sessão'
+                      : 'Teste explícito'
+                    : 'Salvar antes',
+                action: openSimulator,
+                disabled: journeyBusy || !settings.capabilities?.simulation || !savedMatchesEditor,
+                completed: testedCurrentDraft,
+              },
+              {
+                label: 'Publicar',
+                status: publicationUnconfirmed
+                  ? 'Confirmar no servidor'
+                  : draftIsPublished && savedMatchesEditor
+                    ? 'Publicado'
+                    : 'Revisar e autorizar',
+                action: openAdvanced,
+                disabled: journeyBusy || !settings.capabilities?.publishing,
+                completed: draftIsPublished && savedMatchesEditor,
+              },
+            ].map((item, index) => (
               <li
-                key={label}
-                className={step > index + 1 ? 'completed' : step === index + 1 ? 'current' : ''}
+                key={item.label}
+                className={step === index + 1 ? 'current' : item.completed ? 'completed' : ''}
                 aria-current={step === index + 1 ? 'step' : undefined}
               >
-                <span>{step > index + 1 ? '✓' : index + 1}</span>
-                {label}
+                <button type="button" onClick={item.action} disabled={item.disabled}>
+                  <span aria-hidden="true">{index + 1}</span>
+                  <div>
+                    <strong>{item.label}</strong>
+                    <small>{item.status}</small>
+                  </div>
+                </button>
               </li>
             ))}
           </ol>
@@ -952,7 +1044,7 @@ export function AssistantSettingsCard() {
         </>
       ) : null}
       <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
-        <div className="assistant-workspace-editor">
+        <div ref={configuratorRef} className="assistant-workspace-editor">
           {settings.canEdit && studio ? (
             <AssistantConfigurator
               key={getSessionGeneration()}
@@ -979,12 +1071,7 @@ export function AssistantSettingsCard() {
                 setNotice('');
               }}
               onOpenAdvanced={openAdvanced}
-              onTest={() => {
-                setMobileView('simulator');
-                requestAnimationFrame(() =>
-                  simulatorRef.current?.scrollIntoView({ block: 'start' }),
-                );
-              }}
+              onTest={openSimulator}
             />
           ) : studio ? (
             <section className="assistant-readonly">
@@ -1028,6 +1115,9 @@ export function AssistantSettingsCard() {
             savingDraft={saving}
             saveError={error}
             onSaveDraft={() => void save()}
+            onTested={(testedRevision) =>
+              setTestedDraft({ revision: testedRevision, session: getSessionGeneration() })
+            }
             canUseAi={Boolean(
               settings.canEdit &&
               settings.capabilities?.simulation &&
@@ -1035,12 +1125,8 @@ export function AssistantSettingsCard() {
               !saving &&
               !loading &&
               !conflicted &&
-              assistantName.trim() === settings.draft.assistantName &&
-              personality === settings.draft.personality &&
-              objectiveText.trim() === settings.draft.objectiveText &&
-              instructionsText.trim() === (settings.draft.instructionsText ?? '') &&
-              JSON.stringify(companyConfiguration) ===
-                JSON.stringify(settings.draft.companyConfiguration ?? null),
+              !configuratorBusy &&
+              savedMatchesEditor,
             )}
           />
         </aside>

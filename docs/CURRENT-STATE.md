@@ -6,6 +6,8 @@ O proprietário autorizou continuar as frentes de evolução e deixou a coexist�
 
 A issue #301 continua Clientes sobre a base auditada do PR #300: histórico consultado somente para o contato selecionado e próxima ação já persistida para oportunidades em aberto. É candidata de desenvolvimento, ainda não publicada. A ficha/lista existentes são reaproveitadas; não há nova inferência nem envio nessa entrega.
 
+A issue #303 consolida a jornada do assistente em quatro atalhos: configurar, revisar, testar e publicar. O teste explícito identifica somente a revisão salva que recebeu uma resposta válida na sessão atual; editar ou salvar outra revisão invalida a indicação. A confirmação do proprietário para publicar permanece separada. [Detalhes e prévia](engineering/ASSISTANT-JOURNEY.md). É candidata de desenvolvimento, ainda não publicada.
+
 Os registros de produção abaixo continuam válidos para os artefatos indicados. A nova ordem não autoriza automaticamente deploy, migração de produção ou merge compartilhado.
 
 
