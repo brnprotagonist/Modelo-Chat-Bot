@@ -389,3 +389,263 @@ test('does not claim operational WhatsApp connectivity from a stored integration
   await expect(page.getByText('WhatsApp aguardando verificação', { exact: true })).toBeVisible();
   await expect(page.getByText('WhatsApp conectado', { exact: true })).toHaveCount(0);
 });
+
+async function clientsFixture(page: Page) {
+  await fixture(page);
+  const paths: string[] = [];
+  page.on('request', (request) => paths.push(new URL(request.url()).pathname));
+  const a = {
+    id: '30100000-0000-4000-8000-000000000001',
+    name: 'Ana Pereira',
+    whatsappUserId: '5511993010001',
+    relationship: 'CUSTOMER',
+    tags: [],
+    conversationId: 'visual-chat',
+    opportunities: [
+      {
+        id: '30100000-0000-4000-8000-000000000011',
+        conversationId: 'visual-chat',
+        commercialStage: 'WON',
+        temperature: 'QUENTE',
+        result: 'WON' as string | null,
+        interest: 'Projeto encerrado de Ana',
+        lastApprovedValueCents: 175000 as number | null,
+        lostReason: null,
+        lostNote: null,
+        createdAt: '2026-11-01T12:00:00Z',
+        closedAt: '2026-11-02T12:00:00Z' as string | null,
+        nextBestAction: 'Ação antiga encerrada' as string | null,
+      },
+    ],
+  };
+  const b = {
+    ...a,
+    id: '30100000-0000-4000-8000-000000000002',
+    name: 'Bianca Souza',
+    whatsappUserId: '5511993010002',
+    relationship: 'LEAD',
+    opportunities: [
+      {
+        ...a.opportunities[0],
+        id: '30100000-0000-4000-8000-000000000012',
+        result: null,
+        commercialStage: 'DISCOVERY',
+        interest: 'Projeto atual de Bianca',
+        lastApprovedValueCents: null,
+        closedAt: null,
+        nextBestAction: 'Confirmar a necessidade de Bianca',
+      },
+    ],
+  };
+  const contact = (item: typeof a | typeof b) => ({
+    id: item.id,
+    name: item.name,
+    phone: item.whatsappUserId,
+    revision: 1,
+    tags: [],
+    fields: {},
+  });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/crm') {
+      await route.fulfill({
+        json: {
+          configuration: { revision: 1, tags: [], fields: [], pipelines: [], automation: {} },
+          members: [],
+          canEdit: true,
+          canConfigure: false,
+          pendingAutomation: 0,
+        },
+      });
+    } else if (path === '/api/crm/contacts') {
+      await route.fulfill({ json: { items: [contact(a), contact(b)], nextCursor: null } });
+    } else if (path === '/api/clients') {
+      await route.fulfill({ json: [a, b] });
+    } else if (path === '/api/clients/' + a.id) {
+      await route.fulfill({ json: a });
+    } else if (path === '/api/clients/' + b.id) {
+      await route.fulfill({ json: b });
+    } else if (path === '/api/crm/contacts/' + a.id && route.request().method() === 'PUT') {
+      const input = route.request().postDataJSON();
+      a.name = input.name;
+      await route.fulfill({ json: { ...contact(a), revision: 2 } });
+    } else if (
+      path === '/api/clients/' + a.id + '/opportunities' &&
+      route.request().method() === 'POST'
+    ) {
+      const input = route.request().postDataJSON();
+      a.opportunities.unshift({
+        ...a.opportunities[0],
+        id: '30100000-0000-4000-8000-000000000013',
+        result: null,
+        commercialStage: 'DISCOVERY',
+        interest: input.interest,
+        lastApprovedValueCents: null,
+        closedAt: null,
+        nextBestAction: 'Continuar a descoberta da nova necessidade.',
+      });
+      await route.fulfill({ status: 201, json: { id: a.opportunities[0].id } });
+    } else {
+      await route.fallback();
+    }
+  });
+  return { a, b, paths };
+}
+
+test('Clients loads only the selected history and shows an open next action', async ({ page }) => {
+  const { a, b, paths } = await clientsFixture(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Bianca Souza/ })).toBeVisible();
+  expect(paths).not.toContain('/api/clients');
+  expect(paths.filter((p) => p.startsWith('/api/clients/'))).toEqual([]);
+  await page.getByRole('button', { name: /Bianca Souza/ }).click();
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history).toContainText('Projeto atual de Bianca');
+  await expect(history).toContainText('Confirmar a necessidade de Bianca');
+  await page.screenshot({
+    path: 'docs/engineering/evidence/clientes-focused-history/desktop.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await expect(history).toContainText('Confirmar a necessidade de Bianca');
+  await page.screenshot({
+    path: 'docs/engineering/evidence/clientes-focused-history/mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  expect(paths.filter((p) => p.startsWith('/api/clients/'))).toEqual(['/api/clients/' + b.id]);
+  await page.getByRole('button', { name: /Ana Pereira/ }).click();
+  await expect(history).toContainText('Projeto encerrado de Ana');
+  await expect(history).not.toContainText('Ação antiga encerrada');
+  expect(paths).not.toContain('/api/clients');
+  expect(paths).toContain('/api/clients/' + a.id);
+});
+
+test('Clients keeps B selected when A history returns late', async ({ page }) => {
+  const { a, b } = await clientsFixture(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let settled = false;
+  await page.route('**/api/clients/' + a.id, async (route) => {
+    await gate;
+    try {
+      await route.fulfill({ json: a });
+    } finally {
+      settled = true;
+    }
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Ana Pereira/ })).toBeVisible();
+  try {
+    const pending = page.waitForRequest(
+      (r) => new URL(r.url()).pathname === '/api/clients/' + a.id,
+      { timeout: 2000 },
+    );
+    await page.getByRole('button', { name: /Ana Pereira/ }).click();
+    await pending;
+    await page.getByRole('button', { name: /Bianca Souza/ }).click();
+    const history = page.getByRole('region', { name: 'Histórico do cliente' });
+    await expect(history).toContainText('Projeto atual de Bianca');
+    release();
+    await expect.poll(() => settled).toBe(true);
+    await expect(page.getByLabel('Nome do contato')).toHaveValue(b.name);
+    await expect(history).not.toContainText('Projeto encerrado de Ana');
+    await expect(history).toContainText('Confirmar a necessidade de Bianca');
+  } finally {
+    release();
+  }
+});
+
+test('Clients refreshes only its selected contact after profile and opportunity changes', async ({
+  page,
+}) => {
+  const { a, b, paths } = await clientsFixture(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('button', { name: /Ana Pereira/ }).click();
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history).toContainText('Projeto encerrado de Ana');
+  await page.getByLabel('Nome do contato').fill('Ana Nome Manual');
+  await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
+  await expect(page.getByLabel('Nome do contato')).toHaveValue('Ana Nome Manual');
+  await expect.poll(() => paths.filter((p) => p === '/api/clients/' + a.id).length).toBe(2);
+  await history.getByLabel('Nova necessidade comercial').fill('Duas cadeiras novas');
+  await history.getByRole('button', { name: 'Criar oportunidade', exact: true }).click();
+  await expect(history).toContainText('Duas cadeiras novas');
+  await expect(history).toContainText('Continuar a descoberta da nova necessidade.');
+  await expect.poll(() => paths.filter((p) => p === '/api/clients/' + a.id).length).toBe(3);
+  expect(paths).not.toContain('/api/clients');
+  expect(paths).not.toContain('/api/clients/' + b.id);
+  await history.getByRole('button', { name: 'Abrir conversa do contato', exact: true }).click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText('Quero reformar meu sofá.');
+});
+
+test('Clients preserves the selected profile when history fails and retries only that history', async ({
+  page,
+}) => {
+  const { b, paths } = await clientsFixture(page);
+  let attempts = 0;
+  await page.route('**/api/clients/' + b.id, async (route) => {
+    attempts += 1;
+    await route.fulfill(attempts === 1 ? { status: 503, json: {} } : { json: b });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('button', { name: /Bianca Souza/ }).click();
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history.getByRole('alert')).toContainText('Não foi possível carregar o histórico');
+  await expect(page.getByLabel('Nome do contato')).toHaveValue(b.name);
+  await history.getByRole('button', { name: 'Recarregar histórico', exact: true }).click();
+  await expect(history).toContainText('Projeto atual de Bianca');
+  expect(attempts).toBe(2);
+  expect(paths).not.toContain('/api/clients');
+});
+
+test('Clients keeps loaded history on temporary refresh failure', async ({ page }) => {
+  const { b, paths } = await clientsFixture(page);
+  let attempts = 0;
+  await page.route('**/api/clients/' + b.id, async (route) => {
+    attempts += 1;
+    await route.fulfill(attempts === 2 ? { status: 503, json: {} } : { json: b });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('button', { name: /Bianca Souza/ }).click();
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history).toContainText('Projeto atual de Bianca');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(history.getByRole('alert')).toContainText('Não foi possível carregar o histórico');
+  await expect(history).toContainText('Projeto atual de Bianca');
+  await expect(history).toContainText('Confirmar a necessidade de Bianca');
+  await history.getByRole('button', { name: 'Recarregar histórico', exact: true }).click();
+  await expect(history.getByRole('alert')).toHaveCount(0);
+  await expect(history).toContainText('Projeto atual de Bianca');
+  expect(attempts).toBe(3);
+  expect(paths).not.toContain('/api/clients');
+});
+
+test('Clients clears cached history after access is denied', async ({ page }) => {
+  const { b } = await clientsFixture(page);
+  let attempts = 0;
+  await page.route('**/api/clients/' + b.id, async (route) => {
+    attempts += 1;
+    await route.fulfill(attempts === 1 ? { json: b } : { status: 403, json: {} });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('button', { name: /Bianca Souza/ }).click();
+  const history = page.getByRole('region', { name: 'Histórico do cliente' });
+  await expect(history).toContainText('Projeto atual de Bianca');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(history.getByRole('alert')).toBeVisible();
+  await expect(history).not.toContainText('Projeto atual de Bianca');
+  await expect(history).not.toContainText('Confirmar a necessidade de Bianca');
+});

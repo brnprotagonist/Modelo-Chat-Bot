@@ -1370,6 +1370,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listClients(user.id, tenant.id, scope, query.includeLeads === 'true');
   });
 
+  app.get('/api/clients/:contactId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const contactId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { contactId: string }).contactId);
+    if (!contactId.success) return reply.code(400).send({ error: 'invalid_client_id' });
+    const [item] = await database.listClients(user.id, tenant.id, scope, true, contactId.data);
+    if (!item) return reply.code(404).send({ error: 'client_not_found' });
+    return item;
+  });
+
   const clientProfileSchema = z
     .object({
       name: z.string().trim().min(1).max(120).nullable(),

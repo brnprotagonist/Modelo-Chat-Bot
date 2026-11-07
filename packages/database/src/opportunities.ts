@@ -45,6 +45,7 @@ export type ClientHistoryItem = {
     temperature: 'FRIO' | 'MORNO' | 'QUENTE';
     result: 'WON' | 'LOST' | null;
     interest: string | null;
+    nextBestAction: string | null;
     lastApprovedValueCents: number | null;
     lostReason: LostReason | null;
     lostNote: string | null;
@@ -103,6 +104,7 @@ type OpportunityRow = {
   whatsapp_user_id: string;
   relationship: 'LEAD' | 'CUSTOMER';
   commercial_stage: string;
+  next_best_action: string;
   temperature: 'FRIO' | 'MORNO' | 'QUENTE';
   result: 'WON' | 'LOST' | null;
   interest: string | null;
@@ -124,6 +126,7 @@ const opportunityProjection = `
   contacts.whatsapp_user_id,
   contacts.relationship,
   opportunities.commercial_stage,
+  opportunities.next_best_action,
   opportunities.temperature,
   opportunities.result,
   interest.value AS interest,
@@ -240,6 +243,7 @@ export function createOpportunityStore(pool: Pool) {
       tenantId: string,
       scope: ActorScope = 'TENANT',
       includeLeads = false,
+      contactId: string | null = null,
     ): Promise<ClientHistoryItem[]> {
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         const contacts = await client.query<{
@@ -258,17 +262,20 @@ export function createOpportunityStore(pool: Pool) {
                    LIMIT 1) AS conversation_id
            FROM contacts
            WHERE tenant_id = $1 AND ($2 OR relationship = 'CUSTOMER')
+             AND ($3::uuid IS NULL OR contacts.id = $3)
            ORDER BY updated_at DESC`,
-          [tenantId, includeLeads],
+          [tenantId, includeLeads, contactId],
         );
+        if (!contacts.rowCount) return [];
         const opportunities = await client.query<OpportunityRow>(
           `SELECT ${opportunityProjection}
            FROM opportunities
            ${opportunityJoins}
            WHERE opportunities.tenant_id = $1
              AND ($2 OR contacts.relationship = 'CUSTOMER')
+             AND ($3::uuid IS NULL OR opportunities.contact_id = $3)
            ORDER BY opportunities.created_at DESC`,
-          [tenantId, includeLeads],
+          [tenantId, includeLeads, contactId],
         );
         const byContact = new Map<string, OpportunityRow[]>();
         for (const row of opportunities.rows) {
@@ -292,6 +299,7 @@ export function createOpportunityStore(pool: Pool) {
               temperature: item.temperature,
               result: item.result,
               interest: item.interest,
+              nextBestAction: row.result === null ? row.next_best_action : null,
               lastApprovedValueCents: item.lastApprovedValueCents,
               lostReason: item.lostReason,
               lostNote: item.lostNote,

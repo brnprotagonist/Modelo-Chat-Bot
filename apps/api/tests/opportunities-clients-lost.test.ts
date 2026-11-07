@@ -264,6 +264,100 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
     await pool.end();
   });
 
+  it('reads only the selected client, includes leads and keeps tenant boundaries and real next actions', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const owner = authenticatedSession('auth-opp-owner');
+    const lead = await pool.query(
+      "INSERT INTO contacts(tenant_id,whatsapp_user_id,display_name) VALUES($1,'5511993010001','Contato individual') RETURNING id",
+      [tenantId],
+    );
+    const leadId = lead.rows[0].id as string;
+    try {
+      const leadConversation = await pool.query(
+        'INSERT INTO conversations(tenant_id,contact_id) VALUES($1,$2) RETURNING id',
+        [tenantId, leadId],
+      );
+      const nextAction = 'Confirmar a necessidade com o cliente.';
+      const opportunity = await pool.query(
+        "INSERT INTO opportunities(tenant_id,conversation_id,contact_id,commercial_stage,temperature,signals,signal_history,classification_reason,next_best_action,proposed_action,summary) VALUES($1,$2,$3,'DISCOVERY','MORNO','[]','[]','Interesse informado.',$4,'NONE','{\"facts\":[],\"updates\":[],\"objection\":null}') RETURNING id",
+        [tenantId, leadConversation.rows[0].id, leadId, nextAction],
+      );
+      const detail = await owner.inject(app, {
+        method: 'GET',
+        url: '/api/clients/' + customerContactId,
+      });
+      expect(detail.statusCode).toBe(200);
+      const memberDetail = await authenticatedSession('auth-opp-member').inject(app, {
+        method: 'GET',
+        url: '/api/clients/' + customerContactId,
+      });
+      expect(memberDetail.statusCode).toBe(200);
+      expect(memberDetail.json().id).toBe(customerContactId);
+
+      const all = await owner.inject(app, { method: 'GET', url: '/api/clients?includeLeads=true' });
+      expect(detail.json()).toEqual(
+        all.json().find((row: { id: string }) => row.id === customerContactId),
+      );
+      expect(detail.json().opportunities).toContainEqual(
+        expect.objectContaining({ id: wonOpportunityId, result: 'WON', nextBestAction: null }),
+      );
+
+      const leadDetail = await owner.inject(app, { method: 'GET', url: '/api/clients/' + leadId });
+      expect(leadDetail.statusCode).toBe(200);
+      expect(leadDetail.json()).toMatchObject({
+        id: leadId,
+        relationship: 'LEAD',
+        opportunities: [{ id: opportunity.rows[0].id, nextBestAction: nextAction }],
+      });
+      const closed = await owner.inject(app, {
+        method: 'POST',
+        url: '/api/opportunities/' + opportunity.rows[0].id + '/lost',
+        headers: { 'content-type': 'application/json' },
+        payload: { reason: 'NO_FIT' },
+      });
+      expect(closed.statusCode).toBe(200);
+      const after = await owner.inject(app, { method: 'GET', url: '/api/clients/' + leadId });
+      expect(after.json().opportunities[0]).toMatchObject({ result: 'LOST', nextBestAction: null });
+
+      expect(
+        (await owner.inject(app, { method: 'GET', url: '/api/clients/' + otherContactId }))
+          .statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await authenticatedSession('auth-opp-other').inject(app, {
+            method: 'GET',
+            url: '/api/clients/' + customerContactId,
+          })
+        ).statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await owner.inject(app, {
+            method: 'GET',
+            url: '/api/clients/00000000-0000-4000-8000-000000000301',
+          })
+        ).statusCode,
+      ).toBe(404);
+      expect(
+        (await owner.inject(app, { method: 'GET', url: '/api/clients/not-a-uuid' })).statusCode,
+      ).toBe(400);
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/clients/' + customerContactId })).statusCode,
+      ).toBe(401);
+    } finally {
+      await app.close();
+      await pool.query('DELETE FROM contacts WHERE id=$1', [leadId]);
+    }
+  });
+
   it('shows WON history, creates a fresh opportunity without old price, and keeps histories separate', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,

@@ -183,6 +183,7 @@ type ClientHistoryItem = {
     temperature: Temperature;
     result: 'WON' | 'LOST' | null;
     interest: string | null;
+    nextBestAction: string | null;
     lastApprovedValueCents: number | null;
     lostReason: string | null;
     lostNote: string | null;
@@ -229,7 +230,7 @@ const lostReasonLabels: Record<string, string> = {
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(path, init);
-  if (!response.ok) throw new Error(message);
+  if (!response.ok) throw Object.assign(new Error(message), { status: response.status });
   return response.json() as Promise<T>;
 }
 
@@ -1275,6 +1276,12 @@ function ClientsPage({
   onRefresh: () => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<ClientHistoryItem | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const selectedClientIdRef = useRef(selectedId);
+  selectedClientIdRef.current = selectedId;
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const search = query.trim().toLowerCase();
@@ -1286,7 +1293,59 @@ function ClientsPage({
       ) ||
       (phone && client.whatsappUserId.includes(phone)),
   );
-  const selected = clients.find((client) => client.id === selectedId) ?? null;
+  const selected = crmEnabled
+    ? selectedDetail?.id === selectedId
+      ? selectedDetail
+      : null
+    : (clients.find((client) => client.id === selectedId) ?? null);
+
+  useEffect(() => {
+    setSelectedDetail((previous) => (previous?.id === selectedId ? previous : null));
+    setHistoryError('');
+    if (!crmEnabled || !selectedId) {
+      setHistoryLoading(false);
+      return;
+    }
+    const contactId = selectedId;
+    const controller = new AbortController();
+    let running = false;
+    const refresh = async () => {
+      if (running || controller.signal.aborted || document.visibilityState !== 'visible') return;
+      running = true;
+      setHistoryLoading(true);
+      setHistoryError('');
+      try {
+        const item = await getJson<ClientHistoryItem>(
+          '/api/clients/' + encodeURIComponent(contactId),
+          'Não foi possível carregar o histórico.',
+          { signal: controller.signal },
+        );
+        if (!controller.signal.aborted) setSelectedDetail(item);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const status = (error as { status?: number } | null)?.status;
+          if (status === 401 || status === 403 || status === 404) setSelectedDetail(null);
+          setHistoryError('Não foi possível carregar o histórico. Tente novamente.');
+        }
+      } finally {
+        running = false;
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    };
+    void refresh();
+    const autoRefresh = startAutoRefresh(refresh);
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      autoRefresh.restart();
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      controller.abort();
+      autoRefresh.stop();
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [crmEnabled, selectedId, historyVersion]);
 
   const [saving, setSaving] = useState(false);
 
@@ -1340,6 +1399,7 @@ function ClientsPage({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ interest }),
       });
+      if (selectedClientIdRef.current !== selectedClientId) return;
       if (!response.ok) {
         setFeedback(
           response.status === 409
@@ -1350,18 +1410,44 @@ function ClientsPage({
       }
       formElement.reset();
       setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
-      await onRefresh().catch(() => {
-        setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
-      });
+      if (crmEnabled) {
+        setHistoryVersion((version) => version + 1);
+      } else {
+        await onRefresh().catch(() => {
+          setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
+        });
+      }
     } catch {
-      setFeedback('Não foi possível conectar para criar a nova oportunidade.');
+      if (selectedClientIdRef.current === selectedClientId)
+        setFeedback('Não foi possível conectar para criar a nova oportunidade.');
     }
   }
 
   const historyPanel = (
-    <section className="client-history" role="region" aria-label="Histórico do cliente">
+    <section
+      className="client-history"
+      role="region"
+      aria-label="Histórico do cliente"
+      aria-busy={crmEnabled && historyLoading}
+    >
       {crmEnabled && feedback && <p role="status">{feedback}</p>}
-      {!selected ? (
+      {crmEnabled && historyError && selected && (
+        <p role="alert">{historyError} Os dados anteriores continuam visíveis.</p>
+      )}
+      {crmEnabled && historyError && !selected ? (
+        <div>
+          <p role="alert">{historyError}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setHistoryVersion((version) => version + 1)}
+          >
+            Recarregar histórico
+          </button>
+        </div>
+      ) : crmEnabled && selectedId && !selected ? (
+        <p role="status">Carregando histórico…</p>
+      ) : !selected ? (
         <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
       ) : (
         <>
@@ -1411,6 +1497,16 @@ function ClientsPage({
           )}
           <div className="client-history-heading">
             <h3>Histórico comercial</h3>
+            {crmEnabled && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={historyLoading}
+                onClick={() => setHistoryVersion((version) => version + 1)}
+              >
+                Recarregar histórico
+              </button>
+            )}
           </div>
           <div className="history-list">
             {selected.opportunities.length === 0 ? (
@@ -1442,6 +1538,11 @@ function ClientsPage({
                       <dd>{opportunity.result ?? 'Em aberto'}</dd>
                     </div>
                   </dl>
+                  {opportunity.result === null && opportunity.nextBestAction && (
+                    <p>
+                      <strong>Próxima ação:</strong> {opportunity.nextBestAction}
+                    </p>
+                  )}
                   <button
                     className="secondary"
                     type="button"
@@ -1489,7 +1590,8 @@ function ClientsPage({
         onOpenConversation={onOpenConversation}
         onSelectContact={(id) => {
           setSelectedId(id);
-          void onRefresh().catch(() => setFeedback('Não foi possível atualizar o histórico.'));
+          setHistoryVersion((version) => version + 1);
+          setFeedback('');
         }}
         contactHistory={historyPanel}
       />
@@ -1915,7 +2017,10 @@ export function App() {
     )
       return;
     setPanelError('');
-    if (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') {
+    if (
+      (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') ||
+      (page === 'clientes' && session.crmEnabled)
+    ) {
       setPanelLoading(false);
       return;
     }
@@ -2295,7 +2400,12 @@ export function App() {
       if (sessionContextRef.current !== contextKey) return;
       setConversations(items);
       setActionCenter(center);
-    } else if (page === 'clientes') {
+    } else if (
+      page === 'clientes' &&
+      session &&
+      session.scope !== 'PLATFORM' &&
+      !session.crmEnabled
+    ) {
       const items = await loadClients();
       if (sessionContextRef.current === contextKey) setClients(items);
     }
@@ -2732,6 +2842,7 @@ export function App() {
             </section>
           ) : page === 'clientes' ? (
             <ClientsPage
+              key={sessionContextKey(session)}
               clients={clients}
               crmEnabled={Boolean(session.crmEnabled)}
               isOwner={session.tenant.role !== 'MEMBER'}
