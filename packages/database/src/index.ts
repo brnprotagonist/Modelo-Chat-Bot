@@ -1,3 +1,5 @@
+import { createAiUsageStore } from './ai-usage.js';
+export type { AiCallSource, AiUsageMeasurement } from './ai-usage.js';
 import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -234,6 +236,7 @@ export function createDatabase(connectionString: string) {
   const assistant = createAssistantStore(pool);
   const crm = createCrmStore(pool);
   const configurator = createConfiguratorStore(pool);
+  const aiUsage = createAiUsageStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -1988,6 +1991,7 @@ export function createDatabase(connectionString: string) {
     ...assistant,
     ...crm,
     ...configurator,
+    ...aiUsage,
     async close() {
       await pool.end();
     },
