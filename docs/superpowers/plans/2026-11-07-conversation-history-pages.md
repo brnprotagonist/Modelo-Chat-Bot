@@ -21,9 +21,9 @@ Objetivo: operador percorre todo o histórico em páginas limitadas, com autoriz
 
 **Interface:** GET /api/conversations/:conversationId/messages?before=cursor; corpo conversationId,messages,nextCursor. Ator resolvido no backend e consultas vinculadas ao tenant. Sem inferência, tamanho livre, offset ou tenant recebido como alvo.
 
-- [ ] Regressões401/403/404/423, UUID/cursor/query inválidos, MEMBER e suporte autorizado com runtime restrito.
-- [ ] Registrar rota e mapear cursor inválido400, conversa inacessível404; no-store.
-- [ ] Provar metadado inicial e travessia real de páginas, sem registros de consumo de IA.
+- [x] Regressões401/403/404/423, UUID/cursor/query inválidos, MEMBER e suporte autorizado com runtime restrito.
+- [x] Registrar rota e mapear cursor inválido400, conversa inacessível404; no-store.
+- [x] Provar metadado inicial e travessia real de páginas, sem registros de consumo de IA.
 
 ### Task 3: Navegação, refresh e privacidade no painel
 

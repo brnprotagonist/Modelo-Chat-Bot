@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createDatabase } from '@pulso/database';
+import { createDatabase, InvalidConversationCursorError } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
@@ -1668,6 +1668,35 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const conversation = await database.getConversation(user.id, tenant.id, conversationId, scope);
     if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
     return conversation;
+  });
+
+  const messagePageQuery = z.object({ before: z.string().min(1).max(512).optional() }).strict();
+  app.get('/api/conversations/:conversationId/messages', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const conversationId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { conversationId: string }).conversationId);
+    const query = messagePageQuery.safeParse(request.query);
+    if (!conversationId.success || !query.success)
+      return reply.code(400).send({ error: 'invalid_conversation_history_request' });
+    try {
+      const page = await database.getConversationMessages(
+        actor.user.id,
+        actor.tenant.id,
+        conversationId.data,
+        query.data.before ?? null,
+        actor.scope,
+      );
+      if (!page) return reply.code(404).send({ error: 'conversation_not_found' });
+      return { conversationId: conversationId.data, ...page };
+    } catch (cause) {
+      if (cause instanceof InvalidConversationCursorError)
+        return reply.code(400).send({ error: 'invalid_conversation_history_cursor' });
+      throw cause;
+    }
   });
 
   app.get('/api/conversations/:conversationId/media/:mediaId', async (request, reply) => {

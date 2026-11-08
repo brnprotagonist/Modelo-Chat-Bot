@@ -26,3 +26,7 @@ A primeira suíte completa encontrou duas expectativas de compatibilidade de pri
 - Nenhuma consulta à IA, envio, alteração de modelo ou operação em produção.
 
 API e navegação do painel são as próximas etapas desta mesma candidata. Paginação das listas pertence à fatia seguinte de C04; coexistência permanece em etapa separada, em standby.
+
+## API autenticada
+
+A rota GET de mensagens anteriores repete resolução do ator, autorização da conversa e validação estrita do cursor. Respostas sem cache; campos extras para escolher empresa, offset ou tamanho são recusados. Seis regressões falharam pela ausência da rota e passaram após a implementação, incluindo runtime restrito, membro/suporte, suspensão, travessia de 205 mensagens e exclusão de conteúdo. A contagem de consultas de IA permaneceu zero. Tipos API e lint aprovados.
