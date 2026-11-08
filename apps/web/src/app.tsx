@@ -2024,6 +2024,7 @@ export function App() {
       setPanelLoading(false);
       return;
     }
+    setPanelLoading(true);
     const contextKey = sessionContextKey(session);
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted && sessionContextRef.current === contextKey;
@@ -2056,7 +2057,7 @@ export function App() {
             })
             .catch(onFailure)
             .finally(() => {
-              if (isCurrent()) setPanelLoading(false);
+              if (isCurrent() && page === 'conversas') setPanelLoading(false);
             }),
           loadActionCenter(controller.signal)
             .then((value) => {
@@ -2078,6 +2079,7 @@ export function App() {
         if (isCurrent())
           setPanelError(failed ? 'Não foi possível atualizar os dados. Tente novamente.' : '');
       } finally {
+        if (isCurrent()) setPanelLoading(false);
         running = false;
         if (pending && isCurrent()) {
           pending = false;

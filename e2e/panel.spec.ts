@@ -141,7 +141,11 @@ test('mobile pending card opens the target conversation directly', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
 
-  await page.getByTestId('pending-card').filter({ hasText: 'Orçamentos aguardando valor' }).click();
+  const quotePending = page
+    .getByTestId('pending-card')
+    .filter({ hasText: 'Orçamentos aguardando valor' });
+  await expect(quotePending.locator('strong')).toHaveText('1');
+  await quotePending.click();
 
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
@@ -256,34 +260,38 @@ test('opening a conversation starts at the latest message and refresh does not h
     await route.fulfill({ response, json: detail });
   });
 
-  await signIn(page);
-  await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Atendimento' })
-    .click();
-  await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
+  try {
+    await signIn(page);
+    await page
+      .getByRole('navigation', { name: 'Navegação mobile' })
+      .getByRole('button', { name: 'Atendimento' })
+      .click();
+    await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
 
-  const history = page.getByLabel('Histórico da conversa');
-  await expect(history).toBeVisible();
-  await expect
-    .poll(() =>
-      history.evaluate(
-        (element) =>
-          element.scrollHeight > element.clientHeight &&
-          element.scrollTop + element.clientHeight >= element.scrollHeight - 2,
-      ),
-    )
-    .toBe(true);
+    const history = page.getByLabel('Histórico da conversa');
+    await expect(history).toBeVisible();
+    await expect
+      .poll(() =>
+        history.evaluate(
+          (element) =>
+            element.scrollHeight > element.clientHeight &&
+            element.scrollTop + element.clientHeight >= element.scrollHeight - 2,
+        ),
+      )
+      .toBe(true);
 
-  await history.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  const refreshedConversation = page.waitForResponse((response) =>
-    /\/api\/conversations\/[^/?]+$/.test(new URL(response.url()).pathname),
-  );
-  await refreshVisiblePanel(page);
-  await refreshedConversation;
-  await expect.poll(() => history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+    await history.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    const refreshedConversation = page.waitForResponse((response) =>
+      /\/api\/conversations\/[^/?]+$/.test(new URL(response.url()).pathname),
+    );
+    await refreshVisiblePanel(page);
+    await refreshedConversation;
+    await expect.poll(() => history.evaluate((element) => element.scrollTop)).toBeLessThan(4);
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });
 
 test('Clientes preserves approved commercial history without reusing old value', async ({
@@ -461,11 +469,50 @@ for (const width of [320, 360, 390, 430]) {
 
 test('a failed refresh keeps already loaded Today data visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page);
-
+  let release!: () => void;
+  let captured!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetched = new Promise<void>((resolve) => {
+    captured = resolve;
+  });
+  const conversationLoaded = page.waitForResponse(
+    (response) =>
+      /^\/api\/conversations\/[0-9a-f-]+$/.test(new URL(response.url()).pathname) &&
+      response.status() === 200,
+  );
+  await page.route('**/api/action-center', async (route) => {
+    const response = await route.fetch();
+    captured();
+    await held;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto('/#hoje');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page.locator('.app-header')).toBeVisible();
+    await fetched;
+    await conversationLoaded;
+    // The conversation is ready, but the initial pending request is deliberately still held.
+    await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  } finally {
+    release();
+  }
   const pendingCards = page.getByTestId('pending-card');
   await expect(pendingCards).toHaveCount(4);
+  await expect(pendingCards.first().locator('strong')).toHaveText('1');
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
   const firstCardCountBeforeRefresh = await pendingCards.first().locator('strong').innerText();
+  await page.unroute('**/api/action-center');
 
   await page.route('**/api/action-center', async (route) => {
     await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' });

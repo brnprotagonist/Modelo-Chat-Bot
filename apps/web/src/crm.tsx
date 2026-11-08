@@ -212,9 +212,12 @@ export function CrmPage({
     window.addEventListener('keydown', cancel);
     const blur = () => cancel({ key: 'Escape' } as globalThis.KeyboardEvent);
     window.addEventListener('blur', blur);
+    const resized = () => previousPositions.current.clear();
+    window.addEventListener('resize', resized);
     return () => {
       window.removeEventListener('keydown', cancel);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('resize', resized);
     };
   }, []);
   useLayoutEffect(() => {
@@ -236,7 +239,7 @@ export function CrmPage({
       positions.set(id, rect);
     });
     previousPositions.current = positions;
-  }, [board, dropStage]);
+  }, [board]);
   const members = meta?.members ?? [];
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);

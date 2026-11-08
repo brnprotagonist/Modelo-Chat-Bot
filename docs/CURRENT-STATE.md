@@ -10,6 +10,8 @@ A issue #303 consolida a jornada do assistente em quatro atalhos: configurar, re
 
 A issue #305 acrescenta medição por consulta e teto mensal configurável pelo proprietário em Configurações da empresa. Zero pausa novas consultas; intake e atendimento manual permanecem disponíveis, com pendência de consumo somente no painel. Custo ausente continua desconhecido e o limite de consultas não equivale a teto financeiro estrito. [Implementação e provas](engineering/AI-USAGE-IMPLEMENTATION.md). É candidata de desenvolvimento, ainda não publicada, com migração 0035 restrita ao laboratório/CI.
 
+A issue #306 corrige o arraste por toque do CRM após resize e a sinalização de carregamento de Pendências, além de isolar fixtures e aguardar callbacks de teste no encerramento. A suíte Windows passou 112/112 cenários sem retries. [Causas e provas](engineering/WINDOWS-E2E-STABILITY.md). É candidata ainda não publicada.
+
 Os registros de produção abaixo continuam válidos para os artefatos indicados. A nova ordem não autoriza automaticamente deploy, migração de produção ou merge compartilhado.
 
 

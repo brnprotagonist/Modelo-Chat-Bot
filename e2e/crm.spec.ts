@@ -3,6 +3,20 @@ import { Pool } from 'pg';
 import { createDatabase, type ClaimedSalesJob } from '@pulso/database';
 test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL');
+// Only disposable demonstration rows from this fixture company are reset.
+async function resetDemoCards() {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await pool.query('DELETE FROM crm_demo_cards WHERE tenant_id=$1', [
+      '60606060-6060-4060-8060-606060606061',
+    ]);
+  } finally {
+    await pool.end();
+  }
+}
+test.beforeEach(resetDemoCards);
+test.afterEach(resetDemoCards);
+
 test('Ready columns persist mouse, keyboard and touch moves of isolated demo cards', async ({
   page,
 }) => {
