@@ -13,7 +13,7 @@ A auditoria cobre os 17 entregáveis solicitados, as reproduções e correções
 | Estabilidade | Arraste por toque após resize, carregamento de Pendências e encerramento/isolamento de testes | [309](https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/309) |
 | Histórico | Páginas anteriores com cursor estável, autorização, seleção/sessão, posição de leitura e retirada de mídia expirada | [310](https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/310) |
 
-Os commits das cinco primeiras frentes são ancestrais da última candidata. Os PRs mantêm bases encadeadas para revisão, sem merge compartilhado. O código funcional do fechamento é714ae65; commits posteriores desta etapa consolidam somente documentos e provas. O CI do HEAD é o gate final para marcar a candidata pronta.
+Os commits das cinco primeiras frentes são ancestrais da última candidata. Os PRs mantêm bases encadeadas para revisão, sem merge compartilhado. O código funcional do fechamento é714ae65; commits posteriores desta etapa consolidam documentos, provas e a delimitação dos seletores do teste à região da conversa, sem alterar a aplicação. O CI do HEAD é o gate final para marcar a candidata pronta.
 
 ## Validação
 

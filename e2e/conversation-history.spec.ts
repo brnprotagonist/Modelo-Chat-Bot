@@ -113,7 +113,11 @@ async function open(page: Page, h: Fixture) {
     .locator('.conversation-card')
     .filter({ hasText: h.name })
     .click();
-  await expect(page.getByRole('heading', { name: h.name, exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Conversa aberta', exact: true })
+      .getByRole('heading', { name: h.name, exact: true }),
+  ).toBeVisible();
   const viewport = page.getByLabel('Histórico da conversa', { exact: true });
   await expect(viewport.locator('.message')).toHaveCount(100);
   return viewport;
@@ -292,7 +296,11 @@ test('a delayed historical page cannot populate another selected conversation', 
       .locator('.conversation-card')
       .filter({ hasText: h.otherName })
       .click();
-    await expect(page.getByRole('heading', { name: h.otherName, exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Conversa aberta', exact: true })
+        .getByRole('heading', { name: h.otherName, exact: true }),
+    ).toBeVisible();
     release();
     await done;
     await expect(page.getByLabel('Histórico da conversa', { exact: true })).toContainText(

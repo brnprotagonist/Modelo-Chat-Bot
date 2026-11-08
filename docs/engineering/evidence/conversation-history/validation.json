@@ -65,5 +65,16 @@
   "independentReview": {
     "result": "static-go",
     "document": "docs/engineering/CONVERSATION-HISTORY-REVIEW.md"
-  }
+  },
+  "subsequentTestChanges": [
+    {
+      "file": "e2e/conversation-history.spec.ts",
+      "beforeSha256": "952f6bd343dff42e318205188a9970683adbaad8ab94ac7da4a4ec93f210a972",
+      "afterSha256": "c0548fd4c2439418ca2dc5df1d1f6cc068735183926645497ab6ecb80bbc166e",
+      "applicationChanged": false,
+      "reason": "A Linux CI execution reproduced two matching headings in open conversation and commercial context. Scope positive heading assertions to the open conversation region. Global old-session absence assertions remain unchanged.",
+      "redRun": "https://github.com/brnprotagonist/Modelo-Chat-Bot/actions/runs/42441635802",
+      "greenEvidence": "Final HEAD CI checks in PR310"
+    }
+  ]
 }
