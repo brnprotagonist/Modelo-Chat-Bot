@@ -2,7 +2,7 @@
 
 ## Ordem de desenvolvimento acordada em 07/11/2026
 
-O proprietário autorizou continuar as frentes de evolução e deixou a coexistência do WhatsApp Business por último. A sequência de trabalho é concluir a melhoria da ficha de Clientes, consolidar a jornada de configurar/revisar/testar/ativar o assistente e implementar controles de consumo de IA. As entregas devem preservar os fluxos comerciais, isolamento e validação integrada.
+O proprietário autorizou continuar as frentes de evolução. Em 08/11/2026, separou a coexistência do WhatsApp Business em uma etapa própria, em standby: [escopo e critérios](engineering/WHATSAPP-COEXISTENCE-STAGE.md). A sequência de trabalho é concluir a melhoria da ficha de Clientes, consolidar a jornada de configurar/revisar/testar/ativar o assistente e implementar controles de consumo de IA. As entregas devem preservar os fluxos comerciais, isolamento e validação integrada.
 
 A issue #301 continua Clientes sobre a base auditada do PR #300: histórico consultado somente para o contato selecionado e próxima ação já persistida para oportunidades em aberto. É candidata de desenvolvimento, ainda não publicada. A ficha/lista existentes são reaproveitadas; não há nova inferência nem envio nessa entrega.
 
@@ -11,6 +11,10 @@ A issue #303 consolida a jornada do assistente em quatro atalhos: configurar, re
 A issue #305 acrescenta medição por consulta e teto mensal configurável pelo proprietário em Configurações da empresa. Zero pausa novas consultas; intake e atendimento manual permanecem disponíveis, com pendência de consumo somente no painel. Custo ausente continua desconhecido e o limite de consultas não equivale a teto financeiro estrito. [Implementação e provas](engineering/AI-USAGE-IMPLEMENTATION.md). É candidata de desenvolvimento, ainda não publicada, com migração 0035 restrita ao laboratório/CI.
 
 A issue #306 corrige o arraste por toque do CRM após resize e a sinalização de carregamento de Pendências, além de isolar fixtures e aguardar callbacks de teste no encerramento. A suíte Windows passou 112/112 cenários sem retries. [Causas e provas](engineering/WINDOWS-E2E-STABILITY.md). É candidata ainda não publicada.
+
+A issue #308 acrescenta páginas de até100 mensagens anteriores com cursores estáveis, autorização em cada página e navegação com posição de leitura preservada. Falhas temporárias mantêm a página; perda de acesso limpa o histórico privado, e expiração remove a prévia de mídia. [Implementação e provas](engineering/CONVERSATION-HISTORY-IMPLEMENTATION.md). É candidata ainda não publicada; não integra coexistência.
+
+O [fechamento técnico da auditoria em 08/11](audits/2026-11-08-pulso-audit-closeout.md) consolida entregas, validações, dependências dos PRs e os gates de publicação. O conjunto candidato passou456 testes,37 avaliações e117 E2E Windows sem retries;35 migrações e restauração de41 tabelas aprovadas no laboratório.
 
 Os registros de produção abaixo continuam válidos para os artefatos indicados. A nova ordem não autoriza automaticamente deploy, migração de produção ou merge compartilhado.
 

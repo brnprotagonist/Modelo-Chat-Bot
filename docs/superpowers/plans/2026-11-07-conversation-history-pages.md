@@ -40,7 +40,7 @@ Objetivo: operador percorre todo o histórico em páginas limitadas, com autoriz
 
 **Files:** documentos desta candidata e CURRENT-STATE.
 
-- [ ] Integrar base Windows validada, sem alterações não relacionadas ou artefatos de outras frentes.
-- [ ] Tipos/lint/formato/preflight, suíte/evals, migração/readiness/restauração e E2E aprovados.
-- [ ] Revisão independente; corrigir somente achados comprovados e preservar provas.
-- [ ] Commit/push/PR com comportamento, evidências e limites claros; ready somente após CI do HEAD. Nenhum merge/deploy/migração de produção.
+- [x] Integrar base Windows validada, sem alterações não relacionadas ou artefatos de outras frentes.
+- [x] Tipos/lint/formato/preflight, suíte/evals, migração/readiness/restauração e E2E aprovados.
+- [x] Revisão independente; corrigir somente achados comprovados e preservar provas.
+Gate final: commit/push/PR com comportamento, evidências e limites claros; ready somente após CI do HEAD. Nenhum merge/deploy/migração de produção. O cumprimento desse gate fica no fechamento do PR e no registro de execução.
