@@ -1,3 +1,5 @@
+import { readConversationMessagePage } from './conversation-messages.js';
+export { InvalidConversationCursorError } from './conversation-messages.js';
 import { createAiUsageStore } from './ai-usage.js';
 export type { AiCallSource, AiUsageMeasurement } from './ai-usage.js';
 import { assertRuntimeDatabaseRole } from './runtime-role.js';
@@ -1440,70 +1442,32 @@ export function createDatabase(connectionString: string) {
         );
         const row = conversation.rows[0];
         if (!row) return null;
-        const messages = await client.query<{
-          id: string;
-          direction: 'INBOUND' | 'OUTBOUND';
-          message_type: string;
-          text_body: string | null;
-          sent_at: Date;
-          delivery_status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
-          delivery_error_codes: number[];
-          media_id: string | null;
-          media_kind: MediaContextItem['kind'] | null;
-          media_mime_type: string | null;
-          media_filename: string | null;
-          media_storage_status: 'PENDING' | 'STORED' | 'DELETED' | null;
-          media_processing_status: 'PENDING' | 'PROCESSED' | null;
-          media_transcript: string | null;
-          media_observation: MediaContextItem['observation'];
-        }>(
-          `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
-                  messages.sent_at, messages.delivery_status, messages.delivery_error_codes,
-                  media.id AS media_id, media.kind AS media_kind,
-                  media.mime_type AS media_mime_type,
-                  media.filename AS media_filename,
-                  media.storage_status AS media_storage_status,
-                  media.processing_status AS media_processing_status,
-                  media.transcript AS media_transcript, media.observation AS media_observation
-           FROM messages
-           LEFT JOIN message_media AS media
-             ON media.tenant_id = messages.tenant_id
-            AND media.message_id = messages.id
-           WHERE messages.tenant_id = $1 AND messages.conversation_id = $2
-           ORDER BY messages.sent_at DESC, messages.received_at DESC
-           LIMIT 100`,
-          [tenantId, conversationId],
-        );
+        const page = await readConversationMessagePage(client, tenantId, conversationId);
+
         return {
           id: row.id,
           controlState: row.control_state,
           humanOwnerAuthSubject: row.human_owner_auth_subject,
           contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-          messages: [...messages.rows].reverse().map((message) => ({
-            id: message.id,
-            direction: message.direction,
-            type: message.message_type,
-            body: message.text_body,
-            deliveryStatus:
-              message.direction === 'OUTBOUND' ? (message.delivery_status ?? 'ACCEPTED') : null,
-            deliveryErrorCodes:
-              message.direction === 'OUTBOUND' ? message.delivery_error_codes : [],
-            media:
-              message.media_kind && message.media_storage_status
-                ? {
-                    id: message.media_id!,
-                    kind: message.media_kind,
-                    mimeType: message.media_mime_type,
-                    filename: message.media_filename,
-                    storageStatus: message.media_storage_status,
-                    status: message.media_processing_status ?? 'PENDING',
-                    transcript: message.media_transcript,
-                    observation: message.media_observation,
-                  }
-                : null,
-            sentAt: message.sent_at,
-          })),
+          messages: page.messages,
+          messagePage: { nextCursor: page.nextCursor },
         };
+      });
+    },
+    async getConversationMessages(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      before: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        const visible = await client.query(
+          'SELECT 1 FROM conversations WHERE tenant_id=$1 AND id=$2',
+          [tenantId, conversationId],
+        );
+        if (!visible.rowCount) return null;
+        return readConversationMessagePage(client, tenantId, conversationId, before);
       });
     },
     async getConversationMedia(
