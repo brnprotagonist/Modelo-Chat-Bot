@@ -4294,3 +4294,35 @@ body:has(.assistant-panel[open]) {
     width: 100%;
   }
 }
+
+.conversation-history-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.conversation-history-navigation > span {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-right: auto;
+}
+.conversation-history-navigation button {
+  min-height: 44px;
+}
+.conversation-history-navigation > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8rem;
+}
+.message-content-unavailable {
+  color: var(--muted);
+  font-style: italic;
+}

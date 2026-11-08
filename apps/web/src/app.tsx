@@ -1,4 +1,9 @@
 import {
+  useConversationHistory,
+  type ConversationMedia,
+  type ConversationMessage,
+} from './conversation-history.js';
+import {
   type FormEvent,
   lazy,
   Suspense,
@@ -73,38 +78,13 @@ type Conversation = {
   opportunity: OpportunitySummary | null;
 };
 
-type ConversationMedia = {
-  id: string;
-  kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
-  mimeType: string | null;
-  filename: string | null;
-  storageStatus: 'PENDING' | 'STORED' | 'DELETED';
-  status: 'PENDING' | 'PROCESSED';
-  transcript: string | null;
-  observation: {
-    visibleFacts: string[];
-    inferredFacts: string[];
-    uncertainty: string[];
-    needsMoreEvidence: boolean;
-    suggestedQuestions: string[];
-  } | null;
-};
-
 type ConversationDetail = {
   id: string;
   controlState: ControlState;
   humanOwnerAuthSubject: string | null;
   contact: { name: string | null; whatsappUserId: string };
-  messages: Array<{
-    id: string;
-    direction: 'INBOUND' | 'OUTBOUND';
-    type: string;
-    body: string | null;
-    deliveryStatus: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
-    deliveryErrorCodes: number[];
-    media: ConversationMedia | null;
-    sentAt: string;
-  }>;
+  messages: ConversationMessage[];
+  messagePage?: { nextCursor: string | null };
 };
 
 type QuoteRequest = {
@@ -622,6 +602,7 @@ function ConversationChat({
 }) {
   const historyRef = useRef<HTMLDivElement>(null);
   const openedConversationIdRef = useRef<string | null>(null);
+  const history = useConversationHistory(detail, session.tenant.id, historyRef);
   const conversationId = detail?.id ?? null;
 
   useLayoutEffect(() => {
@@ -639,7 +620,17 @@ function ConversationChat({
   return (
     <section className="conversation-detail" aria-label="Conversa aberta">
       {!detail ? (
-        <p className="empty-state">Selecione uma conversa.</p>
+        error ? (
+          <p className="error inline-feedback" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="empty-state">Selecione uma conversa.</p>
+        )
+      ) : history.denied ? (
+        <p className="error inline-feedback" role="alert">
+          {history.error}
+        </p>
       ) : (
         <>
           <div className="conversation-detail-header">
@@ -663,15 +654,71 @@ function ConversationChat({
             </div>
           </div>
           <div ref={historyRef} className="message-history" aria-label="Histórico da conversa">
-            {detail.messages.length === 0 ? (
+            {history.showNavigation ? (
+              <nav
+                className="conversation-history-navigation"
+                aria-label="Navegação do histórico"
+                aria-busy={history.pending}
+              >
+                <span>{history.historical ? 'Histórico' : 'Recentes'}</span>
+                <button
+                  className="secondary"
+                  type="button"
+                  aria-label="Mensagens anteriores"
+                  disabled={history.pending || !history.hasOlder}
+                  onClick={history.older}
+                >
+                  Anteriores
+                </button>
+                {history.hasNewer ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-label="Mensagens mais recentes"
+                    disabled={history.pending}
+                    onClick={history.newer}
+                  >
+                    Mais recentes
+                  </button>
+                ) : null}
+                {history.historical ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-label="Voltar às recentes"
+                    onClick={history.recent}
+                  >
+                    Recentes
+                  </button>
+                ) : null}
+                {history.pending ? <small role="status">Carregando…</small> : null}
+                {history.error ? (
+                  <p className="error" role="alert">
+                    {history.error}
+                  </p>
+                ) : null}
+                {history.retry ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={history.pending}
+                    onClick={history.retry}
+                  >
+                    Tentar novamente
+                  </button>
+                ) : null}
+              </nav>
+            ) : null}
+            {history.messages.length === 0 ? (
               <p className="empty-state compact-empty">Nenhuma mensagem ainda.</p>
             ) : (
-              detail.messages.map((message) => (
+              history.messages.map((message) => (
                 <article
                   className={`message ${message.direction === 'OUTBOUND' ? 'outbound' : 'inbound'}`}
                   key={message.id}
+                  data-message-id={message.id}
                 >
-                  {message.media ? (
+                  {message.media && !message.media.contentExpired ? (
                     <div className="media-preview">
                       <strong>
                         {message.media.kind === 'IMAGE'
@@ -687,7 +734,11 @@ function ConversationChat({
                       {message.media.transcript ? <p>{message.media.transcript}</p> : null}
                     </div>
                   ) : null}
-                  {message.body ? <p>{message.body}</p> : null}
+                  {message.body ? (
+                    <p>{message.body}</p>
+                  ) : !message.media || message.media.contentExpired ? (
+                    <p className="message-content-unavailable">Mensagem sem conteúdo disponível.</p>
+                  ) : null}
                   {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
                     <span
                       className={`delivery-status ${
@@ -921,7 +972,8 @@ function ConversationWorkspace({
         className={`workspace-pane ${mobileView === 'chat' ? 'mobile-active' : 'mobile-inactive'}`}
       >
         <ConversationChat
-          detail={detail}
+          key={getSessionGeneration() + ':' + selectedId}
+          detail={detail?.id === selectedId ? detail : null}
           session={session}
           error={error}
           onSend={onSend}
@@ -2132,11 +2184,18 @@ export function App() {
         setDetail(conversation);
         setConversationError('');
         lastSuccessfulRefreshAt = Date.now();
-      } catch {
-        if (!controller.signal.aborted && isCurrentConversation())
+      } catch (cause) {
+        if (controller.signal.aborted || !isCurrentConversation()) return;
+        const status =
+          cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
+        if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
+          setDetail(null);
+          setConversationError('Acesso à conversa indisponível. Atualize o painel.');
+        } else {
           setConversationError(
             `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastSuccessfulRefreshAt)}.`,
           );
+        }
       }
     };
     void refresh();

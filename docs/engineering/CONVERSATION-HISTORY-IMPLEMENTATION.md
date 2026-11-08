@@ -25,8 +25,16 @@ A primeira suíte completa encontrou duas expectativas de compatibilidade de pri
 - Suíte completa corrigida: **450/450 aprovados, zero falhas e zero testes pendentes**.
 - Nenhuma consulta à IA, envio, alteração de modelo ou operação em produção.
 
-API e navegação do painel são as próximas etapas desta mesma candidata. Paginação das listas pertence à fatia seguinte de C04; coexistência permanece em etapa separada, em standby.
+Paginação das listas pertence à fatia seguinte de C04; coexistência permanece em etapa separada, em standby.
 
 ## API autenticada
 
 A rota GET de mensagens anteriores repete resolução do ator, autorização da conversa e validação estrita do cursor. Respostas sem cache; campos extras para escolher empresa, offset ou tamanho são recusados. Seis regressões falharam pela ausência da rota e passaram após a implementação, incluindo runtime restrito, membro/suporte, suspensão, travessia de 205 mensagens e exclusão de conteúdo. A contagem de consultas de IA permaneceu zero. Tipos API e lint aprovados.
+
+## Navegação e proteção do painel
+
+O painel percorre páginas de até 100 mensagens com Anteriores, Mais recentes e Recentes. Mantém somente a página histórica em uso e os cursores de retorno; atualizações preservam a mensagem e a posição de leitura. A chegada de mensagens novas não desloca uma leitura histórica. Nenhuma mudança no contexto, modelo ou envio da IA.
+
+Requests são cancelados e vinculados à sessão, empresa e conversa. Respostas atrasadas não atravessam a seleção nem um novo login. Falhas temporárias preservam a última página com aviso e tentativa explícita. Revogação de acesso (401/403/404/423), tanto no histórico quanto no detalhe principal, retira conteúdo privado. O novo teste do detalhe reproduziu o cache preservado indevidamente após403 antes da correção.
+
+Conteúdo de mídia expirado desmonta a prévia protegida e revoga a URL do Blob. Cinco E2E passaram sem retries, incluindo 205 mensagens, nova mensagem206, navegação completa, âncora, 375px, alvos de toque44px, expiração canônica, falha503, revogação403, seleção rápida e troca de sessão. Prévia real em evidence/conversation-history/desktop.png e mobile.png. A suíte integrada e a revisão final são a etapa de fechamento.

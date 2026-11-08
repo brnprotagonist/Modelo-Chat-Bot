@@ -31,10 +31,10 @@ Objetivo: operador percorre todo o histórico em páginas limitadas, com autoriz
 
 **Interface:** hook recebe detalhe atual e ref do viewport, vincula estado a sessão/tenant/conversa. Somente página histórica atual+pilha de cursores; ações anteriores/mais recentes/recentes. Revalidação da página no refresh do detalhe, sem retry automático. Âncora de mensagem/offset preservada ao atualizar; navegação explícita escolhe início/fim.
 
-- [ ] E2E RED com histórico real maior100, navegação e retorno; frontend não oferece ação inexistente.
-- [ ] Implementar requests com abort/sequence/generation e descarte de resposta de outra conversa/sessão.
-- [ ] 503 conserva página com aviso;401/403/404/423 limpam dados privados. Expiração no refresh desmonta prévias.
-- [ ] Provar chegada de nova mensagem, scroll manual, troca rápida, mídia e 375px/teclado; registrar previews.
+- [x] E2E RED com histórico real maior100, navegação e retorno; frontend não oferece ação inexistente.
+- [x] Implementar requests com abort/sequence/generation e descarte de resposta de outra conversa/sessão.
+- [x] 503 conserva página com aviso;401/403/404/423 limpam dados privados. Expiração no refresh desmonta prévias.
+- [x] Provar chegada de nova mensagem, scroll manual, troca rápida, mídia e 375px/teclado; registrar previews.
 
 ### Task 4: Integração, revisão e fechamento
 
