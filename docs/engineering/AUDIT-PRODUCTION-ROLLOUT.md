@@ -51,3 +51,5 @@ O pnpm11 tenta instalar dependências automaticamente antes de executar scripts 
 Fonte: [pnpm11: mudança de verifyDepsBeforeRun](https://pnpm.io/blog/releases/11.0).
 
 O ambiente público é limitado às46variáveis declaradas no schema da API, além de HOME/PATH/estado definidos nas unidades. As variáveis de administração NEON_API_KEY e META_ADMIN_ACCESS_TOKEN e resíduos de ferramentas/frontend ficam fora do processo público. Os originais permanecem somente na configuração administrativa protegida e na recuperação cifrada. A prova pós-corte lê apenas a identidade e os nomes relevantes do ambiente do MainPID, sem publicar valores.
+
+Os entrypoints Node das unidades de painel, backup e monitor são relativos ao WorkingDirectory /opt/pulso/ops-tools. O cwd físico resolve o link de release antes de Node compor argv[1], preservando o guard ESM import.meta.url do CLI. Invocar esses scripts por caminho absoluto contendo o symlink faria o módulo sair0 sem iniciar. A inicialização real via systemd, o painel público e a atualização do objeto/estado do backup são os testes desse contrato.

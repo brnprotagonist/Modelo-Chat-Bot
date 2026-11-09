@@ -8,7 +8,7 @@ User=root
 WorkingDirectory=/opt/pulso/ops-tools
 Environment=PULSO_BACKUP_CONFIG=/etc/pulso/backup.json
 Environment=PATH=/opt/pulso/toolchain/bin:/usr/bin:/bin
-ExecStart=/opt/pulso/toolchain/bin/node --import tsx /opt/pulso/ops-tools/apps/api/src/ops/backup-cli.ts check
+ExecStart=/opt/pulso/toolchain/bin/node --import tsx apps/api/src/ops/backup-cli.ts check
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

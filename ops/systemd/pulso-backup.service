@@ -11,7 +11,7 @@ Group=root
 WorkingDirectory=/opt/pulso/ops-tools
 Environment=PATH=/opt/pulso/toolchain/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PULSO_BACKUP_CONFIG=/etc/pulso/backup.json
-ExecStart=/usr/bin/flock --wait 600 /run/lock/pulso-ops.lock /opt/pulso/toolchain/bin/node --import tsx /opt/pulso/ops-tools/apps/api/src/ops/backup-cli.ts create
+ExecStart=/usr/bin/flock --wait 600 /run/lock/pulso-ops.lock /opt/pulso/toolchain/bin/node --import tsx apps/api/src/ops/backup-cli.ts create
 TimeoutStartSec=20min
 UMask=0077
 NoNewPrivileges=true
