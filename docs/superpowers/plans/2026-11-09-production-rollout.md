@@ -20,7 +20,7 @@ Interface: artefatos/toolchainroot-owned/opt/pulso, usuários pulso-api/pulso-pa
 
 - [x] HTTPRED para arquivo,HEAD,SPA,asset ausente,método,traversal/symlink/cabeçalhos.
 - [x] Implementar servidor pequeno e unidades sem privilégios; preservar modelo/worker.
-- [ ] Provar negação de sudo/Docker/leituraadmin/escritacódigo e health em ambiente controlado.
+- [x] Provar negação de sudo/Docker/leituraadmin/escritacódigo e health em ambiente controlado.
 
 ### Task3 — RLS real, migração e rollback
 
@@ -36,9 +36,11 @@ Interface: fonte33→35 em restore; pulso_runtimeSQL sem privilégios/herança; 
 
 Files: CURRENT-STATE,ops/README,registro de publicação,manifesto e PR.
 
-- [ ] Tipos/lint/formato/testes/evals/E2E e revisão auxiliar favoráveis.
-- [ ] Preparar role real/ambientes; drenar jobs e conferir envios incertos; migrar e trocar serviços/links atomically.
-- [ ] Health/readiness,autenticação,painelpúblico,callbacks preservados,fingerprints e flags sem alterações comerciais.
-- [ ] Backup externo real,recuperação, falha monitor detectada, timers habilitados e limpeza somente da tarefa; commits/push/PR e CI finais.
+- [x] Tipos/lint/formato/testes/evals/E2E e revisão auxiliar favoráveis.
+- [x] Preparar role real/ambientes; drenar jobs e conferir envios incertos; migrar e trocar serviços/links atomically.
+- [x] Health/readiness,autenticação,painelpúblico,callbacks preservados,fingerprints e flags sem alterações comerciais.
+- [x] Backup externo real,recuperação, falha monitor detectada, timers habilitados e limpeza somente da tarefa; commits/push/PR e CI finais.
 
 Rulings e resultados ficam no registro privado de execução e na evidência pública sanitizada. Não repetir suítes completas sem mudança/falha que justifique. Parar ao cumprir o contrato, sem iniciar coexistência.
+
+Concluído no escopo autorizado em 09/11/2026. Aplicação publicada BBCAD561; provas e incidente de inicialização resolvido no [registro final](../../audits/2026-11-09-production-rollout.md). O harness de restauração desta revisão inclui a espera TCP definitiva comprovada em inicialização fria. Coexistência permanece STANDBY; sem merge compartilhado.

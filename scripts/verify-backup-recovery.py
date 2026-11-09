@@ -42,9 +42,10 @@ def main():
     '-p','127.0.0.1:65439:5432','-e','POSTGRES_PASSWORD','-e','POSTGRES_DB=pulso_restore',
     'postgres:18-alpine'],env=child)
   save(state,{'dumpSha256':identity,'restored':False,'createdAt':time.time()})
+ # Docker first exposes a temporary Unix-only server during initdb. Wait for final TCP readiness.
  deadline=time.monotonic()+60
  while time.monotonic()<deadline:
-  ready=subprocess.run(['docker','exec',NAME,'pg_isready','-U','postgres','-d','pulso_restore'],capture_output=True,env=ENV)
+  ready=subprocess.run(['docker','exec',NAME,'pg_isready','-h','127.0.0.1','-U','postgres','-d','pulso_restore'],capture_output=True,env=ENV)
   if ready.returncode==0:break
   time.sleep(.5)
  else:raise RuntimeError('RESTORE_DATABASE_NOT_READY')
