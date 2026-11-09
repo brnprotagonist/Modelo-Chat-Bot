@@ -39,3 +39,9 @@ Testes de backup cobrem corrupção, falha de upload, status/frescura e retenç�
 A credencial S3 atual é restrita ao bucket de mídia e permite excluir objetos. O backup usa prefixo exclusivo e assinatura para autenticidade, mas não oferece imutabilidade contra exclusão por quem controla essa credencial/bucket. Não foi contratada infraestrutura nem criada chave administrativa adicional. O alvo técnico é recuperação de perda do host com uma cópia externa disponível; proteção contra destruição do bucket exige credencial/cofre independente, como etapa operacional futura.
 
 Na recuperação, manter workers e provedores desativados, reconciliar pedidos de privacidade posteriores ao snapshot e envios SENDING/UNCERTAIN com o provedor antes de retomar automações. Mídia continua no bucket externo; credenciais de cloud e chaves offhost não são recuperadas exclusivamente pelo dump PostgreSQL. Estados antigos do workflow Eve permanecem na release legada privada, sem ser reexecutados; a troca exige filas e leases drenados.
+
+## Integridade e recuperação de falhas no corte
+
+O corte confere hashes de todos os arquivos rastreados extraídos do gitarchive e dos artefatos compilados, além dos inputs de build. Mudanças na API, scripts, unidades ou painel invalidam a candidata. O rollback só registra sucesso após restart e saúde reais. Se a migração falhar antes de comprovar schema e papel seguros, os serviços ficam parados com estado migration-blocked e alerta crítico; a recuperação usa o snapshot validado e credencial restrita. Não existe fallback automático para o código legado ou neondb_owner.
+
+O drill recria exclusivamente o banco pulso_restore no contêiner identificado pela tarefa e pela porta loopback65439. Assim, cada repetição parte do snapshot original, incluindo após migração parcial ou completa. A exclusão recusa conexões ativas e nunca aceita uma URL de produção.

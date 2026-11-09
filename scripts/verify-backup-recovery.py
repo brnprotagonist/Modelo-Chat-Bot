@@ -49,10 +49,14 @@ def main():
   time.sleep(.5)
  else:raise RuntimeError('RESTORE_DATABASE_NOT_READY')
  current=json.loads(state.read_text())
- if not current['restored']:
-  run(['docker','exec','-i',NAME,'pg_restore','-U','postgres','-d','pulso_restore',
-      '--no-owner','--no-privileges','--exit-on-error'],input=dump.read_bytes())
-  current['restored']=True;current['restoreSeconds']=round(time.monotonic()-start,3);save(state,current)
+ # Every run restores into an empty task database, even after a prior migration or partial restore.
+ # dropdb refuses active connections; the container label and loopback identity were checked above.
+ run(['docker','exec',NAME,'dropdb','-U','postgres','--if-exists','pulso_restore'])
+ run(['docker','exec',NAME,'createdb','-U','postgres','pulso_restore'])
+ current['restored']=False;save(state,current)
+ run(['docker','exec','-i',NAME,'pg_restore','-U','postgres','-d','pulso_restore',
+     '--no-owner','--no-privileges','--exit-on-error'],input=dump.read_bytes())
+ current['restored']=True;current['restoreSeconds']=round(time.monotonic()-start,3);save(state,current)
  child={**ENV,'PULSO_AUDIT_DATABASE_CONFIG':str(PRIVATE/'clone-database.json')}
  result=run(['node','--import','tsx','scripts/verify-audit-database.ts','clone'],env=child)
  proof=json.loads(result)

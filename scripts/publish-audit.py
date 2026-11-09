@@ -36,6 +36,30 @@ def build_fingerprint(release):
  for path in sorted(paths):
   digest.update(str(path.relative_to(release)).encode());digest.update(path.read_bytes())
  return digest.hexdigest()
+def artifact_fingerprint(release):
+ digest=hashlib.sha256()
+ for folder in ['apps/web/dist','apps/eve-agent/.output']:
+  root=release/folder
+  if not root.resolve().is_relative_to(release):raise RuntimeError('ARTIFACT_SCOPE')
+  files=sorted(path for path in root.rglob('*')if path.is_file())
+  if not files:raise RuntimeError('MISSING_ARTIFACT')
+  for path in files:
+   if not path.resolve().is_relative_to(release):raise RuntimeError('ARTIFACT_SCOPE')
+   digest.update(str(path.relative_to(release)).encode());digest.update(path.read_bytes())
+ return digest.hexdigest()
+def verify_frozen_release(release,commit):
+ manifest=json.loads((WORK/(release.name+'-source-manifest.json')).read_text())
+ if manifest['commit']!=commit:raise RuntimeError('SOURCE_MANIFEST_COMMIT')
+ files=manifest['files']
+ required=['apps/api/src/server.ts','packages/database/src/runtime-role.ts','package.json','pnpm-lock.yaml']
+ if release==RELEASES['candidate']:required+=['scripts/publish-audit.py','scripts/verify-audit-database.ts','ops/systemd/pulso-api.service']
+ if not all(name in files for name in required):raise RuntimeError('SOURCE_MANIFEST_INCOMPLETE')
+ for name,expected in files.items():
+  path=release/name
+  if Path(name).is_absolute()or'..'in Path(name).parts or path.is_symlink()or not path.resolve().is_relative_to(release):raise RuntimeError('SOURCE_FILE_SCOPE')
+  if hashlib.sha256(path.read_bytes()).hexdigest()!=expected:raise RuntimeError('FROZEN_SOURCE_CHANGED')
+ if artifact_fingerprint(release)!=manifest['artifactSha256']:raise RuntimeError('FROZEN_ARTIFACT_CHANGED')
+
 def prepare(release):
  if release not in RELEASES.values() or release.is_symlink():raise RuntimeError('RELEASE_SCOPE')
  if not release.is_dir():raise RuntimeError('MISSING_SOURCE')
@@ -166,11 +190,12 @@ def probe(release):
  try:
   run(args,release)
   ready=wait_ready(3005)
+  if not unit_hardened(unit+'.service','pulso-api'):raise RuntimeError('PROBE_HARDENING_FAILED')
   if response('http://127.0.0.1:3006/eve/v1/health')[0]!=200:raise RuntimeError('EVE_PROBE_FAILED')
   for route in ['/api/me','/api/conversations','/api/clients']:
    if response('http://127.0.0.1:3005'+route)[0]!=401:raise RuntimeError('UNAUTHENTICATED_ROUTE')
   result={'status':'passed','release':release.name,'readiness':ready,'eve':200,
-   'protectedRoutes':401,'noProviderCalls':'workers and configurator disabled; no provider credentials'}
+   'protectedRoutes':401,'hardeningVerified':True,'noProviderCalls':'workers and configurator disabled; no provider credentials'}
   write_json(WORK/(release.name+'-probe.json'),result)
   print(json.dumps(result))
  finally:
@@ -196,6 +221,12 @@ const p=new Pool({connectionString:a.migrationDatabaseUrl});
 try{const r=await p.query("SELECT count(*) FILTER(WHERE send_state IN ('SENDING','UNCERTAIN'))::int AS uncertain,count(*) FILTER(WHERE lease_until>now())::int AS leased,count(*) FILTER(WHERE generation>processed_generation)::int AS pending FROM conversation_jobs");
 console.log(JSON.stringify(r.rows[0]));}finally{await p.end();}"""
  return json.loads(run([str(ROOT/'toolchain/bin/node'),'--input-type=module','-e',code],RELEASES['candidate'],ROOT_ENV,timeout=30))
+def unit_hardened(unit,user):
+ data=run(['systemctl','show',unit,'--property=User,NoNewPrivileges,ProtectSystem,ProtectHome,CapabilityBoundingSet'],ROOT,ROOT_ENV)
+ settings=dict(line.split('=',1)for line in data.splitlines()if'='in line)
+ expected={'User':user,'NoNewPrivileges':'yes','ProtectSystem':'strict','ProtectHome':'yes','CapabilityBoundingSet':''}
+ return all(settings.get(key)==value for key,value in expected.items())
+
 def security_proof():
  failures=[]
  for name in ['pulso-api','pulso-panel']:
@@ -209,14 +240,13 @@ def security_proof():
   if r.returncode==0:failures.append(name+':docker-access')
   r=subprocess.run(['/usr/sbin/runuser','-u',name,'--','sudo','-n','true'],capture_output=True)
   if r.returncode==0:failures.append(name+':sudo')
-  data=run(['systemctl','show',name+'.service','--property=User,NoNewPrivileges,ProtectSystem,ProtectHome,CapabilityBoundingSet'],ROOT,ROOT_ENV)
-  if 'User='+name not in data or 'NoNewPrivileges=yes'not in data:failures.append(name+':unit-identity')
+  if not unit_hardened(name+'.service',name):failures.append(name+':unit-hardening')
  if failures:raise RuntimeError('RUNTIME_ISOLATION_FAILED')
  return {'administrativeFilesDenied':True,'codeWritesDenied':True,'dockerDenied':True,'sudoDenied':True,
          'separateServiceUsers':True,'noNewPrivileges':True}
-def verify_live():
+def verify_live(require_backup=True):
  ready=wait_ready(3000)
- if ready.get('backup')!='ok':raise RuntimeError('BACKUP_READINESS')
+ if require_backup and ready.get('backup')!='ok':raise RuntimeError('BACKUP_READINESS')
  if response('http://127.0.0.1:3002/eve/v1/health')[0]!=200:raise RuntimeError('EVE_NOT_READY')
  if response('http://127.0.0.1:3000/health')[0]!=200:raise RuntimeError('LIVENESS')
  for route in ['/api/me','/api/conversations','/api/clients']:
@@ -239,6 +269,7 @@ def cutover(commit):
  for name,release in RELEASES.items():
   expected=commit if name=='candidate'else SAFE_COMMIT
   if (release/'.pulso-source-commit').read_text().strip()!=expected:raise RuntimeError('RELEASE_PROVENANCE')
+  verify_frozen_release(release,expected)
   prep=json.loads((WORK/(release.name+'-prepare.json')).read_text())
   proof=json.loads((WORK/(release.name+'-probe.json')).read_text())
   if proof.get('status')!='passed'or prep['buildFingerprint']!=build_fingerprint(release):raise RuntimeError('ARTIFACT_GATE')
@@ -248,6 +279,9 @@ def cutover(commit):
  import datetime
  last=datetime.datetime.fromisoformat(backup['lastSuccessAt'].replace('Z','+00:00')).timestamp()
  if backup.get('status')!='ok'or time.time()-last>7200:raise RuntimeError('FRESH_BACKUP_REQUIRED')
+ admin_baseline=json.loads((CONFIG/'administration.json').read_text())
+ if hashlib.sha256(Path('/home/ubuntu/.config/pulso/runtime.env').read_bytes()).hexdigest()!=admin_baseline['legacyEnvironmentSha256']:raise RuntimeError('LEGACY_ENVIRONMENT_CHANGED')
+ if str(Path('/home/ubuntu/pulso/current').resolve())!=admin_baseline['legacyRelease']:raise RuntimeError('LEGACY_RELEASE_CHANGED')
  state=database_state()
  if any(state.values()):raise RuntimeError('OUTBOUND_NOT_DRAINED')
  lock=open('/run/lock/pulso-ops.lock','a')
@@ -304,11 +338,23 @@ def cutover(commit):
   print(json.dumps(result))
  except Exception:
   if restricted_ready and(ROOT/'current').is_symlink():
-   atomic_link(ROOT/'current',RELEASES['safe'])
-   subprocess.run(['systemctl','restart','pulso-api.service','pulso-panel.service'],capture_output=True,timeout=90)
-   # Safe source retains audit controls. Never restore privileged application credentials.
-   write_json(WORK/'automatic-rollback.json',{'release':str(RELEASES['safe']),'restrictedRuntime':True,'at':time.time()})
-  elif stopped and not migration_started:legacy_services('start')
+   rollback={'release':str(RELEASES['safe']),'restrictedRuntime':True,'at':time.time()}
+   try:
+    verify_frozen_release(RELEASES['safe'],SAFE_COMMIT)
+    atomic_link(ROOT/'current',RELEASES['safe'])
+    run(['systemctl','restart','pulso-api.service','pulso-panel.service'],ROOT,ROOT_ENV,timeout=90)
+    rollback['health']=verify_live(require_backup=False)
+    rollback['status']='passed'
+   except Exception:
+    rollback.update({'status':'failed','manualRecoveryRequired':True})
+   write_json(WORK/'automatic-rollback.json',rollback)
+  elif stopped and migration_started:
+   # Schema/role safety is unproven. Preserve the snapshot and stop rather than expose owner credentials.
+   write_json(WORK/'migration-blocked.json',{'status':'blocked','services':'stopped',
+     'manualRecoveryRequired':True,'legacyPrivilegedFallbackProhibited':True,'at':time.time()})
+   subprocess.run(['/usr/bin/logger','--priority','daemon.crit','--tag','pulso-rollout',
+    'Pulso migration failed; services held stopped; inspect protected rollout evidence and recover with restricted credentials.'],capture_output=True)
+  elif stopped:legacy_services('start')
   raise
  finally:
   fcntl.flock(lock,fcntl.LOCK_UN);lock.close()
