@@ -49,3 +49,5 @@ O drill recria exclusivamente o banco pulso_restore no contêiner identificado p
 O pnpm11 tenta instalar dependências automaticamente antes de executar scripts quando detecta metadata diferente. O wrapper root-owned de runtime usa verify-deps-before-run=false: dependências são instaladas e auditadas na preparação com lockfile frozen, e o serviço público nunca tenta instalar ou escrever no código. A sonda HTTP usa curl para o transporte aceito pela borda existente, separa status e corpo sem alterar bytes e repete somente falhas de transporte de forma limitada.
 
 Fonte: [pnpm11: mudança de verifyDepsBeforeRun](https://pnpm.io/blog/releases/11.0).
+
+O ambiente público é limitado às46variáveis declaradas no schema da API, além de HOME/PATH/estado definidos nas unidades. As variáveis de administração NEON_API_KEY e META_ADMIN_ACCESS_TOKEN e resíduos de ferramentas/frontend ficam fora do processo público. Os originais permanecem somente na configuração administrativa protegida e na recuperação cifrada. A prova pós-corte lê apenas a identidade e os nomes relevantes do ambiente do MainPID, sem publicar valores.

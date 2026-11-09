@@ -12,6 +12,11 @@ OLD=Path('/home/ubuntu/pulso/releases/20261105-clientes-288')
 SAFE_COMMIT='022fc07bf4b6fb944fbd3cf82697eebbe2cc1a3d'
 CONFIG=Path('/etc/pulso')
 PHASE='unknown'
+RUNTIME_KEYS=frozenset(['AI_GATEWAY_API_KEY', 'AI_GATEWAY_BASE_URL', 'AI_GATEWAY_MODEL', 'AI_GATEWAY_TRANSCRIPTION_MODEL', 'ALLOW_AGENTIC_SALES_RUNTIME', 'ASSISTANT_CATALOG_ENABLED', 'ASSISTANT_CATALOG_TENANT_SLUG', 'ASSISTANT_CONFIGURATOR_API_KEY', 'ASSISTANT_CONFIGURATOR_BASE_URL', 'ASSISTANT_CONFIGURATOR_ENABLED', 'ASSISTANT_CONFIGURATOR_MODEL', 'ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL', 'ASSISTANT_DRAFT_ENABLED', 'ASSISTANT_SIMULATION_ENABLED', 'AUTH_COOKIE_SAME_SITE', 'BACKUP_STATUS_FILE', 'CRM_ENABLED', 'DATABASE_URL', 'EVE_AGENT_BASIC_PASSWORD', 'EVE_AGENT_BASIC_USERNAME', 'EVE_AGENT_URL', 'HOST', 'META_APP_SECRET', 'META_GRAPH_API_VERSION', 'META_NOTIFICATION_RECIPIENTS_JSON', 'META_NOTIFICATION_TEMPLATE_LANGUAGE', 'META_NOTIFICATION_TEMPLATE_NAME', 'META_WEBHOOK_VERIFY_TOKEN', 'META_WHATSAPP_ACCESS_TOKEN', 'META_WHATSAPP_PHONE_NUMBER_ID', 'NEON_AUTH_BASE_URL', 'NEON_AUTH_COOKIE_SECRET', 'NODE_ENV', 'OBJECT_STORAGE_ACCESS_KEY_ID', 'OBJECT_STORAGE_BUCKET', 'OBJECT_STORAGE_ENDPOINT', 'OBJECT_STORAGE_REGION', 'OBJECT_STORAGE_SECRET_ACCESS_KEY', 'PORT', 'RESEND_API_KEY', 'RESEND_FROM', 'SALES_AGENT_RUNTIME', 'SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON', 'SALES_TEST_FIRST_CONTACT_SINCE', 'SALES_WORKER_ENABLED', 'WEB_ORIGIN'])
+def runtime_environment(original,database_url):
+ result={key:value for key,value in original.items()if key in RUNTIME_KEYS}
+ result.update({'DATABASE_URL':database_url,'BACKUP_STATUS_FILE':'/var/lib/pulso-backup/status.json'})
+ return result
 def write_json(path,value,mode=0o600):
  path.parent.mkdir(parents=True,exist_ok=True)
  temp=path.with_name('.'+path.name+'.tmp')
@@ -244,8 +249,16 @@ def security_proof():
   r=subprocess.run(['/usr/sbin/runuser','-u',name,'--','sudo','-n','true'],capture_output=True)
   if r.returncode==0:failures.append(name+':sudo')
   if not unit_hardened(name+'.service',name):failures.append(name+':unit-hardening')
+ pid=int(run(['systemctl','show','pulso-api.service','--property=MainPID','--value'],ROOT,ROOT_ENV).strip())
+ if pid<=0:failures.append('api:missing-process')
+ else:
+  entries=Path('/proc/'+str(pid)+'/environ').read_bytes().split(bytes([0]))
+  environment=dict(item.split(b'=',1)for item in entries if b'='in item)
+  if any(key in environment for key in [b'NEON_API_KEY',b'META_ADMIN_ACCESS_TOKEN']):failures.append('api:management-secret')
+  from urllib.parse import urlparse
+  if urlparse(environment.get(b'DATABASE_URL',b'').decode()).username!='pulso_runtime':failures.append('api:database-identity')
  if failures:raise RuntimeError('RUNTIME_ISOLATION_FAILED')
- return {'administrativeFilesDenied':True,'codeWritesDenied':True,'dockerDenied':True,'sudoDenied':True,
+ return {'unusedManagementVariablesExcluded':True,'restrictedDatabaseInProcess':True,'administrativeFilesDenied':True,'codeWritesDenied':True,'dockerDenied':True,'sudoDenied':True,
          'separateServiceUsers':True,'noNewPrivileges':True}
 def verify_live(require_backup=True):
  ready=wait_ready(3000)
@@ -302,8 +315,7 @@ def cutover(commit):
   run([str(ROOT/'toolchain/bin/node'),'--import','tsx','scripts/verify-audit-database.ts','production'],
     RELEASES['candidate'],{**ROOT_ENV,'PULSO_AUDIT_DATABASE_CONFIG':str(CONFIG/'production-database.json')},timeout=180)
   restricted=json.loads((CONFIG/'runtime-role.json').read_text())
-  runtime={**admin['originalRuntime'],'DATABASE_URL':restricted['databaseUrl'],
-           'BACKUP_STATUS_FILE':'/var/lib/pulso-backup/status.json'}
+  runtime=runtime_environment(admin['originalRuntime'],restricted['databaseUrl'])
   env_file(CONFIG/'runtime.env',runtime);restricted_ready=True
   atomic_link(ROOT/'current',RELEASES['candidate'])
   atomic_link(ROOT/'ops-tools',RELEASES['candidate'])
