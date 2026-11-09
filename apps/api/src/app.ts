@@ -1,3 +1,4 @@
+import { backupHealth } from './ops/backup-health.js';
 import { registerAiUsageRoutes } from './ai-usage-routes.js';
 import { AiUsageLimitError, runMeteredAiCall } from './ai-usage.js';
 import { Readable } from 'node:stream';
@@ -58,6 +59,7 @@ export type BuildAppOptions = {
   crmEnabled?: boolean;
   databaseUrl: string;
   requireRestrictedDatabaseRole?: boolean;
+  backupStatusFile?: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
   authCookieSameSite?: 'strict' | 'lax' | 'none';
@@ -207,7 +209,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.get('/readiness', async (_request, reply) => {
     try {
       if (!(await database.ready())) throw new Error('database unavailable');
-      return { status: 'ready' as const, database: 'ok' as const };
+      reply.header('Cache-Control', 'no-store');
+      const backup = options.backupStatusFile ? await backupHealth(options.backupStatusFile) : null;
+      if (backup && backup !== 'ok')
+        return reply.code(503).send({ status: 'not-ready', database: 'ok', backup });
+      return { status: 'ready' as const, database: 'ok' as const, ...(backup ? { backup } : {}) };
     } catch {
       return reply.code(503).send({ status: 'not-ready', database: 'error' });
     }

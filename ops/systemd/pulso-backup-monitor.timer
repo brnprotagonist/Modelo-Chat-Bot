@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Pulso recovery point every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+Persistent=true
+Unit=pulso-backup-monitor.service
+
+[Install]
+WantedBy=timers.target

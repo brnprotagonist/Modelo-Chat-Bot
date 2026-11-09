@@ -87,9 +87,14 @@ describe('controlled environment release contract', () => {
       'utf8',
     );
 
-    expect(apiService).toContain('/home/ubuntu/pulso/current');
-    expect(apiService).toContain('/home/ubuntu/.config/pulso/runtime.env');
-    expect(panelService).toContain('127.0.0.1 --port 4173');
+    expect(apiService).toContain('User=pulso-api');
+    expect(apiService).toContain('/opt/pulso/current');
+    expect(apiService).toContain('NoNewPrivileges=true');
+    expect(apiService).toContain('EnvironmentFile=/etc/pulso/runtime.env');
+    expect(panelService).toContain('User=pulso-panel');
+    expect(panelService).toContain('Environment=PORT=4173');
+    expect(panelService).toContain('static-server.mjs');
+    expect(panelService).not.toContain('vite preview');
     expect(panelService).toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
     expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');

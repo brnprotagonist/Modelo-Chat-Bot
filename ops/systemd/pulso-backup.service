@@ -1,0 +1,24 @@
+[Unit]
+Description=Pulso encrypted external backup
+Wants=network-online.target
+After=network-online.target
+OnFailure=pulso-backup-alert.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/pulso/ops-tools
+Environment=PATH=/opt/pulso/toolchain/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PULSO_BACKUP_CONFIG=/etc/pulso/backup.json
+ExecStart=/usr/bin/flock --wait 600 /run/lock/pulso-ops.lock /opt/pulso/toolchain/bin/node --import tsx /opt/pulso/ops-tools/apps/api/src/ops/backup-cli.ts create
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+StateDirectory=pulso-backup
+StateDirectoryMode=0755
+ReadWritePaths=/var/lib/pulso-backup /run/lock
+SyslogIdentifier=pulso-backup
