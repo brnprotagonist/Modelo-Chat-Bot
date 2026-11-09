@@ -116,7 +116,7 @@ def install_identities():
  if not pnpm.exists():shutil.copytree('/home/ubuntu/.local/lib/node_modules/pnpm',pnpm,symlinks=True)
  entry=pnpm/'bin/pnpm.mjs'
  if not entry.is_file():raise RuntimeError('PNPM_ENTRY_MISSING')
- (toolchain/'bin/pnpm').write_text('#!/bin/sh\nexec /opt/pulso/toolchain/bin/node /opt/pulso/toolchain/pnpm/bin/pnpm.mjs "$@"\n')
+ (toolchain/'bin/pnpm').write_text('#!/bin/sh\nexec /opt/pulso/toolchain/bin/node /opt/pulso/toolchain/pnpm/bin/pnpm.mjs --config.verify-deps-before-run=false "$@"\n')
  (toolchain/'bin/pnpm').chmod(0o755)
  for directory in [toolchain,*RELEASES.values()]:
   for base,folders,files in os.walk(directory,followlinks=False):
@@ -142,11 +142,14 @@ def env_file(path,values):
  os.chmod(path,0o600)
 
 def response(url,timeout=3):
- result=subprocess.run(['curl','--silent','--show-error','--connect-timeout',str(min(timeout,3)),
-  '--max-time',str(timeout),'--write-out','\\n%{http_code}',url],capture_output=True,timeout=timeout+3)
- if result.returncode:raise OSError('HTTP_TRANSPORT_FAILED')
- body,code=result.stdout.rsplit(b'\\n',1)
- return int(code),body
+ for attempt in range(3):
+  result=subprocess.run(['curl','--silent','--show-error','--connect-timeout',str(min(timeout,3)),
+   '--max-time',str(timeout),'--write-out',chr(10)+'%{http_code}',url],capture_output=True,timeout=timeout+3)
+  if result.returncode==0:
+   body,code=result.stdout.rsplit(bytes([10]),1)
+   return int(code),body
+  if attempt<2:time.sleep(.3)
+ raise OSError('HTTP_TRANSPORT_FAILED')
 def wait_ready(port,seconds=70):
  deadline=time.monotonic()+seconds
  while time.monotonic()<deadline:

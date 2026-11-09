@@ -45,3 +45,7 @@ Na recuperação, manter workers e provedores desativados, reconciliar pedidos d
 O corte confere hashes de todos os arquivos rastreados extraídos do gitarchive e dos artefatos compilados, além dos inputs de build. Mudanças na API, scripts, unidades ou painel invalidam a candidata. O rollback só registra sucesso após restart e saúde reais. Se a migração falhar antes de comprovar schema e papel seguros, os serviços ficam parados com estado migration-blocked e alerta crítico; a recuperação usa o snapshot validado e credencial restrita. Não existe fallback automático para o código legado ou neondb_owner.
 
 O drill recria exclusivamente o banco pulso_restore no contêiner identificado pela tarefa e pela porta loopback65439. Assim, cada repetição parte do snapshot original, incluindo após migração parcial ou completa. A exclusão recusa conexões ativas e nunca aceita uma URL de produção.
+
+O pnpm11 tenta instalar dependências automaticamente antes de executar scripts quando detecta metadata diferente. O wrapper root-owned de runtime usa verify-deps-before-run=false: dependências são instaladas e auditadas na preparação com lockfile frozen, e o serviço público nunca tenta instalar ou escrever no código. A sonda HTTP usa curl para o transporte aceito pela borda existente, separa status e corpo sem alterar bytes e repete somente falhas de transporte de forma limitada.
+
+Fonte: [pnpm11: mudança de verifyDepsBeforeRun](https://pnpm.io/blog/releases/11.0).
