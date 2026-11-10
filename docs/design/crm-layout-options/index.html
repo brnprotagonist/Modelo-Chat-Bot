@@ -1,0 +1,995 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pulso · Opções de layout CRM</title>
+  <style>
+    :root {
+      font-family: Inter, 'Segoe UI', sans-serif;
+      color-scheme: dark;
+      --bg: #111a23;
+      --panel: #18232d;
+      --soft: #202d38;
+      --border: #334653;
+      --text: #eef4f7;
+      --muted: #aab9c4;
+      --green: #69cd98;
+      --tag: #183b2c;
+      --sidebar: #0d2031;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--panel);
+      padding: 10px 14px;
+    }
+    button:hover {
+      border-color: var(--green);
+    }
+    button:focus-visible {
+      outline: 3px solid #71aef1;
+      outline-offset: 3px;
+    }
+    .study {
+      height: 70px;
+      padding: 0 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #080f16;
+      border-bottom: 1px solid var(--border);
+    }
+    .study strong {
+      font-size: 15px;
+    }
+    .study small {
+      display: block;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+    .switches {
+      display: flex;
+      gap: 7px;
+    }
+    .switches button.active {
+      background: var(--green);
+      color: #0d2a1b;
+      border-color: var(--green);
+      font-weight: 700;
+    }
+    .shell {
+      display: flex;
+      min-height: 830px;
+    }
+    .sidebar {
+      width: 202px;
+      flex-shrink: 0;
+      background: var(--sidebar);
+      border-right: 1px solid #243b4d;
+      padding: 29px 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    .logo {
+      width: 105px;
+      height: 29px;
+      object-fit: contain;
+      object-position: left;
+    }
+    .brand-sub {
+      color: #87a3b8;
+      font-size: 11px;
+      letter-spacing: 2px;
+      margin: 9px 12px 34px;
+    }
+    .nav {
+      display: grid;
+      gap: 7px;
+    }
+    .nav span {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 15px;
+      color: #aec1d1;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .nav i {
+      font-style: normal;
+      width: 19px;
+      text-align: center;
+      font-size: 17px;
+    }
+    .nav .selected {
+      color: var(--green);
+      background: #173c36;
+      font-weight: 650;
+    }
+    .connection {
+      margin-top: auto;
+      border-top: 1px solid #263c4b;
+      padding: 20px 10px 2px;
+      color: #b4c8d4;
+      font-size: 12px;
+    }
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      margin-right: 7px;
+    }
+    .workspace {
+      flex: 1;
+      min-width: 0;
+    }
+    .topbar {
+      height: 76px;
+      padding: 0 29px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .crumb {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .crumb b {
+      color: var(--text);
+      font-weight: 500;
+    }
+    .account {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: #244e46;
+      color: #9ae1b8;
+      font-weight: 700;
+    }
+    .account small {
+      display: block;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .content {
+      padding: 27px 27px 20px;
+    }
+    .heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 23px;
+    }
+    .heading h1 {
+      font-size: 26px;
+      letter-spacing: -0.6px;
+      margin: 0 0 7px;
+    }
+    .heading p {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0;
+    }
+    .primary {
+      background: var(--green);
+      border-color: var(--green);
+      color: #102d20;
+      font-weight: 750;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      gap: 15px;
+    }
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .segmented {
+      padding: 4px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      gap: 3px;
+    }
+    .segmented span {
+      padding: 8px 13px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .segmented .on {
+      border-radius: 7px;
+      background: var(--soft);
+      color: var(--text);
+    }
+    select {
+      border: 1px solid var(--border);
+      padding: 11px 14px;
+      background: var(--panel);
+      border-radius: 9px;
+      min-width: 159px;
+    }
+    .search {
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: 9px;
+      padding: 11px 14px;
+      width: 209px;
+      outline: none;
+    }
+    .search:focus {
+      border-color: var(--green);
+    }
+    .board-area {
+      display: flex;
+      gap: 19px;
+      align-items: stretch;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 13px;
+      flex: 1;
+      min-width: 0;
+    }
+    .lane {
+      padding: 13px 10px 12px;
+      background: #15212b;
+      border: 1px solid #293b48;
+      border-radius: 13px;
+      min-height: 556px;
+    }
+    .lane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1px 2px 15px;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .lane-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .stage-dot {
+      height: 7px;
+      width: 7px;
+      border-radius: 50%;
+      background: #8a9eaf;
+    }
+    .lane:nth-child(2) .stage-dot {
+      background: #71aef1;
+    }
+    .lane:nth-child(3) .stage-dot {
+      background: #c1a3ee;
+    }
+    .lane:nth-child(4) .stage-dot {
+      background: var(--green);
+    }
+    .count {
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 5px;
+      padding: 2px 6px;
+      background: #263643;
+      color: #b5c4d0;
+    }
+    .more {
+      color: #8fa4b4;
+      font-size: 19px;
+      line-height: 12px;
+    }
+    .card {
+      width: 100%;
+      text-align: left;
+      position: relative;
+      margin: 0 0 11px;
+      padding: 15px 13px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 3px 6px #0000000c;
+      transition:
+        transform 0.16s,
+        border-color 0.16s;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: #668879;
+    }
+    .card.chosen {
+      border-color: var(--green);
+      box-shadow: 0 0 0 1px #69cd9824;
+    }
+    .card-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .initial {
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      background: #274962;
+      color: #a7d4f6;
+      flex-shrink: 0;
+    }
+    .card:nth-child(3) .initial {
+      background: #493653;
+      color: #d9b3f4;
+    }
+    .person {
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .time {
+      margin-left: auto;
+      color: #879aa9;
+      font-size: 10px;
+    }
+    .desc {
+      color: #b8c7d1;
+      font-size: 12px;
+      line-height: 1.65;
+      margin: 12px 0 13px;
+      min-height: 39px;
+    }
+    .chips {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 15px;
+    }
+    .chip {
+      font-size: 10px;
+      line-height: 1.5;
+      border-radius: 5px;
+      padding: 3px 7px;
+      color: #a7d4f6;
+      background: #1d354e;
+    }
+    .chip.purple {
+      color: #c9b2ed;
+      background: #342b4d;
+    }
+    .chip.green {
+      color: #9ee2b9;
+      background: var(--tag);
+    }
+    .card-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px solid #2a3b47;
+      color: #9baebb;
+      font-size: 10px;
+    }
+    .owner {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .mini {
+      display: inline-grid;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      place-items: center;
+      background: #304453;
+      color: #c2d3dd;
+      font-size: 9px;
+    }
+    .heat {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: #b0c0cc;
+    }
+    .heat em {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #f0a06c;
+    }
+    .add {
+      border: 0;
+      background: transparent;
+      color: #91a6b5;
+      width: 100%;
+      font-size: 11px;
+      padding: 8px 4px;
+    }
+    .footnote {
+      margin: 17px 1px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #8fa6b6;
+      font-size: 11px;
+    }
+    .footnote strong {
+      color: #b5c8d3;
+      font-weight: 500;
+    }
+    .detail {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      width: 284px;
+      flex-shrink: 0;
+      padding: 20px;
+    }
+    .detail-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .detail h2 {
+      font-size: 15px;
+      margin: 0 0 5px;
+    }
+    .detail p {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.7;
+    }
+    .detail label {
+      display: block;
+      color: #8fa6b7;
+      font-size: 10px;
+      letter-spacing: 0.5px;
+      margin: 20px 0 8px;
+    }
+    .detail strong {
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .detail hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 23px 0;
+    }
+    .detail .primary {
+      width: 100%;
+      margin-top: 20px;
+      font-size: 12px;
+    }
+    .detail .subtle {
+      font-size: 11px;
+      color: #9db0be;
+      text-align: center;
+    }
+    .detail-close {
+      float: right;
+      padding: 0;
+      background: none;
+      border: 0;
+      color: #8fa6b7;
+    }
+    .metrics {
+      display: none;
+      gap: 13px;
+      margin-bottom: 20px;
+    }
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 15px 18px;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .metric strong {
+      font-size: 23px;
+    }
+    .metric span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .metric small {
+      font-size: 10px;
+      color: var(--green);
+      display: block;
+      margin-top: 5px;
+    }
+    .compact-hint {
+      display: none;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    body[data-variant='b'] .detail {
+      display: block;
+    }
+    body[data-variant='b'] .board {
+      display: flex;
+      overflow-x: auto;
+    }
+    body[data-variant='b'] .lane {
+      flex: 0 0 262px;
+    }
+    body[data-variant='b'] .card {
+      padding: 12px 10px;
+    }
+    body[data-variant='b'] .person {
+      font-size: 11px;
+    }
+    body[data-variant='b'] .time {
+      display: none;
+    }
+    body[data-variant='b'] .lane {
+      min-height: 556px;
+    }
+    body[data-variant='c'] .metrics {
+      display: flex;
+    }
+    body[data-variant='c'] .card .desc {
+      min-height: 0;
+      margin: 9px 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    body[data-variant='c'] .card .chips {
+      margin-bottom: 9px;
+    }
+    body[data-variant='c'] .card {
+      padding: 11px 12px;
+      margin-bottom: 9px;
+    }
+    body[data-variant='c'] .lane {
+      min-height: 462px;
+    }
+    body[data-variant='c'] .compact-hint {
+      display: block;
+    }
+    body[data-variant='c'] .heading {
+      margin-bottom: 18px;
+    }
+    .light {
+      color-scheme: light;
+      --bg: #f3f6f8;
+      --panel: #fff;
+      --soft: #eef2f4;
+      --border: #dfe6ea;
+      --text: #17212b;
+      --muted: #687684;
+      --green: #1f8a5b;
+      --tag: #e5f4ec;
+    }
+    .light .lane {
+      background: #eef2f4;
+      border-color: #e2e8eb;
+    }
+    .light .desc {
+      color: #4f5e6b;
+    }
+    .light .card-bottom {
+      border-color: #e5eaed;
+    }
+    .light .study {
+      background: #e9eef1;
+    }
+    .light .lane .chip.green {
+      color: #176b47;
+    }
+    .light .primary {
+      color: white;
+    }
+    .light .study small {
+      color: #687684;
+    }
+    .light .count {
+      background: #dfe6ea;
+      color: #50616b;
+    }
+    .light .metric small {
+      color: #176b47;
+    }
+    .light .chip {
+      background: #e9f2fc;
+      color: #3478c7;
+    }
+    .light .chip.purple {
+      background: #efeafb;
+      color: #6e58a8;
+    }
+    .light .connection,
+    .light .sidebar {
+      color: #b4c8d4;
+    }
+    .light .card-bottom {
+      color: #687684;
+    }
+    .light .footnote strong {
+      color: #50616b;
+    }
+    @media (max-width: 1000px) {
+      .sidebar {
+        width: 155px;
+      }
+      .content {
+        padding: 20px 16px;
+      }
+      .board {
+        grid-template-columns: repeat(4, 225px);
+        overflow: auto;
+      }
+      .board-area {
+        overflow: auto;
+      }
+      .toolbar {
+        flex-wrap: wrap;
+      }
+      .person {
+        white-space: normal;
+      }
+      .study {
+        padding: 12px 18px;
+        height: auto;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .search {
+        width: 180px;
+      }
+      body[data-variant='b'] .board {
+        grid-template-columns: repeat(3, 220px);
+      }
+    }
+  </style>
+  <body data-variant="a">
+    <header class="study">
+      <div>
+        <strong id="study-title">A · Kanban simples</strong
+        ><small
+          >Estudo visual para aprovação · dados ilustrativos · sem conexão com o atendimento</small
+        >
+      </div>
+      <div class="switches">
+        <button data-option="a">Opção A</button><button data-option="b">Opção B</button
+        ><button data-option="c">Opção C</button><button id="theme">Tema claro</button>
+      </div>
+    </header>
+    <div class="shell">
+      <aside class="sidebar">
+        <div style="padding-left: 12px">
+          <img class="logo" src="../../../apps/web/public/pulso-wordmark-dark.svg" alt="Pulso" />
+        </div>
+        <div class="brand-sub">PAINEL DA EMPRESA</div>
+        <nav class="nav">
+          <span><i>◫</i>Hoje</span><span><i>☏</i>Conversas</span><span><i>◇</i>Oportunidades</span
+          ><span><i>♧</i>Clientes</span><span class="selected"><i>▥</i>CRM</span
+          ><span><i>✧</i>Meu Assistente</span><span><i>▤</i>Métricas</span
+          ><span><i>⚙</i>Configurações</span>
+        </nav>
+        <div class="connection">
+          <span class="dot"></span>WhatsApp conectado
+          <div style="margin: 8px 0 0 14px; font-size: 10px; color: #7893a6">
+            Atendimento da sua empresa
+          </div>
+        </div>
+      </aside>
+      <main class="workspace">
+        <header class="topbar">
+          <div class="crumb">
+            Painel da empresa <span style="margin: 0 12px; color: #567082">/</span><b>CRM</b>
+          </div>
+          <div class="account">
+            <span style="font-size: 18px; margin-right: 13px; color: #aab9c4">♧</span>
+            <div class="avatar">GP</div>
+            <div>Gustavo Prado<small>Proprietário</small></div>
+            <span style="margin-left: 12px; color: #879aa9">⌄</span>
+          </div>
+        </header>
+        <div class="content">
+          <div class="heading">
+            <div>
+              <h1>Seu funil de vendas</h1>
+              <p>Uma visão clara de cada cliente e do próximo passo.</p>
+            </div>
+            <button class="primary" id="new-contact">＋ Novo contato</button>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <div><span>Em atendimento</span><small>Conversas em andamento</small></div>
+              <strong>12</strong>
+            </div>
+            <div class="metric">
+              <div><span>Propostas enviadas</span><small>Aguardando retorno</small></div>
+              <strong>3</strong>
+            </div>
+            <div class="metric">
+              <div><span>Com responsável</span><small>Equipe acompanhando</small></div>
+              <strong>8</strong>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <div class="segmented"><span class="on">Kanban</span><span>Contatos</span></div>
+              <select aria-label="Funil">
+                <option>Funil de vendas</option></select
+              ><button style="font-size: 12px">☷ Filtros</button>
+            </div>
+            <div style="display: flex; gap: 10px">
+              <input
+                class="search"
+                placeholder="⌕  Buscar contato…"
+                aria-label="Buscar contato"
+              /><button aria-label="Configurações do funil">⚙</button>
+            </div>
+          </div>
+          <div class="board-area">
+            <div class="board" id="board"></div>
+            <aside class="detail" aria-label="Ficha do contato">
+              <button class="detail-close" aria-label="Fechar ficha">×</button>
+              <div class="detail-top">
+                <div class="avatar" style="width: 39px; height: 39px">MS</div>
+                <div>
+                  <h2>Mariana Souza</h2>
+                  <span style="color: #879eaf; font-size: 11px">+55 11 99999-0142</span>
+                </div>
+              </div>
+              <div class="chip green" style="display: inline-block">Treinamento empresarial</div>
+              <label>ETAPA ATUAL</label><strong>Proposta enviada</strong
+              ><label>O QUE O CLIENTE PRECISA</label>
+              <p>
+                Treinamento presencial para 20 colaboradores. Já informou o serviço e o tamanho da
+                equipe.
+              </p>
+              <label>PRÓXIMO PASSO</label><strong>Confirmar local e data desejada.</strong>
+              <hr />
+              <label>RESPONSÁVEL</label>
+              <div class="owner"><span class="mini">GP</span><strong>Gustavo Prado</strong></div>
+              <label>DADOS INFORMADOS</label>
+              <p style="margin: 0">
+                Empresa: Oficina Horizonte<br />Colaboradores: 20<br />Formato: presencial
+              </p>
+              <button class="primary">Abrir conversa ↗</button>
+              <p class="subtle">Atendimento com o agente de IA</p>
+            </aside>
+          </div>
+          <footer class="footnote">
+            <span
+              ><span class="dot"></span
+              ><strong id="sync-text"
+                >Organização automática conforme as regras da empresa</strong
+              ></span
+            ><span
+              >Última atualização agora
+              <span class="compact-hint"
+                >Visão compacta · clique no cartão para ver detalhes</span
+              ></span
+            >
+          </footer>
+        </div>
+      </main>
+    </div>
+    <script>
+      const columns = [
+        [
+          'Novo contato',
+          [
+            [
+              'RL',
+              'Rafael Lima',
+              'Quer entender como funciona a consultoria.',
+              'Consultoria',
+              'blue',
+              'IA ativa',
+              'Morno',
+              '2 min',
+            ],
+            [
+              'BA',
+              'Bruno Alves',
+              'Busca um treinamento para sua equipe.',
+              'Treinamento',
+              'purple',
+              'Sem responsável',
+              'Morno',
+              '8 min',
+            ],
+          ],
+        ],
+        [
+          'Qualificado',
+          [
+            [
+              'JC',
+              'Juliana Costa',
+              'Consultoria para identificar melhorias na empresa.',
+              'Consultoria',
+              'blue',
+              'Gustavo',
+              'Quente',
+              '5 min',
+            ],
+            [
+              'PM',
+              'Pedro Martins',
+              'Informou a empresa e o serviço desejado.',
+              'Dados completos',
+              'green',
+              'IA ativa',
+              'Quente',
+              '12 min',
+            ],
+          ],
+        ],
+        [
+          'Proposta enviada',
+          [
+            [
+              'MS',
+              'Mariana Souza',
+              'Treinamento presencial para 20 colaboradores.',
+              'Treinamento',
+              'purple',
+              'IA ativa',
+              'Quente',
+              'Agora',
+            ],
+            [
+              'CN',
+              'Carlos Nunes',
+              'Recebeu os valores da consultoria.',
+              'Consultoria',
+              'blue',
+              'Gustavo',
+              'Morno',
+              '18 min',
+            ],
+          ],
+        ],
+        [
+          'Concluído',
+          [
+            [
+              'CM',
+              'Carla Mendes',
+              'Atendimento concluído pela equipe.',
+              'Consultoria',
+              'blue',
+              'Gustavo',
+              'Concluído',
+              '1 h',
+            ],
+            [
+              'LA',
+              'Lucas Andrade',
+              'Treinamento alinhado com o responsável.',
+              'Treinamento',
+              'purple',
+              'Gustavo',
+              'Concluído',
+              '2 h',
+            ],
+          ],
+        ],
+      ];
+      const board = document.querySelector('#board');
+      columns.forEach(([name, cards]) => {
+        const lane = document.createElement('section');
+        lane.className = 'lane';
+        lane.innerHTML = `<div class="lane-head"><div class="lane-title"><span class="stage-dot"></span>${name}<span class="count">${cards.length}</span></div><span class="more">⋮</span></div>`;
+        cards.forEach(([initial, person, desc, tag, color, owner, heat, time]) => {
+          const card = document.createElement('button');
+          card.className = 'card';
+          card.innerHTML = `<div class="card-top"><span class="initial">${initial}</span><span class="person">${person}</span><span class="time">${time}</span></div><p class="desc">${desc}</p><div class="chips"><span class="chip ${color}">${tag}</span>${owner === 'IA ativa' ? '<span class="chip green">Agente de IA</span>' : ''}</div><div class="card-bottom"><span class="owner"><span class="mini">${owner === 'Gustavo' ? 'GP' : owner === 'IA ativa' ? '✧' : '—'}</span>${owner}</span><span class="heat">${heat === 'Concluído' ? '✓' : '<em></em>'}${heat}</span></div>`;
+          card.addEventListener('click', () => {
+            document.querySelectorAll('.card').forEach((c) => c.classList.remove('chosen'));
+            card.classList.add('chosen');
+            document.querySelector('#sync-text').textContent =
+              `Prévia: cartão de ${person} selecionado`;
+          });
+          lane.append(card);
+        });
+        const add = document.createElement('button');
+        add.className = 'add';
+        add.textContent = '＋ Adicionar cartão';
+        add.addEventListener(
+          'click',
+          () =>
+            (document.querySelector('#sync-text').textContent =
+              'Prévia visual: o cadastro será conectado ao CRM existente.'),
+        );
+        lane.append(add);
+        board.append(lane);
+      });
+      const titles = {
+        a: 'A · Kanban simples — próximo da referência',
+        b: 'B · Kanban com ficha lateral — contexto sem sair do funil',
+        c: 'C · Kanban compacto — mais contatos na mesma tela',
+      };
+      function choose(key) {
+        document.body.dataset.variant = key;
+        document.querySelector('#study-title').textContent = titles[key];
+        document
+          .querySelectorAll('[data-option]')
+          .forEach((b) => b.classList.toggle('active', b.dataset.option === key));
+        document.querySelectorAll('.card').forEach((c) => c.classList.remove('chosen'));
+        if (key === 'b') document.querySelectorAll('.card')[4].classList.add('chosen');
+        history.replaceState(null, '', '?option=' + key);
+      }
+      document
+        .querySelectorAll('[data-option]')
+        .forEach((b) => b.addEventListener('click', () => choose(b.dataset.option)));
+      document.querySelector('#theme').addEventListener('click', () => {
+        document.body.classList.toggle('light');
+        document.querySelector('#theme').textContent = document.body.classList.contains('light')
+          ? 'Tema escuro'
+          : 'Tema claro';
+      });
+      document
+        .querySelector('.search')
+        .addEventListener('input', (e) =>
+          document
+            .querySelectorAll('.card')
+            .forEach(
+              (c) =>
+                (c.hidden = !c.textContent
+                  .toLocaleLowerCase('pt-BR')
+                  .includes(e.target.value.toLocaleLowerCase('pt-BR'))),
+            ),
+        );
+      document
+        .querySelector('#new-contact')
+        .addEventListener(
+          'click',
+          () =>
+            (document.querySelector('#sync-text').textContent =
+              'Prévia visual: o botão abre o cadastro já implementado no CRM.'),
+        );
+      choose(
+        new URLSearchParams(location.search).get('option') in titles
+          ? new URLSearchParams(location.search).get('option')
+          : 'a',
+      );
+    </script>
+  </body>
+</html>

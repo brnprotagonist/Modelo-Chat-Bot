@@ -1,10 +1,15 @@
 import { z } from 'zod';
 
 const envSchema = z.object({
+  CRM_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.string().min(1).default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
+  BACKUP_STATUS_FILE: z.string().min(1).optional(),
   NEON_AUTH_BASE_URL: z.string().url(),
   NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('strict'),

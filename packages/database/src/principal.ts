@@ -8,12 +8,14 @@ export async function setTenantPrincipal(
   tenantId: string,
   scope: ActorScope = 'TENANT',
 ): Promise<void> {
-  await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-  await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
-  await client.query(`SELECT set_config('app.platform_support', $1, true)`, [
-    scope === 'PLATFORM_SUPPORT' ? 'true' : 'false',
-  ]);
-  await client.query(`SELECT set_config('app.platform_catalog', 'false', true)`);
+  // Independent transaction-local settings share one network round trip.
+  await client.query(
+    `SELECT set_config('app.auth_subject', $1, true),
+      set_config('app.tenant_id', $2, true),
+      set_config('app.platform_support', $3, true),
+      set_config('app.platform_catalog', 'false', true)`,
+    [authSubject, tenantId, scope === 'PLATFORM_SUPPORT' ? 'true' : 'false'],
+  );
 }
 
 export async function setPlatformPrincipal(client: PoolClient, authSubject: string): Promise<void> {

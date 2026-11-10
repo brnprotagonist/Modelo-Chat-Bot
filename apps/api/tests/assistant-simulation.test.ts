@@ -332,4 +332,39 @@ withDatabase('assistant isolated simulation API', () => {
       modelDecision = async () => decision();
     }
   });
+
+  it('rejects the monthly consultation ceiling before reaching the simulation provider', async () => {
+    await pool.query(
+      "UPDATE assistant_simulation_usage SET attempts=0,window_started_at=now()-interval '2 hours',active_run=NULL,lease_until=NULL WHERE tenant_id=$1",
+      [tenant],
+    );
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      [tenant],
+    );
+    const before = callCount;
+    const recorded = Number(
+      (await pool.query('SELECT count(*) AS n FROM ai_usage_calls WHERE tenant_id=$1', [tenant]))
+        .rows[0].n,
+    );
+    try {
+      const response = await send();
+      expect(response.statusCode, response.body).toBe(429);
+      expect(response.json()).toMatchObject({ error: 'ai_usage_limit' });
+      expect(callCount).toBe(before);
+      expect(
+        Number(
+          (
+            await pool.query('SELECT count(*) AS n FROM ai_usage_calls WHERE tenant_id=$1', [
+              tenant,
+            ])
+          ).rows[0].n,
+        ),
+      ).toBe(recorded);
+    } finally {
+      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
+        tenant,
+      ]);
+    }
+  });
 });

@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  createDatabase,
+  configureWhatsAppIntegration,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -938,4 +943,204 @@ describeWithDatabase('multimodal media tracer', () => {
     expect(JSON.stringify(detail.json())).not.toContain('raw:media-image-retention-55');
     await cleanupApp.close();
   }, 15_000);
+
+  it('blocks audio, image and document inference at the monthly ceiling while accepting their inbound media', async () => {
+    await pool.query('DELETE FROM conversation_jobs');
+    await pool.query(
+      "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
+    );
+    const database = createDatabase(databaseUrl!);
+    const current = await database.getAiUsage('auth-media-owner', tenantId);
+    await database.setAiUsageLimit('auth-media-owner', tenantId, {
+      monthlyCallLimit: 0,
+      revision: current!.revision,
+    });
+    let audio = 0,
+      vision = 0,
+      decisions = 0,
+      sends = 0;
+    const stored: StoredMedia[] = [];
+    const adapters = mediaAdapters({ stored, deleted: [], interpreted: [] });
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decisions++;
+          return safeDecision;
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'must-not-send-media-quota' };
+        },
+      },
+      mediaAdapters: {
+        ...adapters,
+        transcribeAudio: async () => {
+          audio++;
+          return 'Meu sofá está rasgado.';
+        },
+        interpretMedia: async (input) => {
+          vision++;
+          return adapters.interpretMedia(input);
+        },
+      },
+    });
+    const ids: string[] = [];
+    try {
+      for (const [index, type] of (['audio', 'image', 'document'] as const).entries()) {
+        const id = 'wamid.usage.media-block-' + type;
+        ids.push(id);
+        expect(
+          (
+            await postWebhook(
+              app,
+              mediaPayload({
+                phoneNumberId,
+                from: '55139955990' + index,
+                messageId: id,
+                mediaId: 'usage-' + type,
+                type,
+                timestamp: '1725005599',
+              }),
+            )
+          ).statusCode,
+        ).toBe(200);
+      }
+      await waitFor(
+        async () =>
+          Number(
+            (
+              await pool.query(
+                'SELECT count(*) AS n FROM conversation_jobs WHERE latest_external_message_id=ANY($1::text[]) AND processed_generation=generation AND processing_generation IS NULL',
+                [ids],
+              )
+            ).rows[0].n,
+          ) === 3,
+      );
+      expect({ audio, vision, decisions, sends }).toEqual({
+        audio: 0,
+        vision: 0,
+        decisions: 0,
+        sends: 0,
+      });
+      expect(
+        (
+          await pool.query(
+            'SELECT count(*)::int AS n FROM message_media WHERE tenant_id=$1 AND external_media_id LIKE $2',
+            [tenantId, 'usage-%'],
+          )
+        ).rows[0].n,
+      ).toBe(3);
+      expect((await database.getAiUsage('auth-media-owner', tenantId))?.usedCalls).toBe(
+        current!.usedCalls,
+      );
+      expect(await database.nextNotificationWakeAt()).toBeNull();
+      expect(await database.claimNotificationDispatches()).toEqual([]);
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-media-owner', tenantId);
+      await database.setAiUsageLimit('auth-media-owner', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await database.close();
+    }
+  });
+
+  it('uses the last available consultation for transcription and stops before another sales inference', async () => {
+    await pool.query('DELETE FROM conversation_jobs');
+    const database = createDatabase(databaseUrl!);
+    const current = await database.getAiUsage('auth-media-owner', tenantId);
+    await database.setAiUsageLimit('auth-media-owner', tenantId, {
+      monthlyCallLimit: current!.usedCalls + 1,
+      revision: current!.revision,
+    });
+    let audio = 0,
+      decisions = 0,
+      sends = 0;
+    const adapters = mediaAdapters({ stored: [], deleted: [], interpreted: [] });
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decisions++;
+          return safeDecision;
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'must-not-send-last-slot' };
+        },
+      },
+      mediaAdapters: {
+        ...adapters,
+        transcribeAudio: async (_input, report) => {
+          audio++;
+          report?.({ inputTokens: 4, outputTokens: 1, costMicroUsd: null, providerCalls: 1 });
+          return 'Meu sofá está rasgado.';
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            mediaPayload({
+              phoneNumberId,
+              from: '5513995599999',
+              messageId: 'wamid.usage.last-slot',
+              mediaId: 'usage-audio-last',
+              type: 'audio',
+              timestamp: '1725005599',
+            }),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(async () =>
+        Boolean(
+          (
+            await pool.query(
+              "SELECT 1 FROM conversation_jobs WHERE latest_external_message_id='wamid.usage.last-slot' AND processed_generation=generation AND processing_generation IS NULL",
+            )
+          ).rowCount,
+        ),
+      );
+      expect({ audio, decisions, sends }).toEqual({ audio: 1, decisions: 0, sends: 0 });
+      const usage = await database.getAiUsage('auth-media-owner', tenantId);
+      expect(usage?.usedCalls).toBe(current!.usedCalls + 1);
+      expect(usage?.breakdown).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            source: 'MEDIA_TRANSCRIPTION',
+            usage: expect.objectContaining({ inputTokens: expect.any(Number) }),
+          }),
+        ]),
+      );
+      expect(
+        (
+          await pool.query(
+            "SELECT processing_status,transcript FROM message_media WHERE external_media_id='usage-audio-last'",
+          )
+        ).rows,
+      ).toEqual([{ processing_status: 'PROCESSED', transcript: 'Meu sofá está rasgado.' }]);
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-media-owner', tenantId);
+      await database.setAiUsageLimit('auth-media-owner', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await database.close();
+    }
+  });
 });

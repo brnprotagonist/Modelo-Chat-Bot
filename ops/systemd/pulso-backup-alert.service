@@ -1,0 +1,10 @@
+[Unit]
+Description=Pulso backup failure signal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger --priority daemon.crit --tag pulso-backup -- "Pulso backup failed or recovery point expired; inspect pulso-backup.service, pulso-backup-monitor.service and API readiness."
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

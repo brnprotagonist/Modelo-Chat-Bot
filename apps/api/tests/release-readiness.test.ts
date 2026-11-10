@@ -87,9 +87,14 @@ describe('controlled environment release contract', () => {
       'utf8',
     );
 
-    expect(apiService).toContain('/home/ubuntu/pulso/current');
-    expect(apiService).toContain('/home/ubuntu/.config/pulso/runtime.env');
-    expect(panelService).toContain('127.0.0.1 --port 4173');
+    expect(apiService).toContain('User=pulso-api');
+    expect(apiService).toContain('/opt/pulso/current');
+    expect(apiService).toContain('NoNewPrivileges=true');
+    expect(apiService).toContain('EnvironmentFile=/etc/pulso/runtime.env');
+    expect(panelService).toContain('User=pulso-panel');
+    expect(panelService).toContain('Environment=PORT=4173');
+    expect(panelService).toContain('static-server.mjs');
+    expect(panelService).not.toContain('vite preview');
     expect(panelService).toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
     expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
@@ -132,7 +137,12 @@ describe('controlled environment release contract', () => {
     const railway = await readFile(new URL('.railway/railway.ts', root), 'utf8');
     const startProduction = await readFile(new URL('scripts/start-production.ts', root), 'utf8');
     const wrangler = await readFile(new URL('wrangler.toml', root), 'utf8');
-    const viteConfig = await readFile(new URL('apps/web/vite.config.ts', root), 'utf8');
+    const viteModule = await import(new URL('apps/web/vite.config.ts', root).href);
+    const viteExport = viteModule.default;
+    const viteConfig =
+      typeof viteExport === 'function'
+        ? await viteExport({ command: 'serve', mode: 'test', isPreview: true })
+        : await viteExport;
     const apiServer = await readFile(new URL('apps/api/src/server.ts', root), 'utf8');
 
     expect(railway).toContain("preDeploy: 'pnpm release:migrate-and-check'");
@@ -150,7 +160,7 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(railway).not.toContain("service('@pulso/web'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
-    expect(viteConfig).toContain("preview: { allowedHosts: ['pulsoadm.dashblock.fun'] }");
+    expect(viteConfig.preview?.allowedHosts).toEqual(['pulsoadm.dashblock.fun']);
     expect(apiServer).toContain('host: env.HOST');
     expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,

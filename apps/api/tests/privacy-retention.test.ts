@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { migrate } from '@pulso/database';
+import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -146,6 +146,13 @@ describeWithDatabase('privacy request tracer', () => {
       [contactId, tenantId],
     );
     await pool.query(
+      `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,tags,field_values)
+       VALUES($1,$2,1,ARRAY['11111111-1111-4111-8111-111111111111']::uuid[],
+         '{"22222222-2222-4222-8222-222222222222":"Endereço privado da ficha"}')
+       ON CONFLICT(tenant_id,contact_id) DO UPDATE SET tags=EXCLUDED.tags,field_values=EXCLUDED.field_values`,
+      [tenantId, contactId],
+    );
+    await pool.query(
       `INSERT INTO conversations (id, tenant_id, contact_id, control_state, updated_at)
        VALUES ($1, $2, $3, 'HUMAN_ACTIVE', now())
        ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id, updated_at = now()`,
@@ -283,6 +290,195 @@ describeWithDatabase('privacy request tracer', () => {
     await pool.end();
   });
 
+  async function seedPrivateDecisions() {
+    await pool.query(
+      "INSERT INTO whatsapp_integrations(tenant_id,phone_number_id) VALUES($1,'privacy-job-phone') ON CONFLICT(phone_number_id) DO NOTHING",
+      [tenantId],
+    );
+    const job = await pool.query<{ id: string }>(
+      `INSERT INTO conversation_jobs(tenant_id,conversation_id,phone_number_id,latest_external_message_id,generation,processed_generation,decision,decision_generation,send_state)
+       VALUES($1,$2,'privacy-job-phone','wamid.ticket59.private',1,1,
+        '{"reply_parts":["Rua Exemplo 10"],"facts_learned":[{"key":"address","value":"Rua Exemplo 10"}]}',1,'SENT')
+       ON CONFLICT(tenant_id,conversation_id) DO UPDATE SET decision=EXCLUDED.decision,
+        decision_generation=1,send_state='SENT',generation=1,processed_generation=1,
+        processing_generation=NULL,claim_token=NULL,lease_until=NULL RETURNING id`,
+      [tenantId, conversationId],
+    );
+    await pool.query(
+      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+       VALUES($1,$2,$3,1,$3::uuid::text||':1','{"facts_learned":[{"key":"address","value":"Rua Exemplo 10"}]}','{"configurationRevision":1}')
+       ON CONFLICT(tenant_id,event_key) DO UPDATE SET decision=EXCLUDED.decision,payload=EXCLUDED.payload,status='PENDING'`,
+      [tenantId, contactId, job.rows[0]!.id],
+    );
+    return job.rows[0]!.id;
+  }
+
+  async function approveDeletion(app: TestApp, cookie: string) {
+    const request = await app.inject({
+      method: 'POST',
+      url: '/api/privacy-requests',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { contactId, type: 'DELETION' },
+    });
+    expect(request.statusCode).toBe(201);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/privacy-requests/' + request.json().id + '/resolve',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { resolutionSummary: 'Exclusão autorizada dos dados sintéticos.' },
+    });
+    expect(response.statusCode).toBe(200);
+  }
+
+  async function expectDecisionsScrubbed(jobId: string, reason: string) {
+    const job = await pool.query(
+      'SELECT decision,decision_generation FROM conversation_jobs WHERE id=$1',
+      [jobId],
+    );
+    expect(job.rows[0]).toEqual({ decision: null, decision_generation: null });
+    const event = await pool.query(
+      'SELECT status,decision,payload FROM crm_automation_events WHERE tenant_id=$1 AND job_id=$2',
+      [tenantId, jobId],
+    );
+    expect(event.rows[0]).toEqual({ status: 'SKIPPED', decision: null, payload: { reason } });
+  }
+
+  it('scrubs saved AI and pending CRM decisions on approved privacy deletion', async () => {
+    const jobId = await seedPrivateDecisions();
+    const app = await buildApp(appOptions(authServer.baseUrl));
+    try {
+      await approveDeletion(app, await signIn(app, 'privacy-owner@example.test'));
+      await expectDecisionsScrubbed(jobId, 'privacy_deletion');
+      const other = await pool.query(
+        'SELECT display_name FROM contacts WHERE tenant_id=$1 AND id=$2',
+        [otherTenantId, otherContactId],
+      );
+      expect(other.rows[0]?.display_name).toBe('Outro Cliente Privado');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('denies raw media immediately after approved deletion while storage cleanup is pending', async () => {
+    const app = await buildApp(appOptions(authServer.baseUrl));
+    try {
+      const cookie = await signIn(app, 'privacy-owner@example.test');
+      await approveDeletion(app, cookie);
+      const stored = await pool.query(
+        'SELECT storage_status,raw_delete_requested_at FROM message_media WHERE id=$1',
+        [mediaId],
+      );
+      expect(stored.rows[0]?.storage_status).toBe('STORED');
+      expect(stored.rows[0]?.raw_delete_requested_at).toBeInstanceOf(Date);
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/conversations/' + conversationId + '/media/' + mediaId,
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: 'media_not_found' });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('expires derived AI and CRM decisions with inactive commercial memory', async () => {
+    const jobId = await seedPrivateDecisions();
+    await pool.query("UPDATE contacts SET updated_at=now()-interval '13 months' WHERE id=$1", [
+      contactId,
+    ]);
+    await pool.query(
+      "UPDATE messages SET received_at=now()-interval '13 months',sent_at=now()-interval '13 months' WHERE tenant_id=$1 AND conversation_id=$2",
+      [tenantId, conversationId],
+    );
+    for (const table of ['opportunities', 'quote_requests', 'payment_verifications']) {
+      await pool.query(
+        'UPDATE ' +
+          table +
+          " SET updated_at=now()-interval '13 months' WHERE tenant_id=$1 AND contact_id=$2",
+        [tenantId, contactId],
+      );
+    }
+    const database = createDatabase(databaseUrl!);
+    try {
+      expect((await database.runDataLifecycle()).commercialMemoryExpired).toBeGreaterThanOrEqual(1);
+      await expectDecisionsScrubbed(jobId, 'retention_expired');
+    } finally {
+      await database.close();
+    }
+  });
+
+  it('defers commercial retention while an external send has an uncertain completion', async () => {
+    const jobId = await seedPrivateDecisions();
+    await pool.query("UPDATE contacts SET updated_at=now()-interval '13 months' WHERE id=$1", [
+      contactId,
+    ]);
+    await pool.query(
+      "UPDATE messages SET received_at=now()-interval '13 months',sent_at=now()-interval '13 months' WHERE tenant_id=$1 AND conversation_id=$2",
+      [tenantId, conversationId],
+    );
+    for (const table of ['opportunities', 'quote_requests', 'payment_verifications']) {
+      await pool.query(
+        'UPDATE ' +
+          table +
+          " SET updated_at=now()-interval '13 months' WHERE tenant_id=$1 AND contact_id=$2",
+        [tenantId, contactId],
+      );
+    }
+    await pool.query("UPDATE conversation_jobs SET send_state='SENDING' WHERE id=$1", [jobId]);
+    const database = createDatabase(databaseUrl!);
+    try {
+      expect((await database.runDataLifecycle()).commercialMemoryExpired).toBe(0);
+      const contact = await pool.query('SELECT anonymized_at FROM contacts WHERE id=$1', [
+        contactId,
+      ]);
+      expect(contact.rows[0]?.anonymized_at).toBeNull();
+    } finally {
+      await pool.query("UPDATE conversation_jobs SET send_state='SENT' WHERE id=$1", [jobId]);
+      await database.close();
+    }
+  });
+
+  it('advances a size-one retention batch past an older uncertain send', async () => {
+    const jobId = await seedPrivateDecisions();
+    await pool.query("UPDATE contacts SET updated_at=now()-interval '20 years' WHERE id=$1", [
+      contactId,
+    ]);
+    await pool.query(
+      "UPDATE messages SET received_at=now()-interval '20 years',sent_at=now()-interval '20 years' WHERE tenant_id=$1 AND conversation_id=$2",
+      [tenantId, conversationId],
+    );
+    for (const table of ['opportunities', 'quote_requests', 'payment_verifications']) {
+      await pool.query(
+        'UPDATE ' +
+          table +
+          " SET updated_at=now()-interval '20 years' WHERE tenant_id=$1 AND contact_id=$2",
+        [tenantId, contactId],
+      );
+    }
+    await pool.query("UPDATE conversation_jobs SET send_state='SENDING' WHERE id=$1", [jobId]);
+    const later = await pool.query(
+      "INSERT INTO contacts(tenant_id,whatsapp_user_id,updated_at) VALUES($1,'retention-later',now()-interval '19 years') RETURNING id",
+      [tenantId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      expect((await database.runDataLifecycle(1)).commercialMemoryExpired).toBe(1);
+      const saved = await pool.query('SELECT anonymized_at FROM contacts WHERE id=$1', [
+        later.rows[0].id,
+      ]);
+      expect(saved.rows[0].anonymized_at).not.toBeNull();
+      const sending = await pool.query('SELECT anonymized_at FROM contacts WHERE id=$1', [
+        contactId,
+      ]);
+      expect(sending.rows[0].anonymized_at).toBeNull();
+    } finally {
+      await pool.query("UPDATE conversation_jobs SET send_state='SENT' WHERE id=$1", [jobId]);
+      await pool.query('DELETE FROM contacts WHERE id=$1', [later.rows[0].id]);
+      await database.close();
+    }
+  });
+
   it('records an owner-authorized ACCESS request with correlation and never crosses tenants', async () => {
     const app = await buildApp(appOptions(authServer.baseUrl));
     const owner = await signIn(app, 'privacy-owner@example.test');
@@ -340,6 +536,9 @@ describeWithDatabase('privacy request tracer', () => {
       },
     });
     expect(JSON.stringify(detail.json())).toContain('Rua Exemplo 10');
+    expect(JSON.stringify(detail.json().data.contact.crmProfile)).toContain(
+      'Endereço privado da ficha',
+    );
     expect(JSON.stringify(detail.json())).not.toContain('Outro Cliente Privado');
 
     const audit = await pool.query<{ action: string; correlation_id: string | null }>(
@@ -431,6 +630,17 @@ describeWithDatabase('privacy request tracer', () => {
     });
     expect(conversation.statusCode).toBe(200);
     expect(conversation.json().contact.name).toBeNull();
+    const profile = await pool.query(
+      'SELECT tags,field_values,manual_tags,manual_fields FROM crm_contact_profiles WHERE tenant_id=$1 AND contact_id=$2',
+      [tenantId, contactId],
+    );
+    expect(profile.rows[0]).toEqual({
+      tags: [],
+      field_values: {},
+      manual_tags: [],
+      manual_fields: [],
+    });
+
     expect(conversation.json().contact.whatsappUserId).toMatch(/^anonymized:/);
     expect(conversation.json().messages[0]).toMatchObject({
       body: null,

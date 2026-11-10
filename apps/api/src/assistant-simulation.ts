@@ -42,16 +42,20 @@ export async function simulateAssistant(input: {
     objectiveText: string;
     instructionsText?: string | undefined;
     revision: number;
+    companyConfiguration?: unknown;
   };
   playbook: { version: string; contentMarkdown: string; sourceRefs: string[] } | null;
   approvedCatalog?: Array<{
     kind: 'SERVICE' | 'PRODUCT';
     name: string;
     priceCents: number | null;
-    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+    scope?: string | undefined;
+    durationDays?: number | null | undefined;
   }>;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   decider: SimulationDecider;
+  onTimeout?: () => void;
 }): Promise<string[]> {
   const context: ContextPack = buildContextPack({
     tenant: input.tenant,
@@ -62,6 +66,8 @@ export async function simulateAssistant(input: {
       '# Conhecimento\nNão há conhecimento aprovado. Colete a necessidade e encaminhe para a equipe, sem inventar informações.',
     approvedSources: input.playbook?.sourceRefs ?? [],
     approvedCatalog: input.approvedCatalog ?? [],
+    companyConfiguration: input.draft.companyConfiguration,
+    configurationSource: 'DRAFT_PREVIEW',
     opportunitySummary: null,
     contactMemory: [],
     paymentPix: null,
@@ -92,7 +98,10 @@ export async function simulateAssistant(input: {
     const result = await Promise.race([
       acceptSalesDecision(input.decider.decide, context),
       new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('simulation_timeout')), 30_000);
+        timeout = setTimeout(() => {
+          input.onTimeout?.();
+          reject(new Error('simulation_timeout'));
+        }, 30_000);
       }),
     ]);
     const text = result.decision.reply_parts.join(' ');

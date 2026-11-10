@@ -1,18 +1,39 @@
 [Unit]
-Description=Pulso API + Eve
+Description=Pulso API and Eve with restricted runtime identity
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/ubuntu/pulso/current
-Environment=HOME=/home/ubuntu
-Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/bash -lc '. /home/ubuntu/.config/pulso/runtime.env; exec /home/ubuntu/.local/bin/pnpm start:production'
-Restart=always
+User=pulso-api
+Group=pulso-api
+WorkingDirectory=/opt/pulso/current
+EnvironmentFile=/etc/pulso/runtime.env
+Environment=HOME=/var/lib/pulso-api
+Environment=PATH=/opt/pulso/toolchain/bin:/usr/local/bin:/usr/bin:/bin
+Environment=XDG_CACHE_HOME=/var/cache/pulso-api
+ExecStart=/opt/pulso/toolchain/bin/pnpm start:production
+Restart=on-failure
 RestartSec=3
-TimeoutStopSec=20
+TimeoutStopSec=45
 KillMode=control-group
+StateDirectory=pulso-api
+StateDirectoryMode=0700
+CacheDirectory=pulso-api
+CacheDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+BindPaths=/var/lib/pulso-api/eve-workflow:/opt/pulso/current/apps/eve-agent/.eve/.workflow-data
+ReadWritePaths=/opt/pulso/current/apps/eve-agent/.eve/.workflow-data
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

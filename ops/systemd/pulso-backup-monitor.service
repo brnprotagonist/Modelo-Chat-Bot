@@ -1,0 +1,16 @@
+[Unit]
+Description=Pulso backup recovery-point monitor
+OnFailure=pulso-backup-alert.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/pulso/ops-tools
+Environment=PULSO_BACKUP_CONFIG=/etc/pulso/backup.json
+Environment=PATH=/opt/pulso/toolchain/bin:/usr/bin:/bin
+ExecStart=/opt/pulso/toolchain/bin/node --import tsx apps/api/src/ops/backup-cli.ts check
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+SyslogIdentifier=pulso-backup-monitor

@@ -36,7 +36,11 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 }
 
 test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
@@ -70,10 +74,8 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
   request,
 }) => {
   await signIn(page);
-  await page.getByRole('link', { name: 'Conversas' }).click();
-  await expect(
-    page.locator('.page-title-row').getByRole('heading', { name: 'Conversas' }),
-  ).toBeVisible();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
 
   const body = JSON.stringify({
     object: 'whatsapp_business_account',
@@ -115,8 +117,8 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
   });
   expect(webhook.ok()).toBeTruthy();
 
-  await page.getByRole('link', { name: 'Hoje' }).click();
-  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.getByRole('button', { name: 'Pendências' }).click();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
   await expect(page.getByText('Ana E2E')).toBeVisible({ timeout: 8_000 });
   await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
@@ -172,21 +174,19 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   await page.setViewportSize({ width: 390, height: 700 });
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Conversas' })
+    .getByRole('button', { name: 'Atendimento' })
     .click();
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
   const chat = page.getByLabel('Conversa aberta');
   await expect(chat).toContainText(contactName);
-  await expect(chat).toContainText(
-    'A IA está atendendo. Para responder como humano, assuma a conversa.',
-  );
+  await expect(chat).toContainText('Assuma a conversa para responder.');
 
   const takeover = chat.getByRole('button', { name: 'Assumir conversa' });
   const takeoverBox = await takeover.boundingBox();
   expect(takeoverBox).not.toBeNull();
   expect(takeoverBox!.height).toBeGreaterThanOrEqual(44);
 
-  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
+  await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(
     page.getByLabel('Contexto comercial').getByRole('button', { name: 'Assumir conversa' }),
   ).toHaveCount(0);
@@ -195,9 +195,8 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
 
   const composer = page.locator('form.message-composer');
   const textarea = page.getByLabel('Responder como humano');
-  const attach = page.getByRole('button', { name: 'Anexar arquivo' });
-  const send = page.getByRole('button', { name: 'Enviar mensagem' });
-  for (const control of [textarea, attach, send]) {
+  const send = page.getByRole('button', { name: 'Enviar', exact: true });
+  for (const control of [textarea, send]) {
     const box = await control.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -210,10 +209,10 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
     page.getByLabel('Conversa aberta').getByText('Oi, aqui é o Daniel. Como posso te ajudar?'),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Ver contexto comercial' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await page.getByRole('button', { name: 'Ver contato' }).click();
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
   await page.getByRole('button', { name: 'Devolver para IA' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('AI_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -225,8 +224,8 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   page,
 }) => {
   await signIn(page);
-  await page.getByRole('link', { name: 'Métricas' }).click();
-  await expect(page.getByRole('heading', { name: 'Métricas' })).toBeVisible();
+  await page.getByRole('link', { name: 'Relatórios' }).click();
+  await expect(page.getByRole('heading', { name: 'Relatórios' })).toBeVisible();
   await page.getByLabel('Período das métricas').selectOption('previous-month');
 
   const metric = (label: string) => page.locator('.metric-card').filter({ hasText: label });
@@ -234,12 +233,14 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   await expect(metric('Fecharam com a gente').getByText('1', { exact: true })).toBeVisible();
   await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
   await expect(metric('Taxa orçamento → venda').getByText('50%', { exact: true })).toBeVisible();
-  await expect(metric('Quote Ready no período').getByText('3', { exact: true })).toBeVisible();
   await expect(
-    metric('Tempo mediano até Quote Ready').getByText('20 min', { exact: true }),
+    metric('Pedidos prontos para orçamento').getByText('3', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    metric('Tempo até o pedido ficar pronto').getByText('20 min', { exact: true }),
   ).toBeVisible();
   await expect(metric('Pagamentos pendentes')).toContainText(/R\$\s*800,00/);
-  await expect(metric('Handoffs humanos').getByText('1', { exact: true })).toBeVisible();
+  await expect(metric('Atendimentos transferidos').getByText('1', { exact: true })).toBeVisible();
   await expect(
     metric('Leads quentes sem próximo passo').getByText('1', { exact: true }),
   ).toBeVisible();
@@ -247,7 +248,7 @@ test('Métricas shows only the real selected-period baseline on desktop and mobi
   await expect(page.getByText('Preço', { exact: true })).toBeVisible();
   await expect(
     page.getByText('Sem comparação histórica: o primeiro período real do piloto forma o baseline.'),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
@@ -272,17 +273,15 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
 }) => {
   const memberEmail = 'member-invite-e2e@example.test';
   await signIn(page);
-  await page.getByRole('link', { name: 'Configurações' }).click();
+  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Conectado' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Número cadastrado' })).toBeVisible();
+  await expect(page.getByText('A conexão operacional ainda precisa ser verificada.')).toBeVisible();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
-  const theme = page.getByLabel('Tema do painel');
-  await theme.selectOption('dark');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await theme.selectOption('light');
+  await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
   const inviteForm = page.locator('form.team-invite-form');
@@ -309,14 +308,14 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await page.getByRole('button', { name: 'Criar acesso' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Conversas' }).click();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
   await page
     .locator('.conversation-filters')
     .getByRole('button', { name: 'IA', exact: true })
     .click();
   await page.locator('.conversation-card').first().click();
   await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('HUMAN_ACTIVE');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
 
   const paymentStatus = await page.evaluate(async () => {
     const response = await fetch(
@@ -332,12 +331,12 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   });
   expect(paymentStatus).toBe(403);
 
-  await page.getByRole('link', { name: 'Configurações' }).click();
+  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
   await expect(page.getByText('Você não tem permissão para gerenciar a equipe.')).toBeVisible();
 
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByLabel('Tema do painel')).toBeVisible();
+    await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

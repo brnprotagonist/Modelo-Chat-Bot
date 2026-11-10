@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily recoverable Pulso backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 America/Sao_Paulo
+AccuracySec=1s
+Persistent=true
+Unit=pulso-backup.service
+
+[Install]
+WantedBy=timers.target

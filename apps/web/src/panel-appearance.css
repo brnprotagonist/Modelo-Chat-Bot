@@ -1,0 +1,433 @@
+:root {
+  --motion-fast: 140ms;
+  --motion-enter: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.desktop-sidebar {
+  border-right: 1px solid var(--border);
+}
+.brand-lockup {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.brand-logo-sidebar {
+  width: 108px;
+}
+.brand-lockup > span {
+  display: none;
+}
+.desktop-sidebar nav a {
+  font-weight: 600;
+  border-radius: 8px;
+}
+.desktop-sidebar nav a.active {
+  color: var(--green-strong);
+  box-shadow: inset 2px 0 0 var(--green);
+}
+.whatsapp-status {
+  border-color: var(--border);
+  background: var(--surface-soft);
+}
+.app-header {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.avatar {
+  background: var(--surface-strong);
+  color: var(--muted-strong);
+  font-weight: 650;
+}
+.conversation-list-panel,
+.conversation-detail,
+.commercial-context {
+  border-radius: 8px;
+  box-shadow: none;
+}
+.conversation-card.selected {
+  background: var(--green-soft);
+}
+.conversation-filters button {
+  border-radius: 6px;
+  font-weight: 600;
+}
+.message-history {
+  background: var(--surface-soft);
+}
+.message {
+  box-shadow: none;
+}
+.message p {
+  line-height: 1.55;
+}
+.context-list > div {
+  padding-block: 12px;
+}
+.pending-card {
+  background: var(--surface) !important;
+  border-radius: 8px;
+}
+.pending-card.quote {
+  border-top: 2px solid var(--yellow);
+}
+.pending-card.payment {
+  border-top: 2px solid var(--blue);
+}
+.pending-card.human {
+  border-top: 2px solid var(--purple);
+}
+.pending-card.hot {
+  border-top: 2px solid var(--orange);
+}
+
+/* Delimit transitions: layout, scrolling and drag transforms remain under their owners. */
+button,
+a,
+input,
+textarea,
+select,
+summary,
+.conversation-card,
+.crm .card,
+.crm .column {
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--green);
+}
+@media (hover: hover) {
+  .pending-card:hover,
+  .crm .card:not(.crm-dragging):hover {
+    box-shadow: 0 3px 12px rgb(24 44 61 / 7%);
+    border-color: var(--border-strong);
+  }
+}
+button:active:not(:disabled) {
+  opacity: 0.8;
+}
+
+/* Animate mounted content, never remount message history or forms for an effect. */
+.app-main > section,
+.app-main > .standard-page,
+.login-card,
+.platform-page,
+.mobile-more-menu,
+.page-feedback,
+.settings-feedback,
+.inline-feedback,
+.assistant-panel,
+.crm-configuration,
+details[open] > :not(summary) {
+  animation: pulso-enter var(--motion-enter) var(--motion-ease);
+}
+.message {
+  animation: pulso-message-enter 160ms var(--motion-ease);
+}
+@keyframes pulso-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes pulso-message-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (min-width: 1100px) {
+  .conversation-list-panel,
+  .conversation-detail,
+  .commercial-context {
+    height: max(520px, calc(100dvh - 220px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.context-details {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.context-details summary {
+  cursor: pointer;
+  color: var(--muted-strong);
+  font-size: 0.8rem;
+}
+.context-reason,
+.context-next-action,
+.context-summary {
+  background: transparent;
+}
+
+/* Page translation can round touch-target geometry while the page is entering. */
+.app-main > section,
+.app-main > .standard-page {
+  animation-name: pulso-message-enter;
+}
+
+.app-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 58px;
+  padding-bottom: 14px;
+}
+.company-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.company-heading h1 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.company-settings {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--muted) !important;
+}
+.company-settings:hover,
+.company-settings[aria-pressed='true'] {
+  color: var(--green-strong) !important;
+  background: var(--green-soft) !important;
+}
+.user-menu {
+  display: flex;
+  gap: 8px;
+}
+.user-menu > strong {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.today-bottom-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 760px) {
+  .user-menu > strong {
+    display: none;
+  }
+  .user-menu > button {
+    font-size: 0.7rem;
+    padding-inline: 8px;
+  }
+  .company-settings {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .today-bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Approved clean workspace: keep domain colors on commercial statuses. */
+:root,
+:root[data-theme='light'] {
+  --green: #6263df;
+  --green-strong: #4e50bd;
+  --green-soft: #efefff;
+  --sidebar-soft: #efefff;
+  --page-bg: #f7f8fb;
+  --surface-soft: #f8f9fc;
+  --surface-strong: #f0f1f8;
+  --text: #272d40;
+  --border: #e5e7ef;
+}
+button {
+  font-weight: 600;
+}
+.shell {
+  grid-template-columns: 202px minmax(0, 1fr);
+}
+.desktop-sidebar {
+  padding-top: 30px;
+}
+.brand-lockup {
+  padding-bottom: 38px;
+}
+.desktop-sidebar nav a {
+  font-weight: 500;
+  min-height: 46px;
+}
+.desktop-sidebar nav a.active {
+  box-shadow: none;
+}
+.app-main {
+  padding: 22px 26px 34px;
+}
+.attendance-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 0 16px;
+}
+.attendance-tabs button {
+  background: transparent;
+  color: var(--muted);
+  min-height: 44px;
+}
+.attendance-tabs button.active {
+  background: var(--green-soft);
+  color: var(--green-strong);
+}
+.conversation-workspace {
+  gap: 0;
+  grid-template-columns: 280px minmax(280px, 1fr) 260px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.conversation-workspace.contact-closed {
+  grid-template-columns: 280px minmax(280px, 1fr);
+}
+.conversation-workspace .conversation-list-panel,
+.conversation-workspace .conversation-detail,
+.conversation-workspace .commercial-context {
+  border: 0;
+  border-radius: 0;
+  height: max(520px, calc(100dvh - 165px));
+}
+.conversation-workspace .conversation-list-panel {
+  border-right: 1px solid var(--border);
+}
+.conversation-workspace .commercial-context {
+  border-left: 1px solid var(--border);
+}
+.contact-pane[hidden] {
+  display: none !important;
+}
+.contact-sheet-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+}
+.contact-sheet-heading button {
+  padding: 4px 10px;
+  background: transparent;
+  border-color: transparent;
+  font-size: 20px;
+  min-height: 36px;
+}
+.context-profile {
+  margin-top: 15px;
+}
+.context-profile h2 {
+  font-size: 0.9rem;
+}
+.conversation-card {
+  border-radius: 7px;
+}
+.message-history {
+  background-color: #f8f9fc;
+  background-image: radial-gradient(#dfe3ed 0.6px, transparent 0.6px);
+  background-size: 17px 17px;
+}
+.message {
+  border-radius: 12px 12px 12px 3px;
+}
+.message.outbound {
+  background: #eeedff;
+  border-radius: 12px 12px 3px 12px;
+}
+.conversation-detail-header h2 {
+  font-size: 0.95rem;
+}
+.conversation-detail-header .contact-heading > div > span {
+  font-size: 0.72rem;
+}
+.conversation-detail-header .avatar {
+  width: 36px;
+  height: 36px;
+}
+.composer-locked {
+  border-radius: 0;
+  border-width: 1px 0 0;
+}
+.commercial-context .context-list > div {
+  padding-block: 10px;
+}
+.pending-card {
+  min-height: 95px;
+}
+@media (min-width: 761px) and (max-width: 1199px) {
+  .conversation-workspace {
+    grid-template-columns: 240px minmax(260px, 1fr);
+  }
+  .conversation-workspace.contact-closed {
+    grid-template-columns: 240px minmax(260px, 1fr);
+  }
+  .conversation-workspace .contact-pane:not([hidden]) .commercial-context {
+    grid-column: 1 / -1;
+  }
+  .conversation-workspace .commercial-context {
+    height: auto;
+    min-height: 220px;
+    border-top: 1px solid var(--border);
+  }
+}
+@media (max-width: 760px) {
+  .shell {
+    display: block;
+  }
+  .app-main {
+    padding: 14px 12px 90px;
+  }
+  .attendance-tabs {
+    padding-bottom: 12px;
+  }
+  .conversation-workspace,
+  .conversation-workspace.contact-closed {
+    display: block;
+    border: 0;
+    overflow: visible;
+  }
+  .conversation-workspace .conversation-list-panel,
+  .conversation-workspace .conversation-detail,
+  .conversation-workspace .commercial-context {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    height: max(480px, calc(100dvh - 260px));
+  }
+  .contact-toggle {
+    display: none;
+  }
+  .contact-sheet-heading button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.message-composer {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+@media (max-width: 760px) {
+  .message-composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

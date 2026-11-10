@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "vulnerabilities": {
+    "info": 0,
+    "low": 1,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0
+  },
+  "advisories": [
+    {
+      "module": "deepmerge",
+      "title": "deepmerge mergeObject() allows prototype poisoning of returned objects",
+      "url": "https://github.com/advisories/GHSA-gcqx-w48m-w2h4",
+      "severity": "low",
+      "patched": ">=4.3.2"
+    }
+  ],
+  "patchedVersionRegistry": {
+    "url": "https://registry.npmjs.org/deepmerge/4.3.2",
+    "status": 404,
+    "checkedAt": "2026-11-07T13:23:59.713139+00:00"
+  }
+}

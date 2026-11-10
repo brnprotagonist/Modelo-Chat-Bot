@@ -21,6 +21,7 @@ const configuratorProvider = configuratorEnv
   ? createConfiguratorProvider({
       apiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
       baseURL: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,
+      transcriptionModel: configuratorEnv.ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL,
       transcribe: createGatewayTranscriber({
         aiGatewayApiKey: configuratorEnv.ASSISTANT_CONFIGURATOR_API_KEY,
         aiGatewayBaseUrl: configuratorEnv.ASSISTANT_CONFIGURATOR_BASE_URL,
@@ -92,7 +93,10 @@ const mediaAdapters = providerEnv
   : null;
 
 const app = await buildApp({
+  crmEnabled: env.CRM_ENABLED,
   databaseUrl: env.DATABASE_URL,
+  ...(env.BACKUP_STATUS_FILE ? { backupStatusFile: env.BACKUP_STATUS_FILE } : {}),
+  requireRestrictedDatabaseRole: env.NODE_ENV === 'production',
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
   assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
   assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,

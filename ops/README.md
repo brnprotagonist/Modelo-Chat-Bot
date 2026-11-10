@@ -1,12 +1,18 @@
-# Operacao do runtime Pulso na OCI
+# Operação do runtime Pulso na OCI
 
-Os arquivos desta pasta descrevem a configuracao versionada do runtime de producao da Pulso na OCI gratuita.
+A configuração de publicação auditada da issue #311 usa serviços do systemd do sistema:
 
-- `systemd/pulso-api.service`: inicia API + Eve a partir de `/home/ubuntu/pulso/current` e do arquivo privado `~/.config/pulso/runtime.env`.
-- `systemd/pulso-panel.service`: serve o build do painel em `127.0.0.1:4173` a partir do release ativo.
-- `systemd/pulso-dashblock-tunnel.service`: mantem o Cloudflare Tunnel `dashblock.fun` conectado e reinicia em caso de falha.
-- `cloudflared/pulso-dashblock.yml`: envia `pulso-api.dashblock.fun` e `/api/*` do painel para a API local; a raiz de `pulsoadm.dashblock.fun` vai para o painel local em `127.0.0.1:4173`.
+- pulso-api.service: API e Eve como pulso-api, código root-owned em /opt/pulso/current, ambiente privado /etc/pulso/runtime.env e credencial PostgreSQL restrita.
+- pulso-panel.service: arquivos estáticos em127.0.0.1:4173, como pulso-panel, com o servidor fixado em /opt/pulso/ops-tools.
+- pulso-backup.timer: backup externo diário às03:15America/Sao_Paulo; retenção7dias apenas no prefixo próprio. pulso-backup-monitor.timer verifica frescura e falhas a cada hora. Readiness degrada após26h ou falha; liveness continua separado.
+- O Cloudflare Tunnel existente continua no serviço de usuário pulso-dashblock-tunnel.service, com a configuração privada atual. Não reinstalar a unidade histórica desta pasta durante o corte.
 
 A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
 
-Segredos, tokens e variaveis de ambiente reais nao pertencem ao repositorio. O release e copiado para `/home/ubuntu/pulso/releases/<release>` e o symlink `/home/ubuntu/pulso/current` identifica a versao ativa.
+Código e Node/pnpm pertencem a root. API e painel não podem ler ambientes administrativos, usar sudo/Docker nem alterar artefatos. Somente o diretório local de dados do Eve é montado de /var/lib/pulso-api/eve-workflow como gravável.
+
+A especificação e a sequência de validação ficam em [AUDIT-PRODUCTION-ROLLOUT](../docs/engineering/AUDIT-PRODUCTION-ROLLOUT.md). O procedimento versionado é scripts/publish-audit.py; preparação de chaves e configuração são separadas. A restauração real é verificada por scripts/verify-backup-recovery.py e scripts/verify-audit-database.ts.
+
+Segredos nunca pertencem ao repositório. O material privado de recuperação está na pasta protegida do proprietário fora do host. As chaves públicas e fingerprints fixados ficam em ops/backup/. O registro de execução e docs/CURRENT-STATE.md distinguem preparação de implantação concluída.
+
+Rollback de aplicação usa a base auditada022fc07, com schema35 e papel restrito. O código legado5e5 e a identidade administrativa nunca são fallback automático.

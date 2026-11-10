@@ -106,3 +106,137 @@ describe('Eve sales decider', () => {
     expect(reset).toHaveBeenCalledOnce();
   });
 });
+
+describe('Eve reported usage per consultation', () => {
+  const started = (stepIndex: number) => ({
+    type: 'step.started',
+    data: { modelId: 'test-model', sequence: stepIndex * 3, stepIndex, turnId: 'turn-test' },
+  });
+  const completed = (stepIndex: number, usage: Record<string, unknown>) => ({
+    type: 'step.completed',
+    data: {
+      finishReason: 'stop',
+      sequence: stepIndex * 3 + 1,
+      stepIndex,
+      turnId: 'turn-test',
+      usage,
+      providerMetadata: {
+        gateway: { generationId: 'test-generation' },
+        private: 'must not be recorded',
+      },
+    },
+  });
+  async function measured(events: unknown[], status: 'waiting' | 'failed' = 'waiting') {
+    const reports: unknown[] = [];
+    const decide = createEveSalesDecider({
+      host: 'http://127.0.0.1:3002',
+      username: 'pulso-api',
+      password: 'test-only',
+      client: {
+        sessions: {
+          create: async () => ({
+            session: { reset: async () => undefined },
+            response: {
+              result: async () => ({
+                status,
+                data: status === 'failed' ? undefined : decision,
+                events,
+              }),
+            },
+          }),
+        },
+      },
+    });
+    try {
+      await decide(context, { onUsage: (usage) => reports.push(usage) });
+    } catch {
+      if (status !== 'failed') throw new Error('unexpected decision failure');
+    }
+    return reports;
+  }
+
+  it('sums model steps once and does not add cached tokens to total input again', async () => {
+    const first = completed(0, {
+      inputTokens: 100,
+      outputTokens: 20,
+      cacheReadTokens: 40,
+      cacheWriteTokens: 10,
+      costUsd: 0.0002,
+    });
+    expect(
+      await measured([
+        started(0),
+        first,
+        first,
+        started(1),
+        completed(1, { inputTokens: 20, outputTokens: 5, costUsd: 0.0001 }),
+      ]),
+    ).toEqual([{ inputTokens: 120, outputTokens: 25, costMicroUsd: 300, providerCalls: 2 }]);
+  });
+
+  it('does not call incomplete or failed model usage fully measured', async () => {
+    expect(
+      await measured(
+        [
+          started(0),
+          completed(0, { inputTokens: 100, outputTokens: 20, costUsd: 0.0002 }),
+          started(1),
+          {
+            type: 'step.failed',
+            data: {
+              sequence: 4,
+              stepIndex: 1,
+              turnId: 'turn-test',
+              code: 'provider_error',
+              message: 'not persisted',
+            },
+          },
+        ],
+        'failed',
+      ),
+    ).toEqual([{ inputTokens: null, outputTokens: null, costMicroUsd: null, providerCalls: 2 }]);
+  });
+
+  it('preserves explicit zero but never turns missing or invalid cost into zero', async () => {
+    expect(
+      await measured([started(0), completed(0, { inputTokens: 0, outputTokens: 0, costUsd: 0 })]),
+    ).toEqual([{ inputTokens: 0, outputTokens: 0, costMicroUsd: 0, providerCalls: 1 }]);
+    expect(
+      await measured([
+        started(0),
+        completed(0, { inputTokens: 10, outputTokens: -1, costUsd: Number.NaN }),
+      ]),
+    ).toEqual([{ inputTokens: 10, outputTokens: null, costMicroUsd: null, providerCalls: 1 }]);
+    expect(await measured([])).toEqual([
+      { inputTokens: null, outputTokens: null, costMicroUsd: null, providerCalls: null },
+    ]);
+  });
+
+  it('does not invent a second provider call when the session limit blocks continuation before a model step starts', async () => {
+    expect(
+      await measured([
+        started(0),
+        completed(0, { inputTokens: 100, outputTokens: 20, costUsd: 0.0002 }),
+        {
+          type: 'step.failed',
+          data: {
+            sequence: 4,
+            stepIndex: 1,
+            turnId: 'turn-test',
+            code: 'SESSION_TOKEN_LIMIT_REACHED',
+            message: 'Blocked before inference',
+          },
+        },
+      ]),
+    ).toEqual([{ inputTokens: 100, outputTokens: 20, costMicroUsd: 200, providerCalls: 1 }]);
+  });
+
+  it('does not show a positive sub-micro charge as a confirmed zero', async () => {
+    expect(
+      await measured([
+        started(0),
+        completed(0, { inputTokens: 1, outputTokens: 0, costUsd: 0.0000001 }),
+      ]),
+    ).toEqual([{ inputTokens: 1, outputTokens: 0, costMicroUsd: 1, providerCalls: 1 }]);
+  });
+});

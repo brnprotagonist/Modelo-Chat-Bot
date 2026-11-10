@@ -8,6 +8,7 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  crmEnabled: process.env.CRM_ENABLED === 'true',
   assistantConfiguratorEnabled: process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true',
   ...(process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true'
     ? {
@@ -24,7 +25,22 @@ const app = await buildApp({
               output: {
                 configuration: {
                   ...state.configuration,
-                  assistantName: message.includes('Clara') ? 'Clara' : 'Lia',
+                  assistantName: message.includes('Clara')
+                    ? 'Clara'
+                    : message.includes('Lia')
+                      ? 'Lia'
+                      : state.configuration.assistantName,
+                  ...(message.startsWith('Dados da empresa:')
+                    ? {
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                      }
+                    : {}),
                   ...(message.includes('preço fixo')
                     ? {
                         pricingPolicy: 'FIXED',
@@ -41,10 +57,101 @@ const app = await buildApp({
                     : {}),
                   businessSummary: 'Tapeçaria',
                   objectiveText: 'Entender a necessidade e encaminhar orçamento.',
-                  pendingFields: ['pricing', 'customerData', 'handoff'],
+                  pendingFields: ['personality', 'pricing', 'customerData', 'handoff'],
+                  ...(message.startsWith('Limites:')
+                    ? {
+                        assistantName: 'Enzo',
+                        pricingPolicy: 'QUOTE_REQUIRED',
+                        requiredCustomerData: 'Nome e descrição do problema.',
+                        handoffRules: message.slice('Limites:'.length).trim(),
+                        companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData'],
+                        pendingFields: ['handoff'],
+                      }
+                    : {}),
+                  ...(message.startsWith('Encaminhar:')
+                    ? {
+                        handoffRules: state.configuration.handoffRules + '\n' + message,
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                        pendingFields: ['personality'],
+                      }
+                    : {}),
+                  ...(message.startsWith('Alinhamento empresarial:')
+                    ? {
+                        assistantName: 'Blessing',
+                        businessSummary:
+                          'Empresa de segurança do trabalho com consultoria e treinamentos empresariais.',
+                        objectiveText:
+                          'Responder os preços fixos e avançar a venda com objetividade.',
+                        personality: 'PROFESSIONAL_DIRECT',
+                        pricingPolicy: 'FIXED',
+                        requiredCustomerData: 'Nome, empresa e serviço desejado.',
+                        handoffRules:
+                          'Encaminhar apenas pedidos especiais ou serviços fora do catálogo. Não inventar preço ou disponibilidade.',
+                        proposedCatalogEntries: [
+                          {
+                            kind: 'SERVICE',
+                            name: 'Consultoria',
+                            priceCents: 15000,
+                            currency: 'BRL',
+                            unit: 'UNIT',
+                            scope: 'Consultoria de segurança do trabalho.',
+                            durationDays: null,
+                          },
+                          {
+                            kind: 'SERVICE',
+                            name: 'Treinamento empresarial',
+                            priceCents: 55000,
+                            currency: 'BRL',
+                            unit: 'COURSE',
+                            scope: 'Curso completo para os funcionários da empresa.',
+                            durationDays: 3,
+                          },
+                        ],
+                        pendingFields: [],
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                      }
+                    : {}),
                 },
-                reply: 'Anotei sua preferência.',
-                nextQuestion: 'O que sua empresa faz?',
+                reply: message.startsWith('Alinhamento empresarial:')
+                  ? 'Preparei os serviços e preços no rascunho para sua revisão.'
+                  : 'Anotei sua preferência.',
+                updatedFields: [
+                  'assistantName',
+                  'businessSummary',
+                  'objectiveText',
+                  'personality',
+                  'instructionsText',
+                  'pricingPolicy',
+                  'proposedCatalogEntries',
+                  'requiredCustomerData',
+                  'handoffRules',
+                ],
+                nextQuestion: message.startsWith('Alinhamento empresarial:')
+                  ? null
+                  : message.startsWith('Limites:')
+                    ? 'Quando devemos chamar uma pessoa da equipe?'
+                    : message.startsWith('Dados da empresa:')
+                      ? 'Como quer chamar seu assistente e qual tom prefere?'
+                      : 'Como prefere o jeito de conversar?',
+                nextRequirement: message.startsWith('Alinhamento empresarial:')
+                  ? null
+                  : message.startsWith('Limites:')
+                    ? 'handoff'
+                    : message.startsWith('Dados da empresa:')
+                      ? 'identity'
+                      : 'personality',
               },
             };
           },
@@ -64,7 +171,12 @@ const app = await buildApp({
         assistantSimulationDecider: {
           model: 'e2e-fixture-only',
           decide: async (context: import('../src/sales/contracts.js').ContextPack) => ({
-            reply_parts: ['Oi! Para começarmos, me conte o que você precisa.'],
+            reply_parts: [
+              JSON.stringify(context).includes('Treinamento empresarial') &&
+              JSON.stringify(context).includes('55000')
+                ? 'Treinamento empresarial custa R$ 550,00 por curso completo de 3 dias'
+                : 'Oi! Para começarmos, me conte o que você precisa.',
+            ],
             intent: 'ATENDIMENTO',
             commercial_stage: 'DISCOVERY',
             temperature: 'MORNO',

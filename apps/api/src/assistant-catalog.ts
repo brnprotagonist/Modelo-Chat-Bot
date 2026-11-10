@@ -10,7 +10,9 @@ export const catalogEntrySchema = z
       .max(100)
       .regex(/^[\p{L}\p{N} .,&/()-]+$/u),
     priceCents: z.number().int().min(100).max(100_000_000).nullable(),
-    unit: z.enum(['UNSPECIFIED', 'SESSION', 'UNIT']),
+    unit: z.enum(['UNSPECIFIED', 'SESSION', 'UNIT', 'COURSE']),
+    scope: z.string().trim().max(500).optional(),
+    durationDays: z.number().int().min(1).max(365).nullable().optional(),
   })
   .strict();
 

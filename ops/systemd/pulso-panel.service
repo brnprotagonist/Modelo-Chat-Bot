@@ -1,17 +1,33 @@
 [Unit]
-Description=Pulso admin panel
+Description=Pulso static admin panel
+After=network-online.target
 Wants=network-online.target
-After=network-online.target pulso-api.service
 
 [Service]
 Type=simple
-WorkingDirectory=/home/ubuntu/pulso/current
-Environment=HOME=/home/ubuntu
-Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+User=pulso-panel
+Group=pulso-panel
+WorkingDirectory=/opt/pulso/ops-tools
+Environment=HOME=/var/lib/pulso-panel
+Environment=PATH=/opt/pulso/toolchain/bin:/usr/bin:/bin
+Environment=PORT=4173
+Environment=PANEL_DIST=/opt/pulso/current/apps/web/dist
 Environment=VITE_API_BASE_URL=https://pulsoadm.dashblock.fun
-ExecStart=/home/ubuntu/.local/bin/pnpm --filter @pulso/web exec vite preview --host 127.0.0.1 --port 4173
-Restart=always
+ExecStart=/opt/pulso/toolchain/bin/node apps/web/static-server.mjs
+Restart=on-failure
 RestartSec=3
+StateDirectory=pulso-panel
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

@@ -210,6 +210,43 @@ describeWithDatabase('team and settings tracer', () => {
     await app.close();
   });
 
+  it('returns a conflict when the identity already belongs to another company and preserves its access', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'team-app-secret',
+      metaWebhookVerifyToken: 'team-verify-token',
+    });
+    try {
+      const owner = await signIn(app, 'team-owner@example.test');
+      const otherOwner = await signIn(app, 'team-cross@example.test');
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/settings/team',
+        headers: { cookie: owner, 'content-type': 'application/json' },
+        payload: { email: 'team-cross@example.test' },
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: 'member_membership_conflict' });
+      const me = await app.inject({
+        method: 'GET',
+        url: '/api/me',
+        headers: { cookie: otherOwner },
+      });
+      expect(me.statusCode).toBe(200);
+      expect(me.json().tenant).toMatchObject({ id: otherTenantId, role: 'OWNER' });
+      const memberships = await pool.query(
+        'SELECT tenant_id,role FROM memberships WHERE auth_subject=$1 AND is_active',
+        ['auth-team-cross'],
+      );
+      expect(memberships.rows).toEqual([{ tenant_id: otherTenantId, role: 'OWNER' }]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('lets the owner add members, delegate all five permissions, and revokes immediately', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
