@@ -15,6 +15,8 @@ Quatro conjuntos de skills são a base de todo o trabalho, instalados da mesma f
 - `ponytail` ([DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)): skills em `.claude/skills/`, nível full em design, implementação, correção, revisão e escolha de dependências; nunca simplifica segurança, privacidade, integridade de dados nem validação em fronteiras;
 - `caveman` ([juliusbrussee/caveman](https://github.com/juliusbrussee/caveman)): skills em `.claude/skills/`, padrão de comunicação concisa, resposta primeiro, preservando fatos, negações, código, caminhos e números exatos. Clareza e informações de segurança e autorização prevalecem, e as preferências de comunicação do Brian também.
 
+- `sooskca/skills` ([sooskca/skills](https://github.com/sooskca/skills)): skills pessoais do Brian, instaladas no nível do usuário (`~/.claude/skills`), fora do repositório. Skills que usam serviços autenticados só rodam com pedido explícito.
+
 Antes de agir em cada tarefa nova, e quando objetivo ou fase mudar, avalie as skills disponíveis e aplique as pertinentes sem esperar o Brian pedir. Se uma skill necessária estiver ausente ou indisponível, informe a limitação em vez de alegar que a usou.
 
 Instalar uma skill não autoriza seu instalador, hooks, proxies, assinaturas, contas, telemetria nem troca de provedor. Skills também não concedem permissão para publicar, merge, deploy, migration real, envio de mensagem ou alteração em produção.
