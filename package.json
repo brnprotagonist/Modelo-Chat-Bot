@@ -10,7 +10,6 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "format:check": "prettier --check .",
-    "preflight": "python3 scripts/validate-preflight.py",
     "test:e2e": "playwright test",
     "evals": "tsx scripts/run-evals.ts",
     "compare:models": "tsx scripts/compare-sales-models.ts",
