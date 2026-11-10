@@ -37,7 +37,7 @@ Se alguma informação estiver errada, pode responder só com o número do item 
 
 Uma resposta com a frase de aprovação acima, enviada pelo proprietário ou registrada por quem estiver conduzindo a validação diretamente com ele, encerra a pendência de validação do conteúdo do Playbook.
 
-A aprovação do Playbook não libera produção sozinha. Infraestrutura, implementação, testes e checklist técnico continuam seguindo `docs/GO-LIVE-CHECKLIST.md`.
+A aprovação do Playbook não libera produção sozinha. Infraestrutura, implementação, testes e checklist técnico continuam seguindo o registro do wiki PM-20261110-0ed9c2b7 (Deploy não é go-live, e nem o smoke autoriza o piloto).
 
 ## Registro da aprovação
 

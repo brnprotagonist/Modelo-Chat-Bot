@@ -4,7 +4,7 @@ Status: **STANDBY**, por orientação do proprietário em 08/11/2026. A coexist�
 
 ## Entrada da etapa
 
-Revalidar requisitos oficiais, elegibilidade da conta/número e permissões efetivas antes de escolher integração direta Meta ou fornecedor. A decisão deve registrar titularidade dos ativos, custos, limitações do histórico, dependência do fornecedor e saída. O estudo atual está no [Plano A](../audits/2026-11-07-pulso-roadmap.md).
+Revalidar requisitos oficiais, elegibilidade da conta/número e permissões efetivas antes de escolher integração direta Meta ou fornecedor. A decisão deve registrar titularidade dos ativos, custos, limitações do histórico, dependência do fornecedor e saída. O estudo atual está no registro do wiki PM-20261110-8a440b3c (Coexistência do WhatsApp Business App adiada; canal segue Cloud API oficial).
 
 A versão exata da aplicação, a identidade restrita de banco, backup/restauração e rollback precisam estar conferidos. Usar uma conta e interlocutores de teste autorizados. Aprovação de código não autoriza mensagens reais ou alteração da conta Meta.
 

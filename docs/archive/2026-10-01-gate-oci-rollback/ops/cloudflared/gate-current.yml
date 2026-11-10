@@ -1,8 +1,0 @@
-# Identidade do tunnel atual do Windows; não utilizar o tunnel antigo da OCI.
-tunnel: e33d84eb-cfaf-43cc-a2c8-b4e394e900a0
-credentials-file: /home/ubuntu/gate/runtime/gate-tunnel.json
-metrics: 127.0.0.1:20242
-ingress:
-  - hostname: gate.dashblock.fun
-    service: http://127.0.0.1:8761
-  - service: http_status:404
