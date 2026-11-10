@@ -314,11 +314,9 @@ Definir como saberemos se o produto funciona:
 
 # Fase 3 — Product Definition Gate
 
-O status operacional atual deste gate fica em `docs/PRODUCT-DEFINITION-GATE.md`.
+O Gate foi aposentado: a autoridade para iniciar spec, tickets e implementação é do Claude (ver `AGENTS.md`). `docs/PRODUCT-DEFINITION-GATE.md` é só histórico.
 
-Nenhum código começa antes deste gate.
-
-Para liberar desenvolvimento, precisamos conseguir responder **sim** para tudo abaixo.
+A lista abaixo serve de checklist de definição de produto, não de bloqueio automático. Antes de começar, o Claude deve conseguir responder **sim** para o que for relevante à tarefa; o que faltar vira pergunta ao Brian.
 
 ## Gate de produto
 
@@ -377,7 +375,7 @@ Adicionar complexidade somente quando uma necessidade real ultrapassar o teto da
 
 **Skill:** `to-spec`
 
-Somente depois do Product Definition Gate.
+Somente depois da definição de produto relevante estar clara (checklist da Fase 3).
 
 A spec deve transformar as decisões já tomadas em:
 

@@ -60,8 +60,7 @@ Antes de alterar o projeto:
 2. leia `CONTEXT.md` para o vocabulário canônico;
 3. leia `docs/CURRENT-STATE.md` para o estado operacional e as decisões atualmente vigentes;
 4. leia `docs/WORKFLOW.md`;
-5. leia `docs/PRODUCT-DEFINITION-GATE.md`;
-6. leia os documentos de produto/cliente diretamente relacionados à tarefa.
+5. leia os documentos de produto/cliente diretamente relacionados à tarefa.
 
 `docs/CURRENT-STATE.md` é o snapshot operacional atual. Documentos em `docs/research/`, `docs/audits/`, `docs/plans/` e `docs/superpowers/` preservam evidência e histórico, mas não substituem o estado atual. Quando houver conflito, prevalecem `AGENTS.md`, `CONTEXT.md`, `docs/CURRENT-STATE.md`, os documentos de produto atuais e o Playbook ativo do tenant, nesta ordem de finalidade.
 
@@ -69,11 +68,9 @@ Antes de alterar o projeto:
 
 Sempre confira branch atual, `HEAD`, working tree e diff existente. Alterações não commitadas devem ser tratadas como intencionais até serem inspecionadas. Preserve trabalho não relacionado.
 
-## Gate obrigatório
+## Autoridade para iniciar trabalho
 
-Código funcional de produção, spec oficial e tickets de implementação só podem começar quando `docs/PRODUCT-DEFINITION-GATE.md` estiver com status **APROVADO**.
-
-Enquanto o gate estiver bloqueado, são permitidos apenas trabalhos preparatórios que não antecipem implementação, como documentação, limpeza de decisões, glossário, tracker, contas-base e validações do próprio gate.
+Não há mais Gate. O Claude tem autoridade para decidir quando spec, tickets e implementação podem começar: confere a Issue, o estado atual e as regras deste arquivo, e se faltar definição de produto, para e pergunta ao Brian em vez de inventar. `docs/PRODUCT-DEFINITION-GATE.md` fica só como histórico. A autorização explícita do Brian continua obrigatória para ações em produção e para as demais ações listadas em "Git e GitHub".
 
 ## Arquitetura oficial do MVP
 
@@ -104,7 +101,7 @@ Supabase/VPS e planos antigos que pressupõem essa arquitetura são históricos 
 
 ## Implementação
 
-Depois do gate:
+Ao implementar:
 
 - transformar a spec em tickets verticais/tracer bullets;
 - preferir a menor solução correta;
