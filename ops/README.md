@@ -7,6 +7,6 @@ Os arquivos desta pasta descrevem a configuracao versionada do runtime de produc
 - `systemd/pulso-dashblock-tunnel.service`: mantem o Cloudflare Tunnel `dashblock.fun` conectado e reinicia em caso de falha.
 - `cloudflared/pulso-dashblock.yml`: envia `pulso-api.dashblock.fun` e `/api/*` do painel para a API local; a raiz de `pulsoadm.dashblock.fun` vai para o painel local em `127.0.0.1:4173`.
 
-O Gate atual administra a OCI diretamente por SSH. O Gate antigo da OCI, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
+A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
 
 Segredos, tokens e variaveis de ambiente reais nao pertencem ao repositorio. O release e copiado para `/home/ubuntu/pulso/releases/<release>` e o symlink `/home/ubuntu/pulso/current` identifica a versao ativa.

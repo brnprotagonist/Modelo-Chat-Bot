@@ -2,6 +2,10 @@
 
 Estas regras valem para qualquer trabalho de produto ou engenharia neste repositório.
 
+## Quem conduz o projeto
+
+O Claude é o coordenador do projeto. O Brian define objetivos e prioridades; o Claude esclarece o escopo, implementa a menor mudança correta, valida e registra tudo no GitHub. Decisões de produto, ações em produção e qualquer coisa irreversível continuam sendo do Brian.
+
 ## Desenvolvimento
 
 Siga `docs/WORKFLOW.md`. Conclua as alterações com validação, evidências e prévia ao usuário antes de solicitar autorização explícita para ações em produção.
@@ -23,11 +27,11 @@ Antes de alterar o projeto:
 
 Sempre confira branch atual, `HEAD`, working tree e diff existente. Alterações não commitadas devem ser tratadas como intencionais até serem inspecionadas. Preserve trabalho não relacionado.
 
-## Gate obrigatório
+## Product Definition Gate (obrigatório)
 
 Código funcional de produção, spec oficial e tickets de implementação só podem começar quando `docs/PRODUCT-DEFINITION-GATE.md` estiver com status **APROVADO**.
 
-Enquanto o gate estiver bloqueado, são permitidos apenas trabalhos preparatórios que não antecipem implementação, como documentação, limpeza de decisões, glossário, tracker, contas-base e validações do próprio gate.
+Enquanto o Product Definition Gate estiver bloqueado, são permitidos apenas trabalhos preparatórios que não antecipem implementação, como documentação, limpeza de decisões, glossário, tracker, contas-base e validações do próprio Product Definition Gate.
 
 ## Arquitetura oficial do MVP
 
@@ -58,7 +62,7 @@ Supabase/VPS e planos antigos que pressupõem essa arquitetura são históricos 
 
 ## Implementação
 
-Depois do gate:
+Depois da aprovação do Product Definition Gate:
 
 - transformar a spec em tickets verticais/tracer bullets;
 - preferir a menor solução correta;
@@ -68,10 +72,13 @@ Depois do gate:
 
 ## Git e GitHub
 
-- usar branch para funcionalidade/documentação relevante;
-- Conventional Commits;
-- commits focados;
-- preservar alterações não relacionadas;
+O GitHub é o único lugar onde ficam as alterações e o estado do projeto. Nada fica só no computador, em conversa ou em arquivo solto.
+
+- uma branch por tarefa, criada a partir de `main` atualizada, com nome `tipo/descricao-curta` (`feat/`, `fix/`, `docs/`, `ops/`);
+- Conventional Commits, commits focados e sem alterações não relacionadas;
+- toda alteração entra por Pull Request ligado à Issue da tarefa; a descrição diz o que mudou, como validar e quais riscos restam;
+- o estado atual do projeto vive em `docs/CURRENT-STATE.md`; atualize-o no mesmo PR quando runtime, modelo, ambiente ou prioridade mudarem;
+- mantenha o repositório limpo: não versionar rascunhos, logs, handoffs, pacotes de release, evidências brutas ou cópias de trabalho. O que explica uma entrega vai na descrição do PR; registro datado em `docs/` só quando for evidência que precise ficar;
 - manter testes/checks verdes antes de considerar trabalho concluído;
 - nunca versionar segredos;
 - não fazer merge, release, deploy ou reescrita destrutiva de histórico sem autorização explícita quando a operação tiver efeito compartilhado significativo.

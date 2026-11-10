@@ -47,7 +47,7 @@ Nenhum telefone foi adicionado, excluído, desregistrado, migrado ou conectado a
 
 Manter a Tarefa 0 aberta. Não habilitar flag de Coexistence nem iniciar teste autônomo com base apenas no login ou no nome “Pulso”. A próxima ação depende da identificação inequívoca do número.
 
-Ruling: esta etapa registra a conferência operacional na branch documental existente; a branch de código isolada será criada somente quando a rota e o escopo funcional estiverem confirmados. Não houve alteração de código, runtime ou configuração do Gate.
+Ruling: esta etapa registra a conferência operacional na branch documental existente; a branch de código isolada será criada somente quando a rota e o escopo funcional estiverem confirmados. Não houve alteração de código, runtime ou configuração.
 
 ## Atualização — número confirmado e organização Meta
 
