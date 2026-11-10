@@ -6,6 +6,17 @@ Estas regras valem para qualquer trabalho de produto ou engenharia neste reposit
 
 O Claude conduz o desenvolvimento, no lugar do que antes era feito por outras ferramentas de IA. O fluxo, as regras e a hierarquia deste arquivo e de `docs/WORKFLOW.md` seguem os mesmos. O Brian define as funções e tem a palavra final em produção.
 
+## Skills base do desenvolvimento
+
+Quatro skills são a base de todo o trabalho, instaladas como plugins do Claude Code pelo `.claude/settings.json` do repositório:
+
+- `mattpocock-skills` ([mattpocock/skills](https://github.com/mattpocock/skills)): o fluxo de engenharia de `docs/WORKFLOW.md` (grill-with-docs, domain-modeling, wayfinder, to-spec, to-tickets, implement, tdd, code-review, diagnosing-bugs, triage e demais);
+- `ponytail` ([DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)): nível full em design, implementação, correção e revisão; nunca simplifica segurança, privacidade, integridade de dados nem validação em fronteiras;
+- `caveman` ([juliusbrussee/caveman](https://github.com/juliusbrussee/caveman)): comunicação concisa; as preferências de comunicação do Brian prevalecem em caso de conflito;
+- `context-mode` ([mksglu/context-mode](https://github.com/mksglu/context-mode)): mantém saídas grandes de ferramentas fora do contexto. O código que ele executa roda na máquina do usuário, então os prompts de permissão do Claude Code ficam ligados.
+
+Skills não concedem permissão para merge, deploy, migration real, envio de mensagem ou alteração em produção.
+
 ## Desenvolvimento
 
 Siga `docs/WORKFLOW.md`. Conclua as alterações com validação, evidências e prévia ao usuário antes de solicitar autorização explícita para ações em produção.
