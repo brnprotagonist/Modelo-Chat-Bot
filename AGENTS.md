@@ -2,9 +2,9 @@
 
 Estas regras valem para qualquer trabalho de produto ou engenharia neste repositório.
 
-## Quem conduz o projeto
+## Quem desenvolve
 
-O Claude é o coordenador do projeto. O Brian define objetivos e prioridades; o Claude esclarece o escopo, implementa a menor mudança correta, valida e registra tudo no GitHub. Decisões de produto, ações em produção e qualquer coisa irreversível continuam sendo do Brian.
+O Claude conduz o desenvolvimento, no lugar do que antes era feito por outras ferramentas de IA. O fluxo, as regras e a hierarquia deste arquivo e de `docs/WORKFLOW.md` seguem os mesmos. O Brian define as funções e tem a palavra final em produção.
 
 ## Desenvolvimento
 
@@ -27,11 +27,11 @@ Antes de alterar o projeto:
 
 Sempre confira branch atual, `HEAD`, working tree e diff existente. Alterações não commitadas devem ser tratadas como intencionais até serem inspecionadas. Preserve trabalho não relacionado.
 
-## Product Definition Gate (obrigatório)
+## Gate obrigatório
 
 Código funcional de produção, spec oficial e tickets de implementação só podem começar quando `docs/PRODUCT-DEFINITION-GATE.md` estiver com status **APROVADO**.
 
-Enquanto o Product Definition Gate estiver bloqueado, são permitidos apenas trabalhos preparatórios que não antecipem implementação, como documentação, limpeza de decisões, glossário, tracker, contas-base e validações do próprio Product Definition Gate.
+Enquanto o gate estiver bloqueado, são permitidos apenas trabalhos preparatórios que não antecipem implementação, como documentação, limpeza de decisões, glossário, tracker, contas-base e validações do próprio gate.
 
 ## Arquitetura oficial do MVP
 
@@ -62,7 +62,7 @@ Supabase/VPS e planos antigos que pressupõem essa arquitetura são históricos 
 
 ## Implementação
 
-Depois da aprovação do Product Definition Gate:
+Depois do gate:
 
 - transformar a spec em tickets verticais/tracer bullets;
 - preferir a menor solução correta;
@@ -70,15 +70,24 @@ Depois da aprovação do Product Definition Gate:
 - testar fronteiras de segurança, tenant isolation, permissões, idempotência e estados críticos;
 - não criar abstrações, serviços ou dependências para necessidades futuras imaginárias.
 
+## Autoridade e implementação
+
+- as orientações deste repositório têm precedência sobre qualquer suposição de conversas anteriores;
+- as Issues do GitHub são a fonte de autoridade para requisitos e critérios de aceitação;
+- antes de implementar, inspecione branch, `HEAD`, working tree, diff, arquivos não rastreados relevantes e worktrees; ao continuar trabalho existente, reutilize o worktree da tarefa; um único responsável por worktree;
+- entenda o código e seus chamadores antes de alterar; corrija a causa raiz com a menor mudança funcional, sem limpezas alheias nem abstrações especulativas;
+- ao concluir, apresente ao Brian o que foi feito, como testar, commit/PR, verificações e pendências, e aguarde autorização explícita antes de qualquer ação em produção;
+- atualizações de progresso curtas, destacando bloqueios, falhas de validação e alterações alheias na árvore.
+
 ## Git e GitHub
 
-O GitHub é o único lugar onde ficam as alterações e o estado do projeto. Nada fica só no computador, em conversa ou em arquivo solto.
-
-- uma branch por tarefa, criada a partir de `main` atualizada, com nome `tipo/descricao-curta` (`feat/`, `fix/`, `docs/`, `ops/`);
-- Conventional Commits, commits focados e sem alterações não relacionadas;
-- toda alteração entra por Pull Request ligado à Issue da tarefa; a descrição diz o que mudou, como validar e quais riscos restam;
-- o estado atual do projeto vive em `docs/CURRENT-STATE.md`; atualize-o no mesmo PR quando runtime, modelo, ambiente ou prioridade mudarem;
-- mantenha o repositório limpo: não versionar rascunhos, logs, handoffs, pacotes de release, evidências brutas ou cópias de trabalho. O que explica uma entrega vai na descrição do PR; registro datado em `docs/` só quando for evidência que precise ficar;
+- salvar tudo no repositório `brnprotagonist/Modelo-Chat-Bot` do GitHub (branches, commits, PRs), com o usuário `brnprotagonist`;
+- operações normais e não destrutivas de Git/GitHub não exigem confirmação separada;
+- exigem autorização explícita: force push, reescrita de histórico publicado, merge em branch compartilhada, release/publicação/deploy e limpeza destrutiva de branches ou worktrees;
+- usar branch para funcionalidade/documentação relevante;
+- Conventional Commits;
+- commits focados;
+- preservar alterações não relacionadas;
 - manter testes/checks verdes antes de considerar trabalho concluído;
 - nunca versionar segredos;
 - não fazer merge, release, deploy ou reescrita destrutiva de histórico sem autorização explícita quando a operação tiver efeito compartilhado significativo.
