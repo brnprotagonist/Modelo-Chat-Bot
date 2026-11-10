@@ -1,7 +1,20 @@
+import { readConversationMessagePage } from './conversation-messages.js';
+export { InvalidConversationCursorError } from './conversation-messages.js';
+import { createAiUsageStore } from './ai-usage.js';
+export type { AiCallSource, AiUsageMeasurement } from './ai-usage.js';
+import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
+export {
+  crmConfigurationSchema,
+  emptyCrmConfiguration,
+  readyCrmConfiguration,
+  parseCrmValue,
+  planCrmAutomation,
+} from './crm-policy.js';
+export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy.js';
 import { createOpportunityStore } from './opportunities.js';
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
@@ -11,6 +24,15 @@ import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
+import { createCrmStore } from './crm.js';
+export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
+export type {
+  CompanyCatalogEntry,
+  CompanyConfiguration,
+  AssistantDraftInput,
+  AssistantDraft,
+  PublishedAssistantProfile,
+} from './assistant.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,
@@ -214,7 +236,9 @@ export function createDatabase(connectionString: string) {
   const metrics = createMetricsStore(pool);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(pool);
+  const crm = createCrmStore(pool);
   const configurator = createConfiguratorStore(pool);
+  const aiUsage = createAiUsageStore(pool);
 
   async function hasPlatformSupportAuthority(
     client: PoolClient,
@@ -317,6 +341,9 @@ export function createDatabase(connectionString: string) {
   }
 
   return {
+    async assertRuntimeRole() {
+      await assertRuntimeDatabaseRole(pool);
+    },
     async ready() {
       const result = await pool.query('SELECT 1 AS ok');
       return result.rows[0]?.ok === 1;
@@ -337,14 +364,8 @@ export function createDatabase(connectionString: string) {
       try {
         await client.query('BEGIN');
         await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-        const integration = await client.query<{
-          tenant_id: string;
-          operational_status: 'ACTIVE' | 'SUSPENDED';
-        }>(
-          `SELECT whatsapp_integrations.tenant_id, tenants.operational_status
-           FROM whatsapp_integrations
-           JOIN tenants ON tenants.id = whatsapp_integrations.tenant_id
-           WHERE whatsapp_integrations.phone_number_id = $1`,
+        const integration = await client.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
           [phoneNumberId],
         );
         const tenantId = integration.rows[0]?.tenant_id;
@@ -354,19 +375,24 @@ export function createDatabase(connectionString: string) {
         }
         await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+          'SELECT operational_status FROM tenants WHERE id=$1',
+          [tenantId],
+        );
         const activePlaybook = await client.query(
           'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
           [tenantId],
         );
         const salesReady =
-          integration.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
+          tenant.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
             `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
              VALUES ($1, $2, $3)
              ON CONFLICT (tenant_id, whatsapp_user_id) DO UPDATE
-             SET display_name = COALESCE(EXCLUDED.display_name, contacts.display_name), updated_at = now()
+             SET display_name = CASE WHEN contacts.display_name_edited THEN contacts.display_name
+               ELSE COALESCE(EXCLUDED.display_name, contacts.display_name) END, updated_at = now()
              RETURNING id`,
             [tenantId, message.from, message.contactName],
           );
@@ -1416,70 +1442,32 @@ export function createDatabase(connectionString: string) {
         );
         const row = conversation.rows[0];
         if (!row) return null;
-        const messages = await client.query<{
-          id: string;
-          direction: 'INBOUND' | 'OUTBOUND';
-          message_type: string;
-          text_body: string | null;
-          sent_at: Date;
-          delivery_status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
-          delivery_error_codes: number[];
-          media_id: string | null;
-          media_kind: MediaContextItem['kind'] | null;
-          media_mime_type: string | null;
-          media_filename: string | null;
-          media_storage_status: 'PENDING' | 'STORED' | 'DELETED' | null;
-          media_processing_status: 'PENDING' | 'PROCESSED' | null;
-          media_transcript: string | null;
-          media_observation: MediaContextItem['observation'];
-        }>(
-          `SELECT messages.id, messages.direction, messages.message_type, messages.text_body,
-                  messages.sent_at, messages.delivery_status, messages.delivery_error_codes,
-                  media.id AS media_id, media.kind AS media_kind,
-                  media.mime_type AS media_mime_type,
-                  media.filename AS media_filename,
-                  media.storage_status AS media_storage_status,
-                  media.processing_status AS media_processing_status,
-                  media.transcript AS media_transcript, media.observation AS media_observation
-           FROM messages
-           LEFT JOIN message_media AS media
-             ON media.tenant_id = messages.tenant_id
-            AND media.message_id = messages.id
-           WHERE messages.tenant_id = $1 AND messages.conversation_id = $2
-           ORDER BY messages.sent_at DESC, messages.received_at DESC
-           LIMIT 100`,
-          [tenantId, conversationId],
-        );
+        const page = await readConversationMessagePage(client, tenantId, conversationId);
+
         return {
           id: row.id,
           controlState: row.control_state,
           humanOwnerAuthSubject: row.human_owner_auth_subject,
           contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-          messages: [...messages.rows].reverse().map((message) => ({
-            id: message.id,
-            direction: message.direction,
-            type: message.message_type,
-            body: message.text_body,
-            deliveryStatus:
-              message.direction === 'OUTBOUND' ? (message.delivery_status ?? 'ACCEPTED') : null,
-            deliveryErrorCodes:
-              message.direction === 'OUTBOUND' ? message.delivery_error_codes : [],
-            media:
-              message.media_kind && message.media_storage_status
-                ? {
-                    id: message.media_id!,
-                    kind: message.media_kind,
-                    mimeType: message.media_mime_type,
-                    filename: message.media_filename,
-                    storageStatus: message.media_storage_status,
-                    status: message.media_processing_status ?? 'PENDING',
-                    transcript: message.media_transcript,
-                    observation: message.media_observation,
-                  }
-                : null,
-            sentAt: message.sent_at,
-          })),
+          messages: page.messages,
+          messagePage: { nextCursor: page.nextCursor },
         };
+      });
+    },
+    async getConversationMessages(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      before: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        const visible = await client.query(
+          'SELECT 1 FROM conversations WHERE tenant_id=$1 AND id=$2',
+          [tenantId, conversationId],
+        );
+        if (!visible.rowCount) return null;
+        return readConversationMessagePage(client, tenantId, conversationId, before);
       });
     },
     async getConversationMedia(
@@ -1505,7 +1493,10 @@ export function createDatabase(connectionString: string) {
            WHERE media.tenant_id = $1
              AND messages.conversation_id = $2
              AND media.id = $3
-             AND media.storage_status = 'STORED'`,
+             AND media.storage_status = 'STORED'
+             AND media.raw_delete_requested_at IS NULL
+             AND media.content_expired_at IS NULL
+             AND messages.content_expired_at IS NULL`,
           [tenantId, conversationId, mediaId],
         );
         const row = result.rows[0];
@@ -1962,7 +1953,9 @@ export function createDatabase(connectionString: string) {
     ...metrics,
     ...settings,
     ...assistant,
+    ...crm,
     ...configurator,
+    ...aiUsage,
     async close() {
       await pool.end();
     },

@@ -1,11 +1,13 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 
 type Item = {
   kind: 'SERVICE' | 'PRODUCT';
   name: string;
   priceCents: number | null;
-  unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT';
+  unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+  scope?: string;
+  durationDays?: number | null;
 };
 export function readCatalogExample(
   text: string,
@@ -13,7 +15,7 @@ export function readCatalogExample(
   const m = text
     .trim()
     .match(
-      /(?:estou fazendo|passamos a oferecer|oferecemos|comecei a vender|vendo|temos)\s+(.+?)\s+(?:por|a)\s*(?:r\$\s*)?(\d{1,6})(?:[,.](\d{2}))?\s*(?:r\$)?(?:\s*(?:por\s+)?(sess[aã]o|unidade))?\.?$/iu,
+      /(?:estou fazendo|passamos a oferecer|oferecemos|comecei a vender|vendo|temos)\s+(.+?)\s+(?:por|a)\s*(?:r\$\s*)?(\d{1,6})(?:[,.](\d{2}))?\s*(?:r\$)?(?:\s*(?:por\s+)?(sess[aã]o|unidade|curso))?\.?$/iu,
     );
   if (!m) return null;
   const name = m[1]?.trim() ?? '';
@@ -23,7 +25,13 @@ export function readCatalogExample(
   return {
     name,
     priceCents,
-    unit: m[4] ? (/sess/iu.test(m[4]) ? 'SESSION' : 'UNIT') : 'UNSPECIFIED',
+    unit: m[4]
+      ? /sess/iu.test(m[4])
+        ? 'SESSION'
+        : /curso/iu.test(m[4])
+          ? 'COURSE'
+          : 'UNIT'
+      : 'UNSPECIFIED',
   };
 }
 const endpoint = '/api/settings/assistant/catalog';
@@ -33,9 +41,16 @@ const reais = (cents: number | null) =>
     : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 export function AssistantCatalog({
   proposals = [],
+  draftEntries,
+  onDraftEntriesChange,
 }: {
   proposals?: Array<Item & { currency: 'BRL' }>;
+  draftEntries?: Item[];
+  onDraftEntriesChange?: (entries: Array<Item & { currency: 'BRL' }>) => void;
 }) {
+  const draftMode = Boolean(onDraftEntriesChange);
+  const latestDraftEntries = useRef(draftEntries);
+  latestDraftEntries.current = draftEntries;
   const [visible, setVisible] = useState(false),
     [canEdit, setCanEdit] = useState(false),
     [version, setVersion] = useState(0);
@@ -51,6 +66,9 @@ export function AssistantCatalog({
     [price, setPrice] = useState('');
   const [kind, setKind] = useState<Item['kind']>('SERVICE'),
     [unit, setUnit] = useState<Item['unit']>('UNSPECIFIED');
+  const [scope, setScope] = useState('');
+  const [durationDays, setDurationDays] = useState('');
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
@@ -72,8 +90,8 @@ export function AssistantCatalog({
         setVisible(true);
         setCanEdit(data.canEdit);
         setVersion(data.version);
-        setEntries(data.entries);
-        setPublished(data.entries);
+        setEntries(latestDraftEntries.current ?? data.entries);
+        setPublished(latestDraftEntries.current ?? data.entries);
         setHistory(data.history ?? []);
       } catch {
         /* Optional feature is hidden when unavailable. */
@@ -81,6 +99,11 @@ export function AssistantCatalog({
     })();
     return () => c.abort();
   }, []);
+  useEffect(() => {
+    if (!draftEntries) return;
+    setEntries(draftEntries);
+    setPublished(draftEntries);
+  }, [draftEntries]);
   function interpret() {
     const v = readCatalogExample(sentence);
     if (!v) {
@@ -100,25 +123,60 @@ export function AssistantCatalog({
     const cents = raw && validCurrency ? Math.round(Number(raw.replace(',', '.')) * 100) : null;
     if (
       !/^[\p{L}\p{N} .,&/()-]{2,100}$/u.test(clean) ||
-      entries.length >= 20 ||
+      (editingIndex === null && entries.length >= 20) ||
       !validCurrency ||
+      (draftMode && raw && unit === 'UNSPECIFIED') ||
+      (durationDays &&
+        (!/^\d+$/.test(durationDays) || Number(durationDays) < 1 || Number(durationDays) > 365)) ||
       (cents !== null && (!Number.isSafeInteger(cents) || cents < 100 || cents > 100_000_000)) ||
-      entries.some((x) => x.name.toLocaleLowerCase('pt-BR') === clean.toLocaleLowerCase('pt-BR'))
+      entries.some(
+        (x, index) =>
+          index !== editingIndex &&
+          x.name.toLocaleLowerCase('pt-BR') === clean.toLocaleLowerCase('pt-BR'),
+      )
     ) {
       setError('Corrija nome, preço ou item duplicado.');
       return;
     }
-    setEntries((v) => [...v, { kind, name: clean, priceCents: cents, unit }]);
+    const editedItem: Item = {
+      kind,
+      name: clean,
+      priceCents: cents,
+      unit,
+      ...(scope.trim() ? { scope: scope.trim() } : {}),
+      ...(unit === 'COURSE' && durationDays ? { durationDays: Number(durationDays) } : {}),
+    };
+    setEntries((items) =>
+      editingIndex === null
+        ? [...items, editedItem]
+        : items.map((item, index) => (index === editingIndex ? editedItem : item)),
+    );
+    setEditingIndex(null);
     setName('');
     setPrice('');
     setSentence('');
+    setScope('');
+    setDurationDays('');
     setUnit('UNSPECIFIED');
     setError('');
-    setNotice('Item preparado. Publique para que a IA possa usá-lo no WhatsApp.');
+    setNotice(
+      draftMode
+        ? 'Item preparado. Aplique ao rascunho para salvar e testar antes de publicar.'
+        : 'Item preparado. Publique para que a IA possa usá-lo no WhatsApp.',
+    );
     setConfirmed(false);
   }
   async function publish() {
-    if (!confirmed || busy || JSON.stringify(entries) === JSON.stringify(published)) return;
+    if ((!draftMode && !confirmed) || busy || JSON.stringify(entries) === JSON.stringify(published))
+      return;
+    if (draftMode && onDraftEntriesChange) {
+      onDraftEntriesChange(entries.map((item) => ({ ...item, currency: 'BRL' as const })));
+      setPublished(entries);
+      setNotice(
+        'Serviços aplicados ao rascunho. Salve para testar e publique junto da configuração quando estiver pronto.',
+      );
+      return;
+    }
     const generation = getSessionGeneration();
     setBusy(true);
     setError('');
@@ -219,11 +277,16 @@ export function AssistantCatalog({
     <section className="settings-card assistant-catalog" aria-labelledby="assistant-catalog-title">
       <h3 id="assistant-catalog-title">Produtos e serviços da empresa</h3>
       <p>
-        Ensine à IA o que sua empresa oferece. Confira preço e unidade; apenas o catálogo confirmado
-        vai para o WhatsApp.
+        {draftMode
+          ? 'Revise os serviços que entram na configuração. Salve o rascunho para testar; a publicação será feita junto do perfil.'
+          : 'Ensine à IA o que sua empresa oferece. Confira preço e unidade; apenas o catálogo confirmado vai para o WhatsApp.'}
       </p>
-      <small role="status">Versão ativa: {version || 'nenhuma'}</small>
-      {canEdit && proposals.length ? (
+      <small role="status">
+        {draftMode
+          ? 'Serviços do rascunho de configuração'
+          : `Versão ativa: ${version || 'nenhuma'}`}
+      </small>
+      {canEdit && proposals.length && !draftMode ? (
         <div className="settings-feedback">
           <p>
             A conversa propôs {proposals.length} itens. Confira cada nome, preço e unidade. A
@@ -315,13 +378,54 @@ export function AssistantCatalog({
                 <option value="UNSPECIFIED">Não informada</option>
                 <option value="SESSION">Por sessão</option>
                 <option value="UNIT">Por unidade</option>
+                <option value="COURSE">Por curso completo</option>
               </select>
             </label>
-            <button type="submit">Adicionar à prévia do catálogo</button>
+            <label>
+              O que está incluído (opcional)
+              <input
+                maxLength={500}
+                value={scope}
+                onChange={(event) => setScope(event.target.value)}
+              />
+            </label>
+            {unit === 'COURSE' ? (
+              <label>
+                Duração do curso em dias (opcional)
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={durationDays}
+                  onChange={(event) => setDurationDays(event.target.value)}
+                />
+              </label>
+            ) : null}
+            <button type="submit">
+              {editingIndex === null
+                ? 'Adicionar à prévia do catálogo'
+                : 'Atualizar serviço no rascunho'}
+            </button>
+            {editingIndex !== null ? (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setEditingIndex(null);
+                  setName('');
+                  setPrice('');
+                  setScope('');
+                  setDurationDays('');
+                  setUnit('UNSPECIFIED');
+                }}
+              >
+                Cancelar edição do serviço
+              </button>
+            ) : null}
           </form>
         </>
       ) : null}
-      <h4>Catálogo {changed ? '(alterações não publicadas)' : 'atual'}</h4>
+      <h4>Catálogo {changed ? '(alterações no editor)' : draftMode ? 'do rascunho' : 'atual'}</h4>
       <ul className="assistant-guidance-list">
         {entries.map((item, i) => (
           <li key={item.name + '-' + i}>
@@ -330,13 +434,42 @@ export function AssistantCatalog({
               ? 'por sessão'
               : item.unit === 'UNIT'
                 ? 'por unidade'
-                : '(base não informada)'}{' '}
+                : item.unit === 'COURSE'
+                  ? 'por curso completo'
+                  : '(base não informada)'}{' '}
+            {item.durationDays ? ` · ${item.durationDays} dias` : ''}
+            {item.scope ? ` · ${item.scope}` : ''}
+            {canEdit ? (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setEditingIndex(i);
+                  setKind(item.kind);
+                  setName(item.name);
+                  setUnit(item.unit);
+                  setPrice(
+                    item.priceCents === null
+                      ? ''
+                      : (item.priceCents / 100).toFixed(2).replace('.', ','),
+                  );
+                  setScope(item.scope ?? '');
+                  setDurationDays(item.durationDays?.toString() ?? '');
+                  setNotice(
+                    'Edite os dados acima e atualize o serviço antes de aplicar ao rascunho.',
+                  );
+                }}
+              >
+                Editar serviço
+              </button>
+            ) : null}
             {canEdit ? (
               <button
                 type="button"
                 className="secondary"
                 onClick={() => {
                   setEntries((old) => old.filter((_, index) => index !== i));
+                  setEditingIndex(null);
                   setConfirmed(false);
                 }}
               >
@@ -349,20 +482,26 @@ export function AssistantCatalog({
       </ul>
       {canEdit && changed ? (
         <>
-          <label>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            Confirmo os preços e autorizo a publicação deste catálogo no WhatsApp desta empresa.
-          </label>
-          <button type="button" disabled={!confirmed || busy} onClick={publish}>
-            {busy ? 'Publicando...' : 'Publicar catálogo no WhatsApp'}
+          {!draftMode ? (
+            <label>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => setConfirmed(e.target.checked)}
+              />
+              Confirmo os preços e autorizo a publicação deste catálogo no WhatsApp desta empresa.
+            </label>
+          ) : null}
+          <button type="button" disabled={(!draftMode && !confirmed) || busy} onClick={publish}>
+            {draftMode
+              ? 'Aplicar serviços ao rascunho'
+              : busy
+                ? 'Publicando...'
+                : 'Publicar catálogo no WhatsApp'}
           </button>
         </>
       ) : null}
-      {canEdit && history.some((x) => x.version !== version) ? (
+      {canEdit && !draftMode && history.some((x) => x.version !== version) ? (
         <section aria-label="Histórico do catálogo">
           <h4>Restaurar catálogo anterior</h4>
           <label>

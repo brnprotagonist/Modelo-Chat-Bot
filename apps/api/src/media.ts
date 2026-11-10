@@ -1,3 +1,4 @@
+import { runMeteredAiCall, type AiUsageReporter } from './ai-usage.js';
 import { createIdleWorkerScheduler } from './idle-worker-scheduler.js';
 import type {
   ClaimedSalesJob,
@@ -9,6 +10,8 @@ import type {
 type Database = ReturnType<typeof createDatabase>;
 
 export type MediaExternalAdapters = {
+  transcriptionModel?: string;
+  interpretationModel?: string;
   downloadWhatsAppMedia(input: {
     mediaId: string;
     phoneNumberId: string;
@@ -24,17 +27,23 @@ export type MediaExternalAdapters = {
     tenantId: string;
     key: string;
   }): Promise<{ body: AsyncIterable<Uint8Array>; contentLength: number | null }>;
-  transcribeAudio(input: {
-    bytes: Buffer;
-    mimeType: string;
-    filename: string | null;
-  }): Promise<string>;
-  interpretMedia(input: {
-    kind: 'IMAGE' | 'DOCUMENT';
-    bytes: Buffer;
-    mimeType: string;
-    filename: string | null;
-  }): Promise<MediaObservation>;
+  transcribeAudio(
+    input: {
+      bytes: Buffer;
+      mimeType: string;
+      filename: string | null;
+    },
+    reportUsage?: AiUsageReporter,
+  ): Promise<string>;
+  interpretMedia(
+    input: {
+      kind: 'IMAGE' | 'DOCUMENT';
+      bytes: Buffer;
+      mimeType: string;
+      filename: string | null;
+    },
+    reportUsage?: AiUsageReporter,
+  ): Promise<MediaObservation>;
 };
 
 async function processOneMedia(
@@ -65,10 +74,20 @@ async function processOneMedia(
   });
 
   if (media.kind === 'AUDIO') {
-    const transcript = await adapters.transcribeAudio({
-      bytes: downloaded.bytes,
-      mimeType: downloaded.mimeType,
-      filename: media.filename,
+    const transcript = await runMeteredAiCall({
+      database,
+      tenantId: job.tenantId,
+      source: 'MEDIA_TRANSCRIPTION',
+      model: adapters.transcriptionModel ?? 'unreported:media-transcription',
+      run: (reportUsage) =>
+        adapters.transcribeAudio(
+          {
+            bytes: downloaded.bytes,
+            mimeType: downloaded.mimeType,
+            filename: media.filename,
+          },
+          reportUsage,
+        ),
     });
     await database.markMediaProcessed({
       tenantId: job.tenantId,
@@ -79,11 +98,21 @@ async function processOneMedia(
     return;
   }
 
-  const observation = await adapters.interpretMedia({
-    kind: media.kind,
-    bytes: downloaded.bytes,
-    mimeType: downloaded.mimeType,
-    filename: media.filename,
+  const observation = await runMeteredAiCall({
+    database,
+    tenantId: job.tenantId,
+    source: 'MEDIA_INTERPRETATION',
+    model: adapters.interpretationModel ?? 'unreported:media-interpretation',
+    run: (reportUsage) =>
+      adapters.interpretMedia(
+        {
+          kind: media.kind as 'IMAGE' | 'DOCUMENT',
+          bytes: downloaded.bytes,
+          mimeType: downloaded.mimeType,
+          filename: media.filename,
+        },
+        reportUsage,
+      ),
   });
   await database.markMediaProcessed({
     tenantId: job.tenantId,

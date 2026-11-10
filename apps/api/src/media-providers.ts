@@ -1,3 +1,4 @@
+import { reportedUsage } from './ai-usage.js';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -183,6 +184,8 @@ export function createProductionMediaAdapters(input: {
   });
 
   return {
+    transcriptionModel: input.transcriptionModel,
+    interpretationModel: input.aiGatewayModel,
     async downloadWhatsAppMedia({ mediaId, phoneNumberId }) {
       const metadataResponse = await fetch(
         `https://graph.facebook.com/${input.metaGraphApiVersion}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(phoneNumberId)}`,
@@ -243,11 +246,16 @@ export function createProductionMediaAdapters(input: {
       };
     },
 
-    async transcribeAudio({ bytes, mimeType }) {
-      return (await createGatewayTranscriber(input)({ bytes, mimeType })).text;
+    async transcribeAudio({ bytes, mimeType }, reportUsage) {
+      const result = await createGatewayTranscriber(input)({ bytes, mimeType });
+      reportUsage?.(reportedUsage(result));
+      return result.text;
     },
 
-    async interpretMedia({ kind, bytes, mimeType, filename }): Promise<MediaObservation> {
+    async interpretMedia(
+      { kind, bytes, mimeType, filename },
+      reportUsage,
+    ): Promise<MediaObservation> {
       const mediaContent: ResponseInputContent =
         kind === 'IMAGE'
           ? {
@@ -270,6 +278,12 @@ export function createProductionMediaAdapters(input: {
         ],
         text: { format: zodTextFormat(mediaObservationSchema, 'media_observation') },
       });
+      reportUsage?.(
+        reportedUsage({
+          inputTokens: response.usage?.input_tokens,
+          outputTokens: response.usage?.output_tokens,
+        }),
+      );
       if (!response.output_parsed)
         throw new Error('AI Gateway returned no structured media observation');
       return response.output_parsed;

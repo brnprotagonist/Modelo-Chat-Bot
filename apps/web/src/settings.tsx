@@ -1,8 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
 import { startAutoRefresh } from './auto-refresh.js';
-
-export type ThemePreference = 'light' | 'dark' | 'system';
 
 type TeamPermission =
   | 'ASSUMIR_CHAT'
@@ -92,13 +91,7 @@ async function loadSettings(): Promise<SettingsView> {
   return response.json() as Promise<SettingsView>;
 }
 
-export function SettingsPage({
-  theme,
-  setTheme,
-}: {
-  theme: ThemePreference;
-  setTheme: (theme: ThemePreference) => void;
-}) {
+export function SettingsPage(props: { tenantId: string }) {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -355,7 +348,7 @@ export function SettingsPage({
         setError('Não foi possível registrar o pedido de alteração.');
         return;
       }
-      setNotice('Pedido de alteração do Playbook registrado.');
+      setNotice('Solicitação de alteração enviada.');
       await refresh();
     } catch {
       setError('Não foi possível registrar o pedido. Verifique sua conexão e tente novamente.');
@@ -364,25 +357,6 @@ export function SettingsPage({
 
   return (
     <section className="settings-page" aria-label="Configurações da empresa">
-      <section className="settings-card">
-        <div>
-          <span className="eyebrow">Geral</span>
-          <h2>Aparência</h2>
-        </div>
-        <label className="theme-field">
-          Tema
-          <select
-            aria-label="Tema do painel"
-            value={theme}
-            onChange={(event) => setTheme(event.target.value as ThemePreference)}
-          >
-            <option value="light">Claro</option>
-            <option value="dark">Escuro</option>
-            <option value="system">Automático do sistema</option>
-          </select>
-        </label>
-      </section>
-
       {error ? (
         <p className="error settings-feedback" role="alert">
           {error}
@@ -394,6 +368,8 @@ export function SettingsPage({
         </p>
       ) : null}
 
+      <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
+
       {!settings ? (
         <p className="empty-state">Carregando configurações…</p>
       ) : (
@@ -401,15 +377,20 @@ export function SettingsPage({
           <section className="settings-card settings-status-grid">
             <div>
               <span className="eyebrow">WhatsApp</span>
-              <h2>{settings.whatsapp.connected ? 'Conectado' : 'Desconectado'}</h2>
+              <h2>
+                {settings.whatsapp.integrationCount > 0 ? 'Número cadastrado' : 'Não configurado'}
+              </h2>
               <p>
                 {settings.whatsapp.integrationCount === 1
                   ? '1 número comercial configurado.'
                   : `${settings.whatsapp.integrationCount} números comerciais configurados.`}
               </p>
+              {settings.whatsapp.integrationCount > 0 ? (
+                <p>A conexão operacional ainda precisa ser verificada.</p>
+              ) : null}
             </div>
             <div>
-              <span className="eyebrow">Playbook ativo</span>
+              <span className="eyebrow">Regras de atendimento</span>
               {settings.playbook ? (
                 <>
                   <h2>{settings.playbook.version}</h2>
@@ -435,7 +416,7 @@ export function SettingsPage({
                   ) : null}
                 </>
               ) : (
-                <p>Nenhum Playbook ativo.</p>
+                <p>Nenhum Regras de atendimento.</p>
               )}
             </div>
           </section>
@@ -444,9 +425,10 @@ export function SettingsPage({
             <div className="settings-section-heading">
               <div>
                 <span className="eyebrow">Pagamento</span>
-                <h2 id="payment-methods-title">Chaves PIX</h2>
+                <h2 id="payment-methods-title">Chaves Pix</h2>
                 <p>
-                  A IA usa somente a chave padrão quando o Playbook autorizar a cobrança via Pix.
+                  A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
+                  cobrança via Pix.
                 </p>
               </div>
             </div>
@@ -533,7 +515,6 @@ export function SettingsPage({
             <div>
               <span className="eyebrow">Privacidade</span>
               <h2 id="retention-title">Política de retenção</h2>
-              <p>Prazos padrão aprovados para o MVP.</p>
             </div>
             <dl className="retention-grid">
               <div>

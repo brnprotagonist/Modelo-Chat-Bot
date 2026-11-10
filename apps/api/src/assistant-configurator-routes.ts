@@ -1,8 +1,13 @@
+import { AiUsageLimitError, reportedUsage, runMeteredAiCall } from './ai-usage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import {
   applyConfiguratorResult,
+  CONFIGURATOR_MODEL,
+  configurationSchema,
+  normalizeConfiguration,
+  nextConfiguratorQuestion,
   initialConfiguratorState,
   type ConfiguratorProvider,
   type ConfiguratorState,
@@ -40,8 +45,33 @@ export function registerConfiguratorRoutes(
   },
 ) {
   const endpoint = '/api/settings/assistant/configurator';
+  const timings = new WeakMap<FastifyRequest, { start: number; last: number; values: string[] }>();
+  app.addHook('onSend', async (request, reply, payload) => {
+    const value = timings.get(request);
+    if (value)
+      reply.header(
+        'Server-Timing',
+        [...value.values, `total;dur=${(performance.now() - value.start).toFixed(1)}`].join(', '),
+      );
+    return payload;
+  });
+  function timing(request: FastifyRequest, reply: FastifyReply, phase: string) {
+    const value = timings.get(request);
+    if (!value) return;
+    if (value.values.some((item) => item.startsWith(phase + ';'))) return;
+    const now = performance.now();
+    value.values.push(`${phase};dur=${(now - value.last).toFixed(1)}`);
+    value.last = now;
+    reply.header(
+      'Server-Timing',
+      [...value.values, `total;dur=${(now - value.start).toFixed(1)}`].join(', '),
+    );
+  }
   async function owner(request: FastifyRequest, reply: FastifyReply) {
+    const start = performance.now();
+    timings.set(request, { start, last: start, values: [] });
     const actor = await input.resolveActor(request, reply);
+    timing(request, reply, 'auth');
     if (!actor) return null;
     reply.header('Cache-Control', 'no-store');
     if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER') {
@@ -63,8 +93,14 @@ export function registerConfiguratorRoutes(
     company: string,
   ): ConfiguratorState {
     const result = row.session as ConfiguratorState | null;
+    const configuration = configurationSchema.parse(
+      result?.configuration ?? initialConfiguratorState(company).configuration,
+    );
+    const normalized = normalizeConfiguration(configuration, company);
     return {
       ...(result ?? initialConfiguratorState(company)),
+      ...normalized,
+      ...nextConfiguratorQuestion(normalized.configuration, result ?? undefined),
       revision: row.revision,
       usage: {
         ...initialConfiguratorState(company).usage,
@@ -75,10 +111,12 @@ export function registerConfiguratorRoutes(
   app.get(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
     if (!actor) return;
-    return state(
+    const result = state(
       await input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
       actor.tenant.name,
     );
+    timing(request, reply, 'database');
+    return result;
   });
   app.delete(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
@@ -113,6 +151,7 @@ export function registerConfiguratorRoutes(
       parsed.data.expectedRevision,
       false,
     );
+    timing(request, reply, 'reservation');
     if (reserved.status !== 'ok')
       return reply.code(reserved.status === 'conflict' ? 409 : 429).send({
         error: reserved.status,
@@ -125,11 +164,27 @@ export function registerConfiguratorRoutes(
     try {
       const previous = state(reserved.current, actor.tenant.name);
       const result = await Promise.race([
-        input.provider.configure({ state: previous, message: parsed.data.message, signal }),
+        runMeteredAiCall({
+          database: input.database,
+          tenantId: actor.tenant.id,
+          source: 'CONFIGURATOR_TEXT',
+          model: input.provider.configureModel ?? CONFIGURATOR_MODEL,
+          signal,
+          run: async (reportUsage) => {
+            const result = await input.provider!.configure({
+              state: previous,
+              message: parsed.data.message,
+              signal,
+            });
+            reportUsage(reportedUsage(result));
+            return result;
+          },
+        }),
         new Promise<never>((_, reject) =>
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
       ]);
+      timing(request, reply, 'provider');
       const next = applyConfiguratorResult(
         previous,
         parsed.data.message,
@@ -143,9 +198,11 @@ export function registerConfiguratorRoutes(
         next,
         true,
       );
+      timing(request, reply, 'persist');
       if (!saved) return reply.code(409).send({ error: 'configurator_conflict' });
       return { ...next, revision: saved.revision };
     } catch (error) {
+      timing(request, reply, 'provider');
       if (error instanceof Error && error.message === 'configurator_forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
       try {
@@ -156,9 +213,16 @@ export function registerConfiguratorRoutes(
           null,
           false,
         );
+        timing(request, reply, 'persist');
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
+      if (error instanceof AiUsageLimitError)
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+        });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'configurator_failed',
         message:
@@ -179,8 +243,17 @@ export function registerConfiguratorRoutes(
     let duration: number;
     try {
       duration = audioDuration(bytes, parsed.data.mimeType);
-    } catch {
+    } catch (error) {
       bytes.fill(0);
+      request.log.warn(
+        {
+          event: 'configurator_audio_validation_failed',
+          mimeType: parsed.data.mimeType,
+          bytes: bytes.length,
+          reason: error instanceof Error ? error.message : 'invalid_audio',
+        },
+        'Configurator audio rejected before transcription',
+      );
       return reply.code(400).send({
         error: 'invalid_audio_duration',
         message:
@@ -197,6 +270,7 @@ export function registerConfiguratorRoutes(
       null,
       true,
     );
+    timing(request, reply, 'reservation');
     if (reserved.status !== 'ok') {
       bytes.fill(0);
       return reply.code(429).send({
@@ -207,12 +281,28 @@ export function registerConfiguratorRoutes(
     const signal = AbortSignal.timeout(30_000);
     try {
       const result = await Promise.race([
-        input.provider.transcribe({ bytes, mimeType: parsed.data.mimeType, signal }),
+        runMeteredAiCall({
+          database: input.database,
+          tenantId: actor.tenant.id,
+          source: 'CONFIGURATOR_AUDIO',
+          model: input.provider.transcriptionModel ?? 'unreported:configurator-audio',
+          signal,
+          run: async (reportUsage) => {
+            const result = await input.provider!.transcribe({
+              bytes,
+              mimeType: parsed.data.mimeType,
+              signal,
+            });
+            reportUsage(reportedUsage(result));
+            return result;
+          },
+        }),
         new Promise<never>((_, reject) =>
           signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true }),
         ),
       ]);
-      const text = z.string().trim().min(1).max(2000).parse(result.text);
+      timing(request, reply, 'provider');
+      const text = z.string().trim().min(1).max(10_000).parse(result.text);
       const previous = state(reserved.current, actor.tenant.name);
       const usage = {
         ...previous.usage,
@@ -236,6 +326,7 @@ export function registerConfiguratorRoutes(
         { ...previous, usage },
         false,
       );
+      timing(request, reply, 'persist');
       if (!saved) return reply.code(409).send({ error: 'configurator_conflict' });
       return {
         text,
@@ -247,6 +338,7 @@ export function registerConfiguratorRoutes(
         },
       };
     } catch (error) {
+      timing(request, reply, 'provider');
       if (error instanceof Error && error.message === 'configurator_forbidden')
         return reply.code(403).send({ error: 'missing_permission' });
       try {
@@ -257,9 +349,16 @@ export function registerConfiguratorRoutes(
           null,
           false,
         );
+        timing(request, reply, 'persist');
       } catch {
         return reply.code(403).send({ error: 'missing_permission' });
       }
+      if (error instanceof AiUsageLimitError)
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. Revise o limite nas configurações da empresa.',
+        });
       return reply.code(signal.aborted ? 504 : 502).send({
         error: 'transcription_failed',
         message: 'Não foi possível transcrever. Você pode escrever sua resposta.',

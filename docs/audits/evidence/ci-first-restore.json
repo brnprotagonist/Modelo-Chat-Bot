@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "executedAt": "2026-11-07T03:49:20.947Z",
+  "environment": "ci-controlled",
+  "tablesVerified": 39,
+  "migrationsVerified": 34,
+  "commit": "d7317fe077056de7ac59033d2fc281b4d0334fae",
+  "runId": "42335186235"
+}

@@ -8,6 +8,7 @@ import {
   configureWhatsAppIntegration,
   migrate,
   publishPlaybookVersion,
+  readyCrmConfiguration,
   type PlaybookEntryFlow,
 } from '@pulso/database';
 import { buildApp as buildProductionApp } from '../src/app.js';
@@ -524,6 +525,73 @@ describeWithDatabase('sales worker tracer', () => {
         publishedBy: 'test-operator',
       }),
     ).rejects.toThrow('already published and immutable');
+  });
+
+  it('updates CRM on the first real worker turn with one inference and one reply', async () => {
+    const database = createDatabase(databaseUrl!);
+    const tag = 'c4000000-0000-4000-8000-000000000001';
+    const field = 'c4000000-0000-4000-8000-000000000002';
+    const config = readyCrmConfiguration();
+    config.tags = [{ id: tag, name: 'Em descoberta', color: '#229977', archived: false }];
+    config.fields = [
+      { id: field, key: 'item', name: 'Item', type: 'TEXT', archived: false, aiEnabled: true },
+    ];
+    config.automation.tags = true;
+    config.automation.fields = true;
+    config.automation.tagRules = [{ tagId: tag, temperature: 'MORNO', commercialStage: null }];
+    await database.saveCrmConfiguration('auth-daniel', tenantId, config);
+    let calls = 0,
+      sends = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      crmEnabled: true,
+      salesAdapters: {
+        decide: async (context) => {
+          calls++;
+          expect(context.crm_fields).toEqual([{ key: 'item', name: 'Item', type: 'TEXT' }]);
+          return { ...validDecision, commercial_stage: 'entendendo a necessidade' };
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'wamid.crm.first.reply' };
+        },
+      },
+    });
+    try {
+      const response = await postWebhook(
+        app,
+        payload('5513991110031', [{ id: 'wamid.crm.first', body: 'Quero reformar meu sofá' }]),
+      );
+      expect(response.statusCode).toBe(200);
+      await waitFor(() => sends === 1);
+      const contacts = await database.listCrmContacts(
+        'auth-daniel',
+        tenantId,
+        '5513991110031',
+        null,
+      );
+      expect(contacts.items[0].tags).toContain(tag);
+      expect(contacts.items[0].fields[field]).toBe('sofá');
+      const board = await database.getCrmBoard('auth-daniel', tenantId, config.pipelines[0]!.id);
+      const card = board.items.find((c) => c.contactId === contacts.items[0].id)!;
+      expect(card.stageId).toBe(config.pipelines[0]!.stages[1]!.id);
+      expect(card.manualStage).toBe(false);
+      expect(card.result).toBeNull();
+      expect((await database.getCrm('auth-daniel', tenantId)).pendingAutomation).toBe(0);
+      expect(calls).toBe(1);
+      expect(sends).toBe(1);
+    } finally {
+      await app.close();
+      const pool = new Pool({ connectionString: databaseUrl! });
+      await pool.query('DELETE FROM crm_settings WHERE tenant_id=$1', [tenantId]);
+      await pool.end();
+      await database.close();
+    }
   });
 
   it('coalesces a text burst and sends short reply parts as separate WhatsApp messages', async () => {
@@ -1469,6 +1537,206 @@ describeWithDatabase('sales worker tracer', () => {
     expect(sends.join(' ')).not.toMatch(/intent|nope/);
     await app.close();
   });
+  it('pauses a generation at the monthly ceiling without inference, send, notification or retry loop', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const database = createDatabase(databaseUrl!);
+    await pool.query('UPDATE active_playbooks SET playbook_version_id=$1 WHERE tenant_id=$2', [
+      playbookId,
+      tenantId,
+    ]);
+    await pool.query(
+      "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
+    );
+    const current = await database.getAiUsage('auth-daniel', tenantId);
+    await database.setAiUsageLimit('auth-daniel', tenantId, {
+      monthlyCallLimit: 0,
+      revision: current!.revision,
+    });
+    let calls = 0,
+      sends = 0;
+    const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name as string;
+    expect(schema).toMatch(/^[a-z0-9_]+$/);
+    await pool.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pulso_usage_runtime_test') THEN
+      CREATE ROLE pulso_usage_runtime_test LOGIN PASSWORD 'disposable-usage-runtime' NOBYPASSRLS;
+    END IF; END $$`);
+    await pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO pulso_usage_runtime_test`);
+    await pool.query(
+      `GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA "${schema}" TO pulso_usage_runtime_test`,
+    );
+    await pool.query('REVOKE INSERT,UPDATE ON schema_migrations FROM pulso_usage_runtime_test');
+    const restrictedUrl = new URL(databaseUrl!);
+    restrictedUrl.username = 'pulso_usage_runtime_test';
+    restrictedUrl.password = 'disposable-usage-runtime';
+    const app = await buildApp({
+      databaseUrl: restrictedUrl.toString(),
+      requireRestrictedDatabaseRole: true,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        model: 'fake:quota-sales',
+        decide: async () => {
+          calls++;
+          return validDecision;
+        },
+        sendWhatsAppText: async () => {
+          sends++;
+          return { messageId: 'must-not-send-quota' };
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110099', [
+              { id: 'wamid.usage.quota-sales', body: 'Quero reformar meu sofá' },
+            ]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(async () =>
+        Boolean(
+          (
+            await pool.query(
+              "SELECT 1 FROM conversation_jobs WHERE latest_external_message_id='wamid.usage.quota-sales' AND processed_generation=generation AND processing_generation IS NULL",
+            )
+          ).rowCount,
+        ),
+      );
+      expect(calls).toBe(0);
+      expect(sends).toBe(0);
+      const job = (
+        await pool.query(
+          "SELECT conversation_id,retry_count,send_state FROM conversation_jobs WHERE latest_external_message_id='wamid.usage.quota-sales'",
+        )
+      ).rows[0];
+      expect(job).toMatchObject({ retry_count: 0, send_state: 'NONE' });
+      expect(
+        (
+          await pool.query(
+            "SELECT reason_code FROM actionable_pendencies WHERE conversation_id=$1 AND status='OPEN'",
+            [job.conversation_id],
+          )
+        ).rows,
+      ).toEqual([{ reason_code: 'AI_USAGE_LIMIT' }]);
+      expect(await database.nextNotificationWakeAt()).toBeNull();
+      expect(await database.claimNotificationDispatches()).toEqual([]);
+      expect((await database.getAiUsage('auth-daniel', tenantId))?.usedCalls).toBe(
+        current!.usedCalls,
+      );
+      await database.ensureActionablePendency({
+        tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'non-budget-test',
+        targetType: 'CONVERSATION',
+        targetId: job.conversation_id,
+        conversationId: job.conversation_id,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'KNOWLEDGE_GAP',
+      });
+      expect(await database.claimNotificationDispatches()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ reasonCode: 'KNOWLEDGE_GAP' })]),
+      );
+      expect(
+        (
+          await pool.query('SELECT control_state FROM conversations WHERE id=$1', [
+            job.conversation_id,
+          ])
+        ).rows[0].control_state,
+      ).toBe('AI_ACTIVE');
+      expect(
+        await database.takeoverConversation('auth-daniel', tenantId, job.conversation_id),
+      ).toMatchObject({ status: 'ok', controlState: 'HUMAN_ACTIVE' });
+      expect(
+        (
+          await pool.query(
+            "SELECT status FROM actionable_pendencies WHERE conversation_id=$1 AND reason_code='AI_USAGE_LIMIT'",
+            [job.conversation_id],
+          )
+        ).rows,
+      ).toEqual([{ status: 'ASSUMED' }]);
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-daniel', tenantId);
+      await database.setAiUsageLimit('auth-daniel', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await database.close();
+      await pool.end();
+    }
+  });
+
+  it('keeps an approved deterministic entry flow available at the monthly ceiling without spending an AI consultation', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const database = createDatabase(databaseUrl!);
+    await publishPlaybookVersion(databaseUrl!, {
+      tenantId,
+      version: 'usage-static-entry',
+      contentMarkdown: playbookMarkdown,
+      sourceRefs: [playbookPath],
+      publishedBy: 'test-operator',
+      entryFlow: { messages: [{ type: 'text', body: 'Oi! Me conta o que você precisa.' }] },
+    });
+    const current = await database.getAiUsage('auth-daniel', tenantId);
+    await database.setAiUsageLimit('auth-daniel', tenantId, {
+      monthlyCallLimit: 0,
+      revision: current!.revision,
+    });
+    let calls = 0;
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          calls++;
+          return validDecision;
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'wamid.usage.static.reply' };
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110098', [{ id: 'wamid.usage.static', body: 'Oi' }]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(() => sends.length === 1);
+      expect(sends).toEqual(['Oi! Me conta o que você precisa.']);
+      expect(calls).toBe(0);
+      expect((await database.getAiUsage('auth-daniel', tenantId))?.usedCalls).toBe(
+        current!.usedCalls,
+      );
+    } finally {
+      await app.close();
+      const policy = await database.getAiUsage('auth-daniel', tenantId);
+      await database.setAiUsageLimit('auth-daniel', tenantId, {
+        monthlyCallLimit: null,
+        revision: policy!.revision,
+      });
+      await pool.query('UPDATE active_playbooks SET playbook_version_id=$1 WHERE tenant_id=$2', [
+        playbookId,
+        tenantId,
+      ]);
+      await database.close();
+      await pool.end();
+    }
+  });
 });
 
 describeWithDatabase('guided first contact entry flow', () => {
@@ -1560,6 +1828,16 @@ describeWithDatabase('guided first contact entry flow', () => {
     ]);
 
     const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ sent: boolean }>(
+        `SELECT entry_flow_sent_at IS NOT NULL AS sent FROM conversations
+         JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                      AND contacts.id = conversations.contact_id
+         WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+        [tenantId, '5513997070701'],
+      );
+      return result.rows[0]?.sent === true;
+    });
     const outbound = await pool.query<{ message_type: string; text_body: string }>(
       `SELECT message_type, text_body
        FROM messages
@@ -1670,6 +1948,18 @@ describeWithDatabase('guided first contact entry flow', () => {
       entryFlow.messages[2]!.body,
     ]);
 
+    // Sending completes before the worker commits the final outbound message.
+    await waitFor(async () => {
+      const result = await pool.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM messages
+         WHERE tenant_id = $1 AND external_message_id = ANY($2::text[])`,
+        [
+          tenantId,
+          ['wamid.entry.retry.out.1', 'wamid.entry.retry.out.2', 'wamid.entry.retry.out.3'],
+        ],
+      );
+      return result.rows[0]?.count === 3;
+    });
     const outbound = await pool.query<{ text_body: string }>(
       `SELECT text_body
        FROM messages

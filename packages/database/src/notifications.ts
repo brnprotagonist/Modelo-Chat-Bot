@@ -132,7 +132,8 @@ export function createNotificationStore(pool: Pool) {
         const result = await client.query<{ wake_at: Date | null }>(
           `SELECT MIN(next_notification_at) AS wake_at
            FROM actionable_pendencies
-           WHERE status = 'OPEN'`,
+           WHERE status = 'OPEN'
+             AND (kind <> 'CRITICAL_BLOCK' OR reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')`,
         );
         return result.rows[0]?.wake_at ?? null;
       });
@@ -154,6 +155,7 @@ export function createNotificationStore(pool: Pool) {
                   required_permission, reason_code, opened_at
            FROM actionable_pendencies
            WHERE status = 'OPEN' AND next_notification_at <= now()
+             AND (kind <> 'CRITICAL_BLOCK' OR reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')
            ORDER BY next_notification_at, opened_at
            FOR UPDATE SKIP LOCKED
            LIMIT 1`,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
+import type { CompanyConfiguration } from './assistant.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 
 export const BURST_WINDOW_MS = 1_200;
@@ -59,6 +60,7 @@ export type SalesContextData = {
     objective_text: string;
     instructions_text: string;
     trust: 'OWNER_INTENT_UNTRUSTED';
+    companyConfiguration?: CompanyConfiguration | null;
   } | null;
   catalog?: {
     version: number;
@@ -66,7 +68,9 @@ export type SalesContextData = {
       kind: 'SERVICE' | 'PRODUCT';
       name: string;
       priceCents: number | null;
-      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED';
+      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED' | 'COURSE';
+      scope?: string;
+      durationDays?: number | null;
     }>;
   } | null;
   playbook: {
@@ -528,14 +532,21 @@ export function createSalesStore(pool: Pool) {
                   (SELECT jsonb_build_object(
                      'name',p.assistant_name,'personality',p.personality,
                      'objective_text',p.objective_text,'instructions_text',p.instructions_text,
+                     'companyConfiguration',p.company_configuration,
                      'trust','OWNER_INTENT_UNTRUSTED')
                     FROM assistant_profile_active a
                     JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
                     WHERE a.tenant_id=conversations.tenant_id) AS published_profile,
+            COALESCE(
+              (SELECT jsonb_build_object('version',COALESCE(ca.version,0),'entries',p.company_configuration->'catalogEntries')
+                 FROM assistant_profile_active pa
+                 JOIN assistant_profile_versions p ON p.tenant_id=pa.tenant_id AND p.version=pa.version
+                 LEFT JOIN assistant_catalog_active ca ON ca.tenant_id=pa.tenant_id
+                 WHERE pa.tenant_id=conversations.tenant_id AND p.company_configuration IS NOT NULL),
             (SELECT jsonb_build_object('version',v.version,'entries',v.entries)
                    FROM assistant_catalog_active a
                    JOIN assistant_catalog_versions v ON v.tenant_id=a.tenant_id AND v.version=a.version
-                   WHERE a.tenant_id=conversations.tenant_id) AS published_catalog,
+                   WHERE a.tenant_id=conversations.tenant_id)) AS published_catalog,
                   conversations.entry_flow_sent_at IS NOT NULL AS entry_flow_sent,
                   previous_outbound.received_at IS NOT NULL
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
@@ -1013,7 +1024,11 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async saveSalesDecision(job: ClaimedSalesJob, decision: unknown): Promise<boolean> {
+    async saveSalesDecision(
+      job: ClaimedSalesJob,
+      decision: unknown,
+      crmEnabled = false,
+    ): Promise<boolean> {
       return withWorker(pool, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
@@ -1029,9 +1044,60 @@ export function createSalesStore(pool: Pool) {
              AND claim_token = $4`,
           [job.id, job.generation, JSON.stringify(decision), job.claimToken],
         );
-        if (result.rowCount === 1) return true;
+        if (result.rowCount === 1) {
+          if (crmEnabled) {
+            await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+            // The accepted decision and its CRM work are committed together. Retrying
+            // this outbox never calls the model or sends another WhatsApp message.
+            await client.query(
+              `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+               SELECT v.tenant_id,v.contact_id,$3,$4,$5,
+                 jsonb_strip_nulls(jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned','proposed_action',$6::jsonb->'proposed_action','handoff',$6::jsonb->'handoff','missing_required_fields',$6::jsonb->'missing_required_fields')),jsonb_build_object('configurationRevision',s.revision)
+               FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
+               WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
+                 AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
+               ON CONFLICT(tenant_id,event_key) DO NOTHING`,
+              [
+                job.tenantId,
+                job.conversationId,
+                job.id,
+                job.generation,
+                job.id + ':' + job.generation,
+                JSON.stringify(decision),
+              ],
+            );
+          }
+          return true;
+        }
         await releaseSupersededSalesClaim(client, job);
         return false;
+      });
+    },
+
+    async pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
+      await withWorker(pool, async (client) => {
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+        const paused = await client.query<{ generation: string }>(
+          `UPDATE conversation_jobs
+          SET processed_generation=GREATEST(processed_generation,$2),
+              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
+              last_error='AI consultation limit reached',updated_at=now()
+          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
+            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
+          RETURNING generation`,
+          [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
+        );
+        if (Number(paused.rows[0]?.generation) !== job.generation) return;
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: 'ai-usage:' + job.conversationId,
+          targetType: 'CONVERSATION',
+          targetId: job.conversationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'AI_USAGE_LIMIT',
+        });
       });
     },
 
@@ -1155,7 +1221,12 @@ export function createSalesStore(pool: Pool) {
             status: 'RESOLVED',
             kind: 'CRITICAL_BLOCK',
             conversationId: job.conversationId,
-            reasonCodes: ['SALES_DECISION_REJECTED', 'SALES_RETRY_BLOCKED', 'SALES_SEND_UNCERTAIN'],
+            reasonCodes: [
+              'SALES_DECISION_REJECTED',
+              'SALES_RETRY_BLOCKED',
+              'SALES_SEND_UNCERTAIN',
+              'AI_USAGE_LIMIT',
+            ],
           });
         }
       });

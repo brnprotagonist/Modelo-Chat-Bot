@@ -1,0 +1,160 @@
+{
+  "generatedAt": "2026-11-07T03:42:32.665563+00:00",
+  "sourceCommit": "f21e16f9b70a6652cadbe92768097200fddd1c6d",
+  "baseCommit": "36389b0ea92add64d26a01c77b97e172d9c2db81",
+  "pullRequest": "https://github.com/brnprotagonist/Modelo-Chat-Bot/pull/300",
+  "remoteTests": [
+    {
+      "label": "baseline-clean",
+      "total": 365,
+      "passed": 365,
+      "failed": 0,
+      "pending": 0
+    },
+    {
+      "label": "privacy-team-red",
+      "total": 13,
+      "passed": 9,
+      "failed": 4,
+      "pending": 0
+    },
+    {
+      "label": "retention-send-red",
+      "total": 8,
+      "passed": 0,
+      "failed": 1,
+      "pending": 7
+    },
+    {
+      "label": "privacy-team-green",
+      "total": 27,
+      "passed": 27,
+      "failed": 0,
+      "pending": 0
+    },
+    {
+      "label": "runtime-role-red-clean",
+      "total": 4,
+      "passed": 2,
+      "failed": 2,
+      "pending": 0
+    },
+    {
+      "label": "runtime-role-green",
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "pending": 0
+    },
+    {
+      "label": "review-red",
+      "total": 31,
+      "passed": 24,
+      "failed": 7,
+      "pending": 0
+    },
+    {
+      "label": "review-green",
+      "total": 43,
+      "passed": 42,
+      "failed": 1,
+      "pending": 0
+    },
+    {
+      "label": "full-final",
+      "total": 390,
+      "passed": 387,
+      "failed": 3,
+      "pending": 0
+    },
+    {
+      "label": "full-reviewed",
+      "total": 392,
+      "passed": 384,
+      "failed": 8,
+      "pending": 0
+    },
+    {
+      "label": "full-reviewed2",
+      "total": 400,
+      "passed": 400,
+      "failed": 0,
+      "pending": 0
+    },
+    {
+      "label": "role-retention-final",
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "pending": 0
+    },
+    {
+      "label": "evals-final",
+      "exit": 0,
+      "summaries": [
+        "Summary: 10 passed, 0 failed, 10 total",
+        "Summary: 27 passed, 0 failed, 27 total"
+      ]
+    }
+  ],
+  "localChecks": [
+    {
+      "label": "typecheck",
+      "exit": 2
+    },
+    {
+      "label": "lint",
+      "exit": 0
+    },
+    {
+      "label": "preflight",
+      "exit": 0
+    },
+    {
+      "label": "build",
+      "exit": 1
+    },
+    {
+      "label": "appearance",
+      "exit": 0
+    }
+  ],
+  "correctedChecks": [
+    {
+      "label": "api-typecheck",
+      "exit": 0
+    },
+    {
+      "label": "build-corrected",
+      "exit": 0
+    },
+    {
+      "label": "format",
+      "exit": 1
+    },
+    {
+      "label": "preflight-docs",
+      "exit": 0
+    }
+  ],
+  "appearance": {
+    "startTime": "2026-11-07T03:28:40.927Z",
+    "duration": 8634.525,
+    "expected": 14,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "notes": [
+    "full-reviewed failed after PostgreSQL background writer signal9 at the 512MiB limit; rerun full-reviewed2 at1GiB passed400/400",
+    "Initial local typecheck/build failed on test config import and missing build-only APIURL; corrected checks pass",
+    "Local global format scans private ignored .superpowers evidence; tracked source check passes; six E2E line ending normalizations produce no Gitdiff",
+    "Full CI pending; no production mutation",
+    "Synthetic adapters; no external Meta or LLM calls asserted"
+  ],
+  "trackedSourceFormatting": "passed",
+  "ciFirstAttempt": {
+    "runId": 42335186235,
+    "result": "E2E92passed/1failed: old Conectado label expectation; updated to Numero cadastrado plus operational-verification note. All preceding gates passed."
+  }
+}

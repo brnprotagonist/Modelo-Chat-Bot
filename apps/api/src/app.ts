@@ -1,8 +1,11 @@
+import { backupHealth } from './ops/backup-health.js';
+import { registerAiUsageRoutes } from './ai-usage-routes.js';
+import { AiUsageLimitError, runMeteredAiCall } from './ai-usage.js';
 import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createDatabase } from '@pulso/database';
+import { createDatabase, InvalidConversationCursorError } from '@pulso/database';
 import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
@@ -15,6 +18,7 @@ import {
   type SimulationDecider,
 } from './assistant-simulation.js';
 import { RejectedDecisionError } from './sales/decision.js';
+import { registerCrmRoutes } from './crm-routes.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -52,7 +56,10 @@ function renderQuoteProposal(input: {
 }
 
 export type BuildAppOptions = {
+  crmEnabled?: boolean;
   databaseUrl: string;
+  requireRestrictedDatabaseRole?: boolean;
+  backupStatusFile?: string;
   neonAuthBaseUrl: string;
   authCookieSecret: string;
   authCookieSameSite?: 'strict' | 'lax' | 'none';
@@ -115,6 +122,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl);
+  if (options.requireRestrictedDatabaseRole) {
+    try {
+      await database.assertRuntimeRole();
+    } catch (error) {
+      await database.close();
+      throw error;
+    }
+  }
+  registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
+  registerAiUsageRoutes(app, database, resolveTenantRequestActor);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
   const invitationService = createInvitationService({
@@ -140,6 +157,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         app.log,
         () => notificationWorker?.wake(),
         options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
+        options.crmEnabled,
       )
     : null;
   const mediaRetentionWorker = options.mediaAdapters
@@ -173,6 +191,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-correlation-id', request.id);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (
       authCookieSameSite === 'none' &&
       request.url.startsWith('/api/') &&
@@ -187,7 +209,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.get('/readiness', async (_request, reply) => {
     try {
       if (!(await database.ready())) throw new Error('database unavailable');
-      return { status: 'ready' as const, database: 'ok' as const };
+      reply.header('Cache-Control', 'no-store');
+      const backup = options.backupStatusFile ? await backupHealth(options.backupStatusFile) : null;
+      if (backup && backup !== 'ok')
+        return reply.code(503).send({ status: 'not-ready', database: 'ok', backup });
+      return { status: 'ready' as const, database: 'ok' as const, ...(backup ? { backup } : {}) };
     } catch {
       return reply.code(503).send({ status: 'not-ready', database: 'error' });
     }
@@ -380,6 +406,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             operationalStatus: tenant.operationalStatus,
           },
           platformAdminAccess: true,
+          ...(options.crmEnabled ? { crmEnabled: true } : {}),
         };
       }
       return {
@@ -400,7 +427,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     const tenant = await database.resolveTenantForAuthSubject(user.id);
     if (!tenant) return reply.code(403).send({ error: 'no_membership' });
-    return { user, scope: 'TENANT' as const, tenant };
+    return {
+      user,
+      scope: 'TENANT' as const,
+      tenant,
+      ...(options.crmEnabled ? { crmEnabled: true } : {}),
+    };
   });
 
   const platformTenantCreateSchema = z
@@ -884,12 +916,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         error: 'simulation_limit',
         message: 'Aguarde o teste atual ou a renovação do limite de 30 testes por hora.',
       });
+    const simulationDecider = options.assistantSimulationDecider;
     let outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE' = 'FAILED';
     let releaseLease = true;
     try {
+      const simulationAbort = new AbortController();
       const replyParts = await simulateAssistant({
+        onTimeout: () => simulationAbort.abort(),
         tenant: actor.tenant,
-        draft: reservation.draft,
+        draft: {
+          ...reservation.draft,
+          companyConfiguration:
+            options.assistantCatalogEnabled &&
+            (options.assistantCatalogTenantSlug === '*' ||
+              actor.tenant.slug === options.assistantCatalogTenantSlug)
+              ? reservation.draft.companyConfiguration
+              : null,
+        },
         playbook: reservation.playbook,
         approvedCatalog:
           options.assistantCatalogEnabled &&
@@ -898,7 +941,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             ? (reservation.catalog?.entries ?? [])
             : [],
         messages: parsed.data.messages,
-        decider: options.assistantSimulationDecider,
+        decider: {
+          ...simulationDecider,
+          decide: (context) =>
+            runMeteredAiCall({
+              database,
+              tenantId: actor.tenant.id,
+              source: 'SIMULATION',
+              signal: simulationAbort.signal,
+              model: simulationDecider.model ?? 'unreported:simulation',
+              run: (reportUsage) => simulationDecider.decide(context, { onUsage: reportUsage }),
+            }),
+        },
       });
       const current = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
       if (current.status !== 'ok' || !current.canEdit)
@@ -918,9 +972,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         model: options.assistantSimulationDecider.model ?? 'current-sales-model',
       };
     } catch (error) {
+      if (error instanceof AiUsageLimitError)
+        return reply.code(429).send({
+          error: 'ai_usage_limit',
+          message:
+            'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar o limite nas configurações da empresa.',
+        });
       // A timeout cannot cancel every provider adapter. Keep its lease until it
       // expires instead of immediately allowing another expensive inference.
       if (error instanceof Error && error.message === 'simulation_timeout') releaseLease = false;
+      request.log.warn(
+        {
+          event: 'assistant_simulation_failed',
+          reason:
+            error instanceof RejectedDecisionError
+              ? error.message
+              : 'provider_or_validation_failed',
+        },
+        'Assistant simulation failed safely',
+      );
       if (
         error instanceof Error &&
         (error.message === 'simulation_external_action_rejected' ||
@@ -999,7 +1069,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (saved.status === 'conflict')
-      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+      return reply.code(409).send({
+        error: 'assistant_catalog_conflict',
+        ...('reason' in saved &&
+        saved.reason === 'integrated_configuration_requires_joint_publication'
+          ? {
+              message:
+                'Edite os serviços no rascunho e publique a configuração completa junto do perfil.',
+            }
+          : {}),
+      });
     return { version: saved.version, entries: saved.entries };
   });
 
@@ -1031,7 +1110,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     if (saved.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
     if (saved.status === 'conflict')
-      return reply.code(409).send({ error: 'assistant_catalog_conflict' });
+      return reply.code(409).send({
+        error: 'assistant_catalog_conflict',
+        ...('reason' in saved &&
+        saved.reason === 'integrated_configuration_requires_joint_publication'
+          ? {
+              message:
+                'Edite os serviços no rascunho e publique a configuração completa junto do perfil.',
+            }
+          : {}),
+      });
     return { version: saved.version, entries: saved.entries };
   });
 
@@ -1050,8 +1138,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         message:
           'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
       });
+    if (
+      parsed.data.companyConfiguration &&
+      (!options.assistantCatalogEnabled ||
+        (options.assistantCatalogTenantSlug !== '*' &&
+          actor.tenant.slug !== options.assistantCatalogTenantSlug))
+    )
+      return reply.code(404).send({ error: 'assistant_company_configuration_disabled' });
     const issue = assistantObjectiveIssue(
-      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}`,
+      `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}. ${parsed.data.companyConfiguration?.handoffRules ?? ''}`,
     );
     if (issue) return reply.code(400).send({ error: 'invalid_assistant_draft', message: issue });
     const result = await database.saveAssistantDraft(
@@ -1203,6 +1298,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (result.status === 'identity_not_found') {
       return reply.code(404).send({ error: 'member_identity_not_found' });
     }
+    if (result.status === 'membership_conflict')
+      return reply.code(409).send({ error: 'member_membership_conflict' });
     if (result.status === 'already_member')
       return reply.code(409).send({ error: 'already_member' });
     return reply.code(201).send(result.member);
@@ -1298,7 +1395,53 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const actor = await resolveTenantRequestActor(request, reply);
     if (!actor) return;
     const { user, tenant, scope } = actor;
-    return database.listClients(user.id, tenant.id, scope);
+    const query = request.query as { includeLeads?: string };
+    return database.listClients(user.id, tenant.id, scope, query.includeLeads === 'true');
+  });
+
+  app.get('/api/clients/:contactId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const contactId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { contactId: string }).contactId);
+    if (!contactId.success) return reply.code(400).send({ error: 'invalid_client_id' });
+    const [item] = await database.listClients(user.id, tenant.id, scope, true, contactId.data);
+    if (!item) return reply.code(404).send({ error: 'client_not_found' });
+    return item;
+  });
+
+  const clientProfileSchema = z
+    .object({
+      name: z.string().trim().min(1).max(120).nullable(),
+      tags: z.array(z.string().trim().min(1).max(40)).max(20),
+    })
+    .strict();
+
+  app.put('/api/clients/:contactId', async (request, reply) => {
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const { user, tenant, scope } = actor;
+    const contactId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { contactId: string }).contactId);
+    const profile = clientProfileSchema.safeParse(request.body);
+    if (!contactId.success || !profile.success)
+      return reply.code(400).send({ error: 'invalid_client_profile' });
+    const { name, tags } = profile.data;
+    const result = await database.updateClientProfile(
+      user.id,
+      tenant.id,
+      contactId.data,
+      { name, tags: [...new Set(tags)] },
+      scope,
+    );
+    if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'client_not_found' });
+    return reply.code(204).send();
   });
 
   const newOpportunitySchema = z.object({ interest: z.string().trim().min(1).max(500) }).strict();
@@ -1531,6 +1674,35 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const conversation = await database.getConversation(user.id, tenant.id, conversationId, scope);
     if (!conversation) return reply.code(404).send({ error: 'conversation_not_found' });
     return conversation;
+  });
+
+  const messagePageQuery = z.object({ before: z.string().min(1).max(512).optional() }).strict();
+  app.get('/api/conversations/:conversationId/messages', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const actor = await resolveTenantRequestActor(request, reply);
+    if (!actor) return;
+    const conversationId = z
+      .string()
+      .uuid()
+      .safeParse((request.params as { conversationId: string }).conversationId);
+    const query = messagePageQuery.safeParse(request.query);
+    if (!conversationId.success || !query.success)
+      return reply.code(400).send({ error: 'invalid_conversation_history_request' });
+    try {
+      const page = await database.getConversationMessages(
+        actor.user.id,
+        actor.tenant.id,
+        conversationId.data,
+        query.data.before ?? null,
+        actor.scope,
+      );
+      if (!page) return reply.code(404).send({ error: 'conversation_not_found' });
+      return { conversationId: conversationId.data, ...page };
+    } catch (cause) {
+      if (cause instanceof InvalidConversationCursorError)
+        return reply.code(400).send({ error: 'invalid_conversation_history_cursor' });
+      throw cause;
+    }
   });
 
   app.get('/api/conversations/:conversationId/media/:mediaId', async (request, reply) => {

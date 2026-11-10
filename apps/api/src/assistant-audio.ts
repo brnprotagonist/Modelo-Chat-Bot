@@ -71,12 +71,26 @@ export function audioDuration(bytes: Buffer, mimeType: string): number {
       for (let j = 1; j < n; j++) value = value * 256 + bytes[offset + j]!;
       return { n, value, unknown: strip && value === 2 ** (7 * n) - 1 };
     };
-    const scan = (start: number, end: number, depth: number, timestamp = 0) => {
+    const scan = (
+      start: number,
+      end: number,
+      depth: number,
+      timestamp = 0,
+      parent = 0,
+      unknownParent = false,
+    ): number => {
       if (depth > 8) throw new Error('invalid_webm_depth');
       for (let i = start; i < end;) {
         const id = vint(i, false),
           size = vint(i + id.n, true),
           begin = i + id.n + size.n;
+        // Unknown-size streaming Clusters end at the next sibling Cluster.
+        if (parent === 0x1f43b675 && id.value === 0x1f43b675) {
+          if (!unknownParent) throw new Error('invalid_webm_cluster');
+          return i;
+        }
+        if (size.unknown && ![0x18538067, 0x1f43b675].includes(id.value))
+          throw new Error('invalid_webm_unknown_size');
         const stop = size.unknown ? end : begin + size.value;
         if (stop > end || stop < begin) throw new Error('truncated_webm');
         const uint = () => {
@@ -102,10 +116,11 @@ export function audioDuration(bytes: Buffer, mimeType: string): number {
           const padding = bytes[begin + track.n + 2]! & 6 ? 30_720 : 120;
           latest = Math.max(latest, timestamp + blockTime + padding);
         }
-        if ([0x18538067, 0x1549a966, 0x1f43b675, 0xa0].includes(id.value))
-          scan(begin, stop, depth + 1, timestamp);
-        i = stop;
+        i = [0x18538067, 0x1549a966, 0x1f43b675, 0xa0].includes(id.value)
+          ? scan(begin, stop, depth + 1, timestamp, id.value, size.unknown)
+          : stop;
       }
+      return end;
     };
     scan(0, bytes.length, 0);
     seconds = (Math.max(duration, latest) * scale) / 1e9;

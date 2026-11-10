@@ -35,7 +35,9 @@ export type ClientHistoryItem = {
   id: string;
   name: string | null;
   whatsappUserId: string;
-  relationship: 'CUSTOMER';
+  relationship: 'LEAD' | 'CUSTOMER';
+  tags: string[];
+  conversationId: string | null;
   opportunities: Array<{
     id: string;
     conversationId: string;
@@ -43,6 +45,7 @@ export type ClientHistoryItem = {
     temperature: 'FRIO' | 'MORNO' | 'QUENTE';
     result: 'WON' | 'LOST' | null;
     interest: string | null;
+    nextBestAction: string | null;
     lastApprovedValueCents: number | null;
     lostReason: LostReason | null;
     lostNote: string | null;
@@ -101,6 +104,7 @@ type OpportunityRow = {
   whatsapp_user_id: string;
   relationship: 'LEAD' | 'CUSTOMER';
   commercial_stage: string;
+  next_best_action: string;
   temperature: 'FRIO' | 'MORNO' | 'QUENTE';
   result: 'WON' | 'LOST' | null;
   interest: string | null;
@@ -122,6 +126,7 @@ const opportunityProjection = `
   contacts.whatsapp_user_id,
   contacts.relationship,
   opportunities.commercial_stage,
+  opportunities.next_best_action,
   opportunities.temperature,
   opportunities.result,
   interest.value AS interest,
@@ -237,52 +242,98 @@ export function createOpportunityStore(pool: Pool) {
       authSubject: string,
       tenantId: string,
       scope: ActorScope = 'TENANT',
+      includeLeads = false,
+      contactId: string | null = null,
     ): Promise<ClientHistoryItem[]> {
       return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
         const contacts = await client.query<{
           id: string;
           display_name: string | null;
           whatsapp_user_id: string;
+          relationship: 'LEAD' | 'CUSTOMER';
+          tags: string[];
+          conversation_id: string | null;
         }>(
-          `SELECT id, display_name, whatsapp_user_id
+          `SELECT id, display_name, whatsapp_user_id, relationship, tags,
+                  (SELECT conversations.id FROM conversations
+                   WHERE conversations.tenant_id = contacts.tenant_id
+                     AND conversations.contact_id = contacts.id
+                   ORDER BY conversations.updated_at DESC, conversations.id
+                   LIMIT 1) AS conversation_id
            FROM contacts
-           WHERE tenant_id = $1 AND relationship = 'CUSTOMER'
+           WHERE tenant_id = $1 AND ($2 OR relationship = 'CUSTOMER')
+             AND ($3::uuid IS NULL OR contacts.id = $3)
            ORDER BY updated_at DESC`,
-          [tenantId],
+          [tenantId, includeLeads, contactId],
         );
+        if (!contacts.rowCount) return [];
         const opportunities = await client.query<OpportunityRow>(
           `SELECT ${opportunityProjection}
            FROM opportunities
            ${opportunityJoins}
            WHERE opportunities.tenant_id = $1
-             AND contacts.relationship = 'CUSTOMER'
+             AND ($2 OR contacts.relationship = 'CUSTOMER')
+             AND ($3::uuid IS NULL OR opportunities.contact_id = $3)
            ORDER BY opportunities.created_at DESC`,
-          [tenantId],
+          [tenantId, includeLeads, contactId],
         );
+        const byContact = new Map<string, OpportunityRow[]>();
+        for (const row of opportunities.rows) {
+          const group = byContact.get(row.contact_id) ?? [];
+          group.push(row);
+          byContact.set(row.contact_id, group);
+        }
         return contacts.rows.map((contact) => ({
           id: contact.id,
           name: contact.display_name,
           whatsappUserId: contact.whatsapp_user_id,
-          relationship: 'CUSTOMER' as const,
-          opportunities: opportunities.rows
-            .filter((row) => row.contact_id === contact.id)
-            .map((row) => {
-              const item = mapOpportunity(row);
-              return {
-                id: item.id,
-                conversationId: item.conversationId,
-                commercialStage: item.commercialStage,
-                temperature: item.temperature,
-                result: item.result,
-                interest: item.interest,
-                lastApprovedValueCents: item.lastApprovedValueCents,
-                lostReason: item.lostReason,
-                lostNote: item.lostNote,
-                createdAt: item.createdAt,
-                closedAt: item.closedAt,
-              };
-            }),
+          relationship: contact.relationship,
+          tags: contact.tags,
+          conversationId: contact.conversation_id,
+          opportunities: (byContact.get(contact.id) ?? []).map((row) => {
+            const item = mapOpportunity(row);
+            return {
+              id: item.id,
+              conversationId: item.conversationId,
+              commercialStage: item.commercialStage,
+              temperature: item.temperature,
+              result: item.result,
+              interest: item.interest,
+              nextBestAction: row.result === null ? row.next_best_action : null,
+              lastApprovedValueCents: item.lastApprovedValueCents,
+              lostReason: item.lostReason,
+              lostNote: item.lostNote,
+              createdAt: item.createdAt,
+              closedAt: item.closedAt,
+            };
+          }),
         }));
+      });
+    },
+
+    async updateClientProfile(
+      authSubject: string,
+      tenantId: string,
+      contactId: string,
+      profile: { name: string | null; tags: string[] },
+      scope: ActorScope = 'TENANT',
+    ) {
+      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+        if (!(await isOwner(client, authSubject, tenantId, scope)))
+          return { status: 'forbidden' as const };
+        const result = await client.query(
+          `UPDATE contacts
+           SET display_name = $3, display_name_edited = true, tags = $4, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND anonymized_at IS NULL`,
+          [tenantId, contactId, profile.name, profile.tags],
+        );
+        if (!result.rowCount) return { status: 'not_found' as const };
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'CONTACT_PROFILE_UPDATED', 'CONTACT', $3)`,
+          [tenantId, authSubject, contactId],
+        );
+        return { status: 'ok' as const };
       });
     },
 

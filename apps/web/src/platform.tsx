@@ -292,7 +292,11 @@ export function PlatformPage({
                     </div>
                     <div>
                       <dt>WhatsApp</dt>
-                      <dd>{tenant.whatsappConnected ? 'Conectado' : 'Não conectado'}</dd>
+                      <dd>
+                        {tenant.whatsappConnected
+                          ? 'Número cadastrado · verificar conexão'
+                          : 'Não configurado'}
+                      </dd>
                     </div>
                     <div>
                       <dt>Playbook</dt>

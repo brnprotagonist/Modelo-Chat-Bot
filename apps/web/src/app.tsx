@@ -1,5 +1,12 @@
 import {
+  useConversationHistory,
+  type ConversationMedia,
+  type ConversationMessage,
+} from './conversation-history.js';
+import {
   type FormEvent,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,11 +25,17 @@ import {
 import { startAutoRefresh } from './auto-refresh.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
-import { SettingsPage, type ThemePreference } from './settings.js';
-import { AssistantSettingsCard } from './assistant.js';
+const SettingsPage = lazy(() =>
+  import('./settings.js').then((module) => ({ default: module.SettingsPage })),
+);
+const AssistantSettingsCard = lazy(() =>
+  import('./assistant.js').then((module) => ({ default: module.AssistantSettingsCard })),
+);
+const CrmPage = lazy(() => import('./crm.js').then((module) => ({ default: module.CrmPage })));
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
+  crmEnabled?: boolean;
   user: UserView;
   scope: 'TENANT' | 'PLATFORM_SUPPORT';
   platformAdminAccess?: boolean;
@@ -38,8 +51,7 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page =
-  'hoje' | 'conversas' | 'oportunidades' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente';
+type Page = 'hoje' | 'conversas' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente' | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -66,38 +78,13 @@ type Conversation = {
   opportunity: OpportunitySummary | null;
 };
 
-type ConversationMedia = {
-  id: string;
-  kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
-  mimeType: string | null;
-  filename: string | null;
-  storageStatus: 'PENDING' | 'STORED' | 'DELETED';
-  status: 'PENDING' | 'PROCESSED';
-  transcript: string | null;
-  observation: {
-    visibleFacts: string[];
-    inferredFacts: string[];
-    uncertainty: string[];
-    needsMoreEvidence: boolean;
-    suggestedQuestions: string[];
-  } | null;
-};
-
 type ConversationDetail = {
   id: string;
   controlState: ControlState;
   humanOwnerAuthSubject: string | null;
   contact: { name: string | null; whatsappUserId: string };
-  messages: Array<{
-    id: string;
-    direction: 'INBOUND' | 'OUTBOUND';
-    type: string;
-    body: string | null;
-    deliveryStatus: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null;
-    deliveryErrorCodes: number[];
-    media: ConversationMedia | null;
-    sentAt: string;
-  }>;
+  messages: ConversationMessage[];
+  messagePage?: { nextCursor: string | null };
 };
 
 type QuoteRequest = {
@@ -162,29 +149,13 @@ type ActionCenter = {
   };
 };
 
-type OpportunityBoardItem = {
-  id: string;
-  conversationId: string;
-  contactId: string;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
-  commercialStage: string;
-  temperature: Temperature;
-  result: 'WON' | 'LOST' | null;
-  interest: string | null;
-  lastApprovedValueCents: number | null;
-  currentPending: { kind: string; reasonCode: string | null } | null;
-  lostReason: string | null;
-  lostNote: string | null;
-  createdAt: string;
-  closedAt: string | null;
-  lastActivityAt: string;
-};
-
 type ClientHistoryItem = {
   id: string;
   name: string | null;
   whatsappUserId: string;
-  relationship: 'CUSTOMER';
+  relationship: 'LEAD' | 'CUSTOMER';
+  tags: string[];
+  conversationId: string | null;
   opportunities: Array<{
     id: string;
     conversationId: string;
@@ -192,6 +163,7 @@ type ClientHistoryItem = {
     temperature: Temperature;
     result: 'WON' | 'LOST' | null;
     interest: string | null;
+    nextBestAction: string | null;
     lastApprovedValueCents: number | null;
     lostReason: string | null;
     lostNote: string | null;
@@ -238,7 +210,7 @@ const lostReasonLabels: Record<string, string> = {
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(path, init);
-  if (!response.ok) throw new Error(message);
+  if (!response.ok) throw Object.assign(new Error(message), { status: response.status });
   return response.json() as Promise<T>;
 }
 
@@ -255,17 +227,20 @@ function sessionContextKey(session: SessionView | null) {
   return `${session.scope}:${session.tenant.id}`;
 }
 
-const loadConversations = () =>
-  getJson<Conversation[]>('/api/conversations', 'Não foi possível carregar as conversas.');
-const loadActionCenter = () =>
-  getJson<ActionCenter>('/api/action-center', 'Não foi possível carregar as pendências.');
-const loadOpportunities = () =>
-  getJson<{ items: OpportunityBoardItem[] }>(
-    '/api/opportunities',
-    'Não foi possível carregar as oportunidades.',
+const loadConversations = (signal?: AbortSignal) =>
+  getJson<Conversation[]>('/api/conversations', 'Não foi possível carregar as conversas.', {
+    signal,
+  });
+const loadActionCenter = (signal?: AbortSignal) =>
+  getJson<ActionCenter>('/api/action-center', 'Não foi possível carregar as pendências.', {
+    signal,
+  });
+const loadClients = (signal?: AbortSignal) =>
+  getJson<ClientHistoryItem[]>(
+    '/api/clients?includeLeads=true',
+    'Não foi possível carregar os clientes.',
+    { signal },
   );
-const loadClients = () =>
-  getJson<ClientHistoryItem[]>('/api/clients', 'Não foi possível carregar os clientes.');
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
 const loadConversation = (id: string, signal?: AbortSignal) =>
@@ -452,11 +427,27 @@ function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
   );
 }
 
+function pageFromLocation(): Page {
+  const value = window.location.hash.slice(1);
+  const pages: Page[] = [
+    'hoje',
+    'conversas',
+    'clientes',
+    'metricas',
+    'configuracoes',
+    'assistente',
+    'crm',
+  ];
+  return pages.includes(value as Page) ? (value as Page) : 'conversas';
+}
+
 function navTo(
   event: React.MouseEvent<HTMLAnchorElement>,
   page: Page,
   setPage: (page: Page) => void,
 ) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return;
   event.preventDefault();
   setPage(page);
 }
@@ -515,7 +506,6 @@ function ConversationList({
     <section className="conversation-list-panel" aria-label="Lista de conversas">
       <div className="panel-heading compact">
         <div>
-          <span className="eyebrow">Inbox</span>
           <h2>Conversas</h2>
         </div>
         <span className="count-pill">{conversations.length}</span>
@@ -534,7 +524,7 @@ function ConversationList({
         {[
           ['all', 'Todos'],
           ['hot', 'Quentes'],
-          ['admin', 'Aguardando ADM'],
+          ['admin', 'Pendentes'],
           ['human', 'Humano'],
           ['ai', 'IA'],
         ].map(([value, label]) => (
@@ -599,33 +589,48 @@ function ConversationChat({
   error,
   onSend,
   onTakeover,
+  view,
+  onShowContact,
 }: {
   detail: ConversationDetail | null;
   session: TenantSessionView;
   error: string;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onTakeover: () => void;
+  view: 'list' | 'chat' | 'context';
+  onShowContact: () => void;
 }) {
   const historyRef = useRef<HTMLDivElement>(null);
   const openedConversationIdRef = useRef<string | null>(null);
+  const history = useConversationHistory(detail, session.tenant.id, historyRef);
   const conversationId = detail?.id ?? null;
 
   useLayoutEffect(() => {
     if (!conversationId || openedConversationIdRef.current === conversationId) return;
     const history = historyRef.current;
-    if (!history) return;
+    if (!history || history.clientHeight === 0) return;
     openedConversationIdRef.current = conversationId;
     history.scrollTop = history.scrollHeight;
     const frame = window.requestAnimationFrame(() => {
       history.scrollTop = history.scrollHeight;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [conversationId]);
+  }, [conversationId, view]);
 
   return (
     <section className="conversation-detail" aria-label="Conversa aberta">
       {!detail ? (
-        <p className="empty-state">Selecione uma conversa.</p>
+        error ? (
+          <p className="error inline-feedback" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="empty-state">Selecione uma conversa.</p>
+        )
+      ) : history.denied ? (
+        <p className="error inline-feedback" role="alert">
+          {history.error}
+        </p>
       ) : (
         <>
           <div className="conversation-detail-header">
@@ -635,26 +640,85 @@ function ConversationChat({
               </span>
               <div>
                 <h2>{contactLabel(detail.contact)}</h2>
-                <span>Última atividade pelo WhatsApp</span>
+                <span>
+                  {detail.controlState === 'HUMAN_ACTIVE'
+                    ? 'Atendimento humano'
+                    : 'Assistente ativo'}
+                </span>
               </div>
             </div>
             <div className="conversation-badges">
-              <span className="control-badge">
-                {detail.controlState === 'HUMAN_ACTIVE' ? 'Atendimento humano' : 'IA ativa'}
-              </span>
-              <span className="whatsapp-badge">WhatsApp</span>
+              <button className="secondary contact-toggle" type="button" onClick={onShowContact}>
+                Ver contato
+              </button>
             </div>
           </div>
           <div ref={historyRef} className="message-history" aria-label="Histórico da conversa">
-            {detail.messages.length === 0 ? (
+            {history.showNavigation ? (
+              <nav
+                className="conversation-history-navigation"
+                aria-label="Navegação do histórico"
+                aria-busy={history.pending}
+              >
+                <span>{history.historical ? 'Histórico' : 'Recentes'}</span>
+                <button
+                  className="secondary"
+                  type="button"
+                  aria-label="Mensagens anteriores"
+                  disabled={history.pending || !history.hasOlder}
+                  onClick={history.older}
+                >
+                  Anteriores
+                </button>
+                {history.hasNewer ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-label="Mensagens mais recentes"
+                    disabled={history.pending}
+                    onClick={history.newer}
+                  >
+                    Mais recentes
+                  </button>
+                ) : null}
+                {history.historical ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-label="Voltar às recentes"
+                    onClick={history.recent}
+                  >
+                    Recentes
+                  </button>
+                ) : null}
+                {history.pending ? <small role="status">Carregando…</small> : null}
+                {history.error ? (
+                  <p className="error" role="alert">
+                    {history.error}
+                  </p>
+                ) : null}
+                {history.retry ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={history.pending}
+                    onClick={history.retry}
+                  >
+                    Tentar novamente
+                  </button>
+                ) : null}
+              </nav>
+            ) : null}
+            {history.messages.length === 0 ? (
               <p className="empty-state compact-empty">Nenhuma mensagem ainda.</p>
             ) : (
-              detail.messages.map((message) => (
+              history.messages.map((message) => (
                 <article
                   className={`message ${message.direction === 'OUTBOUND' ? 'outbound' : 'inbound'}`}
                   key={message.id}
+                  data-message-id={message.id}
                 >
-                  {message.media ? (
+                  {message.media && !message.media.contentExpired ? (
                     <div className="media-preview">
                       <strong>
                         {message.media.kind === 'IMAGE'
@@ -670,7 +734,11 @@ function ConversationChat({
                       {message.media.transcript ? <p>{message.media.transcript}</p> : null}
                     </div>
                   ) : null}
-                  {message.body ? <p>{message.body}</p> : null}
+                  {message.body ? (
+                    <p>{message.body}</p>
+                  ) : !message.media || message.media.contentExpired ? (
+                    <p className="message-content-unavailable">Mensagem sem conteúdo disponível.</p>
+                  ) : null}
                   {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
                     <span
                       className={`delivery-status ${
@@ -693,9 +761,6 @@ function ConversationChat({
           {detail.controlState === 'HUMAN_ACTIVE' &&
           detail.humanOwnerAuthSubject === session.user.id ? (
             <form key={detail.id} className="message-composer" onSubmit={onSend}>
-              <button className="icon-button secondary" type="button" aria-label="Anexar arquivo">
-                +
-              </button>
               <label>
                 <span className="sr-only">Responder como humano</span>
                 <textarea
@@ -703,17 +768,17 @@ function ConversationChat({
                   name="body"
                   rows={1}
                   maxLength={4096}
-                  placeholder="Digite uma mensagem"
+                  placeholder="Escreva uma mensagem…"
                   required
                 />
               </label>
-              <button type="submit">Enviar mensagem</button>
+              <button type="submit">Enviar</button>
             </form>
           ) : (
             <div className="composer-locked">
               {detail.controlState === 'AI_ACTIVE' ? (
                 <>
-                  <span>A IA está atendendo. Para responder como humano, assuma a conversa.</span>
+                  <span>Assuma a conversa para responder.</span>
                   <button type="button" onClick={onTakeover}>
                     Assumir conversa
                   </button>
@@ -734,11 +799,13 @@ function CommercialContext({
   detail,
   session,
   onControl,
+  onClose,
 }: {
   conversation: Conversation | null;
   detail: ConversationDetail | null;
   session: TenantSessionView;
   onControl: (action: 'takeover' | 'return-to-ai') => void;
+  onClose: () => void;
 }) {
   const opportunity = conversation?.opportunity ?? null;
   const interest = interestFromOpportunity(opportunity);
@@ -753,6 +820,17 @@ function CommercialContext({
         <p className="empty-state compact-empty">Selecione uma conversa para ver o contexto.</p>
       ) : (
         <>
+          <div className="contact-sheet-heading">
+            <strong>Contato</strong>
+            <button
+              className="secondary"
+              type="button"
+              aria-label="Recolher ficha do contato"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div>
           <div className="context-profile">
             <span className="avatar large" aria-hidden="true">
               {contactLabel(conversation.contact).slice(0, 1).toUpperCase()}
@@ -767,33 +845,42 @@ function CommercialContext({
             </div>
           </div>
           <dl className="context-list">
-            <div>
-              <dt>Interesse</dt>
-              <dd>{interest ?? 'Ainda não identificado'}</dd>
-            </div>
-            <div className="context-summary">
-              <dt>Resumo</dt>
-              <dd>
-                <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
-              </dd>
-            </div>
-            <div className="context-reason">
-              <dt>Motivo da classificação</dt>
-              <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
-            </div>
-            <div className="context-next-action">
-              <dt>Próxima ação</dt>
-              <dd>{opportunity?.nextBestAction ?? 'Continuar atendimento.'}</dd>
-            </div>
-            <div>
-              <dt>Oportunidade atual</dt>
-              <dd>{opportunity?.commercialStage ?? 'Sem oportunidade ativa'}</dd>
-            </div>
-            <div>
-              <dt>Estado da conversa</dt>
-              <dd>{controlState}</dd>
-            </div>
+            {interest ? (
+              <div>
+                <dt>Interesse</dt>
+                <dd>{interest}</dd>
+              </div>
+            ) : null}
+            {opportunity?.nextBestAction ? (
+              <div className="context-next-action">
+                <dt>Próxima ação</dt>
+                <dd>{opportunity.nextBestAction}</dd>
+              </div>
+            ) : null}
           </dl>
+          <details className="context-details">
+            <summary>Detalhes comerciais</summary>
+            <dl className="context-list">
+              <div className="context-summary">
+                <dt>Resumo</dt>
+                <dd>
+                  <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
+                </dd>
+              </div>
+              <div className="context-reason">
+                <dt>Motivo da classificação</dt>
+                <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
+              </div>
+              <div>
+                <dt>Etapa comercial</dt>
+                <dd>{opportunity?.commercialStage ?? 'Sem negociação ativa'}</dd>
+              </div>
+              <div>
+                <dt>Estado da conversa</dt>
+                <dd>{controlState === 'HUMAN_ACTIVE' ? 'Atendimento humano' : 'Com assistente'}</dd>
+              </div>
+            </dl>
+          </details>
           {controlState === 'HUMAN_ACTIVE' ? (
             <div className="context-actions">
               {detail?.humanOwnerAuthSubject === session.user.id ? (
@@ -839,9 +926,10 @@ function ConversationWorkspace({
   initialMobileView?: 'list' | 'chat';
 }) {
   const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
+  const [contactOpen, setContactOpen] = useState(true);
   const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
   return (
-    <div className="conversation-workspace">
+    <div className={`conversation-workspace ${contactOpen ? 'contact-open' : 'contact-closed'}`}>
       <div className="mobile-workspace-toolbar" aria-label="Navegação da conversa">
         {mobileView !== 'list' ? (
           <button className="secondary" type="button" onClick={() => setMobileView('list')}>
@@ -851,8 +939,15 @@ function ConversationWorkspace({
           <span />
         )}
         {mobileView === 'chat' ? (
-          <button className="secondary" type="button" onClick={() => setMobileView('context')}>
-            Ver contexto comercial
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => {
+              setContactOpen(true);
+              setMobileView('context');
+            }}
+          >
+            Ver contato
           </button>
         ) : mobileView === 'context' ? (
           <button className="secondary" type="button" onClick={() => setMobileView('chat')}>
@@ -877,21 +972,32 @@ function ConversationWorkspace({
         className={`workspace-pane ${mobileView === 'chat' ? 'mobile-active' : 'mobile-inactive'}`}
       >
         <ConversationChat
-          detail={detail}
+          key={getSessionGeneration() + ':' + selectedId}
+          detail={detail?.id === selectedId ? detail : null}
           session={session}
           error={error}
           onSend={onSend}
           onTakeover={() => onControl('takeover')}
+          view={mobileView}
+          onShowContact={() => {
+            setContactOpen(true);
+            setMobileView('context');
+          }}
         />
       </div>
       <div
-        className={`workspace-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
+        className={`workspace-pane contact-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
+        hidden={!contactOpen}
       >
         <CommercialContext
           conversation={selected}
           detail={detail}
           session={session}
           onControl={onControl}
+          onClose={() => {
+            setContactOpen(false);
+            setMobileView('chat');
+          }}
         />
       </div>
     </div>
@@ -899,59 +1005,20 @@ function ConversationWorkspace({
 }
 
 function TodayPage({
-  session,
-  conversations,
   actionCenter,
-  opportunities,
-  selectedId,
-  detail,
-  pendingConversationIds,
   loading,
   error,
-  conversationError,
-  onOpen,
   onOpenPendingConversation,
-  onControl,
-  onSend,
-  setPage,
   onRefresh,
 }: {
-  session: TenantSessionView;
-  conversations: Conversation[];
   actionCenter: ActionCenter | null;
-  opportunities: OpportunityBoardItem[];
-  selectedId: string | null;
-  detail: ConversationDetail | null;
-  pendingConversationIds: Set<string>;
   loading: boolean;
   error: string;
-  conversationError: string;
-  onOpen: (id: string) => void;
   onOpenPendingConversation: (id: string) => void;
-  onControl: (action: 'takeover' | 'return-to-ai') => void;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
-  setPage: (page: Page) => void;
   onRefresh: () => Promise<void>;
 }) {
   const quote = actionCenter?.quotesAwaitingValue.items[0] ?? null;
   const payment = actionCenter?.paymentsAwaitingVerification.items[0] ?? null;
-  const quoteCount =
-    opportunities.filter((opportunity) => opportunity.lastApprovedValueCents !== null).length +
-    (actionCenter?.quotesAwaitingValue.count ?? 0);
-  const funnel = {
-    conversation: opportunities.filter(
-      (opportunity) =>
-        opportunity.result === null && !/QUOTE|PAYMENT|DECISION/.test(opportunity.commercialStage),
-    ).length,
-    quote: opportunities.filter(
-      (opportunity) => opportunity.result === null && /QUOTE/.test(opportunity.commercialStage),
-    ).length,
-    decision: opportunities.filter(
-      (opportunity) =>
-        opportunity.result === null && /PAYMENT|DECISION/.test(opportunity.commercialStage),
-    ).length,
-    won: opportunities.filter((opportunity) => opportunity.result === 'WON').length,
-  };
   const openFirst = (conversationId: string | null | undefined) => {
     if (!conversationId) return;
     onOpenPendingConversation(conversationId);
@@ -1049,7 +1116,7 @@ function TodayPage({
   }
 
   return (
-    <section className="today-page" aria-label="Hoje" aria-busy={loading}>
+    <section className="today-page" aria-label="Pendências" aria-busy={loading}>
       {error ? (
         <p className="page-feedback error" role="alert">
           {error}
@@ -1082,38 +1149,11 @@ function TodayPage({
         />
       </div>
 
-      <div className="quick-grid" aria-label="Números rápidos">
-        {[
-          ['Conversas', conversations.length],
-          ['Oportunidades', opportunities.length],
-          ['Orçamentos', quoteCount],
-          ['Vendas', opportunities.filter((opportunity) => opportunity.result === 'WON').length],
-        ].map(([label, value]) => (
-          <article className="quick-stat" data-testid="quick-stat" key={label}>
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </article>
-        ))}
-      </div>
-
-      {loading && conversations.length === 0 ? (
-        <div className="workspace-loading" role="status">
-          Carregando atendimento…
-        </div>
-      ) : (
-        <ConversationWorkspace
-          conversations={conversations}
-          selectedId={selectedId}
-          detail={detail}
-          session={session}
-          pendingConversationIds={pendingConversationIds}
-          error={conversationError}
-          onOpen={onOpen}
-          onControl={onControl}
-          onSend={onSend}
-        />
-      )}
-
+      {loading ? (
+        <p className="workspace-loading" role="status">
+          Carregando pendências…
+        </p>
+      ) : null}
       {operationFeedback ? (
         <p className="page-feedback operation-feedback" role="status">
           {operationFeedback}
@@ -1269,259 +1309,6 @@ function TodayPage({
             <p className="empty-state compact-empty">Nenhum pagamento aguardando confirmação.</p>
           )}
         </article>
-
-        <article className="operation-card funnel-card">
-          <div className="operation-card-header">
-            <div>
-              <span className="eyebrow">Pipeline</span>
-              <h2>Funil de oportunidades</h2>
-            </div>
-            <button className="text-button" type="button" onClick={() => setPage('oportunidades')}>
-              Ver completo
-            </button>
-          </div>
-          <div className="funnel-mini">
-            {[
-              ['Em conversa', funnel.conversation],
-              ['Orçamento', funnel.quote],
-              ['Aguardando decisão', funnel.decision],
-              ['WON', funnel.won],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </article>
-      </div>
-    </section>
-  );
-}
-
-function opportunityLane(opportunity: OpportunityBoardItem) {
-  if (opportunity.result === 'WON') return 'WON';
-  if (opportunity.result === 'LOST') return 'LOST';
-  if (
-    opportunity.currentPending?.kind === 'PAYMENT_VERIFICATION' ||
-    /PAYMENT|DECISION/.test(opportunity.commercialStage)
-  ) {
-    return 'Aguardando decisão';
-  }
-  if (
-    opportunity.currentPending?.kind === 'QUOTE_REQUEST' ||
-    /QUOTE/.test(opportunity.commercialStage)
-  ) {
-    return 'Orçamento';
-  }
-  return 'Em conversa';
-}
-
-function OpportunitiesPage({
-  opportunities,
-  isOwner,
-  onOpenConversation,
-  onRefresh,
-}: {
-  opportunities: OpportunityBoardItem[];
-  isOwner: boolean;
-  onOpenConversation: (conversationId: string) => void;
-  onRefresh: () => Promise<void>;
-}) {
-  const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'WON' | 'LOST'>('ALL');
-  const [lostTarget, setLostTarget] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState('');
-  const visible = opportunities.filter(
-    (opportunity) =>
-      filter === 'ALL' ||
-      (filter === 'OPEN' && opportunity.result === null) ||
-      opportunity.result === filter,
-  );
-  const lanes = ['Em conversa', 'Orçamento', 'Aguardando decisão', 'WON', 'LOST'] as const;
-
-  async function markLost(event: FormEvent<HTMLFormElement>, opportunityId: string) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const reason = String(form.get('reason') ?? 'OTHER');
-    const note = String(form.get('note') ?? '').trim();
-    setFeedback('');
-    try {
-      const response = await apiFetch(`/api/opportunities/${opportunityId}/lost`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reason, note: note || null }),
-      });
-      if (!response.ok) {
-        setFeedback('Não foi possível marcar a oportunidade como perdida.');
-        return;
-      }
-      setLostTarget(null);
-      setFeedback('Oportunidade marcada como perdida.');
-      await onRefresh().catch(() => {
-        setFeedback('Oportunidade atualizada, mas o painel não conseguiu recarregar tudo.');
-      });
-    } catch {
-      setFeedback('Não foi possível conectar para atualizar a oportunidade.');
-    }
-  }
-
-  return (
-    <section className="standard-page opportunities-page">
-      <div className="page-title-row">
-        <div>
-          <span className="eyebrow">Pipeline</span>
-          <h2>Oportunidades</h2>
-          <p>
-            Necessidades comerciais separadas por estágio, sem transformar o painel em CRM genérico.
-          </p>
-        </div>
-        <div className="result-filters" aria-label="Filtros de oportunidades">
-          {[
-            ['ALL', 'Todas'],
-            ['OPEN', 'Abertas'],
-            ['WON', 'WON'],
-            ['LOST', 'LOST'],
-          ].map(([value, label]) => (
-            <button
-              className={filter === value ? 'active' : 'secondary'}
-              key={value}
-              type="button"
-              onClick={() => setFilter(value as typeof filter)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {feedback ? (
-        <p className="page-feedback" role="status">
-          {feedback}
-        </p>
-      ) : null}
-      <div className="opportunity-board" role="region" aria-label="Board de oportunidades">
-        {lanes.map((lane) => {
-          const cards = visible.filter((opportunity) => opportunityLane(opportunity) === lane);
-          return (
-            <section className="opportunity-lane" key={lane} aria-label={lane}>
-              <div className="lane-heading">
-                <h3>{lane}</h3>
-                <span>{cards.length}</span>
-              </div>
-              <div className="lane-cards">
-                {cards.length === 0 ? (
-                  <p className="lane-empty">Nenhuma oportunidade</p>
-                ) : (
-                  cards.map((opportunity) => (
-                    <article
-                      className="opportunity-card"
-                      data-testid="opportunity-card"
-                      key={opportunity.id}
-                    >
-                      <div className="opportunity-card-heading">
-                        <div>
-                          <strong>{contactLabel(opportunity.contact)}</strong>
-                          <span>{opportunity.interest ?? 'Interesse ainda não identificado'}</span>
-                        </div>
-                        <span
-                          className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}
-                        >
-                          {opportunity.temperature}
-                        </span>
-                      </div>
-                      <dl className="opportunity-data">
-                        <div>
-                          <dt>Estágio</dt>
-                          <dd>{opportunity.result ?? opportunity.commercialStage}</dd>
-                        </div>
-                        <div>
-                          <dt>Último valor</dt>
-                          <dd>
-                            {opportunity.lastApprovedValueCents === null
-                              ? 'Sem valor vigente'
-                              : money.format(opportunity.lastApprovedValueCents / 100)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Última atividade</dt>
-                          <dd>
-                            {new Date(opportunity.lastActivityAt).toLocaleDateString('pt-BR')}
-                          </dd>
-                        </div>
-                        {opportunity.currentPending ? (
-                          <div>
-                            <dt>Pendência</dt>
-                            <dd>{opportunity.currentPending.kind}</dd>
-                          </div>
-                        ) : null}
-                        {opportunity.lostReason ? (
-                          <div>
-                            <dt>Motivo de perda</dt>
-                            <dd>
-                              {lostReasonLabels[opportunity.lostReason] ?? opportunity.lostReason}
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                      <div className="opportunity-actions">
-                        <button
-                          className="secondary"
-                          type="button"
-                          onClick={() => onOpenConversation(opportunity.conversationId)}
-                        >
-                          Abrir conversa
-                        </button>
-                        {isOwner && opportunity.result === null ? (
-                          <button
-                            className="secondary danger"
-                            type="button"
-                            onClick={() => setLostTarget(opportunity.id)}
-                          >
-                            Marcar como perdida
-                          </button>
-                        ) : null}
-                      </div>
-                      {lostTarget === opportunity.id ? (
-                        <form
-                          className="lost-form"
-                          onSubmit={(event) => void markLost(event, opportunity.id)}
-                        >
-                          <label>
-                            Motivo
-                            <select name="reason" defaultValue="NO_RESPONSE">
-                              <option value="PRICE">Preço</option>
-                              <option value="TIMING_POSTPONED">Timing / adiamento</option>
-                              <option value="COMPETITOR">Concorrente</option>
-                              <option value="TRUST">Confiança</option>
-                              <option value="FINANCIAL_CONSTRAINT">Restrição financeira</option>
-                              <option value="NO_FIT">Sem fit</option>
-                              <option value="NO_RESPONSE">Sem resposta</option>
-                              <option value="OTHER">Outro</option>
-                            </select>
-                          </label>
-                          <label>
-                            Observação opcional
-                            <textarea name="note" rows={2} maxLength={500} />
-                          </label>
-                          <div className="form-actions">
-                            <button type="submit">Confirmar LOST</button>
-                            <button
-                              className="secondary"
-                              type="button"
-                              onClick={() => setLostTarget(null)}
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </form>
-                      ) : null}
-                    </article>
-                  ))
-                )}
-              </div>
-            </section>
-          );
-        })}
       </div>
     </section>
   );
@@ -1530,21 +1317,123 @@ function OpportunitiesPage({
 function ClientsPage({
   clients,
   isOwner,
+  crmEnabled,
   onOpenConversation,
   onRefresh,
 }: {
   clients: ClientHistoryItem[];
   isOwner: boolean;
+  crmEnabled: boolean;
   onOpenConversation: (conversationId: string) => void;
   onRefresh: () => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<ClientHistoryItem | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const selectedClientIdRef = useRef(selectedId);
+  selectedClientIdRef.current = selectedId;
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
-  const visible = clients.filter((client) =>
-    `${client.name ?? ''} ${client.whatsappUserId}`.toLowerCase().includes(query.toLowerCase()),
+  const search = query.trim().toLowerCase();
+  const phone = /^[+\d().\s-]+$/.test(search) ? search.replace(/\D/g, '') : '';
+  const visible = clients.filter(
+    (client) =>
+      [client.name ?? '', client.whatsappUserId, ...client.tags].some((value) =>
+        value.toLowerCase().includes(search),
+      ) ||
+      (phone && client.whatsappUserId.includes(phone)),
   );
-  const selected = clients.find((client) => client.id === selectedId) ?? null;
+  const selected = crmEnabled
+    ? selectedDetail?.id === selectedId
+      ? selectedDetail
+      : null
+    : (clients.find((client) => client.id === selectedId) ?? null);
+
+  useEffect(() => {
+    setSelectedDetail((previous) => (previous?.id === selectedId ? previous : null));
+    setHistoryError('');
+    if (!crmEnabled || !selectedId) {
+      setHistoryLoading(false);
+      return;
+    }
+    const contactId = selectedId;
+    const controller = new AbortController();
+    let running = false;
+    const refresh = async () => {
+      if (running || controller.signal.aborted || document.visibilityState !== 'visible') return;
+      running = true;
+      setHistoryLoading(true);
+      setHistoryError('');
+      try {
+        const item = await getJson<ClientHistoryItem>(
+          '/api/clients/' + encodeURIComponent(contactId),
+          'Não foi possível carregar o histórico.',
+          { signal: controller.signal },
+        );
+        if (!controller.signal.aborted) setSelectedDetail(item);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const status = (error as { status?: number } | null)?.status;
+          if (status === 401 || status === 403 || status === 404) setSelectedDetail(null);
+          setHistoryError('Não foi possível carregar o histórico. Tente novamente.');
+        }
+      } finally {
+        running = false;
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    };
+    void refresh();
+    const autoRefresh = startAutoRefresh(refresh);
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      autoRefresh.restart();
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      controller.abort();
+      autoRefresh.stop();
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [crmEnabled, selectedId, historyVersion]);
+
+  const [saving, setSaving] = useState(false);
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || saving) return;
+    const data = new FormData(event.currentTarget);
+    const name = String(data.get('name') ?? '').trim() || null;
+    const tags = String(data.get('tags') ?? '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
+      setFeedback('Use até 20 etiquetas, com até 40 caracteres cada.');
+      return;
+    }
+    setFeedback('');
+    setSaving(true);
+    try {
+      const response = await apiFetch(`/api/clients/${selected.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, tags }),
+      });
+      if (!response.ok) throw new Error('profile_save_failed');
+      await onRefresh().then(
+        () => setFeedback('Ficha atualizada.'),
+        () => setFeedback('Ficha salva. Atualize a página para ver os dados.'),
+      );
+    } catch {
+      setFeedback('Não foi possível salvar a ficha. Tente novamente.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function createOpportunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1562,6 +1451,7 @@ function ClientsPage({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ interest }),
       });
+      if (selectedClientIdRef.current !== selectedClientId) return;
       if (!response.ok) {
         setFeedback(
           response.status === 409
@@ -1572,28 +1462,206 @@ function ClientsPage({
       }
       formElement.reset();
       setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
-      await onRefresh().catch(() => {
-        setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
-      });
+      if (crmEnabled) {
+        setHistoryVersion((version) => version + 1);
+      } else {
+        await onRefresh().catch(() => {
+          setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
+        });
+      }
     } catch {
-      setFeedback('Não foi possível conectar para criar a nova oportunidade.');
+      if (selectedClientIdRef.current === selectedClientId)
+        setFeedback('Não foi possível conectar para criar a nova oportunidade.');
     }
   }
+
+  const historyPanel = (
+    <section
+      className="client-history"
+      role="region"
+      aria-label="Histórico do cliente"
+      aria-busy={crmEnabled && historyLoading}
+    >
+      {crmEnabled && feedback && <p role="status">{feedback}</p>}
+      {crmEnabled && historyError && selected && (
+        <p role="alert">{historyError} Os dados anteriores continuam visíveis.</p>
+      )}
+      {crmEnabled && historyError && !selected ? (
+        <div>
+          <p role="alert">{historyError}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setHistoryVersion((version) => version + 1)}
+          >
+            Recarregar histórico
+          </button>
+        </div>
+      ) : crmEnabled && selectedId && !selected ? (
+        <p role="status">Carregando histórico…</p>
+      ) : !selected ? (
+        <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
+      ) : (
+        <>
+          {!crmEnabled && (
+            <div className="client-history-heading">
+              <div className="contact-heading">
+                <span className="avatar large">
+                  {contactLabel(selected).slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <h3>{contactLabel(selected)}</h3>
+                  <span>{selected.whatsappUserId}</span>
+                </div>
+              </div>
+              <span className="status-chip info">
+                {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
+              </span>
+            </div>
+          )}
+          {selected.conversationId ? (
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => selected.conversationId && onOpenConversation(selected.conversationId)}
+            >
+              Abrir conversa do contato
+            </button>
+          ) : null}
+          {isOwner && !crmEnabled ? (
+            <form key={selected.id} className="new-opportunity-form" onSubmit={saveProfile}>
+              <label>
+                Nome
+                <input name="name" maxLength={120} defaultValue={selected.name ?? ''} />
+              </label>
+              <label>
+                Etiquetas (separe por vírgulas)
+                <input name="tags" defaultValue={selected.tags.join(', ')} />
+              </label>
+              <button type="submit" disabled={saving}>
+                Salvar ficha
+              </button>
+            </form>
+          ) : (
+            !crmEnabled && (
+              <p>{selected.tags.length ? selected.tags.join(', ') : 'Sem etiquetas'}</p>
+            )
+          )}
+          <div className="client-history-heading">
+            <h3>Histórico comercial</h3>
+            {crmEnabled && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={historyLoading}
+                onClick={() => setHistoryVersion((version) => version + 1)}
+              >
+                Recarregar histórico
+              </button>
+            )}
+          </div>
+          <div className="history-list">
+            {selected.opportunities.length === 0 ? (
+              <p className="empty-state compact-empty">Nenhuma oportunidade registrada.</p>
+            ) : (
+              selected.opportunities.map((opportunity) => (
+                <article className="history-item" key={opportunity.id}>
+                  <div>
+                    <strong>{opportunity.interest ?? 'Necessidade comercial'}</strong>
+                    <span className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}>
+                      {opportunity.result ?? opportunity.temperature}
+                    </span>
+                  </div>
+                  <dl className="compact-data">
+                    <div>
+                      <dt>Estágio</dt>
+                      <dd>{opportunity.commercialStage}</dd>
+                    </div>
+                    <div>
+                      <dt>Valor histórico</dt>
+                      <dd>
+                        {opportunity.lastApprovedValueCents === null
+                          ? 'Sem preço aprovado'
+                          : money.format(opportunity.lastApprovedValueCents / 100)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Resultado</dt>
+                      <dd>{opportunity.result ?? 'Em aberto'}</dd>
+                    </div>
+                  </dl>
+                  {opportunity.result === null && opportunity.nextBestAction && (
+                    <p>
+                      <strong>Próxima ação:</strong> {opportunity.nextBestAction}
+                    </p>
+                  )}
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => onOpenConversation(opportunity.conversationId)}
+                  >
+                    Abrir conversa
+                  </button>
+                </article>
+              ))
+            )}
+          </div>
+          {isOwner && selected.relationship === 'CUSTOMER' && selected.conversationId ? (
+            <form
+              key={selected.id}
+              className="new-opportunity-form"
+              onSubmit={(event) => void createOpportunity(event)}
+            >
+              <div>
+                <span className="eyebrow">Nova oportunidade</span>
+                <h3>Registrar nova necessidade</h3>
+              </div>
+              <label>
+                Nova necessidade comercial
+                <textarea
+                  aria-label="Nova necessidade comercial"
+                  name="interest"
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Ex.: reformar duas cadeiras"
+                  required
+                />
+              </label>
+              <button type="submit">Criar oportunidade</button>
+            </form>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+
+  if (crmEnabled)
+    return (
+      <CrmPage
+        mode="contacts"
+        onOpenConversation={onOpenConversation}
+        onSelectContact={(id) => {
+          setSelectedId(id);
+          setHistoryVersion((version) => version + 1);
+          setFeedback('');
+        }}
+        contactHistory={historyPanel}
+      />
+    );
 
   return (
     <section className="standard-page clients-page">
       <div className="page-title-row">
         <div>
           <span className="eyebrow">Histórico comercial</span>
-          <h2>Clientes</h2>
-          <p>Relação Cliente e oportunidades anteriores ficam separadas de uma nova necessidade.</p>
+          <h2>Contatos</h2>
         </div>
         <label className="client-search">
-          <span className="sr-only">Buscar clientes</span>
+          <span className="sr-only">Buscar contatos</span>
           <input
-            aria-label="Buscar clientes"
+            aria-label="Buscar contatos"
             type="search"
-            placeholder="Buscar cliente"
+            placeholder="Nome, telefone ou etiqueta"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -1615,7 +1683,11 @@ function ClientsPage({
                 data-testid="client-card"
                 key={client.id}
                 type="button"
-                onClick={() => setSelectedId(client.id)}
+                aria-pressed={selectedId === client.id}
+                onClick={() => {
+                  setSelectedId(client.id);
+                  setFeedback('');
+                }}
               >
                 <span className="avatar">{contactLabel(client).slice(0, 1).toUpperCase()}</span>
                 <span>
@@ -1629,94 +1701,7 @@ function ClientsPage({
             ))
           )}
         </section>
-        <section className="client-history" role="region" aria-label="Histórico do cliente">
-          {!selected ? (
-            <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
-          ) : (
-            <>
-              <div className="client-history-heading">
-                <div className="contact-heading">
-                  <span className="avatar large">
-                    {contactLabel(selected).slice(0, 1).toUpperCase()}
-                  </span>
-                  <div>
-                    <h3>{contactLabel(selected)}</h3>
-                    <span>{selected.whatsappUserId}</span>
-                  </div>
-                </div>
-                <span className="status-chip info">Cliente</span>
-              </div>
-              <div className="history-list">
-                {selected.opportunities.length === 0 ? (
-                  <p className="empty-state compact-empty">Nenhuma oportunidade registrada.</p>
-                ) : (
-                  selected.opportunities.map((opportunity) => (
-                    <article className="history-item" key={opportunity.id}>
-                      <div>
-                        <strong>{opportunity.interest ?? 'Necessidade comercial'}</strong>
-                        <span
-                          className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}
-                        >
-                          {opportunity.result ?? opportunity.temperature}
-                        </span>
-                      </div>
-                      <dl className="compact-data">
-                        <div>
-                          <dt>Estágio</dt>
-                          <dd>{opportunity.commercialStage}</dd>
-                        </div>
-                        <div>
-                          <dt>Valor histórico</dt>
-                          <dd>
-                            {opportunity.lastApprovedValueCents === null
-                              ? 'Sem preço aprovado'
-                              : money.format(opportunity.lastApprovedValueCents / 100)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Resultado</dt>
-                          <dd>{opportunity.result ?? 'Em aberto'}</dd>
-                        </div>
-                      </dl>
-                      <button
-                        className="secondary"
-                        type="button"
-                        onClick={() => onOpenConversation(opportunity.conversationId)}
-                      >
-                        Abrir conversa
-                      </button>
-                    </article>
-                  ))
-                )}
-              </div>
-              {isOwner ? (
-                <form
-                  key={selected.id}
-                  className="new-opportunity-form"
-                  onSubmit={(event) => void createOpportunity(event)}
-                >
-                  <div>
-                    <span className="eyebrow">Nova oportunidade</span>
-                    <h3>Registrar nova necessidade</h3>
-                    <p>O valor de oportunidades antigas não é reaproveitado automaticamente.</p>
-                  </div>
-                  <label>
-                    Nova necessidade comercial
-                    <textarea
-                      aria-label="Nova necessidade comercial"
-                      name="interest"
-                      rows={2}
-                      maxLength={500}
-                      placeholder="Ex.: reformar duas cadeiras"
-                      required
-                    />
-                  </label>
-                  <button type="submit">Criar oportunidade</button>
-                </form>
-              ) : null}
-            </>
-          )}
-        </section>
+        {historyPanel}
       </div>
     </section>
   );
@@ -1737,9 +1722,7 @@ function MetricsPage({
     <section className="metrics-page" aria-label="Métricas do piloto">
       <div className="page-title-row">
         <div>
-          <span className="eyebrow">Desempenho</span>
-          <h2>Métricas</h2>
-          <p>Resultado real do período, sem tendência inventada.</p>
+          <h2>Relatórios</h2>
         </div>
         <label className="period-field">
           Período
@@ -1780,9 +1763,6 @@ function MetricsPage({
               <strong>{metrics.quotesAwaitingApproval}</strong>
             </article>
           </div>
-          <p className="baseline-note">
-            Sem comparação histórica: o primeiro período real do piloto forma o baseline.
-          </p>
           <div className="metric-secondary-grid">
             <article className="metric-card">
               <span>Taxa orçamento → venda</span>
@@ -1792,17 +1772,17 @@ function MetricsPage({
                   : percent.format(metrics.quoteToWonRate.rate)}
               </strong>
               <small>
-                {metrics.quoteToWonRate.won} WON / {metrics.quoteToWonRate.quotesPresented}{' '}
+                {metrics.quoteToWonRate.won} vendas / {metrics.quoteToWonRate.quotesPresented}{' '}
                 apresentados
               </small>
             </article>
             <article className="metric-card">
-              <span>Quote Ready no período</span>
+              <span>Pedidos prontos para orçamento</span>
               <strong>{metrics.quoteReadyCount}</strong>
               <small>necessidades prontas para orçamento</small>
             </article>
             <article className="metric-card">
-              <span>Tempo mediano até Quote Ready</span>
+              <span>Tempo até o pedido ficar pronto</span>
               <strong>{formatDuration(metrics.medianTimeToQuoteReadySeconds)}</strong>
             </article>
             <article className="metric-card">
@@ -1813,7 +1793,7 @@ function MetricsPage({
               </small>
             </article>
             <article className="metric-card">
-              <span>Handoffs humanos</span>
+              <span>Atendimentos transferidos</span>
               <strong>{metrics.humanHandoffs}</strong>
             </article>
             {metrics.hotLeadsWithoutNextStep > 0 ? (
@@ -1850,13 +1830,11 @@ function MetricsPage({
 }
 
 const navigation: Array<{ page: Page; label: string }> = [
-  { page: 'hoje', label: 'Hoje' },
-  { page: 'conversas', label: 'Conversas' },
-  { page: 'oportunidades', label: 'Oportunidades' },
-  { page: 'clientes', label: 'Clientes' },
-  { page: 'assistente', label: 'Meu Assistente' },
-  { page: 'metricas', label: 'Métricas' },
-  { page: 'configuracoes', label: 'Configurações' },
+  { page: 'conversas', label: 'Atendimento' },
+  { page: 'clientes', label: 'Contatos' },
+  { page: 'crm', label: 'CRM' },
+  { page: 'assistente', label: 'Assistente' },
+  { page: 'metricas', label: 'Relatórios' },
 ];
 
 function consumeInviteTokenFromLocation() {
@@ -1903,15 +1881,26 @@ export function App() {
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<Page>('hoje');
+  const [page, setPageState] = useState<Page>(pageFromLocation);
+  const setPage = useCallback((next: Page) => {
+    setPageState(next);
+    if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
+  }, []);
+  useEffect(() => {
+    const sync = () => setPageState(pageFromLocation());
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
-  const [opportunities, setOpportunities] = useState<OpportunityBoardItem[]>([]);
   const [clients, setClients] = useState<ClientHistoryItem[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
-  const [lastPanelRefreshAt, setLastPanelRefreshAt] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
@@ -1931,10 +1920,6 @@ export function App() {
   const [metricsError, setMetricsError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
-  const [theme, setTheme] = useState<ThemePreference>(() => {
-    const saved = window.localStorage.getItem('pulso-theme');
-    return saved === 'light' || saved === 'dark' ? saved : 'system';
-  });
 
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
@@ -1957,12 +1942,10 @@ export function App() {
     humanMessageAttemptRef.current = null;
     setConversations([]);
     setActionCenter(null);
-    setOpportunities([]);
     setClients([]);
     setSettingsSummary(null);
     setPanelLoading(true);
     setPanelError('');
-    setLastPanelRefreshAt(null);
     setSupportError('');
     setSelectedId(null);
     setDetail(null);
@@ -2002,18 +1985,6 @@ export function App() {
   }, [mobileMenuOpen]);
 
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      document.documentElement.dataset.theme =
-        theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
-    };
-    window.localStorage.setItem('pulso-theme', theme);
-    apply();
-    if (theme === 'system') media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [theme]);
-
-  useEffect(() => {
     const expireSession = (event: Event) => {
       const expiredGeneration = (event as CustomEvent<{ generation?: number }>).detail?.generation;
       if (expiredGeneration !== getSessionGeneration()) return;
@@ -2037,19 +2008,82 @@ export function App() {
   }, [commitSession]);
 
   useEffect(() => {
+    if (!session) return;
+    let disposed = false;
+    let running = false;
+    const generation = getSessionGeneration();
+    const revalidate = async () => {
+      if (disposed || running || document.visibilityState !== 'visible') return;
+      running = true;
+      try {
+        const next = await loadSession();
+        if (disposed || generation !== getSessionGeneration()) return;
+        if (JSON.stringify(next) !== JSON.stringify(session)) {
+          clearPanelData();
+          commitSession(next);
+          setPage('hoje');
+        }
+      } catch {
+        // A temporary network failure is not proof that the session expired.
+      } finally {
+        running = false;
+      }
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, [session, clearPanelData, commitSession]);
+
+  useEffect(() => {
     if (
       !session ||
       session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED')
+      session.tenant.operationalStatus === 'SUSPENDED'
     )
       return;
     const contextKey = sessionContextKey(session);
-    const isCurrentContext = () => sessionContextRef.current === contextKey;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const value = await loadSettingsSummary();
+        if (!disposed && sessionContextRef.current === contextKey) setSettingsSummary(value);
+      } catch {
+        // An unavailable connection status must not block the active workspace.
+      }
+    };
+    void refresh();
+    const autoRefresh = startAutoRefresh(refresh);
+    return () => {
+      disposed = true;
+      autoRefresh.stop();
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      session.tenant.operationalStatus === 'SUSPENDED'
+    )
+      return;
+    setPanelError('');
+    if (
+      (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') ||
+      (page === 'clientes' && session.crmEnabled)
+    ) {
+      setPanelLoading(false);
+      return;
+    }
+    setPanelLoading(true);
+    const contextKey = sessionContextKey(session);
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && sessionContextRef.current === contextKey;
     let running = false;
     let pending = false;
-    let disposed = false;
     const refresh = async (force = false) => {
-      if (disposed || !isCurrentContext()) return;
+      if (!isCurrent()) return;
       if (running) {
         pending = true;
         return;
@@ -2057,72 +2091,64 @@ export function App() {
       if (!force && document.visibilityState !== 'visible') return;
       running = true;
       let failed = false;
-      const markFailed = () => {
-        failed = true;
+      const onFailure = () => {
+        if (isCurrent()) failed = true;
       };
-      const conversationsTask = loadConversations()
-        .then((conversationItems) => {
-          if (disposed || !isCurrentContext()) return;
-          setConversations(conversationItems);
-          setSelectedId((current) => {
-            const next = current ?? conversationItems[0]?.id ?? null;
-            selectedIdRef.current = next;
-            return next;
-          });
-        })
-        .catch(markFailed)
-        .finally(() => {
-          if (!disposed && isCurrentContext()) setPanelLoading(false);
-        });
-      const auxiliaryTasks = [
-        loadActionCenter()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setActionCenter(value);
-          })
-          .catch(markFailed),
-        loadOpportunities()
-          .then((board) => {
-            if (!disposed && isCurrentContext()) setOpportunities(board.items);
-          })
-          .catch(markFailed),
-        loadClients()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setClients(value);
-          })
-          .catch(markFailed),
-        loadSettingsSummary()
-          .then((value) => {
-            if (!disposed && isCurrentContext()) setSettingsSummary(value);
-          })
-          .catch(markFailed),
-      ];
+      const tasks: Promise<void>[] = [];
+      if (page === 'hoje' || page === 'conversas') {
+        tasks.push(
+          loadConversations(controller.signal)
+            .then((items) => {
+              if (!isCurrent()) return;
+              setConversations(items);
+              setSelectedId((current) => {
+                const next = current ?? items[0]?.id ?? null;
+                selectedIdRef.current = next;
+                return next;
+              });
+            })
+            .catch(onFailure)
+            .finally(() => {
+              if (isCurrent() && page === 'conversas') setPanelLoading(false);
+            }),
+          loadActionCenter(controller.signal)
+            .then((value) => {
+              if (isCurrent()) setActionCenter(value);
+            })
+            .catch(onFailure),
+        );
+      } else {
+        tasks.push(
+          loadClients(controller.signal)
+            .then((items) => {
+              if (isCurrent()) setClients(items);
+            })
+            .catch(onFailure),
+        );
+      }
       try {
-        await Promise.all([conversationsTask, ...auxiliaryTasks]);
-        if (disposed || !isCurrentContext()) return;
-        if (failed) {
-          setPanelError('Sem conexão com a API. Os dados exibidos podem estar desatualizados.');
-        } else {
-          setPanelError('');
-          setLastPanelRefreshAt(Date.now());
-        }
+        await Promise.all(tasks);
+        if (isCurrent())
+          setPanelError(failed ? 'Não foi possível atualizar os dados. Tente novamente.' : '');
       } finally {
+        if (isCurrent()) setPanelLoading(false);
         running = false;
-        if (pending) {
+        if (pending && isCurrent()) {
           pending = false;
           void refresh();
         }
       }
     };
+    void refresh(true);
     const autoRefresh = startAutoRefresh(() => refresh());
     const wake = () => {
-      if (document.visibilityState !== 'visible' || !isCurrentContext()) return;
+      if (document.visibilityState !== 'visible' || !isCurrent()) return;
       autoRefresh.restart();
       void refresh();
     };
-    void refresh(true);
     document.addEventListener('visibilitychange', wake);
     return () => {
-      disposed = true;
+      controller.abort();
       autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
@@ -2138,6 +2164,7 @@ export function App() {
       setDetail(null);
       return;
     }
+    if (page !== 'hoje' && page !== 'conversas') return;
     const contextKey = sessionContextKey(session);
     const conversationId = selectedId;
     const isCurrentConversation = () =>
@@ -2157,11 +2184,18 @@ export function App() {
         setDetail(conversation);
         setConversationError('');
         lastSuccessfulRefreshAt = Date.now();
-      } catch {
-        if (!controller.signal.aborted && isCurrentConversation())
+      } catch (cause) {
+        if (controller.signal.aborted || !isCurrentConversation()) return;
+        const status =
+          cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
+        if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
+          setDetail(null);
+          setConversationError('Acesso à conversa indisponível. Atualize o painel.');
+        } else {
           setConversationError(
             `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastSuccessfulRefreshAt)}.`,
           );
+        }
       }
     };
     void refresh();
@@ -2176,7 +2210,7 @@ export function App() {
       autoRefresh.stop();
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [session, selectedId]);
+  }, [session, selectedId, page]);
 
   useEffect(() => {
     if (page === 'conversas' && conversationEntryView === 'chat') {
@@ -2422,17 +2456,20 @@ export function App() {
 
   async function refreshCollections() {
     const contextKey = sessionContextRef.current;
-    const [conversationItems, center, board, customerItems] = await Promise.all([
-      loadConversations(),
-      loadActionCenter(),
-      loadOpportunities(),
-      loadClients(),
-    ]);
-    if (sessionContextRef.current !== contextKey) return;
-    setConversations(conversationItems);
-    setActionCenter(center);
-    setOpportunities(board.items);
-    setClients(customerItems);
+    if (page === 'hoje' || page === 'conversas') {
+      const [items, center] = await Promise.all([loadConversations(), loadActionCenter()]);
+      if (sessionContextRef.current !== contextKey) return;
+      setConversations(items);
+      setActionCenter(center);
+    } else if (
+      page === 'clientes' &&
+      session &&
+      session.scope !== 'PLATFORM' &&
+      !session.crmEnabled
+    ) {
+      const items = await loadClients();
+      if (sessionContextRef.current === contextKey) setClients(items);
+    }
   }
 
   async function controlConversation(action: 'takeover' | 'return-to-ai') {
@@ -2693,52 +2730,49 @@ export function App() {
     );
   }
 
-  const pendingTotal =
-    (actionCenter?.quotesAwaitingValue.count ?? 0) +
-    (actionCenter?.paymentsAwaitingVerification.count ?? 0) +
-    (actionCenter?.humanAttention.count ?? 0) +
-    (actionCenter?.hotLeadsWithoutNextStep.count ?? 0);
-
   return (
     <div className="shell">
       <aside className="desktop-sidebar">
         <div className="brand-lockup">
           <img
             className="brand-logo brand-logo-sidebar"
-            src="/pulso-wordmark-dark.svg"
+            src="/pulso-wordmark-light.svg"
             alt="Pulso"
           />
           <span>Painel ADM</span>
         </div>
         <nav aria-label="Navegação principal">
-          {navigation.map((item) => (
-            <a
-              key={item.page}
-              className={page === item.page ? 'active' : undefined}
-              href={`#${item.page}`}
-              onClick={(event) => navTo(event, item.page, setPage)}
-            >
-              {item.label}
-            </a>
-          ))}
+          {navigation
+            .filter((item) => item.page !== 'crm' || session.crmEnabled)
+            .map((item) => (
+              <a
+                key={item.page}
+                className={
+                  page === item.page || (item.page === 'conversas' && page === 'hoje')
+                    ? 'active'
+                    : undefined
+                }
+                href={`#${item.page}`}
+                onClick={(event) => navTo(event, item.page, setPage)}
+              >
+                {item.label}
+              </a>
+            ))}
         </nav>
         <div className="whatsapp-status" aria-label="Status do WhatsApp">
-          <span
-            className={`status-dot ${settingsSummary?.whatsapp.connected ? 'connected' : ''}`}
-          />
+          <span className="status-dot" />
           <div>
             <strong>
-              {settingsSummary?.whatsapp.connected ? 'WhatsApp conectado' : 'WhatsApp desconectado'}
+              {settingsSummary?.whatsapp.integrationCount
+                ? 'WhatsApp aguardando verificação'
+                : 'WhatsApp não configurado'}
             </strong>
-            <span>
-              {settingsSummary?.whatsapp.integrationCount ?? 0} número comercial configurado
-            </span>
           </div>
         </div>
       </aside>
 
       <main className="app-main" id={page}>
-        {session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess ? (
+        {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
               <strong>
@@ -2766,179 +2800,182 @@ export function App() {
           </p>
         ) : null}
         <header className="app-header">
-          <div className="title-stack">
-            <h1>Painel ADM</h1>
-            <h2>{session.tenant.name}</h2>
+          <div className="company-heading">
+            <h1>{session.tenant.name}</h1>
+            <button
+              className="icon-button secondary company-settings"
+              type="button"
+              aria-label="Configurações da empresa"
+              title="Configurações"
+              aria-pressed={page === 'configuracoes'}
+              onClick={() => {
+                setPage('configuracoes');
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <path d="m9 3-.6 2.5-2 .9L4 5.7 2 9l1.8 1.8v2.4L2 15l2 3.3 2.4-.7 2 .9L9 21h4l.6-2.5 2-.9 2.4.7 2-3.3-1.8-1.8v-2.4L20 9l-2-3.3-2.4.7-2-.9L13 3Z" />
+                <circle cx="11" cy="12" r="3" />
+              </svg>
+            </button>
           </div>
-          <label className="header-search">
-            <span className="sr-only">Buscar no painel</span>
-            <input
-              type="search"
-              aria-label="Buscar no painel"
-              placeholder="Buscar clientes ou conversas"
-            />
-          </label>
-          <button
-            className="notification-button secondary"
-            type="button"
-            aria-label={`${pendingTotal} notificações pendentes`}
-          >
-            <span aria-hidden="true">!</span>
-            {pendingTotal ? <strong>{pendingTotal}</strong> : null}
-          </button>
           <div className="user-menu">
-            <span className="avatar">
+            {session.platformAdminAccess ? (
+              <button
+                className="secondary"
+                type="button"
+                disabled={supportTransitioning}
+                onClick={() => void exitSupport()}
+                aria-label="Voltar à administração"
+              >
+                Administração
+              </button>
+            ) : null}
+            <span className="avatar" aria-hidden="true">
               {(session.user.name ?? session.user.email).slice(0, 1).toUpperCase()}
             </span>
-            <div>
-              <strong>{session.user.name ?? session.user.email}</strong>
-              <span>
-                {session.tenant.role === 'PLATFORM_ADMIN'
-                  ? 'Admin Pulso'
-                  : session.tenant.role === 'OWNER'
-                    ? 'Proprietário'
-                    : 'Integrante'}
-              </span>
-            </div>
-            <button
-              className="icon-button secondary"
-              type="button"
-              aria-label="Abrir menu da conta"
-            >
-              ⌄
-            </button>
+            <strong>{session.user.name ?? session.user.email}</strong>
           </div>
         </header>
 
-        {lastPanelRefreshAt !== null || panelError ? (
-          <div
-            className={`freshness-banner ${panelError ? 'stale' : 'fresh'}`}
-            role={panelError ? 'alert' : 'status'}
-          >
-            <strong>{panelError ? 'Painel desatualizado' : 'Painel sincronizado'}</strong>
-            <span>
-              {panelError
-                ? `${panelError} Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`
-                : `Última sincronização: ${formatFreshnessTime(lastPanelRefreshAt)}.`}
-            </span>
+        {panelError ? (
+          <p className="page-feedback error" role="alert">
+            {panelError}
+          </p>
+        ) : null}
+        {page === 'hoje' || page === 'conversas' ? (
+          <div className="attendance-tabs" aria-label="Áreas de atendimento">
+            <button
+              className={page === 'conversas' ? 'active' : ''}
+              type="button"
+              aria-pressed={page === 'conversas'}
+              onClick={() => setPage('conversas')}
+            >
+              Conversas
+            </button>
+            <button
+              className={page === 'hoje' ? 'active' : ''}
+              type="button"
+              aria-pressed={page === 'hoje'}
+              onClick={() => setPage('hoje')}
+            >
+              Pendências
+            </button>
           </div>
         ) : null}
-
-        {page === 'hoje' ? (
-          <TodayPage
-            session={session}
-            conversations={conversations}
-            actionCenter={actionCenter}
-            opportunities={opportunities}
-            selectedId={selectedId}
-            detail={detail}
-            pendingConversationIds={pendingConversationIds}
-            loading={panelLoading}
-            error={panelError}
-            conversationError={conversationError}
-            onOpen={openConversation}
-            onOpenPendingConversation={openPendingConversation}
-            onControl={controlConversation}
-            onSend={sendHumanMessage}
-            setPage={setPage}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'conversas' ? (
-          <section className="standard-page">
-            <div className="page-title-row">
-              <div>
-                <span className="eyebrow">Atendimento</span>
-                <h2>Conversas</h2>
-                <p>Histórico, contexto comercial e controle humano no mesmo fluxo.</p>
-              </div>
-            </div>
-            <ConversationWorkspace
-              conversations={conversations}
-              selectedId={selectedId}
-              detail={detail}
-              session={session}
-              initialMobileView={conversationEntryView}
-              pendingConversationIds={pendingConversationIds}
-              error={conversationError}
-              onOpen={openConversation}
-              onControl={controlConversation}
-              onSend={sendHumanMessage}
+        <Suspense
+          fallback={
+            <p className="workspace-loading" role="status">
+              Carregando…
+            </p>
+          }
+        >
+          {page === 'hoje' ? (
+            <TodayPage
+              actionCenter={actionCenter}
+              loading={panelLoading}
+              error=""
+              onOpenPendingConversation={openPendingConversation}
+              onRefresh={refreshCollections}
             />
-          </section>
-        ) : page === 'oportunidades' ? (
-          <OpportunitiesPage
-            opportunities={opportunities}
-            isOwner={session.tenant.role !== 'MEMBER'}
-            onOpenConversation={(conversationId) => {
-              void openConversation(conversationId);
-              setPage('conversas');
-            }}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'clientes' ? (
-          <ClientsPage
-            clients={clients}
-            isOwner={session.tenant.role !== 'MEMBER'}
-            onOpenConversation={(conversationId) => {
-              void openConversation(conversationId);
-              setPage('conversas');
-            }}
-            onRefresh={refreshCollections}
-          />
-        ) : page === 'metricas' ? (
-          <MetricsPage
-            metricPeriod={metricPeriod}
-            setMetricPeriod={selectMetricPeriod}
-            metrics={metrics}
-            metricsError={metricsError}
-          />
-        ) : page === 'assistente' ? (
-          <section className="standard-page">
-            <AssistantSettingsCard key={getSessionGeneration()} />
-          </section>
-        ) : (
-          <section className="standard-page">
-            <div className="page-title-row">
-              <div>
-                <span className="eyebrow">Empresa</span>
-                <h2>Configurações</h2>
-                <p>Geral, WhatsApp, Playbook, equipe e permissões.</p>
+          ) : page === 'conversas' ? (
+            <section className="standard-page">
+              <ConversationWorkspace
+                conversations={conversations}
+                selectedId={selectedId}
+                detail={detail}
+                session={session}
+                initialMobileView={conversationEntryView}
+                pendingConversationIds={pendingConversationIds}
+                error={conversationError}
+                onOpen={openConversation}
+                onControl={controlConversation}
+                onSend={sendHumanMessage}
+              />
+            </section>
+          ) : page === 'clientes' ? (
+            <ClientsPage
+              key={sessionContextKey(session)}
+              clients={clients}
+              crmEnabled={Boolean(session.crmEnabled)}
+              isOwner={session.tenant.role !== 'MEMBER'}
+              onOpenConversation={(conversationId) => {
+                void openConversation(conversationId);
+                setPage('conversas');
+              }}
+              onRefresh={refreshCollections}
+            />
+          ) : page === 'metricas' ? (
+            <MetricsPage
+              metricPeriod={metricPeriod}
+              setMetricPeriod={selectMetricPeriod}
+              metrics={metrics}
+              metricsError={metricsError}
+            />
+          ) : page === 'crm' && session.crmEnabled ? (
+            <section className="standard-page">
+              <CrmPage
+                key={getSessionGeneration()}
+                onOpenConversation={(conversationId) => {
+                  void openConversation(conversationId);
+                  setPage('conversas');
+                }}
+              />
+            </section>
+          ) : page === 'assistente' ? (
+            <section className="standard-page">
+              <AssistantSettingsCard key={getSessionGeneration()} />
+            </section>
+          ) : (
+            <section className="standard-page">
+              <div className="page-title-row">
+                <div>
+                  <h2>Configurações</h2>
+                </div>
               </div>
-            </div>
-            <SettingsPage key={getSessionGeneration()} theme={theme} setTheme={setTheme} />
-          </section>
-        )}
+              <SettingsPage key={getSessionGeneration()} tenantId={session.tenant.id} />
+            </section>
+          )}
+        </Suspense>
       </main>
       <nav className="mobile-navigation" aria-label="Navegação mobile">
         <button
-          className={page === 'hoje' ? 'active' : ''}
-          type="button"
-          onClick={() => {
-            setPage('hoje');
-            setMobileMenuOpen(false);
-          }}
-        >
-          Hoje
-        </button>
-        <button
-          className={page === 'conversas' ? 'active' : ''}
+          className={page === 'conversas' || page === 'hoje' ? 'active' : ''}
           type="button"
           onClick={() => {
             setPage('conversas');
             setMobileMenuOpen(false);
           }}
         >
-          Conversas
+          Atendimento
         </button>
         <button
-          className={page === 'oportunidades' ? 'active' : ''}
+          className={page === 'clientes' ? 'active' : ''}
           type="button"
           onClick={() => {
-            setPage('oportunidades');
+            setPage('clientes');
             setMobileMenuOpen(false);
           }}
         >
-          Oportunidades
+          Contatos
+        </button>
+        <button
+          className={page === (session.crmEnabled ? 'crm' : 'clientes') ? 'active' : ''}
+          type="button"
+          onClick={() => {
+            setPage(session.crmEnabled ? 'crm' : 'clientes');
+            setMobileMenuOpen(false);
+          }}
+        >
+          {session.crmEnabled ? 'CRM' : 'Contatos'}
         </button>
         <button
           className={mobileMenuOpen ? 'active' : ''}
@@ -2965,8 +3002,9 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Clientes
+              Contatos
             </button>
+
             <button
               type="button"
               onClick={() => {
@@ -2974,7 +3012,7 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Métricas
+              Relatórios
             </button>
             <button
               type="button"
@@ -2983,16 +3021,7 @@ export function App() {
                 setMobileMenuOpen(false);
               }}
             >
-              Meu Assistente
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPage('configuracoes');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Configurações
+              Assistente
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar

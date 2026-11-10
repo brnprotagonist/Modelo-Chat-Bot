@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { companyConfigurationSchema } from './assistant-company.js';
 
 export const assistantDraftSchema = z
   .object({
@@ -22,6 +23,7 @@ export const assistantDraftSchema = z
           }) && !/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(text),
       ),
     instructionsText: z.string().trim().max(2_000).optional(),
+    companyConfiguration: companyConfigurationSchema.nullable().optional(),
     revision: z.number().int().min(0).max(2_147_483_646),
   })
   .strict();
