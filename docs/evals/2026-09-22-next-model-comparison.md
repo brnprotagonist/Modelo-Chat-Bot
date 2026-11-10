@@ -1,6 +1,6 @@
 # Próxima comparação de modelo da Pulso
 
-> **Histórico:** este plano de comparação foi executado/superado. A configuração atual está em `docs/CURRENT-STATE.md`; novos benchmarks devem usar o runtime vigente e uma Issue atual.
+> **Histórico:** este plano de comparação foi executado/superado. A configuração atual está no registro do wiki PM-20261110-45d7971a (Modelo operacional do Sales Brain é deepseek-v4.1-flash); novos benchmarks devem usar o runtime vigente e uma Issue atual.
 
 Data: 22/09/2026
 Status: aguardando conclusão e validação do hardening recomendado pelo GPT-6-Astra.

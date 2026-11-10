@@ -4,7 +4,7 @@ Implementação na Issue #283 / PR #284, sobre a branch de Meu Assistente valida
 
 ## Antes da autorização de produção
 
-A candidata de 30/10 está documentada em [CRM-READY-BOARD.md](CRM-READY-BOARD.md). Exige também a migração expansiva 0032 para exemplos isolados. A inicialização do funil padrão pelo proprietário habilita somente a automação de etapas quando ainda não existe funil; a configuração existente não é substituída. Demais automações continuam optativas. Não publicar até a autorização solicitada pelo proprietário.
+A candidata de 30/10 está registrada no wiki em PM-20261110-ea6240f7 (CRM com funil padrão, automação opcional e movimento imediato). Exige também a migração expansiva 0032 para exemplos isolados. A inicialização do funil padrão pelo proprietário habilita somente a automação de etapas quando ainda não existe funil; a configuração existente não é substituída. Demais automações continuam optativas. Não publicar até a autorização solicitada pelo proprietário.
 
 1. Conferir testes, evals, revisão e CI do commit final. Testar contatos, etiquetas, campos, Kanban e responsáveis com API real e banco descartável.
 2. Conferir que os modelos de vendas e da configuradora continuam os mesmos. O CRM reutiliza `facts_learned`, estágio e temperatura da decisão comercial aceita; não gera inferência ou mensagem adicional.

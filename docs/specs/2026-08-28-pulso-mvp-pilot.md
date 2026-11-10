@@ -1,6 +1,6 @@
 # Spec oficial — Pulso MVP / piloto Robinson & Robinson
 
-> **Baseline aprovada em 28/08/2026:** esta spec preserva a arquitetura aprovada naquele gate. Evoluções posteriores de runtime/modelo, incluindo Eve, são registradas em `docs/PRODUCT-DECISIONS.md` e `docs/CURRENT-STATE.md`; elas não reabrem as regras de produto desta spec.
+> **Baseline aprovada em 28/08/2026:** esta spec preserva a arquitetura aprovada naquele gate. Evoluções posteriores de runtime/modelo, incluindo Eve, estão no project-wiki, como o registro do wiki PM-20261110-a6063027 (Eve econômica com DeepSeek substitui o Luna) e o registro do wiki PM-20261110-ba4257f4 (Release ativa é 20261109-audit-ops-311); elas não reabrem as regras de produto desta spec.
 
 Data: 28/08/2026
 Status: **APROVADA PARA VIRAR TICKETS — Product Definition Gate aprovado**

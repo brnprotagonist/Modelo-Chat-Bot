@@ -3,7 +3,7 @@
 Data: 26/08/2026
 Status: **HARDENING CONTROLADO CONCLUÍDO; comparação visual e smoke real ainda pendentes**
 Referência funcional/visual: `docs/product/ADMIN-PANEL.md`
-Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
+Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam à OCI gratuita com Cloudflare Tunnel)
 
 > O Product Definition Gate foi aprovado em 28/08/2026 e a spec oficial está em `docs/specs/2026-08-28-pulso-mvp-pilot.md`. Este checklist continua como mapa de cobertura; a execução real deve seguir os tickets verticais publicados a partir da spec.
 
@@ -11,12 +11,12 @@ Infraestrutura: `docs/SAAS-BOOTSTRAP.md`
 
 - [x] validação formal de Daniel Prado sobre o Playbook v0.4 recebida em 28/08/2026;
 - [x] regra de publicação do Playbook fechada; `LOST` e a cadência de notificações também estão decididos;
-- [x] Product Definition Gate de `docs/WORKFLOW.md` aprovado em 28/08/2026;
+- [x] Product Definition Gate aprovado em 28/08/2026, registro do wiki PM-20261110-b0a30437 (Product Definition Gate aprovado com Playbook v0.4 liberou a implementação);
 - [x] spec oficial gerada em `docs/specs/2026-08-28-pulso-mvp-pilot.md` usando Railway + Neon + Cloudflare;
 - [x] gerar tickets verticais/tracer bullets a partir da spec;
 - [x] seams de teste definidos na spec: HTTP Fastify + adapters externos + Playwright + smoke real;
 - [x] plano antigo substituído pela spec oficial pós-gate;
-- [x] plano histórico `2026-08-22-foundation-multitenancy.md` permanece somente como referência; não será retomado literalmente.
+- [x] plano histórico da fundação multi-tenant permanece somente como referência no Git; não será retomado literalmente.
 
 ## 1. Frontend
 

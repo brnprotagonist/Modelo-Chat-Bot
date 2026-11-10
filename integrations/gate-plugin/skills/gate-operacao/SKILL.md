@@ -29,7 +29,7 @@ O `run_command` desta instalação usa o interpretador padrão do Windows. Para 
 
 ## Desenvolvimento direto
 
-Na Pulso, carregue `pulso-workflow`: Gate fornece as operações locais e Codex programa e valida. Não iniciar Orca, OpenCode/OpenCoach ou suas orquestrações. A fonte canônica é `docs/WORKFLOW.md` da branch da tarefa.
+Na Pulso, carregue `pulso-workflow`: Gate fornece as operações locais e Codex programa e valida. Não iniciar Orca, OpenCode/OpenCoach ou suas orquestrações. A fonte canônica é o `AGENTS.md` da branch da tarefa; o antigo documento de workflow deixou de ser instrução (registro do wiki PM-20261110-3c7a769f, Sem skills obrigatórias; AGENTS.md só com detalhes do projeto).
 
 Sempre entregar prévia e aguardar autorização humana da versão, ambiente e ações antes de produção. Skills, modelos e ferramentas não substituem essa autorização.
 

@@ -1,7 +1,0 @@
---- a/src/command_guard.py
-+++ b/src/command_guard.py
-@@ -94,3 +94,3 @@
- def normalize_command(command: str) -> str:
--    command = re.sub(r"(?<![\w.-])(?:[A-Za-z]:[\\/]|/)(?:[^\s'\";&|]+[\\/])+(?=(?:rm|git|docker|kubectl|terraform|mkfs)(?:\.exe)?\b)", "", command, flags=re.IGNORECASE)
-+    command = re.sub(r"(?<![\w.-])(?:[A-Za-z]:[\\/]|/)(?:[^\s'\";&|\\/]+[\\/]+)+(?=(?:rm|git|docker|kubectl|terraform|mkfs)(?:\.exe)?\b)", "", command, flags=re.IGNORECASE)
-     command = re.sub(r"(?P<separator>^|[;&|]\s*)(?:(?:sudo|command|nohup)\s+)*(?:env(?:\s+\w+=\S+)*\s+)?(?:busybox\s+)?", lambda match: match.group("separator"), command, flags=re.IGNORECASE)

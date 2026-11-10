@@ -121,5 +121,5 @@ Cada ticket deve ter escopo próprio e depender somente dos contratos necessári
 ## Further Notes
 
 - Base factual: código atual tem `playbook_versions` imutáveis e `active_playbooks` com ponteiro da versão ativa; o painel oferece `Solicitar alteração`, não editor/publicação self-service.
-- É uma **mudança estrutural de decisão** frente a `docs/product/ADMIN-PANEL.md`, `docs/product/PLAYBOOK-SPECIALIZATION.md` e `docs/PRODUCT-DEFINITION-GATE.md` do MVP. Não editar o comportamento legado nem declarar a política nova vigente até o aceite formal do contrato e a ativação planejada.
+- É uma **mudança estrutural de decisão** frente a `docs/product/ADMIN-PANEL.md`, `docs/product/PLAYBOOK-SPECIALIZATION.md` e o gate do MVP (registro do wiki PM-20261110-b0a30437, Product Definition Gate aprovado com Playbook v0.4 liberou a implementação). Não editar o comportamento legado nem declarar a política nova vigente até o aceite formal do contrato e a ativação planejada.
 - Artefatos: issue #244, roadmap no PR #245 e esta especificação em PR separado.
