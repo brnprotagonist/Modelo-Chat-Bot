@@ -1,19 +1,14 @@
 {
   "extraKnownMarketplaces": {
-    "ponytail": {
-      "source": { "source": "github", "repo": "DietrichGebert/ponytail" }
-    },
-    "caveman": {
-      "source": { "source": "github", "repo": "JuliusBrussee/caveman" }
+    "mattpocock": {
+      "source": { "source": "git", "url": "https://github.com/mattpocock/skills.git" }
     },
     "context-mode": {
-      "source": { "source": "github", "repo": "mksglu/context-mode" }
+      "source": { "source": "git", "url": "https://github.com/mksglu/context-mode.git" }
     }
   },
   "enabledPlugins": {
-    "mattpocock-skills@claude-plugins-official": true,
-    "ponytail@ponytail": true,
-    "caveman@caveman": true,
+    "mattpocock-skills@mattpocock": true,
     "context-mode@context-mode": true
   }
 }

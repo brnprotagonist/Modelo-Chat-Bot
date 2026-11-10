@@ -8,14 +8,16 @@ O Claude conduz o desenvolvimento, no lugar do que antes era feito por outras fe
 
 ## Skills base do desenvolvimento
 
-Quatro skills são a base de todo o trabalho, instaladas como plugins do Claude Code pelo `.claude/settings.json` do repositório:
+Quatro conjuntos de skills são a base de todo o trabalho, instalados da mesma forma que estavam no ambiente anterior:
 
-- `mattpocock-skills` ([mattpocock/skills](https://github.com/mattpocock/skills)): o fluxo de engenharia de `docs/WORKFLOW.md` (grill-with-docs, domain-modeling, wayfinder, to-spec, to-tickets, implement, tdd, code-review, diagnosing-bugs, triage e demais);
-- `ponytail` ([DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)): nível full em design, implementação, correção e revisão; nunca simplifica segurança, privacidade, integridade de dados nem validação em fronteiras;
-- `caveman` ([juliusbrussee/caveman](https://github.com/juliusbrussee/caveman)): comunicação concisa; as preferências de comunicação do Brian prevalecem em caso de conflito;
-- `context-mode` ([mksglu/context-mode](https://github.com/mksglu/context-mode)): mantém saídas grandes de ferramentas fora do contexto. O código que ele executa roda na máquina do usuário, então os prompts de permissão do Claude Code ficam ligados.
+- `mattpocock-skills` ([mattpocock/skills](https://github.com/mattpocock/skills)): plugin declarado em `.claude/settings.json`. É o fluxo de engenharia de `docs/WORKFLOW.md` (grill-with-docs, domain-modeling, wayfinder, to-spec, to-tickets, implement, tdd, code-review, diagnosing-bugs, triage e demais), aplicado conforme a etapa;
+- `context-mode` ([mksglu/context-mode](https://github.com/mksglu/context-mode)): plugin declarado em `.claude/settings.json`. Mantém saídas grandes de ferramentas fora do contexto; o código que ele executa roda na máquina do usuário, então os prompts de permissão ficam ligados;
+- `ponytail` ([DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)): skills em `.claude/skills/`, nível full em design, implementação, correção, revisão e escolha de dependências; nunca simplifica segurança, privacidade, integridade de dados nem validação em fronteiras;
+- `caveman` ([juliusbrussee/caveman](https://github.com/juliusbrussee/caveman)): skills em `.claude/skills/`, padrão de comunicação concisa, resposta primeiro, preservando fatos, negações, código, caminhos e números exatos. Clareza e informações de segurança e autorização prevalecem, e as preferências de comunicação do Brian também.
 
-Skills não concedem permissão para merge, deploy, migration real, envio de mensagem ou alteração em produção.
+Antes de agir em cada tarefa nova, e quando objetivo ou fase mudar, avalie as skills disponíveis e aplique as pertinentes sem esperar o Brian pedir. Se uma skill necessária estiver ausente ou indisponível, informe a limitação em vez de alegar que a usou.
+
+Instalar uma skill não autoriza seu instalador, hooks, proxies, assinaturas, contas, telemetria nem troca de provedor. Skills também não concedem permissão para publicar, merge, deploy, migration real, envio de mensagem ou alteração em produção.
 
 ## Desenvolvimento
 
