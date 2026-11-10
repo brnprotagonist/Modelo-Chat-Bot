@@ -515,5 +515,3 @@ Decisões oficiais:
 Princípio:
 
 > **O esqueleto consegue ouvir, ver e ler, mas só vende usando conhecimento autorizado, decisões estruturadas e ações validadas.**
-
-Ver `docs/superpowers/specs/2026-08-22-multimodal-sales-core-design.md`.

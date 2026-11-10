@@ -15,7 +15,7 @@ Antes de agir em qualquer tarefa, leia e aplique `gate-skill-policy`, incluida n
 
 Para configurar, iniciar, reiniciar ou diagnosticar esta instalacao do Gate, carregue tambem a skill local `gate-operacao`. Ela registra a instalacao ativa em `~/gate`, o Cloudflare, a inicializacao oculta no Windows e os cuidados de execucao de comandos. Nunca retome URLs antigas de ngrok. No Windows, invoque PowerShell explicitamente quando precisar da sintaxe dele; confirme o codigo de saida do comando, nao apenas o envelope MCP.
 
-Para desenvolver ou revisar funcoes da Pulso / Modelo-Chat-Bot, carregue `pulso-workflow` usando `skills_search` e `skills_read`. A fonte canonica e `docs/WORKFLOW.md` da branch da tarefa. Gate fornece operacoes locais; Codex programa e valida. Nao usar Orca, OpenCode/OpenCoach, suas CLIs, sessoes ou workers. O usuario revogou o fluxo anterior.
+Para desenvolver ou revisar funcoes da Pulso / Modelo-Chat-Bot, carregue `pulso-workflow` usando `skills_search` e `skills_read`. A fonte canonica e o `AGENTS.md` da branch da tarefa; o antigo documento de workflow deixou de ser instrucao (registro do wiki PM-20261110-3c7a769f, Sem skills obrigatorias; AGENTS.md so com detalhes do projeto). Gate fornece operacoes locais; Codex programa e valida. Nao usar Orca, OpenCode/OpenCoach, suas CLIs, sessoes ou workers. O usuario revogou o fluxo anterior.
 
 O assistente define objetivo e criterios com o usuario, implementa a menor mudanca verificavel, confere o diff e devolve evidencias na conversa ativa. Nao exigir planejamento separado ou delegacao para tarefas rotineiras. Gate e a ponte de ferramentas, nao um modelo autonomo no servidor.
 

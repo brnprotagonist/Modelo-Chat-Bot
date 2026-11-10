@@ -123,7 +123,7 @@ Ainda pendentes dentro deste design:
 
 ## 10. Pesquisa de base
 
-Ver `docs/research/2026-08-22-sales-engine-strategies.md`.
+Ver o registro do wiki PM-20261110-a0b378cc (Dor, solução e próximo passo antes de perguntar) e os demais registros de conversa e vendas em `memory/events/`.
 
 
 ## 11. Rodada 2 — personalidade, objeções e fechamento — DECIDIDA

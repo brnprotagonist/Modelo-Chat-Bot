@@ -13,6 +13,6 @@ Código e Node/pnpm pertencem a root. API e painel não podem ler ambientes admi
 
 A especificação e a sequência de validação ficam em [AUDIT-PRODUCTION-ROLLOUT](../docs/engineering/AUDIT-PRODUCTION-ROLLOUT.md). O procedimento versionado é scripts/publish-audit.py; preparação de chaves e configuração são separadas. A restauração real é verificada por scripts/verify-backup-recovery.py e scripts/verify-audit-database.ts.
 
-Segredos nunca pertencem ao repositório. O material privado de recuperação está na pasta protegida do proprietário fora do host. As chaves públicas e fingerprints fixados ficam em ops/backup/. O registro de execução e docs/CURRENT-STATE.md distinguem preparação de implantação concluída.
+Segredos nunca pertencem ao repositório. O material privado de recuperação está na pasta protegida do proprietário fora do host. As chaves públicas e fingerprints fixados ficam em ops/backup/. O registro de execução e o registro do wiki PM-20261110-ba4257f4 (Release ativa é 20261109-audit-ops-311) distinguem preparação de implantação concluída.
 
 Rollback de aplicação usa a base auditada022fc07, com schema35 e papel restrito. O código legado5e5 e a identidade administrativa nunca são fallback automático.

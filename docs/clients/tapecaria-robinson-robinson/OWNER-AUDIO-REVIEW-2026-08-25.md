@@ -342,7 +342,7 @@ Visita = catálogo, mostruário e escolha principal
 
 O bot usa somente links, imagens e referências aprovados. Catálogo público não confirma estoque, preço da tapeçaria ou disponibilidade para o projeto.
 
-Pesquisa de apoio: `docs/research/2026-08-26-tapecaria-catalog-preview.md`.
+Pesquisa de apoio: registro do wiki PM-20261110-2f9e0efc (Catálogo de referência curado, sem espelhar imagem de terceiro).
 
 ## Perfil de voz do proprietário
 
