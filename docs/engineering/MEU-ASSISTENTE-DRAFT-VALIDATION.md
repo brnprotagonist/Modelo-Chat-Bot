@@ -1,6 +1,6 @@
 # Validação local da issue #247 — 20/10/2026
 
-Base: `origin/main` em `2667a53`. Branch: `feat/meu-assistente-draft-247`. Desenvolvimento e revisão via Gate, com subagentes GPT-6.1 SOL. Nenhum merge, deploy, migration no Neon ou ativação de flag em produção.
+Base: `origin/main` em `2667a53`. Branch: `feat/meu-assistente-draft-247`. Nenhum merge, deploy, migration no Neon ou ativação de flag em produção.
 
 ## Resultado da funcionalidade
 

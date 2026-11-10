@@ -98,7 +98,7 @@ Atualizado em: **21/10/2026** (validação Neon; demais descrições históricas
 
 ### Ferramentas de desenvolvimento vigentes
 
-Por decisão posterior do usuário, o desenvolvimento passa a usar Gate para operações e Codex para programação. Orca e OpenCode/OpenCoach estão retirados do workflow; configurações e skills dedicadas foram desativadas. Referências abaixo a esses executores são históricas, não instruções para retomá-los. O modelo de produção da Eve, o banco e o WhatsApp não mudam nesta alteração. Protocolo vigente: `docs/WORKFLOW.md`.
+O desenvolvimento é conduzido pelo Claude, com o GitHub como registro das alterações e do estado do projeto. Gate, Codex, Orca e OpenCode/OpenCoach foram aposentados e não fazem parte do workflow. O modelo de produção da Eve, o banco e o WhatsApp não mudam nesta alteração. Protocolo vigente: `docs/WORKFLOW.md`.
 
 ### Estado vigente após publicação às 17h18
 
@@ -124,7 +124,7 @@ Em 21/10/2026, aproximadamente 16h40 (America/Sao_Paulo), o reenvio do código p
 
 A API de validação está somente em `127.0.0.1:3001`, com `/health` e `/readiness` HTTP 200, sem adapters de WhatsApp/IA e com lifecycle desativado. O painel local está em `http://127.0.0.1:5173/`. Foi solicitado um link de definição de senha, com retorno HTTP 200, seguido da confirmação humana de login. A tela temporária de verificação foi encerrada depois da confirmação. Os auxiliares locais estão em `scripts/verify-founder-email.mjs` e `scripts/start-founder-preview.ts`; o primeiro exige `NEON_AUTH_BASE_URL`, e o segundo exige também `DATABASE_URL`, fornecidas somente ao processo, sem persistir credenciais no Git.
 
-Os commits `ba70d63` e `a5a3509`, no PR #257, substituem os quatro pollers de três segundos por atualização automática de 15 minutos, preservando carregamento e ações explícitas. OpenCode usa `opencode/deepseek-v4.1-flash-free` como modelo principal e auxiliar do projeto. O coordenador repetiu os três testes de `auto-refresh`, o typecheck web e a verificação de whitespace, todos aprovados. O plano e suas limitações ficam em `engineering/2026-10-21-painel-15min-neon-free.md`.
+Os commits `ba70d63` e `a5a3509`, no PR #257, substituem os quatro pollers de três segundos por atualização automática de 15 minutos, preservando carregamento e ações explícitas. O coordenador repetiu os três testes de `auto-refresh`, o typecheck web e a verificação de whitespace, todos aprovados. O plano e suas limitações ficam em `engineering/2026-10-21-painel-15min-neon-free.md`.
 
 **Produção pública não foi alterada:** a OCI continua na release `20261006-6c5624c`; `/health` retornou 200, `/readiness` retornou 503 com `database:error`, e `/api/me` retornou 401 sem sessão. Restam provisionamento de empresa/Meta, gates de release, backup/rollback e medição operacional de CU-h. Não tratar a API local pronta como recuperação da produção.
 
@@ -177,10 +177,10 @@ Segurança comercial não muda com o tom: o agente nunca ganha autoridade para i
 ## Runtime atual
 
 - Canal: Meta WhatsApp Business Platform / Cloud API.
-- Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente pelo Gate atual via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
+- Backend/webhook: **OCI gratuita ARM64 existente**, administrada diretamente via SSH; API + Eve rodam em `/home/ubuntu/pulso/current` por `pulso-api.service`, com endpoint canonico `https://pulso-api.dashblock.fun`.
 - Exposicao publica: **Cloudflare Tunnel** dedicado ao Pulso executado na OCI. `pulso-api.dashblock.fun` aponta para a API em `127.0.0.1:3000`; em `pulsoadm.dashblock.fun`, `/api/*` vai para a mesma API e a raiz do painel vai para `pulso-panel.service` em `127.0.0.1:4173`.
 - Railway: fora do caminho operacional; o runtime de producao nao depende de servico Railway ativo.
-- Gate: existe **um unico Gate operacional, o Gate atual**. O PC e usado para desenvolvimento e deploy via SSH; nao executa runtime da Pulso. O Gate antigo da OCI e seu watchdog estao desativados.
+- Desenvolvimento e deploy: o PC e usado para desenvolvimento e deploy via SSH; nao executa runtime da Pulso. O servico antigo da OCI e seu watchdog estao desativados.
 - Banco: PostgreSQL no Neon, multi-tenant.
 - Identidade administrativa: Neon Managed Better Auth.
 - Landing institucional: Cloudflare Pages.
@@ -212,7 +212,7 @@ O número controlado da Pulso está sendo usado para testar a experiência da Ro
 - takeover manual em `HUMAN_ACTIVE` possui lease de atividade: após 15 minutos sem resposta humana, a conversa retorna automaticamente a `AI_ACTIVE`; cada mensagem do proprietário reinicia a janela. Mensagens do cliente recebidas durante o takeover são preservadas e a mais recente é reenfileirada quando o timeout expira. Handoffs definitivos/terminais continuam humanos;
 - durante a validação de primeiro atendimento da issue #159, `SALES_TEST_FIRST_CONTACT_SINCE=2026-09-23T13:00:54.000Z` está ligado temporariamente: somente contatos allowlisted deixam de receber nome, memória, resumo, quote e histórico anteriores ao timestamp no Context Pack; desde a issue #184, o mesmo recorte também reinicia o escopo persistido da oportunidade (fatos, updates, sinais e objeção derivada) quando a oportunidade aberta começou antes do corte, sem apagar o histórico bruto ou a memória comercial preservada;
 - o guard da issue #165 está ativo: se uma mensagem ou mídia nova avança a geração enquanto a IA ainda decide, a decisão antiga não pode mais ser salva nem iniciar envio;
-- runtime validado em 29/09/2026 na OCI: release `238-009f124`, 21 migrations aplicadas, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000` e painel em `127.0.0.1:4173`; `pulso-api.service`, `pulso-panel.service` e `pulso-dashblock-tunnel.service` estao ativos. `/health`, `/readiness` e `https://pulsoadm.dashblock.fun` respondem HTTP 200, e `/api/me` retorna `401 unauthenticated` sem sessao. O bundle publico do painel e `index-DUrgIMr5.js` / `index-Duan6JWN.css`. O antigo `gate-oci.service`, watchdog e `oci-shared-tunnel.service` estao desativados.
+- runtime validado em 29/09/2026 na OCI: release `238-009f124`, 21 migrations aplicadas, Eve em `127.0.0.1:3002`, API em `127.0.0.1:3000` e painel em `127.0.0.1:4173`; `pulso-api.service`, `pulso-panel.service` e `pulso-dashblock-tunnel.service` estao ativos. `/health`, `/readiness` e `https://pulsoadm.dashblock.fun` respondem HTTP 200, e `/api/me` retorna `401 unauthenticated` sem sessao. O bundle publico do painel e `index-DUrgIMr5.js` / `index-Duan6JWN.css`. O servico antigo, o watchdog e `oci-shared-tunnel.service` estao desativados.
 - mídia recebida `STORED` pode ser aberta pelo painel via endpoint autenticado e tenant-scoped; o bucket B2 continua privado, mídia `DELETED` não é servida e o endpoint retorna `401` sem sessão.
 - hotfix #209: o preview agora busca a mídia pelo `apiFetch` do painel e preserva `x-pulso-support-tenant`; isso corrige os `403` observados quando um operador Pulso acessa a conversa em modo suporte.
 
@@ -244,7 +244,7 @@ A issue #247 inicia Meu Assistente conforme #244 e PRs #245/#246: nome, três pe
 
 A branch `integration/neon-free-ready-20261021` (PR draft #257) contém um candidato **não implantado** que remove os quatro pollers de 3 segundos do painel e agenda atualização automática a cada 15 minutos. O carregamento ao abrir/trocar telas, após mutações e o refresh explícito continuam; não há SSE, push ou polling curto por atividade/mouse. Plano e estimativa ilustrativa em [painel 15 min e Neon Free](engineering/2026-10-21-painel-15min-neon-free.md).
 
-O `opencode.json` da mesma branch fixa `opencode/deepseek-v4.1-flash-free` como modelo principal e auxiliar do OpenCode para desenvolvimento. Isso é ferramenta de desenvolvimento, não o modelo comercial da Eve (`deepseek/deepseek-v4.1-flash`). A estimativa de 60 CU-h/30 dias é apenas aritmética com wakes de 15 minutos e autosuspensão de 5 minutos; **nenhuma economia foi medida** e não há garantia de scale-to-zero.
+A estimativa de 60 CU-h/30 dias é apenas aritmética com wakes de 15 minutos e autosuspensão de 5 minutos; **nenhuma economia foi medida** e não há garantia de scale-to-zero.
 
 Continuam pendentes identidade/auth, tenant e configuração da base nova, consumo operacional em CU-h, backup/rollback, CI/E2E verdes e smoke real. O CI do HEAD pai `06272b0` já falhava em `e2e/platform-admin.spec.ts` na entrada de suporte (`pulso-support-tenant` nulo); esse caminho não foi alterado pelo candidato. Typecheck web, lint focado, Prettier e os testes de fake timers do painel e do scheduler passaram localmente. Não houve merge em `main`, deploy, cutover, mudança de WABA ou envio de WhatsApp.
 

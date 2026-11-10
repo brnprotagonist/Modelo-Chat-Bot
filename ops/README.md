@@ -7,6 +7,8 @@ A configuração de publicação auditada da issue #311 usa serviços do systemd
 - pulso-backup.timer: backup externo diário às03:15America/Sao_Paulo; retenção7dias apenas no prefixo próprio. pulso-backup-monitor.timer verifica frescura e falhas a cada hora. Readiness degrada após26h ou falha; liveness continua separado.
 - O Cloudflare Tunnel existente continua no serviço de usuário pulso-dashblock-tunnel.service, com a configuração privada atual. Não reinstalar a unidade histórica desta pasta durante o corte.
 
+A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
+
 Código e Node/pnpm pertencem a root. API e painel não podem ler ambientes administrativos, usar sudo/Docker nem alterar artefatos. Somente o diretório local de dados do Eve é montado de /var/lib/pulso-api/eve-workflow como gravável.
 
 A especificação e a sequência de validação ficam em [AUDIT-PRODUCTION-ROLLOUT](../docs/engineering/AUDIT-PRODUCTION-ROLLOUT.md). O procedimento versionado é scripts/publish-audit.py; preparação de chaves e configuração são separadas. A restauração real é verificada por scripts/verify-backup-recovery.py e scripts/verify-audit-database.ts.

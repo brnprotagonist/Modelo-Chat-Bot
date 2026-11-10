@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "mattpocock-skills@mattpocock": true,
+    "context-mode@context-mode": true
+  },
+  "extraKnownMarketplaces": {
+    "mattpocock": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/mattpocock/skills.git"
+      }
+    },
+    "context-mode": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/mksglu/context-mode.git"
+      }
+    }
+  }
+}
