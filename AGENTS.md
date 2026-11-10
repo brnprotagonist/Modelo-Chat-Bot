@@ -25,21 +25,21 @@ Instalar uma skill não autoriza seu instalador, hooks, proxies, assinaturas, co
 
 Usar a skill da finalidade é obrigatório, não opcional. Antes de cada etapa, invoque a skill correspondente via ferramenta Skill; se ela não existir ou não carregar, informe a limitação em vez de alegar que a usou.
 
-| Finalidade | Skills obrigatórias |
-| --- | --- |
-| Pesquisa e levantamento de fatos | `research` |
-| Stress-test de plano ou decisão | `grilling` |
-| Vocabulário, `CONTEXT.md`, ADRs | `domain-modeling` |
-| Desenho de módulos e seams | `codebase-design` |
-| Implementar funcionalidade ou correção | `coding` + `ponytail` + `tdd` (ver abaixo) |
-| Bug difícil, regressão, lentidão | `diagnosing-bugs` (e `investigate-first` se a causa for incerta) |
-| Dúvida de design que só código responde | `prototype` |
-| Revisão de código | `code-review` + `ponytail-review` |
-| Commit | `caveman-commit` (Conventional Commits) |
-| Corpo de PR | `pr` |
-| Escrever ou editar `AGENTS.md`/skills | `writing-for-agents` |
-| Mudança de schema, dados ou contrato | `migration` |
-| Refatoração sem mudar comportamento | `safe-refactor` |
+| Finalidade                              | Skills obrigatórias                                              |
+| --------------------------------------- | ---------------------------------------------------------------- |
+| Pesquisa e levantamento de fatos        | `research`                                                       |
+| Stress-test de plano ou decisão         | `grilling`                                                       |
+| Vocabulário, `CONTEXT.md`, ADRs         | `domain-modeling`                                                |
+| Desenho de módulos e seams              | `codebase-design`                                                |
+| Implementar funcionalidade ou correção  | `coding` + `ponytail` + `tdd` (ver abaixo)                       |
+| Bug difícil, regressão, lentidão        | `diagnosing-bugs` (e `investigate-first` se a causa for incerta) |
+| Dúvida de design que só código responde | `prototype`                                                      |
+| Revisão de código                       | `code-review` + `ponytail-review`                                |
+| Commit                                  | `caveman-commit` (Conventional Commits)                          |
+| Corpo de PR                             | `pr`                                                             |
+| Escrever ou editar `AGENTS.md`/skills   | `writing-for-agents`                                             |
+| Mudança de schema, dados ou contrato    | `migration`                                                      |
+| Refatoração sem mudar comportamento     | `safe-refactor`                                                  |
 
 Regras fixas:
 
