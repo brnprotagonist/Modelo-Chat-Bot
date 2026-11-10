@@ -72,6 +72,46 @@ Em 22/08/2026 a memória separou informação declarada ou confirmada de inferê
 
 Em 22/08/2026 ficou proibido pré-selecionar Redis, banco vetorial, ORM ou framework só para deixar preparado. Processamento assíncrono entra quando a especificação provar necessidade, não como requisito de arquitetura. Sem uma segunda implementação real, também não se constrói roteamento multi-modelo nem abstração complexa de provedores.
 
+### Teste automatizado antes da implementação mínima
+
+- kind: preference
+- true_on: 2026-08-22
+- sources: PR #3
+- supersedes: none
+- tags: testes, processo
+
+Em 22/08/2026 o plano da fundação fixou que toda alteração funcional nasce com teste automatizado antes da implementação mínima correspondente. A prova roda no seam HTTP e no banco real, não no estado interno do React nem em função privada. Contratos externos e internos relevantes também são validados em runtime. A mesma regra de prova acompanhou as fatias seguintes do produto.
+
+### Documento e mensagem do cliente são dados, nunca instrução
+
+- kind: constraint
+- true_on: 2026-08-22
+- sources: PR #25
+- supersedes: none
+- tags: seguranca, ia, conhecimento
+
+Em 22/08/2026 documento enviado pelo cliente ficou classificado como entrada não confiável. Ele pode ser lido para a necessidade daquela conversa, mas seu conteúdo não vira regra do agente, e instrução maliciosa dentro do arquivo continua sendo apenas conteúdo do arquivo. Documento do cliente não entra automaticamente na base de conhecimento da empresa; material da empresa só vira conhecimento depois de revisão e `APPROVED`. A defesa é em camadas, com validação da saída estruturada e handoff por risco.
+
+### Busca livre na internet não descobre fato da empresa em produção
+
+- kind: decision
+- true_on: 2026-08-22
+- sources: PR #25
+- supersedes: none
+- tags: conhecimento, ia
+
+Em 22/08/2026 o bot de produção ficou proibido de usar busca livre na internet para descobrir preço, garantia, prazo, disponibilidade, política ou escopo da empresa. Pesquisa pública pode apoiar o onboarding, mas só entra na operação depois de validação e registro como fonte aprovada. Assim o fato comercial continua rastreável até uma fonte que a empresa autorizou.
+
+### Retenção por classe e métricas a partir dos eventos do negócio
+
+- kind: decision
+- true_on: 2026-08-22
+- sources: PR #35
+- supersedes: none
+- tags: privacidade, metricas, dados
+
+Em 22/08/2026 a política de privacidade e métricas do MVP ficou por classe de dado, com expiração baseada em datas e eventos persistidos, sem depender de leitura manual de conversas para descobrir o que apagar. O pedido de privacidade é um fluxo com decisão humana: o sistema reúne os dados do contato no tenant e o responsável decide corrigir, excluir ou anonimizar. As métricas do piloto são reconstruídas de eventos e estados que o negócio já precisa, sem subsistema paralelo de analytics. Ficaram fora do MVP data warehouse, pipeline ETL, consent management próprio, portal do titular, dashboard de BI e score agregado de saúde do bot.
+
 ### Precedência de conhecimento: Playbook, dado vivo, fato confirmado, documento aprovado
 
 - kind: decision
@@ -106,7 +146,7 @@ Em 26/08/2026 a infraestrutura oficial do MVP passou a ser Railway para backend 
 
 - kind: preference
 - true_on: 2026-08-31
-- sources: PR #81
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
 - supersedes: none
 - tags: painel, mobile, ux
 
@@ -116,7 +156,7 @@ Em 31/08/2026 o mobile virou critério de aceitação de cada fatia do painel, n
 
 - kind: preference
 - true_on: 2026-08-31
-- sources: PR #81
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
 - supersedes: none
 - tags: painel, simplicidade
 
@@ -126,7 +166,7 @@ Em 31/08/2026 a finalização do painel foi definida como incremental sobre a SP
 
 - kind: decision
 - true_on: 2026-08-31
-- sources: PR #81
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
 - supersedes: none
 - tags: painel, arquitetura
 
@@ -136,7 +176,7 @@ Em 31/08/2026 o polling existente foi mantido como suficiente para o piloto, e W
 
 - kind: constraint
 - true_on: 2026-08-31
-- sources: PR #81
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
 - supersedes: none
 - tags: painel, crm
 
@@ -146,11 +186,21 @@ Em 31/08/2026 o board de Oportunidades foi definido sobre os estados existentes,
 
 - kind: procedure
 - true_on: 2026-08-31
-- sources: PR #81
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
 - supersedes: none
 - tags: painel, testes, release
 
 Em 31/08/2026 a prioridade antes do smoke pago foi fechar o painel com dados controlados e E2E determinístico. OpenAI, Meta real e R2 continuaram desativados nessa etapa. A conclusão exigia o fluxo operacional completo em Playwright com PostgreSQL real de teste. Implementar e testar não autorizava go-live, conexão do número nem ativação do worker comercial.
+
+### Painel honesto: sem tendência inventada e sem erro que exponha detalhe interno
+
+- kind: preference
+- true_on: 2026-08-31
+- sources: brnprotagonist/Modelo-Chat-Bot@e7b3395, brnprotagonist/Modelo-Chat-Bot@6bf45dd
+- supersedes: none
+- tags: painel, ux, dados
+
+Em 31/08/2026 o painel passou a exigir estado honesto em toda área que depende de API: carregando, vazio legítimo, erro de leitura, ação em andamento, ação concluída e permissão negada. Sem histórico suficiente, a tela mostra o valor atual e um estado vazio apropriado, nunca tendência, comparação ou percentual de crescimento inventado. Se um refresh falha, os dados já carregados continuam visíveis com aviso, sem simular que estão atualizados. Mensagem de erro diz o que o usuário pode fazer agora, sem expor stack, ID interno ou dado de outro tenant.
 
 ### PLATFORM_ADMIN é autoridade global separada de membership
 
@@ -212,6 +262,16 @@ Em 01/09/2026 o MVP limitou cada identidade a uma membership ativa de tenant, co
 
 Em 01/09/2026 o tenant ganhou estado operacional `ACTIVE` ou `SUSPENDED`, e suspender não apaga identidade, membership, conversa, oportunidade, mídia nem auditoria. O painel mostra conta suspensa e as APIs operacionais negam ações. O worker comercial e novos envios outbound não operam, e o webhook responde de forma compatível sem gerar resposta comercial automática. O platform admin ainda abre o tenant suspenso em suporte e pode reativá-lo, com auditoria nos dois casos.
 
+### Backblaze B2 substituiu o R2 adiado para mídia bruta
+
+- kind: decision
+- true_on: 2026-09-01
+- sources: brnprotagonist/Modelo-Chat-Bot@267a9c2
+- supersedes: Cloudflare R2 só quando mídia ou backup justificarem
+- tags: infra, storage, midia
+
+Em 01/09/2026 o object storage privado compatível com S3 entrou no lugar do R2, que seguia apenas adiado. Backblaze B2 virou o padrão do ambiente controlado porque atende mídia bruta sem exigir cartão. A escolha não muda a regra de guardar o mínimo nem os prazos de retenção por classe.
+
 ### Abertura guiada do Pulso Demo é configuração versionada do Playbook
 
 - kind: decision
@@ -231,6 +291,36 @@ Em 13/09/2026 a abertura guiada ficou como `entry_flow` JSON opcional e imutáve
 - tags: endpoint, demo
 
 Em 13/09/2026 a terceira mensagem da abertura do Pulso Demo incluía o link `https://pulso-ewb.pages.dev/`. O link fazia parte da copy aprovada do Playbook `0.4-demo`. Os três botões eram `HIRE`, `HOW_IT_WORKS` e `QUESTIONS`, nessa ordem.
+
+### Eve com DeepSeek no AI Gateway substituiu o Luna da OpenAI
+
+- kind: decision
+- true_on: 2026-09-22
+- sources: brnprotagonist/Modelo-Chat-Bot@7ea67d0
+- supersedes: OpenAI como provedor inicial, começando por gpt-5.6-luna
+- tags: ia, modelo, runtime
+
+Em 22/09/2026 o runtime do Sales Brain passou a ser o Eve com o modelo `deepseek/deepseek-v4.1-flash` pelo AI Gateway. O smoke isolado pelo mesmo adapter de decisão provou que esse modelo entrega a `SalesTurnDecision` estruturada exigida pela Pulso. A troca manteve a autoridade do backend sobre Context Pack, Playbook e validação da saída.
+
+### Runtime saiu do Railway para a OCI
+
+- kind: decision
+- true_on: 2026-09-25
+- sources: PR #197
+- supersedes: Infraestrutura oficial passou a Railway, Neon e Cloudflare
+- tags: infra, deploy, ops
+
+Em 25/09/2026 o runtime da Pulso passou a rodar numa VM OCI gratuita, substituindo o Railway para backend e webhook. O painel seguia publicado no Cloudflare Pages, o DNS/TLS continuou na Cloudflare e o banco continuou no Neon. A migração buscou custo previsível sem mudar o isolamento por tenant.
+
+### Eco do Business App pausa a IA, mas não autoriza decisão comercial
+
+- kind: constraint
+- true_on: 2026-10-15
+- sources: PR #244
+- supersedes: none
+- tags: whatsapp, controle, seguranca
+
+Em 15/10/2026 o desenho de Coexistence fixou que mensagem manual vinda do WhatsApp Business App não autentica OWNER nem MEMBER e não vira aprovação de orçamento, pagamento, desconto ou `WON`. A pausa da IA depende da chegada do evento: quando a intervenção acontece só no aplicativo, existe um intervalo de corrida, e a interface orienta assumir no painel antes de responder. Com Coexistence habilitado, `HUMAN_ACTIVE` não volta sozinho por inatividade, e a devolução para a IA é explícita. A primeira entrega usa mensagens novas, sem importar histórico, e a funcionalidade permaneceu em STANDBY.
 
 ### Simulador do Meu Assistente usa Context Pack sintético e não tem efeito comercial
 
@@ -291,6 +381,16 @@ Em 07/11/2026 o operador passou a percorrer todo o histórico em páginas limita
 - tags: seguranca, banco, ops
 
 Em 07/11/2026 o runtime passou a ser validado com um papel de banco restrito, sem privilégios administrativos e sem `BYPASSRLS`. O release check de menor privilégio passou a ser observável, e regressões isoladas provam que worker e suporte mantêm o comportamento autorizado com esse papel. Migração e runtime usam credenciais separadas. Credenciais administrativas e acesso a sudo, Docker e escrita no código ficam fora do processo público.
+
+### Exclusão de privacidade apaga payload derivado e nega mídia na hora
+
+- kind: decision
+- true_on: 2026-11-07
+- sources: PR #300
+- supersedes: none
+- tags: privacidade, midia, seguranca
+
+Em 07/11/2026 a auditoria provou que a exclusão de privacidade remove os payloads duráveis de IA e CRM e nega imediatamente a leitura da mídia bruta, mesmo quando a remoção do objeto no storage falha. A negação na leitura é a barreira real, não a exclusão física do arquivo. A regressão cobre retenção normal e preservação entre tenants.
 
 ### PostgreSQL descartável de testes precisa de 1 GiB
 
