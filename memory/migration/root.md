@@ -152,6 +152,26 @@ Em 22/08/2026 o GitHub Issues de brnprotagonist/Modelo-Chat-Bot virou o tracker 
 
 Em 22/08/2026 a implementação passou a andar em tickets verticais que entregam comportamento observável de ponta a ponta. Cada ticket declara blockers, cabe em uma sessão e não mistura funcionalidades independentes. O código segue red então green por comportamento, testa comportamento em vez de internals e não antecipa funcionalidade que o teste atual não exige.
 
+### Revisão, commit e PR seguem regras fixas
+
+- kind: procedure
+- true_on: 2026-08-22
+- sources: PR #6
+- supersedes: none
+- tags: revisao, git
+
+Em 22/08/2026 a revisão passou a comparar a implementação com a main em dois eixos independentes: padrões e estrutura, e aderência à spec ou ticket. Antes do PR, código especulativo é removido, com a pergunta sobre o que dá para deletar sem perder requisito. Os commits seguem Conventional Commits, uma mudança lógica por commit, sem commit direto na main para funcionalidade e com PR ligado ao ticket. Checks e testes ficam verdes antes do merge, e nenhuma credencial ou segredo é versionado.
+
+### Supabase seria o banco gerenciado do MVP
+
+- kind: decision
+- true_on: 2026-08-22
+- sources: brnprotagonist/Modelo-Chat-Bot@2f5326b, brnprotagonist/Modelo-Chat-Bot@56b36d8, brnprotagonist/Modelo-Chat-Bot@aeea4f3
+- supersedes: none
+- tags: banco, infra
+
+Em 22/08/2026 a arquitetura oficial escolheu PostgreSQL gerenciado pelo Supabase como banco inicial e uma fundação experimental sobre Supabase e VPS. O desenho previa serviço de autenticação integrado ao banco e camada própria de orquestração da IA. Em 26/08/2026 essa base foi trocada pela arquitetura do PR #40, a fundação antiga ficou pausada e não deve ser retomada literalmente.
+
 ### Cloudflare R2 seria o storage de mídia
 
 - kind: decision
@@ -166,8 +186,8 @@ Em 24/08/2026 o Cloudflare R2 foi a escolha inicial para mídia, mas a ativaçã
 
 - kind: decision
 - true_on: 2026-08-26
-- sources: PR #40, brnprotagonist/Modelo-Chat-Bot@fc895e6
-- supersedes: none
+- sources: brnprotagonist/Modelo-Chat-Bot@fc895e6
+- supersedes: Supabase seria o banco gerenciado do MVP
 - tags: infra, arquitetura
 
 Em 26/08/2026 a PR #40 fixou Railway para backend e webhook, Neon PostgreSQL multi-tenant, Neon Managed Better Auth, Cloudflare Pages e DNS/TLS, e object storage S3 privado. A plataforma ficou compartilhada entre clientes, sem banco, painel ou serviço por empresa. A hospedagem do backend foi substituída depois pela OCI gratuita.
@@ -392,6 +412,26 @@ Em 28/08/2026 ficou fixado que a plataforma é compartilhada entre clientes, sem
 
 Em 28/08/2026 o painel ficou definido como fonte de verdade das decisões administrativas sensíveis. Notificação externa apenas alerta e direciona para a pendência no painel. A interface não substitui a autorização do backend.
 
+### Conta Meta usa entidade comercial real, sem inventar dados
+
+- kind: constraint
+- true_on: 2026-08-31
+- sources: brnprotagonist/Modelo-Chat-Bot@8d0ae1a
+- supersedes: none
+- tags: meta, verificacao
+
+Em 31/08/2026 ficou fixado que a WABA real usa uma entidade comercial legítima e que ninguém inventa dados empresariais para passar verificação. Verificação, método de pagamento e saúde da conta são resolvidos quando a ativação real começa. Ativo de teste bloqueado pela Meta não é usado para contornar política.
+
+### Smoke controlado não autoriza o piloto real
+
+- kind: constraint
+- true_on: 2026-08-31
+- sources: brnprotagonist/Modelo-Chat-Bot@53273d4
+- supersedes: none
+- tags: go-live, piloto
+
+Em 31/08/2026 ficou registrado que o smoke controlado não autoriza o piloto automaticamente. Conectar o número real da Robinson & Robinson exige gate próprio: nenhuma falha crítica aberta, Core e Client Evals verdes, smoke completo aprovado, aviso de privacidade validado, proprietário treinado, secrets e recuperação registrados fora do GitHub e autorização explícita. O worker volta a ficar desligado depois da janela de smoke controlado.
+
 ### Object storage privado S3 com Backblaze B2
 
 - kind: decision
@@ -401,6 +441,26 @@ Em 28/08/2026 o painel ficou definido como fonte de verdade das decisões admini
 - tags: storage, midia
 
 Em 01/09/2026 o Cloudflare R2 foi substituído por object storage privado compatível com S3, com Backblaze B2 como padrão do ambiente controlado. O B2 permite cadastro sem cartão e mantém compatibilidade com o SDK AWS já usado pelo backend. Mídia bruta continua fora do PostgreSQL e o bucket segue privado.
+
+### Convite de acesso é manual e guarda só o hash do token
+
+- kind: procedure
+- true_on: 2026-09-02
+- sources: brnprotagonist/Modelo-Chat-Bot@ca9e4cd
+- supersedes: none
+- tags: acesso, seguranca
+
+Em 02/09/2026 o convite de OWNER e MEMBER passou a ser gerado no painel e enviado manualmente pelo canal escolhido. O token bruto aparece somente na criação ou renovação, e o banco guarda apenas o SHA-256. Recarregar a página remove o link da interface, e renovar o convite invalida o token anterior. Resend ficou adiado e não bloqueia o go-live.
+
+### Allowlist de teste é temporária e sai do runtime normal
+
+- kind: constraint
+- true_on: 2026-09-03
+- sources: brnprotagonist/Modelo-Chat-Bot@76cfd12
+- supersedes: none
+- tags: whatsapp, ambiente
+
+Em 03/09/2026 ficou definido que a allowlist de WhatsApp do ambiente controlado é proteção temporária dos testes. Ela deve estar ausente no runtime normal de produção para não bloquear clientes reais. No teste controlado ela continua obrigatória até o go-live.
 
 ### Nada de provedor pago só para avançar desenvolvimento
 
@@ -432,6 +492,16 @@ Em 16/09/2026 a lista de fora do MVP ficou fechada com billing SaaS da Pulso, on
 
 Em 22/09/2026 o projeto fixou quatro perguntas antes de acrescentar regra ao prompt: se é comportamento global ou fato do tenant, se já existe regra equivalente, se o problema é contexto velho ou conflitante e se há eval real que falha hoje. A orientação é remover conflito, encurtar contexto e testar comportamento observável. Corrigir resposta ruim empilhando exceções ficou explicitamente desaconselhado.
 
+### Troca de modelo exige evals e não muda contratos
+
+- kind: decision
+- true_on: 2026-09-22
+- sources: brnprotagonist/Modelo-Chat-Bot@06713c5
+- supersedes: none
+- tags: ia, evals
+
+Em 22/09/2026 ficou decidido que trocar o modelo ou o runtime do Sales Brain exige comparação no mesmo conjunto de evals. A troca não pode alterar Meta, banco, painel, Playbooks ou guardrails. Não existe roteamento autônomo entre modelos no MVP, e o runtime anterior fica apenas como rollback operacional.
+
 ### Eve econômico com DeepSeek substitui o Luna
 
 - kind: decision
@@ -440,7 +510,27 @@ Em 22/09/2026 o projeto fixou quatro perguntas antes de acrescentar regra ao pro
 - supersedes: external: GPT-5.6 Luna como modelo comercial direto da OpenAI
 - tags: ia, eve
 
-Em 22/09/2026 o Sales Brain passou a rodar na Eve com DeepSeek, acessado pelo Vercel AI Gateway. A Eve roda em modo econômico, com uma sessão efêmera por turno e uma única inferência comercial por turno normal. O backend da Pulso mantém autoridade sobre Context Pack, Playbook, preço, pagamento e handoff, e o runtime anterior fica apenas como rollback operacional.
+Em 22/09/2026 o Sales Brain passou a rodar na Eve com DeepSeek, acessado pelo Vercel AI Gateway. A Eve roda em modo econômico, com uma sessão efêmera por turno e uma única inferência comercial por turno normal. O backend da Pulso mantém autoridade sobre Context Pack, Playbook, preço, pagamento e handoff, e o runtime anterior fica apenas como rollback operacional. A Eve roda sem tools por padrão, e tool ou chamada extra só entra com eval e autorização.
+
+### Modelo operacional do Sales Brain é deepseek-v4.1-flash
+
+- kind: finding
+- true_on: 2026-09-22
+- sources: brnprotagonist/Modelo-Chat-Bot@7ea67d0, brnprotagonist/Modelo-Chat-Bot@712c249
+- supersedes: none
+- tags: ia, modelo
+
+Em 22/09/2026 o modelo operacional do Sales Brain passou a ser deepseek/deepseek-v4.1-flash, servido pelo Vercel AI Gateway. Em 09/11/2026 o corte auditado preservou os modelos Eve/DeepSeek e a configuradora Luna usada na configuração do assistente. A Eve roda em versão 0.64.0, modo econômico, sessão efêmera por turno e sem tools por padrão.
+
+### Atendimento deve parecer conversa boa de WhatsApp
+
+- kind: preference
+- true_on: 2026-09-23
+- sources: brnprotagonist/Modelo-Chat-Bot@3161e7e, brnprotagonist/Modelo-Chat-Bot@06fcf70
+- supersedes: none
+- tags: tom, atendimento
+
+Em 23/09/2026 o Brian fixou que a Pulso deve parecer um bom atendimento comercial de WhatsApp, não formulário, FAQ ou central automática. O tom é próximo, simpático, curto e natural, com uma pergunta principal por vez e reação ao que a pessoa disse antes de coletar dados. A conversa usa emoji leve quando combina, evita travessão e não repete a identidade de assistente a cada mensagem. Transparência e limites comerciais continuam valendo: o tom não dá autoridade para inventar preço, desconto, prazo, garantia ou confirmação de pagamento.
 
 ### Backend e webhook passam à OCI gratuita com Cloudflare Tunnel
 
@@ -451,6 +541,36 @@ Em 22/09/2026 o Sales Brain passou a rodar na Eve com DeepSeek, acessado pelo Ve
 - tags: infra, oci
 
 Em 25/09/2026 o runtime de produção saiu do Railway para a OCI gratuita ARM64, com serviço supervisionado e HTTPS por Cloudflare Tunnel. O fim do trial do Railway e o cutover autorizado da issue #197 motivaram a troca. Neon, Cloudflare e o object storage continuaram, e alta disponibilidade complexa permaneceu fora do MVP.
+
+### Proprietário administra até cinco chaves Pix com uma padrão
+
+- kind: decision
+- true_on: 2026-09-26
+- sources: PR #212
+- supersedes: none
+- tags: pix, pagamento
+
+Em 26/09/2026 as configurações de pagamento passaram a ser self-service: o OWNER cadastra até cinco chaves Pix e escolhe uma padrão. Somente a chave padrão ativa entra no Context Pack da Eve, então trocar o destino financeiro não exige republicar o Playbook. MEMBER, mesmo com APROVAR_PAGAMENTOS, não troca o destino financeiro, e o suporte de plataforma só administra o tenant selecionado. Sem chave padrão ativa, o fluxo que exige Pix vai para humano em vez de inventar dados.
+
+### Callbacks de entrega da Meta viram estado e falha abre pendência
+
+- kind: finding
+- true_on: 2026-09-26
+- sources: PR #207
+- supersedes: none
+- tags: whatsapp, pagamento
+
+Em 26/09/2026 os callbacks de entrega da Meta passaram a persistir SENT, DELIVERED, READ e FAILED. A falha 131047 abre a pendência WHATSAPP_WINDOW_CLOSED, porque a janela de atendimento fechou. Orçamento cuja entrega falha deixa de contar como apresentado e fica UNCERTAIN, sem presented_at nem validade, até ação humana.
+
+### Guardrail rejeitado usa fallback determinístico, sem segunda inferência
+
+- kind: decision
+- true_on: 2026-09-26
+- sources: PR #215, PR #218, PR #221
+- supersedes: none
+- tags: ia, guardrail
+
+Em 26/09/2026 o hotfix #215 fixou que uma decisão da Eve rejeitada por guardrail comercial não gera segunda inferência. O backend responde com fallback determinístico seguro, como Pix aprovado quando explicitamente pedido ou handoff curto, e mantém o limite de uma chamada de IA por turno. O hotfix #218 passou a reconhecer pedidos naturais de Pix, normalizando acentos e olhando até os três últimos inbound. O hotfix #221 fez o fallback de Pix responder em uma bolha natural, com chave e favorecido aprovados e pedido curto de comprovante.
 
 ### Endpoints públicos ficam em dashblock.fun
 
@@ -471,6 +591,16 @@ Em 29/09/2026 a API canônica passou a responder em pulso-api.dashblock.fun e o 
 - tags: ambiente, whatsapp
 
 Em 29/09/2026 o ambiente controlado usava o tenant pulso-controlled-test, worker ativo e Playbook 0.4-robinson-test-20260922, com allowlist obrigatória para os testes. A WABA Pulso estava APPROVED, o app pulso (1619050602921458) inscrito e o número Cloud API com qualidade GREEN. O callback era https://pulso-api.dashblock.fun/webhooks/meta/whatsapp, e em 09/11/2026 esse estado continuava, sem o número real da Robinson no piloto.
+
+### Painel e worker acordam a cada 15 minutos no Neon Free
+
+- kind: decision
+- true_on: 2026-10-21
+- sources: PR #257
+- supersedes: none
+- tags: painel, custo
+
+Em 21/10/2026 os quatro pollers de três segundos do painel foram substituídos por atualização automática a cada 15 minutos para reduzir chamadas ociosas no Neon Free. O carregamento ao abrir ou trocar telas, o refresh explícito e a atualização após mutação continuaram. Webhooks acordam o processamento sem esperar o intervalo, e não existe SSE, push nem polling curto por atividade. A economia em CU-h não foi medida e a gratuidade não é garantida.
 
 ### Meu Assistente validado pelo proprietário
 
