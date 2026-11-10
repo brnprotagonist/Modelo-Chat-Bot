@@ -452,7 +452,7 @@ Antes de marcar `ready-for-agent`:
 
 # Fase 6 — Implementação
 
-**Skills:** `implement` + `ponytail` + `tdd`
+**Skills:** `implement` + `ponytail` + `tdd` (+ `coding`; Playwright para comportamento observável no navegador, conforme `AGENTS.md`)
 
 Um ticket por branch/contexto sempre que possível.
 

@@ -21,6 +21,33 @@ Antes de agir em cada tarefa nova, e quando objetivo ou fase mudar, avalie as sk
 
 Instalar uma skill não autoriza seu instalador, hooks, proxies, assinaturas, contas, telemetria nem troca de provedor. Skills também não concedem permissão para publicar, merge, deploy, migration real, envio de mensagem ou alteração em produção.
 
+## Como trabalhamos (obrigatório)
+
+Usar a skill da finalidade é obrigatório, não opcional. Antes de cada etapa, invoque a skill correspondente via ferramenta Skill; se ela não existir ou não carregar, informe a limitação em vez de alegar que a usou.
+
+| Finalidade | Skills obrigatórias |
+| --- | --- |
+| Pesquisa e levantamento de fatos | `research` |
+| Stress-test de plano ou decisão | `grilling` |
+| Vocabulário, `CONTEXT.md`, ADRs | `domain-modeling` |
+| Desenho de módulos e seams | `codebase-design` |
+| Implementar funcionalidade ou correção | `coding` + `ponytail` + `tdd` (ver abaixo) |
+| Bug difícil, regressão, lentidão | `diagnosing-bugs` (e `investigate-first` se a causa for incerta) |
+| Dúvida de design que só código responde | `prototype` |
+| Revisão de código | `code-review` + `ponytail-review` |
+| Commit | `caveman-commit` (Conventional Commits) |
+| Corpo de PR | `pr` |
+| Escrever ou editar `AGENTS.md`/skills | `writing-for-agents` |
+| Mudança de schema, dados ou contrato | `migration` |
+| Refatoração sem mudar comportamento | `safe-refactor` |
+
+Regras fixas:
+
+- **Caveman `full` sempre**: toda comunicação com o Brian usa o nível `full` do `caveman`, durante todo o projeto. Exceções: avisos de segurança, pedidos de autorização e passos irreversíveis, que ficam por extenso; código, caminhos, números e negações permanecem exatos; as preferências de comunicação do Brian prevalecem.
+- **Ponytail `full`** em toda implementação, correção, revisão e escolha de dependência.
+- **Playwright** ([microsoft/playwright](https://github.com/microsoft/playwright), `@playwright/test` fixo em `package.json`, testes em `e2e/`): usar sempre que a mudança tiver comportamento observável no painel ou em fluxos de navegador, de acordo com o escopo já acordado (login, painel, configuradora "Meu Assistente", administração da plataforma). Mudança de UI só conta como validada com o cenário E2E correspondente rodando (`pnpm test:e2e`) e evidência na entrega. Não criar E2E para o que um teste de unidade ou integração cobre melhor, nem para fora do escopo acordado. Browsers: `pnpm exec playwright install chromium`.
+- Cada ticket de implementação cita, na entrega, quais skills usou.
+
 ## Desenvolvimento
 
 Siga `docs/WORKFLOW.md`. Conclua as alterações com validação, evidências e prévia ao usuário antes de solicitar autorização explícita para ações em produção.

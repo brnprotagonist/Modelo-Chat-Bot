@@ -32,6 +32,9 @@ def validate_markdown_links() -> None:
     for path in ROOT.rglob("*.md"):
         if SKIP_PARTS.intersection(path.parts):
             continue
+        # Skills de terceiros ficam em .claude/skills com links relativos ao repositório de origem.
+        if path.relative_to(ROOT).parts[:2] == (".claude", "skills"):
+            continue
         text = path.read_text(encoding="utf-8")
         for raw in pattern.findall(text):
             target = raw.strip()
@@ -73,11 +76,30 @@ def validate_gate() -> None:
         fail("Product Definition Gate cannot be APROVADO while owner validation is pending")
 
 
+REQUIRED_PLUGINS = {"mattpocock-skills@mattpocock", "context-mode@context-mode"}
+REQUIRED_SKILLS = {"caveman", "caveman-commit", "ponytail", "ponytail-review"}
+
+
+def validate_claude_skills() -> None:
+    settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+    enabled = {k for k, v in settings.get("enabledPlugins", {}).items() if v}
+    if missing := REQUIRED_PLUGINS - enabled:
+        fail("Claude plugins not enabled in .claude/settings.json: " + ", ".join(sorted(missing)))
+    if missing := {s for s in REQUIRED_SKILLS if not (ROOT / ".claude/skills" / s / "SKILL.md").is_file()}:
+        fail("missing Claude skills in .claude/skills: " + ", ".join(sorted(missing)))
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    if "Como trabalhamos (obrigatório)" not in agents:
+        fail("AGENTS.md must keep the mandatory skills section 'Como trabalhamos (obrigatório)'")
+    if missing := {s for s in REQUIRED_SKILLS if f"`{s}`" not in agents}:
+        fail("AGENTS.md does not reference required skills: " + ", ".join(sorted(missing)))
+
+
 def main() -> None:
     validate_json()
     validate_markdown_links()
     validate_secret_files()
     validate_gate()
+    validate_claude_skills()
     print("preflight: ok")
 
 
