@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { moveBoardSummary, type BoardSummary } from './crm-board-state.js';
 import { apiFetch } from './api.js';
-import { startAutoRefresh } from './auto-refresh.js';
+import { usePanelResource } from './panel-resource.js';
 import './crm.css';
 
 type FieldValue = string | number | boolean;
@@ -245,25 +245,11 @@ export function CrmPage({
   const canConfigure = Boolean(meta?.canConfigure);
   const activePipeline = config?.pipelines.find((p) => p.id === pipelineId);
 
-  useEffect(() => {
-    if (view !== 'kanban' || busy) return;
-    const refresh = () => {
-      if (
-        !document.hidden &&
-        !drag.current &&
-        !boardRequest.current &&
-        !movingId &&
-        !pendingMoves.current.size
-      )
-        setBoardVersion((v) => v + 1);
-    };
-    const timer = startAutoRefresh(refresh);
-    window.addEventListener('focus', refresh);
-    return () => {
-      timer.stop();
-      window.removeEventListener('focus', refresh);
-    };
-  }, [view, busy, movingId]);
+  usePanelResource<never>({
+    key: () => (view === 'kanban' && !busy ? 'crm:kanban' : null),
+    canRun: () => !drag.current && !boardRequest.current && !pendingMoves.current.size && !movingId,
+    onInvalidate: () => setBoardVersion((version) => version + 1),
+  });
 
   const contactUrl = (extra?: string) =>
     `/api/crm/contacts?q=${encodeURIComponent(query)}${extra ? `&cursor=${encodeURIComponent(extra)}` : ''}`;
