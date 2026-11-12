@@ -139,12 +139,7 @@ export function registerCrmRoutes(
         .strict(),
       invalid: 'invalid_crm_query',
       handle: ({ actor, query }) =>
-        database.listCrmContacts(
-          actor.authSubject,
-          actor.tenant.id,
-          query.q,
-          query.cursor ?? null,
-        ),
+        database.listCrmContacts(actor.authSubject, actor.tenant.id, query.q, query.cursor ?? null),
     }),
   );
   app.post(

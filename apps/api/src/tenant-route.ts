@@ -82,9 +82,7 @@ export function createTenantRoute(options: {
         return await definition.handle({ request, actor, params, body, query });
       } catch (error) {
         const failure =
-          error instanceof TenantRouteError
-            ? error
-            : (options.mapError?.(error) ?? undefined);
+          error instanceof TenantRouteError ? error : (options.mapError?.(error) ?? undefined);
         if (!failure) throw error;
         return reply.code(failure.status).send(failure.body);
       }

@@ -9,7 +9,8 @@ export function catalogAvailable(tenantSlug: string, options: CatalogAvailabilit
   return (
     options.assistantCatalogEnabled === true &&
     options.assistantCatalogTenantSlug !== undefined &&
-    (options.assistantCatalogTenantSlug === '*' || options.assistantCatalogTenantSlug === tenantSlug)
+    (options.assistantCatalogTenantSlug === '*' ||
+      options.assistantCatalogTenantSlug === tenantSlug)
   );
 }
 
