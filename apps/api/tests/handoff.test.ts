@@ -10,6 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -53,7 +54,7 @@ const replyDecision: SalesTurnDecision = {
   handoff: { requested: false, reason: null },
 };
 
-function payload(id: string, body: string, timestamp: string) {
+function payload(id: string, body: string, timestamp: string, from = contactPhone) {
   return JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [
@@ -65,10 +66,10 @@ function payload(id: string, body: string, timestamp: string) {
             value: {
               messaging_product: 'whatsapp',
               metadata: { display_phone_number: '5513000000000', phone_number_id: phoneNumberId },
-              contacts: [{ profile: { name: 'Cliente Handoff' }, wa_id: contactPhone }],
+              contacts: [{ profile: { name: 'Cliente Handoff' }, wa_id: from }],
               messages: [
                 {
-                  from: contactPhone,
+                  from,
                   id,
                   timestamp,
                   type: 'text',
@@ -169,7 +170,7 @@ describeWithDatabase('handoff silencioso', () => {
           .statusCode,
       ).toBe(200);
       await waitFor(() => sends.length === 1);
-      expect(sends[0]).toBe(handoffDecision.reply_parts[0]);
+      expect(sends[0]).toBe(HANDOFF_CUSTOMER_NOTICE);
 
       const conversation = await pool.query<{
         id: string;
@@ -245,4 +246,173 @@ describeWithDatabase('handoff silencioso', () => {
       await app.close();
     }
   }, 20_000);
+
+  it.each([
+    {
+      label: 'HUMAN_REQUEST',
+      from: '5513995100339',
+      decision: {
+        ...handoffDecision,
+        reply_parts: ['Vou chamar uma pessoa da equipe para continuar com você por aqui.'],
+      } satisfies SalesTurnDecision,
+      pendencyKind: 'HUMAN_REQUEST',
+      reasonCode: 'Cliente pediu atendimento humano.',
+    },
+    {
+      label: 'KNOWLEDGE_GAP',
+      from: '5513995100340',
+      decision: {
+        ...handoffDecision,
+        reply_parts: ['Essa informação eu preciso confirmar antes de te orientar.'],
+        knowledge_status: 'GAP',
+        next_best_action: 'Responsável humano deve confirmar a informação ausente.',
+        handoff: { requested: true, reason: 'Lacuna de conhecimento.' },
+      } satisfies SalesTurnDecision,
+      pendencyKind: 'CRITICAL_BLOCK',
+      reasonCode: 'KNOWLEDGE_GAP',
+    },
+    {
+      label: 'KNOWLEDGE_CONFLICT',
+      from: '5513995100341',
+      decision: {
+        ...handoffDecision,
+        reply_parts: ['Preciso confirmar com o responsável qual informação vale.'],
+        knowledge_status: 'CONFLICT',
+        next_best_action: 'Responsável humano deve resolver o conflito de fontes.',
+        handoff: { requested: true, reason: 'Conflito de conhecimento.' },
+      } satisfies SalesTurnDecision,
+      pendencyKind: 'CRITICAL_BLOCK',
+      reasonCode: 'KNOWLEDGE_CONFLICT',
+    },
+  ])(
+    'sends one team-notified message for $label and stays silent on reply, retry and reminder',
+    async ({ from, decision, pendencyKind, reasonCode }) => {
+      const sends: string[] = [];
+      const notifications: Omit<NotificationDispatch, 'attemptId' | 'reasonCode'>[] = [];
+      let decideCalls = 0;
+      const app = await buildApp({
+        databaseUrl: databaseUrl!,
+        neonAuthBaseUrl: authServer.baseUrl,
+        authCookieSecret: cookieSecret,
+        webOrigin: 'http://127.0.0.1:5173',
+        metaAppSecret: appSecret,
+        metaWebhookVerifyToken: verifyToken,
+        salesAdapters: {
+          decide: async () => {
+            decideCalls += 1;
+            return decision;
+          },
+          sendWhatsAppText: async ({ body }) => {
+            sends.push(body);
+            return { messageId: `wamid.handoff.notice.${sends.length}` };
+          },
+        },
+        notificationAdapter: {
+          send: async (input) => {
+            notifications.push(input);
+          },
+        },
+      });
+      try {
+        expect(
+          (
+            await postWebhook(
+              app,
+              payload(`wamid.notice.${from}.1`, 'Quero ajuda', '1725006101', from),
+            )
+          ).statusCode,
+        ).toBe(200);
+        await waitFor(() => sends.length === 1);
+        expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(decideCalls).toBe(1);
+
+        const conversation = await pool.query<{ id: string; control_state: string }>(
+          `SELECT conversations.id, conversations.control_state
+           FROM conversations
+           JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                       AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+          [tenantId, from],
+        );
+        const conversationId = conversation.rows[0]!.id;
+        expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+        const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
+          `SELECT id, kind, reason_code FROM actionable_pendencies
+           WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+          [tenantId, conversationId],
+        );
+        expect(pendency.rows).toEqual([
+          { id: expect.any(String), kind: pendencyKind, reason_code: reasonCode },
+        ]);
+        const pendencyId = pendency.rows[0]!.id;
+        await waitFor(
+          () =>
+            notifications.filter(
+              (item) => item.pendencyId === pendencyId && item.attemptNumber === 1,
+            ).length === 2,
+        );
+
+        // Nova mensagem do cliente durante a Pendência aberta não gera resposta.
+        expect(
+          (
+            await postWebhook(
+              app,
+              payload(`wamid.notice.${from}.2`, 'Alguém aí?', '1725006102', from),
+            )
+          ).statusCode,
+        ).toBe(200);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(sends).toHaveLength(1);
+        expect(decideCalls).toBe(1);
+
+        // Lembrete ao dono não gera mensagem ao cliente.
+        await forceNotificationDue(pendencyId);
+        await waitFor(
+          () =>
+            notifications.filter(
+              (item) => item.pendencyId === pendencyId && item.attemptNumber === 2,
+            ).length === 2,
+        );
+        expect(sends).toHaveLength(1);
+
+        // Retry do job já entregue reusa a decisão salva e não reenvia o aviso.
+        await pool.query(
+          `UPDATE conversation_jobs
+           SET processed_generation = generation - 1, available_at = now() - interval '1 second'
+           WHERE tenant_id = $1 AND conversation_id = $2`,
+          [tenantId, conversationId],
+        );
+        await waitFor(async () => {
+          const retried = await pool.query<{ processed: boolean }>(
+            `SELECT processed_generation = generation AS processed
+             FROM conversation_jobs
+             WHERE tenant_id = $1 AND conversation_id = $2`,
+            [tenantId, conversationId],
+          );
+          return retried.rows[0]?.processed === true;
+        });
+        expect(sends).toHaveLength(1);
+        expect(decideCalls).toBe(1);
+      } finally {
+        await app.close();
+      }
+    },
+    20_000,
+  );
+
+  async function forceNotificationDue(pendencyId: string) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+      await client.query(
+        `UPDATE actionable_pendencies SET next_notification_at = now()
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, pendencyId],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  }
 });

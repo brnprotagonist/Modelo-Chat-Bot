@@ -17,6 +17,7 @@ import {
   acceptSalesDecision,
   contactStageForDecision,
   customerRecentlyRequestedPix,
+  HANDOFF_CUSTOMER_NOTICE,
   RejectedDecisionError,
   validateSalesDecision,
 } from './decision.js';
@@ -81,7 +82,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
 
   return validateSalesDecision(
     {
-      reply_parts: ['Vou chamar o responsável pra continuar com você por aqui.'],
+      reply_parts: [HANDOFF_CUSTOMER_NOTICE],
       intent: 'HUMAN_REVIEW',
       commercial_stage: 'HANDOFF',
       temperature: 'MORNO',

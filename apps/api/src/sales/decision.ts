@@ -96,6 +96,16 @@ const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
 const MAX_REPLY_PART_CHARS = 140;
 const MAX_REPLY_TOTAL_CHARS = 240;
 
+/**
+ * Única mensagem ao cliente quando a IA abre uma Pendência de Handoff.
+ *
+ * A decisão do Brian em 2026-11-12 vale para HUMAN_REQUEST, KNOWLEDGE_GAP e
+ * KNOWLEDGE_CONFLICT: o cliente é avisado de que a equipe foi notificada, a IA
+ * fica silenciosa e a Pendência só é resolvida pela resposta do dono no app
+ * depois da coexistência. O texto não promete prazo, preço ou condição.
+ */
+export const HANDOFF_CUSTOMER_NOTICE = 'Avisei a equipe, alguém vai te responder por aqui.';
+
 function softenColdTechnicalLanguage(value: string): string {
   return value
     .replace(/\buma triagem inicial\b/gi, 'um primeiro atendimento')
@@ -181,17 +191,10 @@ function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDec
     reply_parts: decision.reply_parts.map(softenColdTechnicalLanguage),
   };
   if (softened.proposed_action === 'HANDOFF') {
-    const text = softened.reply_parts.join(' ').trim();
-    const repeatedPitch =
-      /\b(?:pode|consegue)\s+(?:assumir|atender|organizar|responder|trabalhar|entender|manter)\b/i.test(
-        text,
-      );
-    if (repeatedPitch || text.length > MAX_REPLY_PART_CHARS || softened.reply_parts.length > 1) {
-      return {
-        ...softened,
-        reply_parts: ['Vou chamar o responsável pra continuar com você por aqui.'],
-      };
-    }
+    // Qualquer Handoff abre uma Pendência que silencia a conversa. O cliente
+    // recebe uma única mensagem curta avisando que a equipe foi notificada; a
+    // mensagem do modelo é substituída para o aviso ser sempre o mesmo.
+    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_NOTICE] };
   }
   return rebalanceReplyParts(softened);
 }

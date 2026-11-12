@@ -16,6 +16,7 @@ import {
   acceptSalesDecision,
   contactStageForDecision,
   customerRecentlyRequestedPix,
+  HANDOFF_CUSTOMER_NOTICE,
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
@@ -237,10 +238,27 @@ describe('sales decision guardrails', () => {
       guardrailContext,
     );
 
-    expect(decision.reply_parts).toEqual([
-      'Vou chamar o responsável pra continuar com você por aqui.',
-    ]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
   });
+
+  it.each(['GAP', 'CONFLICT'] as const)(
+    'replaces a blocking knowledge %s handoff with the same team-notified notice',
+    (knowledgeStatus) => {
+      const decision = validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: ['Preciso confirmar essa informação com o responsável.'],
+          knowledge_status: knowledgeStatus,
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Conhecimento bloqueante.' },
+        },
+        guardrailContext,
+      );
+
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    },
+  );
 
   it('repairs common style jargon deterministically without a second model call', async () => {
     let calls = 0;
@@ -439,7 +457,7 @@ async function contactStageFor(whatsappUserId: string) {
 
 async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
   await waitFor(() => sends.length === 1);
-  expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+  expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
   const pool = new Pool({ connectionString: databaseUrl! });
   try {
     await waitFor(async () => {
@@ -1116,7 +1134,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
     expect(decideCalls).toBe(1);
-    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
     await app.close();
   });
 
