@@ -182,6 +182,8 @@ test('Daniel opens a conversation and sees only the message history', async ({
   await expect(chat).toContainText('Quero falar com uma pessoa');
   await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
   await expect(page.getByLabel('Responder como humano')).toHaveCount(0);
+  await expect(chat.getByRole('textbox')).toHaveCount(0);
+  await expect(chat.getByRole('button', { name: /Enviar|Responder/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');

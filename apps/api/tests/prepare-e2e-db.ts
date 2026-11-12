@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 import { configureWhatsAppIntegration, migrate } from '@pulso/database';
 
@@ -252,7 +253,7 @@ for (let index = 0; index < metricQuotes.length; index += 1) {
       metricOpportunities[index],
       `wamid.e2e.metrics.in.${index + 1}`,
       `e2e-metrics-scope-${index + 1}`,
-      index < 2 ? 'SENT' : 'PENDING',
+      'SENT',
       readyAt,
     ],
   );
@@ -337,6 +338,190 @@ if (takeover.rows[0]) {
     `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id, created_at)
      VALUES ($1, 'auth-e2e-owner', 'CONVERSATION_TAKEOVER', 'CONVERSATION', $2, $3)`,
     [tenantId, metricConversations[1], at(130)],
+  );
+}
+
+const funnelQuoteContactId = 'b3420000-0000-4000-8000-000000000001';
+const funnelQuoteConversationId = 'b3420000-0000-4000-8000-000000000002';
+const funnelQuoteOpportunityId = 'b3420000-0000-4000-8000-000000000003';
+const funnelQuoteRequestId = 'b3420000-0000-4000-8000-000000000004';
+const funnelScope = {
+  facts: [
+    { key: 'item', value: 'Sofá 3 lugares' },
+    { key: 'medidas', value: '2,10 m' },
+  ],
+  updates: [],
+};
+const funnelFingerprint = createHash('sha256').update(JSON.stringify(funnelScope)).digest('hex');
+
+// #342: Orçamento aguardando valor, um comprovante para recusar e outro para confirmar.
+await pool.query(
+  `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+   VALUES ($1, $2, '5513993420001', 'Cliente Funil Orçamento', 'Aguardando orçamento')
+   ON CONFLICT (id) DO UPDATE
+   SET display_name = EXCLUDED.display_name, stage = EXCLUDED.stage`,
+  [funnelQuoteContactId, tenantId],
+);
+await pool.query(
+  `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+   VALUES ($1, $2, $3, 'phone-robinson-e2e', 'HUMAN_ACTIVE')
+   ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id`,
+  [funnelQuoteConversationId, tenantId, funnelQuoteContactId],
+);
+await pool.query(
+  `INSERT INTO messages (
+     tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at, received_at
+   ) VALUES ($1, $2, 'wamid.e2e.funnel.quote.in', 'INBOUND', 'text',
+     'Quero orçamento para reformar o sofá de 3 lugares.', now(), now())
+   ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+  [tenantId, funnelQuoteConversationId],
+);
+await pool.query(
+  `INSERT INTO opportunities (
+     id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+     signals, signal_history, classification_reason, next_best_action,
+     proposed_action, summary
+   ) VALUES ($1, $2, $3, $4, 'OFFER', 'QUENTE', '[]'::jsonb, '[]'::jsonb,
+     'Cliente pediu o valor do serviço.', 'Enviar o orçamento.', 'REQUEST_QUOTE', $5::jsonb)
+   ON CONFLICT (id) DO UPDATE SET
+     commercial_stage = EXCLUDED.commercial_stage,
+     next_best_action = EXCLUDED.next_best_action,
+     summary = EXCLUDED.summary`,
+  [
+    funnelQuoteOpportunityId,
+    tenantId,
+    funnelQuoteConversationId,
+    funnelQuoteContactId,
+    JSON.stringify({ facts: funnelScope.facts, updates: [], objection: null }),
+  ],
+);
+await pool.query(
+  `INSERT INTO quote_requests (
+     id, tenant_id, contact_id, conversation_id, opportunity_id,
+     source_external_message_id, scope_snapshot, scope_fingerprint, status
+   ) VALUES ($1, $2, $3, $4, $5, 'wamid.e2e.funnel.quote.in', $6::jsonb, $7, 'PENDING')
+   ON CONFLICT (id) DO UPDATE SET
+     status = EXCLUDED.status,
+     scope_snapshot = EXCLUDED.scope_snapshot,
+     scope_fingerprint = EXCLUDED.scope_fingerprint`,
+  [
+    funnelQuoteRequestId,
+    tenantId,
+    funnelQuoteContactId,
+    funnelQuoteConversationId,
+    funnelQuoteOpportunityId,
+    JSON.stringify(funnelScope),
+    funnelFingerprint,
+  ],
+);
+
+const funnelReceipts = [
+  {
+    suffix: 'receipt',
+    contactId: 'b3420000-0000-4000-8000-000000000005',
+    conversationId: 'b3420000-0000-4000-8000-000000000006',
+    opportunityId: 'b3420000-0000-4000-8000-000000000007',
+    quoteRequestId: 'b3420000-0000-4000-8000-000000000008',
+    verificationId: 'b3420000-0000-4000-8000-000000000009',
+    contactName: 'Cliente Funil Comprovante',
+    phone: '5513993420002',
+    externalMessageId: 'wamid.e2e.funnel.receipt.in',
+    amountCents: 100_000,
+  },
+  {
+    suffix: 'confirm',
+    contactId: 'b3420000-0000-4000-8000-00000000000a',
+    conversationId: 'b3420000-0000-4000-8000-00000000000b',
+    opportunityId: 'b3420000-0000-4000-8000-00000000000c',
+    quoteRequestId: 'b3420000-0000-4000-8000-00000000000d',
+    verificationId: 'b3420000-0000-4000-8000-00000000000e',
+    contactName: 'Cliente Funil Compra',
+    phone: '5513993420003',
+    externalMessageId: 'wamid.e2e.funnel.confirm.in',
+    amountCents: 80_000,
+  },
+] as const;
+
+for (const receipt of funnelReceipts) {
+  await pool.query(
+    `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+     VALUES ($1, $2, $3, $4, 'Comprovante enviado')
+     ON CONFLICT (id) DO UPDATE
+     SET display_name = EXCLUDED.display_name, stage = EXCLUDED.stage`,
+    [receipt.contactId, tenantId, receipt.phone, receipt.contactName],
+  );
+  await pool.query(
+    `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+     VALUES ($1, $2, $3, 'phone-robinson-e2e', 'HUMAN_ACTIVE')
+     ON CONFLICT (id) DO UPDATE SET contact_id = EXCLUDED.contact_id`,
+    [receipt.conversationId, tenantId, receipt.contactId],
+  );
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', 'Paguei, segue o comprovante.', now(), now())
+     ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+    [tenantId, receipt.conversationId, receipt.externalMessageId],
+  );
+  await pool.query(
+    `INSERT INTO opportunities (
+       id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+       signals, signal_history, classification_reason, next_best_action,
+       proposed_action, summary
+     ) VALUES ($1, $2, $3, $4, 'PAYMENT_PENDING_VERIFICATION', 'QUENTE',
+       '[]'::jsonb, '[]'::jsonb, 'Comprovante enviado pelo cliente.',
+       'Conferir o pagamento.', 'REPLY_ONLY',
+       '{"facts":[],"updates":[],"objection":null}'::jsonb)
+     ON CONFLICT (id) DO UPDATE SET
+       commercial_stage = EXCLUDED.commercial_stage,
+       next_best_action = EXCLUDED.next_best_action`,
+    [receipt.opportunityId, tenantId, receipt.conversationId, receipt.contactId],
+  );
+  await pool.query(
+    `INSERT INTO quote_requests (
+       id, tenant_id, contact_id, conversation_id, opportunity_id,
+       source_external_message_id, scope_snapshot, scope_fingerprint, status
+     ) VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, $7, 'SENT')
+     ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status`,
+    [
+      receipt.quoteRequestId,
+      tenantId,
+      receipt.contactId,
+      receipt.conversationId,
+      receipt.opportunityId,
+      receipt.externalMessageId,
+      `e2e-funnel-${receipt.suffix}`,
+    ],
+  );
+  await pool.query(
+    `INSERT INTO quote_versions (
+       tenant_id, quote_request_id, version, value_type, amount_cents, conditions,
+       approved_by_auth_subject, approved_at, send_state, presented_at, expires_at
+     ) VALUES ($1, $2, 1, 'FINAL', $3, NULL, 'auth-e2e-owner', now(), 'SENT',
+       now(), now() + interval '7 days')
+     ON CONFLICT (tenant_id, quote_request_id, version) DO UPDATE SET
+       amount_cents = EXCLUDED.amount_cents,
+       send_state = EXCLUDED.send_state`,
+    [tenantId, receipt.quoteRequestId, receipt.amountCents],
+  );
+  await pool.query(
+    `INSERT INTO payment_verifications (
+       id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
+       quote_version, source_external_message_id, receipt_received_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now())
+     ON CONFLICT (id) DO UPDATE SET
+       status = 'PENDING_VERIFICATION',
+       receipt_received_at = EXCLUDED.receipt_received_at,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      receipt.verificationId,
+      tenantId,
+      receipt.contactId,
+      receipt.conversationId,
+      receipt.opportunityId,
+      receipt.quoteRequestId,
+      receipt.externalMessageId,
+    ],
   );
 }
 
