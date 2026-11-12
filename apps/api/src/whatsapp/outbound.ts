@@ -18,14 +18,6 @@ type SalesSendStore = Pick<
   | 'retrySalesGeneration'
 >;
 
-type HumanMessageStore = Pick<
-  Database,
-  | 'markHumanMessageAttemptFailed'
-  | 'markHumanMessageAttemptUncertain'
-  | 'prepareHumanMessage'
-  | 'recordHumanMessage'
->;
-
 type QuoteSendStore = Pick<
   Database,
   'completeQuoteSend' | 'markQuoteSendUncertain' | 'prepareQuoteApproval'
@@ -209,106 +201,6 @@ export async function sendSalesReplyPart(input: {
       await input.database.markSalesSendUncertain(input.job, settlement.reason);
     },
   });
-}
-
-export type HumanMessageOutboundResult =
-  | { status: 'forbidden' | 'not_found' | 'conflict' | 'idempotency_conflict' }
-  | { status: 'uncertain_attempt' }
-  | { status: 'duplicate'; messageId: string }
-  | { status: 'sent'; messageId: string }
-  | { status: 'failed'; failure: 'retryable' | 'permanent' }
-  | { status: 'uncertain' };
-
-export async function sendHumanMessage(input: {
-  database: HumanMessageStore;
-  sender: WhatsAppTextSender;
-  authSubject: string;
-  tenantId: string;
-  conversationId: string;
-  idempotencyKey: string;
-  body: string;
-  scope: ActorScope;
-  onSent?: (() => void) | undefined;
-}): Promise<HumanMessageOutboundResult> {
-  const prepared = await input.database.prepareHumanMessage(
-    input.authSubject,
-    input.tenantId,
-    input.conversationId,
-    input.idempotencyKey,
-    input.body,
-    input.scope,
-  );
-  if (prepared.status === 'uncertain') return { status: 'uncertain_attempt' };
-  if (prepared.status === 'sent') return { status: 'duplicate', messageId: prepared.messageId };
-  if (prepared.status !== 'ok') return { status: prepared.status };
-
-  const settled = await deliverOutbound({
-    kind: 'human_message',
-    send: () =>
-      input.sender({
-        phoneNumberId: prepared.phoneNumberId,
-        to: prepared.to,
-        body: input.body,
-      }),
-    settle: async (settlement) => {
-      if (settlement.outcome === 'sent') {
-        try {
-          await input.database.recordHumanMessage(
-            input.authSubject,
-            input.tenantId,
-            input.conversationId,
-            input.idempotencyKey,
-            settlement.messageId,
-            input.body,
-            input.scope,
-          );
-        } catch (error) {
-          const reason =
-            error instanceof Error ? error.message : 'Human message persistence failed';
-          await input.database
-            .markHumanMessageAttemptUncertain(
-              input.authSubject,
-              input.tenantId,
-              input.conversationId,
-              input.idempotencyKey,
-              reason,
-              input.scope,
-            )
-            .catch(() => undefined);
-          return { outcome: 'uncertain', reason };
-        }
-        input.onSent?.();
-        return;
-      }
-      if (settlement.outcome === 'failed') {
-        await input.database.markHumanMessageAttemptFailed(
-          input.authSubject,
-          input.tenantId,
-          input.conversationId,
-          input.idempotencyKey,
-          settlement.reason,
-          input.scope,
-        );
-        return;
-      }
-      await input.database
-        .markHumanMessageAttemptUncertain(
-          input.authSubject,
-          input.tenantId,
-          input.conversationId,
-          input.idempotencyKey,
-          settlement.reason,
-          input.scope,
-        )
-        .catch(() => undefined);
-    },
-  });
-
-  if (settled.outcome === 'sent') return { status: 'sent', messageId: settled.messageId };
-  if (settled.outcome === 'failed') {
-    return { status: 'failed', failure: settled.failure };
-  }
-  return { status: 'uncertain' };
 }
 
 export type PaymentNotIdentifiedOutboundResult =

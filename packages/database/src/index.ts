@@ -1620,63 +1620,6 @@ export function createDatabase(connectionString: string) {
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
       });
     },
-    async returnConversationToAI(
-      authSubject: string,
-      tenantId: string,
-      conversationId: string,
-      correlationId: string | null = null,
-      scope: ActorScope = 'TENANT',
-    ) {
-      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
-          return { status: 'forbidden' as const };
-        }
-        const conversation = await client.query<{
-          control_state: ConversationControlState;
-          active_opportunity_id: string | null;
-          latest_closed_result: 'WON' | 'LOST' | null;
-        }>(
-          `SELECT conversations.control_state,
-                  active.id AS active_opportunity_id,
-                  latest_closed.result AS latest_closed_result
-           FROM conversations
-           LEFT JOIN LATERAL (
-             SELECT id FROM opportunities
-             WHERE opportunities.tenant_id = conversations.tenant_id
-               AND opportunities.conversation_id = conversations.id
-               AND opportunities.result IS NULL
-             LIMIT 1
-           ) AS active ON true
-           LEFT JOIN LATERAL (
-             SELECT result FROM opportunities
-             WHERE opportunities.tenant_id = conversations.tenant_id
-               AND opportunities.conversation_id = conversations.id
-               AND opportunities.result IS NOT NULL
-             ORDER BY opportunities.updated_at DESC
-             LIMIT 1
-           ) AS latest_closed ON true
-           WHERE conversations.tenant_id = $1 AND conversations.id = $2
-           FOR UPDATE OF conversations`,
-          [tenantId, conversationId],
-        );
-        const row = conversation.rows[0];
-        if (!row) return { status: 'not_found' as const };
-        if (!row.active_opportunity_id && row.latest_closed_result === 'WON') {
-          return { status: 'closed_won' as const };
-        }
-        if (!row.active_opportunity_id && row.latest_closed_result === 'LOST') {
-          return { status: 'closed_lost' as const };
-        }
-        await markConversationAiActive(client, { tenantId, conversationId });
-        await client.query(
-          `INSERT INTO audit_events (
-             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
-           ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
-          [tenantId, authSubject, conversationId, correlationId],
-        );
-        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
-      });
-    },
     async resumeResolvedHandoffs(limit = 100) {
       return resumeResolvedHandoffs(HANDOFF_RESUME_DELAY_MS, limit);
     },
