@@ -51,6 +51,8 @@ withDatabase('CRM card Aguardando orçamento', () => {
       headers: { ...headers(subject), 'content-type': 'application/json' },
       payload: payload as Record<string, unknown>,
     });
+  const crmQuotes = (subject: string) =>
+    app.inject({ url: '/api/crm/quotes', headers: headers(subject) });
 
   beforeAll(async () => {
     await migrate(databaseUrl!);
@@ -175,19 +177,14 @@ withDatabase('CRM card Aguardando orçamento', () => {
     await pool?.end();
   });
 
-  it('mostra o serviço pedido na conversa e esconde o envio de quem não aprova', async () => {
-    const center = await app.inject({
-      url: '/api/action-center',
-      headers: headers('auth-quote-owner'),
-    });
-    expect(center.statusCode).toBe(200);
-    const item = center
-      .json()
-      .quotesAwaitingValue.items.find((quote: { id: string }) => quote.id === quoteToSend);
+  it('mostra o serviço pedido no card e esconde a ação de quem não aprova', async () => {
+    const owner = await crmQuotes('auth-quote-owner');
+    expect(owner.statusCode).toBe(200);
+    const item = owner.json().items.find((quote: { id: string }) => quote.id === quoteToSend);
     expect(item).toEqual(
       expect.objectContaining({
-        status: 'PENDING',
         opportunityId: opportunityA,
+        conversationId: conversationA,
         scope: expect.objectContaining({
           facts: expect.arrayContaining([
             { key: 'item', value: 'sofá' },
@@ -196,6 +193,23 @@ withDatabase('CRM card Aguardando orçamento', () => {
         }),
       }),
     );
+
+    const approver = await crmQuotes('auth-quote-member');
+    expect(approver.json().items.some((quote: { id: string }) => quote.id === quoteToSend)).toBe(
+      true,
+    );
+
+    // Quem só visualiza orçamento não recebe o card nem a ação de envio.
+    const viewer = await crmQuotes('auth-member-ticket50');
+    expect(viewer.statusCode).toBe(403);
+    expect(viewer.json()).toEqual({ error: 'crm_forbidden' });
+
+    // A rota do CRM nunca atravessa o tenant: o outro tenant vê só o próprio card.
+    const foreign = await crmQuotes('auth-opp-other');
+    expect(foreign.statusCode).toBe(200);
+    expect(foreign.json().items.map((quote: { id: string }) => quote.id)).toEqual([
+      quoteOtherTenant,
+    ]);
 
     const ownerMeta = await app.inject({ url: '/api/crm', headers: headers('auth-quote-owner') });
     expect(ownerMeta.json().canApproveQuotes).toBe(true);
@@ -240,15 +254,10 @@ withDatabase('CRM card Aguardando orçamento', () => {
     expect(foreign.statusCode).toBe(404);
     expect(foreign.json()).toEqual({ error: 'quote_not_found' });
 
-    const foreignCenter = await app.inject({
-      url: '/api/action-center',
-      headers: headers('auth-opp-other'),
-    });
+    const foreignCenter = await crmQuotes('auth-opp-other');
     expect(foreignCenter.statusCode).toBe(200);
     expect(
-      foreignCenter
-        .json()
-        .quotesAwaitingValue.items.some((quote: { id: string }) => quote.id === quoteToSend),
+      foreignCenter.json().items.some((quote: { id: string }) => quote.id === quoteToSend),
     ).toBe(false);
 
     const pending = await pool.query<{ status: string }>(
@@ -330,28 +339,37 @@ withDatabase('CRM card Aguardando orçamento', () => {
     );
     expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
 
-    const after = await app.inject({
-      url: '/api/action-center',
-      headers: headers('auth-quote-owner'),
-    });
-    expect(
-      after
-        .json()
-        .quotesAwaitingValue.items.some((quote: { id: string }) => quote.id === quoteToSend),
-    ).toBe(false);
+    const after = await crmQuotes('auth-quote-owner');
+    expect(after.json().items.some((quote: { id: string }) => quote.id === quoteToSend)).toBe(
+      false,
+    );
     // A outra Solicitação do mesmo tenant segue disponível: o envio não toca o vizinho.
-    expect(
-      after
-        .json()
-        .quotesAwaitingValue.items.some((quote: { id: string }) => quote.id === quoteIsolation),
-    ).toBe(true);
+    expect(after.json().items.some((quote: { id: string }) => quote.id === quoteIsolation)).toBe(
+      true,
+    );
     // O orçamento de outro tenant nunca aparece.
-    const otherCenter = await app.inject({
-      url: '/api/action-center',
-      headers: headers('auth-opp-other'),
+    const otherCenter = await crmQuotes('auth-opp-other');
+    expect(otherCenter.json().items.map((quote: { id: string }) => quote.id)).toEqual([
+      quoteOtherTenant,
+    ]);
+  });
+
+  it('envia uma vez só quando o clique duplica', async () => {
+    const before = sends.length;
+    const payload = { valueType: 'FINAL', amountCents: 350_000 };
+    const [first, second] = await Promise.all([
+      sendQuote('auth-quote-owner', quoteIsolation, payload),
+      sendQuote('auth-quote-owner', quoteIsolation, payload),
+    ]);
+    expect([first.statusCode, second.statusCode].sort()).toEqual([201, 409]);
+    expect(sends).toHaveLength(before + 1);
+    expect([first, second].find((response) => response.statusCode === 409)?.json()).toEqual({
+      error: 'quote_not_pending',
     });
-    expect(
-      otherCenter.json().quotesAwaitingValue.items.map((quote: { id: string }) => quote.id),
-    ).toEqual([quoteOtherTenant]);
+    const versions = await pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM quote_versions WHERE tenant_id=$1 AND quote_request_id=$2',
+      [tenantA, quoteIsolation],
+    );
+    expect(versions.rows[0]?.count).toBe(1);
   });
 });

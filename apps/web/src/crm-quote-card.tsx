@@ -67,7 +67,9 @@ export function parseAmountCents(raw: string): number | null {
 function sendError(cause: unknown): string {
   const status = (cause as { status?: number })?.status;
   if (status === 403) return 'Seu acesso não permite enviar este orçamento.';
-  if (status === 409) return 'Este orçamento já foi enviado. Atualizando o card.';
+  if (status === 409) return 'Este orçamento mudou ou já foi enviado. Atualizando o card.';
+  if (status === 502)
+    return 'O envio ficou incerto: o orçamento pode ter sido enviado. Confira a conversa antes de tentar novamente.';
   if (status === 503) return 'O envio de WhatsApp está indisponível agora.';
   return 'Não foi possível enviar o orçamento. Tente novamente.';
 }

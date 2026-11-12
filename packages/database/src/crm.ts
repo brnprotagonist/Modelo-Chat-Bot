@@ -338,6 +338,28 @@ export function createCrmStore(transactions: TenantTransaction) {
         ).rows[0].count as number,
       }));
     },
+    /**
+     * Solicitações de Orçamento abertas no card do CRM. Só quem pode enviar
+     * orçamento lê o contexto; a rota continua autorizando o envio no backend.
+     */
+    async listCrmQuotes(user: string, tenant: string) {
+      return transaction(user, tenant, async (c) => {
+        if (
+          !(await hasPermission(
+            c,
+            { authSubject: user, tenantId: tenant },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        )
+          throw new CrmPermissionError();
+        const r = await c.query(
+          `SELECT id,opportunity_id AS "opportunityId",conversation_id AS "conversationId",scope_snapshot AS scope
+          FROM quote_requests WHERE tenant_id=$1 AND status='PENDING' ORDER BY created_at,id`,
+          [tenant],
+        );
+        return { items: r.rows };
+      });
+    },
     async recoverCrmAutomation(user: string, tenant: string): Promise<{ pending: number }> {
       const jobs = await transaction(user, tenant, async (c, _owner, edit) => {
         if (!edit) throw new CrmPermissionError();

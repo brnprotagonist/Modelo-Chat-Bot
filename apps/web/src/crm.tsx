@@ -254,18 +254,12 @@ export function CrmPage({
     wakeOnFocus: true,
     onInvalidate: () => setBoardVersion((version) => version + 1),
   });
-  const quotesResource = usePanelResource<{
-    quotesAwaitingValue: { items: CrmQuote[] };
-  }>({
-    key: () => (view === 'kanban' && !busy ? 'crm:quotes' : null),
-    load: (signal) => request('/api/action-center', { signal }),
+  const quotesResource = usePanelResource<{ items: CrmQuote[] }>({
+    key: () => (view === 'kanban' && !busy && meta?.canApproveQuotes ? 'crm:quotes' : null),
+    load: (signal) => request('/api/crm/quotes', { signal }),
     wakeOnFocus: true,
     onData: (data) =>
-      setQuotes(
-        Object.fromEntries(
-          data.quotesAwaitingValue.items.map((quote) => [quote.opportunityId, quote]),
-        ),
-      ),
+      setQuotes(Object.fromEntries(data.items.map((quote) => [quote.opportunityId, quote]))),
   });
 
   const contactUrl = (extra?: string) =>
