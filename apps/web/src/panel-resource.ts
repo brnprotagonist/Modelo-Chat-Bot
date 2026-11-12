@@ -16,6 +16,8 @@ export type PanelResourceOptions<T> = {
   load?: (signal: AbortSignal) => Promise<T>;
   /** Extra pause condition for automatic runs (timer and wake). */
   canRun?: () => boolean;
+  /** Also wakes on `window.focus`, not only when the page becomes visible. */
+  wakeOnFocus?: boolean;
   /** Calls `onClear` when the active key changes to another active key. */
   clearOnKeyChange?: boolean;
   classifyError?: (cause: unknown) => PanelFailure | null;
@@ -64,6 +66,7 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
   let controller: AbortController | null = null;
   let timer: AutoRefresh | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unwatchFocus: (() => void) | null = null;
   let pending: PendingRun | null = null;
 
   const currentKey = () => options.key();
@@ -134,11 +137,16 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
       if (started || currentKey() === null) return;
       started = true;
       timer = startAutoRefresh(() => void request(false));
-      unsubscribe = visibility.subscribe(() => {
+      const wake = () => {
         if (!visibility.isVisible()) return;
         timer?.restart();
         void request(false);
-      });
+      };
+      unsubscribe = visibility.subscribe(wake);
+      if (options.wakeOnFocus && typeof window !== 'undefined') {
+        window.addEventListener('focus', wake);
+        unwatchFocus = () => window.removeEventListener('focus', wake);
+      }
       if (options.load) void request(true);
     },
     stop() {
@@ -147,6 +155,8 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
       timer = null;
       unsubscribe?.();
       unsubscribe = null;
+      unwatchFocus?.();
+      unwatchFocus = null;
       controller?.abort();
       controller = null;
       const queue = pending;
@@ -187,6 +197,7 @@ export function usePanelResource<T>(options: PanelResourceOptions<T>): PanelReso
       key: () => latest.current.key(),
       load: latest.current.load ? (signal) => latest.current.load!(signal) : undefined,
       canRun: () => latest.current.canRun?.() ?? true,
+      wakeOnFocus: latest.current.wakeOnFocus,
       classifyError: (cause) => latest.current.classifyError?.(cause) ?? null,
       onData: (data) => latest.current.onData?.(data),
       onError: (message) => latest.current.onError?.(message),

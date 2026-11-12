@@ -52,11 +52,6 @@ type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 type Page = 'hoje' | 'conversas' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente' | 'crm';
-type PageCollections = {
-  conversations?: Conversation[];
-  actionCenter?: ActionCenter;
-  clients?: ClientHistoryItem[];
-};
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -2031,7 +2026,7 @@ export function App() {
     setPanelError('');
   }, [session, page]);
 
-  const collectionsResource = usePanelResource<PageCollections>({
+  const collectionsResource = usePanelResource<void>({
     key: () => {
       if (
         !session ||
@@ -2044,27 +2039,34 @@ export function App() {
       return `${sessionContextRef.current}:${page}`;
     },
     load: async (signal) => {
+      const contextKey = sessionContextRef.current;
+      const isCurrent = () => !signal.aborted && sessionContextRef.current === contextKey;
+      const tasks: Promise<void>[] = [];
       if (page === 'hoje' || page === 'conversas') {
-        const [conversations, actionCenter] = await Promise.all([
-          loadConversations(signal),
-          loadActionCenter(signal),
-        ]);
-        return { conversations, actionCenter };
+        tasks.push(
+          loadConversations(signal).then((items) => {
+            if (!isCurrent()) return;
+            setConversations(items);
+            setSelectedId((current) => {
+              const next = current ?? items[0]?.id ?? null;
+              selectedIdRef.current = next;
+              return next;
+            });
+          }),
+          loadActionCenter(signal).then((value) => {
+            if (isCurrent()) setActionCenter(value);
+          }),
+        );
+      } else {
+        tasks.push(
+          loadClients(signal).then((items) => {
+            if (isCurrent()) setClients(items);
+          }),
+        );
       }
-      return { clients: await loadClients(signal) };
-    },
-    onData: (data) => {
-      if (data.conversations) {
-        const conversations = data.conversations;
-        setConversations(conversations);
-        setSelectedId((current) => {
-          const next = current ?? conversations[0]?.id ?? null;
-          selectedIdRef.current = next;
-          return next;
-        });
-      }
-      if (data.actionCenter) setActionCenter(data.actionCenter);
-      if (data.clients) setClients(data.clients);
+      const results = await Promise.allSettled(tasks);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
     },
     classifyError: () => ({
       message: 'Não foi possível atualizar os dados. Tente novamente.',

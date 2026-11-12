@@ -248,6 +248,7 @@ export function CrmPage({
   usePanelResource<never>({
     key: () => (view === 'kanban' && !busy ? 'crm:kanban' : null),
     canRun: () => !drag.current && !boardRequest.current && !pendingMoves.current.size && !movingId,
+    wakeOnFocus: true,
     onInvalidate: () => setBoardVersion((version) => version + 1),
   });
 
