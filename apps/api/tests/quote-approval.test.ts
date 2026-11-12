@@ -2,7 +2,12 @@ import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -188,6 +193,28 @@ describeWithDatabase('quote approval tracer', () => {
     });
   }
 
+  async function resolveOpenHandoff(conversationId: string) {
+    // Simula a ação humana que resolve a Pendência e a janela de 15 minutos:
+    // o teste não espera relógio real para exercitar a volta da IA.
+    await pool.query(
+      `UPDATE actionable_pendencies
+       SET status = 'RESOLVED', closed_at = now(), next_notification_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    await pool.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.resumeResolvedHandoffs();
+    } finally {
+      await database.close();
+    }
+  }
+
   it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
     const salesSends: Array<{ to: string; body: string }> = [];
     const quoteSends: Array<{ to: string; body: string }> = [];
@@ -289,9 +316,11 @@ describeWithDatabase('quote approval tracer', () => {
       '1725005203',
     );
     expect((await postWebhook(app, waiting)).statusCode).toBe(200);
-    await waitFor(() => salesSends.length === 3);
-    await waitForSalesJobToSettle('wamid.ticket52.waiting');
-    expect(contexts.at(-1)?.quote_state).toEqual({ status: 'PENDING' });
+    // Pendência de orçamento aberta: a IA fica em silêncio mesmo com nova
+    // mensagem do cliente.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(salesSends).toHaveLength(2);
+    expect(contexts).toHaveLength(2);
 
     const memberCenter = await member.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(memberCenter.statusCode).toBe(200);
@@ -367,7 +396,7 @@ describeWithDatabase('quote approval tracer', () => {
     expect(conversation.statusCode).toBe(200);
     expect(conversation.json()).toEqual(
       expect.objectContaining({
-        controlState: 'AI_ACTIVE',
+        controlState: 'HUMAN_ACTIVE',
         messages: expect.arrayContaining([
           expect.objectContaining({ direction: 'OUTBOUND', body: quoteSends[0]!.body }),
         ]),
@@ -441,17 +470,23 @@ describeWithDatabase('quote approval tracer', () => {
       ).statusCode,
     ).toBe(200);
     let firstRequestId = '';
+    let firstConversationId = '';
     await waitFor(async () => {
       const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
       const item = center
         .json()
         .quotesAwaitingValue.items.find(
-          (candidate: { contact: { whatsappUserId: string } }) =>
+          (candidate: { contact: { whatsappUserId: string }; conversationId: string }) =>
             candidate.contact.whatsappUserId === from,
         );
       firstRequestId = item?.id ?? '';
+      firstConversationId = item?.conversationId ?? '';
       return Boolean(firstRequestId);
     });
+
+    // O cliente corrige o escopo enquanto a Pendência está aberta: a IA só
+    // processa a correção depois da ação humana que resolve o orçamento.
+    await resolveOpenHandoff(firstConversationId);
 
     expect(
       (
@@ -534,15 +569,17 @@ describeWithDatabase('quote approval tracer', () => {
     ).toBe(200);
 
     let originalRequestId = '';
+    let originalConversationId = '';
     await waitFor(async () => {
       const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
       const item = center
         .json()
         .quotesAwaitingValue.items.find(
-          (candidate: { contact: { whatsappUserId: string } }) =>
+          (candidate: { contact: { whatsappUserId: string }; conversationId: string }) =>
             candidate.contact.whatsappUserId === from,
         );
       originalRequestId = item?.id ?? '';
+      originalConversationId = item?.conversationId ?? '';
       return Boolean(originalRequestId);
     });
 
@@ -553,6 +590,8 @@ describeWithDatabase('quote approval tracer', () => {
       payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
     });
     expect(approved.statusCode).toBe(201);
+    // O orçamento enviado reinicia os 15 minutos de silêncio antes da volta.
+    await resolveOpenHandoff(originalConversationId);
 
     // Time travel only the fixture; the behavior under test remains HTTP -> engine -> Action Center.
     await pool.query(
