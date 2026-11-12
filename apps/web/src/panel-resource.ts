@@ -64,6 +64,7 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
   let running = false;
   let loading = false;
   let controller: AbortController | null = null;
+  let publishedKey: string | null = null;
   let timer: AutoRefresh | null = null;
   let unsubscribe: (() => void) | null = null;
   let unwatchFocus: (() => void) | null = null;
@@ -93,11 +94,13 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
     running = true;
     const run = new AbortController();
     controller = run;
-    setLoading(true);
+    // Loading means "this key has no data yet", so mutation reloads never flash a skeleton.
+    setLoading(publishedKey !== key);
     let ok = true;
     try {
       const data = await options.load(run.signal);
       if (isCurrentKey(key, run.signal)) {
+        publishedKey = key;
         options.onData?.(data);
         options.onError?.(null);
       }

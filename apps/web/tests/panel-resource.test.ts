@@ -96,6 +96,7 @@ describe('createPanelResource', () => {
   it('reloads after a mutation and coalesces concurrent requests into one re-run', async () => {
     const gates: ReturnType<typeof deferred<string>>[] = [];
     const onData = vi.fn();
+    const loading: boolean[] = [];
     const resource = createPanelResource<string>({
       key: () => 'A',
       load: () => {
@@ -104,11 +105,13 @@ describe('createPanelResource', () => {
         return gate.promise;
       },
       onData,
+      onLoading: (value) => loading.push(value),
       visibility: createVisibility().visibility,
     });
 
     resource.start();
     expect(gates).toHaveLength(1);
+    expect(loading).toEqual([true]);
 
     const first = resource.reload();
     const second = resource.reload();
@@ -119,6 +122,8 @@ describe('createPanelResource', () => {
     await flush();
     expect(gates).toHaveLength(2);
     expect(onData).toHaveBeenLastCalledWith('after mutation');
+    // The mutation reload keeps the published data on screen: no second loading state.
+    expect(loading).toEqual([true, false]);
     await expect(first).resolves.toBe(true);
     await expect(second).resolves.toBe(true);
     resource.stop();
@@ -156,6 +161,7 @@ describe('createPanelResource', () => {
     const onData = vi.fn();
     const onError = vi.fn();
     const onClear = vi.fn();
+    const loading: boolean[] = [];
     let attempt = 0;
     const resource = createPanelResource<string>({
       key: () => 'A',
@@ -171,6 +177,7 @@ describe('createPanelResource', () => {
       onData,
       onError,
       onClear,
+      onLoading: (value) => loading.push(value),
       visibility: createVisibility().visibility,
     });
 
@@ -179,10 +186,13 @@ describe('createPanelResource', () => {
     expect(onData).not.toHaveBeenCalled();
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenLastCalledWith('Não foi possível carregar.');
+    // A run that published nothing leaves the loading state behind.
+    expect(loading).toEqual([true, false]);
 
     await expect(resource.reload()).resolves.toBe(true);
     expect(onData).toHaveBeenCalledWith('value');
     expect(onError).toHaveBeenLastCalledWith(null);
+    expect(loading).toEqual([true, false, true, false]);
     resource.stop();
   });
 
