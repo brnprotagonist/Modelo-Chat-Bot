@@ -449,6 +449,157 @@ describeWithDatabase('tenant membership resolution', () => {
       );
       expect(untouched.rows[0]).toEqual({ control_state: 'AI_ACTIVE', opportunities: 0 });
     });
+
+    it('keeps a phone_number_id webhook transaction inside its tenant', async () => {
+      const seedConversations = [
+        '33333333-3333-4333-8333-333333333331',
+        '33333333-3333-4333-8333-333333333332',
+      ];
+      const firstPhase = await tenantTransaction.asWebhookPhoneNumber(
+        'phone-rls-robinson',
+        async (client) => {
+          const integrations = await client.query<{ phone_number_id: string }>(
+            `SELECT phone_number_id FROM whatsapp_integrations ORDER BY phone_number_id`,
+          );
+          const conversations = await client.query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [seedConversations],
+          );
+          return {
+            integrations: integrations.rows.map((row) => row.phone_number_id),
+            conversations: conversations.rows.map((row) => row.id),
+          };
+        },
+      );
+      expect(firstPhase).toEqual({
+        integrations: ['phone-rls-robinson'],
+        conversations: [],
+      });
+
+      const resolvedTenant = await tenantTransaction.asWebhookPhoneNumber(
+        'phone-rls-robinson',
+        async (client) => {
+          const integration = await client.query<{ tenant_id: string }>(
+            `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
+            ['phone-rls-robinson'],
+          );
+          const tenantId = integration.rows[0]!.tenant_id;
+          await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+          const visible = await client.query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [seedConversations],
+          );
+          const otherWrite = await client.query(
+            `UPDATE conversations SET control_state = 'HUMAN_ACTIVE' WHERE tenant_id = $1`,
+            [otherTenantId],
+          );
+          const otherInsert = await client
+            .query(
+              `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+               VALUES ($1, '5513000000077', 'Intruso Webhook')`,
+              [otherTenantId],
+            )
+            .then(() => null)
+            .catch((error: { code?: string }) => error.code);
+          return {
+            tenantId,
+            visible: visible.rows.map((row) => row.id),
+            otherWriteCount: otherWrite.rowCount,
+            otherInsertCode: otherInsert,
+          };
+        },
+      );
+      expect(resolvedTenant).toEqual({
+        tenantId: robinsonTenantId,
+        visible: ['33333333-3333-4333-8333-333333333331'],
+        otherWriteCount: 0,
+        otherInsertCode: '42501',
+      });
+
+      const untouched = await admin.query<{ control_state: string }>(
+        `SELECT control_state FROM conversations WHERE id = '33333333-3333-4333-8333-333333333332'`,
+      );
+      expect(untouched.rows[0]?.control_state).toBe('AI_ACTIVE');
+    });
+
+    it('keeps the legacy Pulso operator out of tenant data', async () => {
+      const result = await tenantTransaction.asLegacyPulsoOperator(
+        'auth-platform-admin',
+        async (client) => {
+          const settings = await client.query<{ operator: string; auth_subject: string }>(
+            `SELECT current_setting('app.operator', true) AS operator,
+                    current_setting('app.auth_subject', true) AS auth_subject`,
+          );
+          const visible = await client.query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+          );
+          const write = await client
+            .query(
+              `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+               VALUES ($1, '5513000000088', 'Intruso Operador')`,
+              [robinsonTenantId],
+            )
+            .then(() => null)
+            .catch((error: { code?: string }) => error.code);
+          return {
+            settings: settings.rows[0],
+            visible: visible.rows.map((row) => row.id),
+            writeCode: write,
+          };
+        },
+      );
+      expect(result).toEqual({
+        settings: { operator: 'pulso', auth_subject: 'auth-platform-admin' },
+        visible: [],
+        writeCode: '42501',
+      });
+
+      const anonymous = await tenantTransaction.asLegacyPulsoOperator(null, (client) =>
+        client.query<{ operator: string; auth_subject: string }>(
+          `SELECT current_setting('app.operator', true) AS operator,
+                    current_setting('app.auth_subject', true) AS auth_subject`,
+        ),
+      );
+      expect(anonymous.rows[0]).toEqual({ operator: 'pulso', auth_subject: '' });
+    });
+
+    it('opens a database setup transaction without a tenant principal', async () => {
+      const result = await tenantTransaction.asDatabaseSetup(async (client) => {
+        const settings = await client.query<{
+          tenant_id: string;
+          auth_subject: string;
+          worker: string;
+          operator: string;
+        }>(`SELECT current_setting('app.tenant_id', true) AS tenant_id,
+                   current_setting('app.auth_subject', true) AS auth_subject,
+                   current_setting('app.worker', true) AS worker,
+                   current_setting('app.operator', true) AS operator`);
+        const visible = await client.query<{ id: string }>(
+          `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+          [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+        );
+        const write = await client
+          .query(
+            `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+             VALUES ($1, '5513000000099', 'Intruso Setup')`,
+            [robinsonTenantId],
+          )
+          .then(() => null)
+          .catch((error: { code?: string }) => error.code);
+        return {
+          settings: settings.rows[0],
+          visible: visible.rows.map((row) => row.id),
+          writeCode: write,
+        };
+      });
+      expect(result).toEqual({
+        settings: { tenant_id: '', auth_subject: '', worker: '', operator: '' },
+        visible: [],
+        writeCode: '42501',
+      });
+    });
   });
 
   it('bootstraps the same platform admin idempotently', async () => {

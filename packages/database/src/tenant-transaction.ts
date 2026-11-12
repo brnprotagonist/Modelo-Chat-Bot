@@ -119,6 +119,18 @@ export type TenantTransaction = {
     tenantId: string | null,
     fn: (client: PoolClient) => Promise<T>,
   ): Promise<T>;
+  /** Webhook da Cloud API identificado pelo phone_number_id, antes de resolver o Tenant. */
+  asWebhookPhoneNumber<T>(
+    phoneNumberId: string,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T>;
+  /** Principal legado `app.operator` usado pelo bootstrap da plataforma e pela publicação de Playbook. */
+  asLegacyPulsoOperator<T>(
+    authSubject: string | null,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T>;
+  /** Preparação privilegiada (migrations e bootstrap) sem principal de Tenant, só na conexão administrativa. */
+  asDatabaseSetup<T>(fn: (client: PoolClient) => Promise<T>): Promise<T>;
 };
 
 export function createTenantTransaction(pool: Pool): TenantTransaction {
@@ -186,6 +198,22 @@ export function createTenantTransaction(pool: Pool): TenantTransaction {
           await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         }
       }, fn);
+    },
+    asWebhookPhoneNumber(phoneNumberId, fn) {
+      return run(async (client) => {
+        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+      }, fn);
+    },
+    asLegacyPulsoOperator(authSubject, fn) {
+      return run(async (client) => {
+        if (authSubject !== null) {
+          await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
+        }
+        await client.query(`SELECT set_config('app.operator', 'pulso', true)`);
+      }, fn);
+    },
+    asDatabaseSetup(fn) {
+      return run(async () => {}, fn);
     },
   };
 }
