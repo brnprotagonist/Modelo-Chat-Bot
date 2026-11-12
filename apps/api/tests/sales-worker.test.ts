@@ -18,7 +18,6 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { MetaSendError } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -765,7 +764,7 @@ describeWithDatabase('sales worker tracer', () => {
           attempts.push(body);
           if (body === 'Segunda bolha' && !failedSecondPart) {
             failedSecondPart = true;
-            throw new MetaSendError('temporary Meta failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary Meta failure' };
           }
           return {
             messageId: `wamid.outbound.ticket49.resume.${body === 'Primeira bolha' ? '1' : '2'}`,
@@ -853,7 +852,7 @@ describeWithDatabase('sales worker tracer', () => {
         sendWhatsAppText: async ({ body }) => {
           attempts.push(body);
           if (body === 'Segunda parte com resultado incerto') {
-            throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+            return { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
           }
           return { messageId: 'wamid.outbound.ticket49.uncertain.1' };
         },
@@ -1884,7 +1883,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           attempts.push(body);
           if (body === entryFlow.messages[1]!.body && failSecondOnce) {
             failSecondOnce = false;
-            throw new MetaSendError('temporary entry failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary entry failure' };
           }
           const suffix = body === entryFlow.messages[0]!.body ? '1' : '2';
           return { messageId: `wamid.entry.retry.out.${suffix}` };

@@ -11,7 +11,6 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { MetaSendError } from '../src/sales/meta.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import { webhookHelpers } from './test-helpers.js';
 
@@ -417,7 +416,7 @@ describeWithDatabase('human takeover tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       whatsappSender: async () => {
         sendCalls += 1;
-        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+        return { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
       },
     });
     const inbound = payload(
@@ -506,8 +505,9 @@ describeWithDatabase('human takeover tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       whatsappSender: async () => {
         sendCalls += 1;
-        if (sendCalls === 1) throw new MetaSendError('Meta rate limited the request', 'retryable');
-        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+        return sendCalls === 1
+          ? { failure: 'retryable', reason: 'Meta rate limited the request' }
+          : { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
       },
     });
     const inbound = payload(

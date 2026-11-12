@@ -160,18 +160,26 @@ export type ContextPack = {
   handoff_state: 'AI_ACTIVE';
 };
 
+/**
+ * Resultado do seam do remetente WhatsApp. O adapter traduz a resposta da Meta
+ * para este resultado; `failure` descreve a falha sem expor a classe concreta.
+ */
+export type WhatsAppSendResult =
+  | { messageId: string }
+  | { failure: 'retryable' | 'permanent' | 'uncertain'; reason: string };
+
 export type WhatsAppTextSender = (input: {
   phoneNumberId: string;
   to: string;
   body: string;
-}) => Promise<{ messageId: string }>;
+}) => Promise<WhatsAppSendResult>;
 
 type WhatsAppReplyButtonsSender = (input: {
   phoneNumberId: string;
   to: string;
   body: string;
   buttons: Array<{ id: string; title: string }>;
-}) => Promise<{ messageId: string }>;
+}) => Promise<WhatsAppSendResult>;
 
 export type SalesDecisionTelemetry = { onUsage: (usage: AiUsageMeasurement) => void };
 
