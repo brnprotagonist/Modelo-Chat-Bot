@@ -9,6 +9,8 @@ A configuração de publicação auditada da issue #311 usa serviços do systemd
 
 A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
 
+A VM é compartilhada com serviços de terceiros. Nada pertencente a José, Sooscka/zeck, rsshub ou picoflux pode ser alterado, parado, removido ou reconfigurado: serviços, containers, diretórios, arquivos, cron/timers, túneis e credenciais desses donos ficam intocados. Todo deploy, limpeza ou migração deve confirmar antes que o alvo é da Pulso.
+
 Código e Node/pnpm pertencem a root. API e painel não podem ler ambientes administrativos, usar sudo/Docker nem alterar artefatos. Somente o diretório local de dados do Eve é montado de /var/lib/pulso-api/eve-workflow como gravável.
 
 A especificação e a sequência de validação ficam em [AUDIT-PRODUCTION-ROLLOUT](../docs/engineering/AUDIT-PRODUCTION-ROLLOUT.md). O procedimento versionado é scripts/publish-audit.py; preparação de chaves e configuração são separadas. A restauração real é verificada por scripts/verify-backup-recovery.py e scripts/verify-audit-database.ts.
