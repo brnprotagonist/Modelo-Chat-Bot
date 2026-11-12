@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Pool, type PoolClient } from 'pg';
-import { setPlatformPrincipal, setTenantPrincipal } from './principal.js';
+import type { Pool } from 'pg';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export type PlatformTenantSummary = {
   id: string;
@@ -34,21 +34,6 @@ type PlatformTenantRow = {
   active_playbook_version: string | null;
   owned_by_actor?: boolean;
 };
-
-async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 
 function slugBase(name: string) {
   return (
@@ -130,10 +115,10 @@ const platformTenantJoins = `
   ) AS playbook ON true`;
 
 export function createPlatformStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
   return {
     async isPlatformAdmin(authSubject: string): Promise<boolean> {
-      return transaction(pool, async (client) => {
-        await setPlatformPrincipal(client, authSubject);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
         const result = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
         );
@@ -151,8 +136,7 @@ export function createPlatformStore(pool: Pool) {
         expiresAt: Date;
       },
     ) {
-      return transaction(pool, async (client) => {
-        await setPlatformPrincipal(client, authSubject);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
         const allowed = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
         );
@@ -211,8 +195,7 @@ export function createPlatformStore(pool: Pool) {
     },
 
     async listPlatformTenants(authSubject: string): Promise<PlatformTenantSummary[]> {
-      return transaction(pool, async (client) => {
-        await setPlatformPrincipal(client, authSubject);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
         const result = await client.query<PlatformTenantRow>(
           `SELECT ${platformTenantProjection}
            FROM tenants
@@ -227,8 +210,7 @@ export function createPlatformStore(pool: Pool) {
       authSubject: string,
       tenantId: string,
     ): Promise<PlatformTenantSummary | null> {
-      return transaction(pool, async (client) => {
-        await setPlatformPrincipal(client, authSubject);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
         const result = await client.query<PlatformTenantRow>(
           `SELECT ${platformTenantProjection},
              EXISTS (
@@ -252,8 +234,7 @@ export function createPlatformStore(pool: Pool) {
       tenantId: string,
       status: 'ACTIVE' | 'SUSPENDED',
     ): Promise<boolean> {
-      return transaction(pool, async (client) => {
-        await setPlatformPrincipal(client, authSubject);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
         const updated = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
           `UPDATE tenants
            SET operational_status = $2
@@ -284,8 +265,7 @@ export function createPlatformStore(pool: Pool) {
       tenantId: string,
       action: 'PLATFORM_SUPPORT_ENTERED' | 'PLATFORM_SUPPORT_EXITED',
     ): Promise<void> {
-      await transaction(pool, async (client) => {
-        await setTenantPrincipal(client, authSubject, tenantId, 'PLATFORM_SUPPORT');
+      await transactions.asPulsoSupport(authSubject, tenantId, async (client) => {
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id
