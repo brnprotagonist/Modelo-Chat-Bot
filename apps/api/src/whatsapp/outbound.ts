@@ -51,8 +51,7 @@ export type OutboundSettlement =
 export type OutboundSendOutcome = OutboundSettlement | { outcome: 'not_reserved' };
 
 export type OutboundFailureSettlement =
-  | { outcome: 'failed'; failure: 'retryable' | 'permanent' }
-  | { outcome: 'uncertain' };
+  { outcome: 'failed'; failure: 'retryable' | 'permanent' } | { outcome: 'uncertain' };
 
 /**
  * Política por tipo de envio (#322).

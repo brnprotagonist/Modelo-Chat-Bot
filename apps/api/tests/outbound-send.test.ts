@@ -88,7 +88,10 @@ describe('outbound send failure policy', () => {
     };
 
     expect(
-      await sendApprovedQuote({ ...input, sender: async () => ({ messageId: 'wamid.quote.sent' }) }),
+      await sendApprovedQuote({
+        ...input,
+        sender: async () => ({ messageId: 'wamid.quote.sent' }),
+      }),
     ).toEqual({ status: 'sent', version: 1, messageId: 'wamid.quote.sent' });
     expect(
       await sendApprovedQuote({
