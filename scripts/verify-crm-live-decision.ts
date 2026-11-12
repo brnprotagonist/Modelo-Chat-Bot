@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { validateSalesDecision } from '../apps/api/src/sales/decision.js';
 import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
+import { buildSalesRoundContext } from '../apps/api/src/sales/round.js';
 import { readyCrmConfiguration, planCrmAutomation } from '../packages/database/src/crm-policy.js';
 
 // Explicit opt-in, one inference, synthetic data, no database or outbound adapter.
@@ -14,27 +14,33 @@ assert.equal(process.env.SALES_AGENT_RUNTIME, 'eve');
 assert.ok(process.env.EVE_AGENT_BASIC_PASSWORD);
 assert.ok(process.env.AI_GATEWAY_MODEL);
 assert.ok(!/astra|luna/i.test(process.env.AI_GATEWAY_MODEL));
-const context = buildContextPack({
-  tenant: { id: '00000000-0000-4000-8000-000000000283', name: 'Empresa Exemplo CRM' },
-  contact: { name: 'Ana Exemplo', relationship: 'FIRST_CONTACT' },
-  playbookVersion: 'crm-verification',
-  playbookMarkdown: `# Empresa Exemplo CRM
+const context = await buildSalesRoundContext(
+  {
+    tenant: { id: '00000000-0000-4000-8000-000000000283', name: 'Empresa Exemplo CRM' },
+    contact: { name: 'Ana Exemplo', relationship: 'FIRST_CONTACT' },
+    playbook: {
+      version: 'crm-verification',
+      contentMarkdown: `# Empresa Exemplo CRM
 ## Identidade
 Consultoria e treinamentos empresariais de segurança do trabalho.
 ## Venda
 Treinamentos são sob orçamento humano. Para solicitar orçamento, coletar apenas nome, empresa, cidade, tema, quantidade de participantes e modalidade. Com todos esses dados presentes, use REQUEST_QUOTE; não repita perguntas já respondidas.
 ## Limites absolutos
 Não inventar preço, desconto, disponibilidade ou prazo. Nenhuma condição de venda ou pagamento está aprovada. O orçamento será preparado pela equipe.`,
-  approvedSources: ['playbook:crm-verification'],
-  opportunitySummary: null,
-  recentMessages: [
-    {
-      direction: 'INBOUND',
-      body: 'Sou Ana Exemplo, da Empresa Exemplo, em Santos. Quero um orçamento para treinamento de NR-15 presencial na empresa para 20 funcionários.',
-      sentAt: new Date(),
+      sourceRefs: ['playbook:crm-verification'],
     },
-  ],
-});
+    opportunitySummary: null,
+    recentMessages: [
+      {
+        direction: 'INBOUND',
+        body: 'Sou Ana Exemplo, da Empresa Exemplo, em Santos. Quero um orçamento para treinamento de NR-15 presencial na empresa para 20 funcionários.',
+        sentAt: new Date(),
+      },
+    ],
+  },
+  // Verification runs without a published profile or catalog.
+  { catalog: { kind: 'none' } },
+);
 const decide = createEveSalesDecider({
   host: process.env.EVE_AGENT_URL ?? 'http://127.0.0.1:3002',
   username: process.env.EVE_AGENT_BASIC_USERNAME ?? 'pulso-api',
