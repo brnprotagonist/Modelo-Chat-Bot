@@ -60,9 +60,10 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
     tags: string[];
     whatsapp_user_id: string;
     relationship: 'LEAD' | 'CUSTOMER';
+    stage: string;
     anonymized_at: Date | null;
   }>(
-    `SELECT id, display_name, tags, whatsapp_user_id, relationship, anonymized_at
+    `SELECT id, display_name, tags, whatsapp_user_id, relationship, stage, anonymized_at
      FROM contacts WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],
   );
@@ -181,6 +182,7 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
       crmProfile: crmProfile.rows[0] ?? { tags: [], fields: {} },
       whatsappUserId: row.whatsapp_user_id,
       relationship: row.relationship,
+      stage: row.stage,
       anonymizedAt: row.anonymized_at,
     },
     conversations: conversations.rows.map((item) => ({
@@ -411,6 +413,7 @@ async function anonymizeContactIdentity(client: PoolClient, tenantId: string, co
      SET whatsapp_user_id = 'anonymized:' || id::text,
          display_name = NULL,
          tags = '{}',
+         stage = 'Novo',
          anonymized_at = COALESCE(anonymized_at, now())
      WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],
