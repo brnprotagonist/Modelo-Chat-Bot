@@ -599,6 +599,110 @@ describeWithDatabase('quote approval tracer', () => {
     await app.close();
   });
 
+  it('keeps an approved quote uncertain after a permanent Meta failure and never resends it', async () => {
+    const quoteSends: string[] = [];
+    let aiSends = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => quoteReadyDecision,
+        sendWhatsAppText: async () => {
+          aiSends += 1;
+          return { messageId: `wamid.ai.ticket52.uncertain.${aiSends}` };
+        },
+      },
+      whatsappSender: async ({ body }) => {
+        quoteSends.push(body);
+        return { failure: 'permanent', reason: 'Meta rejected message with HTTP 400' };
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const from = '5513995200005';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.uncertain.1',
+            from,
+            'É 1 sofá de 2 m no Centro, com tecido rasgado. Quero orçamento.',
+            '1725005241',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let requestId = '';
+    let conversationId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === from,
+        );
+      requestId = item?.id ?? '';
+      conversationId = item?.conversationId ?? '';
+      return Boolean(requestId);
+    });
+
+    const approve = () =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/quote-requests/${requestId}/approve`,
+        headers: { 'content-type': 'application/json' },
+        payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
+      });
+
+    const uncertain = await approve();
+    expect(uncertain.statusCode).toBe(502);
+    expect(uncertain.json()).toEqual({ error: 'quote_send_uncertain' });
+    expect(quoteSends).toHaveLength(1);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'APPROVED',
+        versions: [
+          expect.objectContaining({
+            version: 1,
+            sendState: 'UNCERTAIN',
+            externalMessageId: null,
+          }),
+        ],
+      }),
+    );
+
+    const pendency = await pool.query<{ reason_code: string }>(
+      `SELECT reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2 AND status = 'OPEN'`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows.map((row) => row.reason_code)).toEqual(['QUOTE_SEND_UNCERTAIN']);
+    const persisted = await pool.query(
+      `SELECT 1 FROM messages WHERE tenant_id = $1 AND conversation_id = $2 AND text_body = $3`,
+      [tenantId, conversationId, quoteSends[0]!],
+    );
+    expect(persisted.rowCount).toBe(0);
+
+    const repeated = await approve();
+    expect(repeated.statusCode).toBe(409);
+    expect(repeated.json()).toEqual({ error: 'quote_not_pending' });
+    expect(quoteSends).toHaveLength(1);
+    await app.close();
+  });
+
   it('lets an authorized human take over directly from a pending quote', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,

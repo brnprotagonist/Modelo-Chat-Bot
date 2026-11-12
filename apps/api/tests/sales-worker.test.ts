@@ -18,7 +18,6 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { MetaSendError } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -765,7 +764,7 @@ describeWithDatabase('sales worker tracer', () => {
           attempts.push(body);
           if (body === 'Segunda bolha' && !failedSecondPart) {
             failedSecondPart = true;
-            throw new MetaSendError('temporary Meta failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary Meta failure' };
           }
           return {
             messageId: `wamid.outbound.ticket49.resume.${body === 'Primeira bolha' ? '1' : '2'}`,
@@ -834,6 +833,76 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
+  it('discards the AI reply after a permanent Meta failure without resending it', async () => {
+    const from = '5513991414141';
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => validDecision,
+        sendWhatsAppText: async () => {
+          sendCalls += 1;
+          return { failure: 'permanent', reason: 'Meta rejected message with HTTP 400' };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.ticket49.permanent', body: 'Quero saber como funciona' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation = generation AND processing_generation IS NULL AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.permanent'`,
+        [tenantId],
+      );
+      return result.rows[0]?.settled === true;
+    });
+    const job = await pool.query<{
+      send_state: string;
+      last_error: string | null;
+      conversation_id: string;
+    }>(
+      `SELECT send_state, last_error, conversation_id
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.permanent'`,
+      [tenantId],
+    );
+    expect(job.rows[0]).toMatchObject({
+      send_state: 'NONE',
+      last_error: 'Meta rejected message with HTTP 400',
+    });
+    expect(sendCalls).toBe(1);
+
+    const outbound = await pool.query(
+      `SELECT 1 FROM messages
+       WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'`,
+      [tenantId, job.rows[0]!.conversation_id],
+    );
+    expect(outbound.rowCount).toBe(0);
+    const pendency = await pool.query<{ reason_code: string }>(
+      `SELECT reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, job.rows[0]!.conversation_id],
+    );
+    expect(pendency.rows.map((row) => row.reason_code)).toContain('SALES_DECISION_REJECTED');
+    await pool.end();
+    await app.close();
+  });
+
   it('stops after an uncertain second reply part instead of risking a duplicate resend', async () => {
     const from = '5513991313131';
     const decision: SalesTurnDecision = {
@@ -853,7 +922,7 @@ describeWithDatabase('sales worker tracer', () => {
         sendWhatsAppText: async ({ body }) => {
           attempts.push(body);
           if (body === 'Segunda parte com resultado incerto') {
-            throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+            return { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
           }
           return { messageId: 'wamid.outbound.ticket49.uncertain.1' };
         },
@@ -1884,7 +1953,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           attempts.push(body);
           if (body === entryFlow.messages[1]!.body && failSecondOnce) {
             failSecondOnce = false;
-            throw new MetaSendError('temporary entry failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary entry failure' };
           }
           const suffix = body === entryFlow.messages[0]!.body ? '1' : '2';
           return { messageId: `wamid.entry.retry.out.${suffix}` };

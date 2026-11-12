@@ -11,7 +11,6 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { MetaSendError } from '../src/sales/meta.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import { webhookHelpers } from './test-helpers.js';
 
@@ -417,7 +416,7 @@ describeWithDatabase('human takeover tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       whatsappSender: async () => {
         sendCalls += 1;
-        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+        return { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
       },
     });
     const inbound = payload(
@@ -495,6 +494,73 @@ describeWithDatabase('human takeover tracer', () => {
     await app.close();
   });
 
+  it('marks a permanent Meta failure as failed for a human message', async () => {
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      whatsappSender: async () => {
+        sendCalls += 1;
+        return { failure: 'permanent', reason: 'Meta rejected message with HTTP 400' };
+      },
+    });
+    const inbound = payload(
+      'wamid.ticket136.permanent',
+      '5513995000015',
+      'Preciso de ajuda humana',
+    );
+    expect((await postWebhook(app, inbound)).statusCode).toBe(200);
+    const daniel = authenticatedSession('auth-daniel');
+    const list = await daniel.inject(app, { method: 'GET', url: '/api/conversations' });
+    const conversation = list
+      .json()
+      .find(
+        (item: { contact: { whatsappUserId: string } }) =>
+          item.contact.whatsappUserId === '5513995000015',
+      );
+    expect(
+      (
+        await daniel.inject(app, {
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/takeover`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const failed = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        body: 'Vou seguir com você por aqui.',
+        idempotencyKey: '50000000-0000-4000-8000-000000000017',
+      },
+    });
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json()).toEqual({ error: 'message_send_failed' });
+    expect(sendCalls).toBe(1);
+
+    const attempt = await pool.query<{ status: string }>(
+      `SELECT status FROM human_message_attempts
+       WHERE tenant_id = $1 AND conversation_id = $2
+         AND idempotency_key = '50000000-0000-4000-8000-000000000017'`,
+      [tenantId, conversation.id],
+    );
+    expect(attempt.rows[0]?.status).toBe('FAILED');
+
+    await pool.query(
+      `UPDATE conversations
+       SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL, control_updated_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversation.id],
+    );
+    await app.close();
+  });
+
   it('blocks retrying a failed key while another key for the same message is uncertain', async () => {
     let sendCalls = 0;
     const app = await buildApp({
@@ -506,8 +572,9 @@ describeWithDatabase('human takeover tracer', () => {
       metaWebhookVerifyToken: verifyToken,
       whatsappSender: async () => {
         sendCalls += 1;
-        if (sendCalls === 1) throw new MetaSendError('Meta rate limited the request', 'retryable');
-        throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+        return sendCalls === 1
+          ? { failure: 'retryable', reason: 'Meta rate limited the request' }
+          : { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
       },
     });
     const inbound = payload(

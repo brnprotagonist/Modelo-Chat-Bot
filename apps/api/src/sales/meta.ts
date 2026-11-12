@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { WhatsAppSendResult } from './contracts.js';
 
 const META_SEND_TIMEOUT_MS = 15_000;
 
@@ -15,8 +16,16 @@ export class MetaSendError extends Error {
   }
 }
 
-function createMetaMessageSender(input: { accessToken: string; graphApiVersion: string }) {
-  return async (phoneNumberId: string, payload: Record<string, unknown>) => {
+type MetaMessageSender = (
+  phoneNumberId: string,
+  payload: Record<string, unknown>,
+) => Promise<{ messageId: string }>;
+
+function createMetaMessageSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+}): MetaMessageSender {
+  return async (phoneNumberId, payload) => {
     let response: Response;
     try {
       response = await fetch(
@@ -61,8 +70,28 @@ function createMetaMessageSender(input: { accessToken: string; graphApiVersion: 
   };
 }
 
-export function createMetaWhatsAppSender(input: { accessToken: string; graphApiVersion: string }) {
+function createMetaResultSender(input: { accessToken: string; graphApiVersion: string }) {
   const send = createMetaMessageSender(input);
+  return async (
+    phoneNumberId: string,
+    payload: Record<string, unknown>,
+  ): Promise<WhatsAppSendResult> => {
+    try {
+      return await send(phoneNumberId, payload);
+    } catch (error) {
+      if (error instanceof MetaSendError) {
+        return { failure: error.outcome, reason: error.message };
+      }
+      return {
+        failure: 'uncertain',
+        reason: error instanceof Error ? error.message : 'Meta send outcome is uncertain',
+      };
+    }
+  };
+}
+
+export function createMetaWhatsAppSender(input: { accessToken: string; graphApiVersion: string }) {
+  const send = createMetaResultSender(input);
   return ({ phoneNumberId, to, body }: { phoneNumberId: string; to: string; body: string }) =>
     send(phoneNumberId, {
       to,
@@ -75,7 +104,7 @@ export function createMetaWhatsAppReplyButtonsSender(input: {
   accessToken: string;
   graphApiVersion: string;
 }) {
-  const send = createMetaMessageSender(input);
+  const send = createMetaResultSender(input);
   return ({
     phoneNumberId,
     to,

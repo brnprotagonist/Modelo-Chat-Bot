@@ -27,7 +27,7 @@ import {
   type NotificationExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
-import { MetaSendError } from './sales/meta.js';
+import { sendApprovedQuote, sendHumanMessage } from './whatsapp/outbound.js';
 import { startSalesWorker } from './sales/worker.js';
 const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
@@ -1418,64 +1418,40 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
     if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const requestId = (request.params as { requestId: string }).requestId;
-    const prepared = await database.prepareQuoteApproval(
-      user.id,
-      tenant.id,
+    const approval = {
+      ...parsed.data,
+      conditions: parsed.data.conditions ?? null,
+    };
+    const result = await sendApprovedQuote({
+      database,
+      sender,
+      authSubject: user.id,
+      tenantId: tenant.id,
       requestId,
-      {
-        ...parsed.data,
-        conditions: parsed.data.conditions ?? null,
-      },
-      request.id,
+      approval,
+      correlationId: request.id,
+      body: renderQuoteProposal(approval),
       scope,
-    );
-    if (prepared.status === 'forbidden') {
+    });
+    if (result.status === 'forbidden') {
       return reply.code(403).send({ error: 'missing_permission' });
     }
-    if (prepared.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
-    if (prepared.status === 'stale') {
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'quote_not_found' });
+    if (result.status === 'stale') {
       return reply.code(409).send({ error: 'quote_revalidation_required' });
     }
-    if (prepared.status === 'conflict') return reply.code(409).send({ error: 'quote_not_pending' });
-
-    const body = renderQuoteProposal(prepared);
-    try {
-      const sent = await sender({
-        phoneNumberId: prepared.phoneNumberId,
-        to: prepared.to,
-        body,
-      });
-      if (
-        !(await database.completeQuoteSend(
-          user.id,
-          tenant.id,
-          requestId,
-          prepared.version,
-          sent.messageId,
-          body,
-          request.id,
-          scope,
-        ))
-      ) {
-        await database.markQuoteSendUncertain(
-          user.id,
-          tenant.id,
-          requestId,
-          prepared.version,
-          scope,
-        );
-        return reply.code(502).send({ error: 'quote_send_uncertain' });
-      }
+    if (result.status === 'conflict') {
+      return reply.code(409).send({ error: 'quote_not_pending' });
+    }
+    if (result.status === 'sent') {
       return reply.code(201).send({
         id: requestId,
-        version: prepared.version,
+        version: result.version,
         status: 'SENT',
-        messageId: sent.messageId,
+        messageId: result.messageId,
       });
-    } catch {
-      await database.markQuoteSendUncertain(user.id, tenant.id, requestId, prepared.version, scope);
-      return reply.code(502).send({ error: 'quote_send_uncertain' });
     }
+    return reply.code(502).send({ error: 'quote_send_uncertain' });
   });
 
   app.get('/api/payment-verifications/:verificationId', async (request, reply) => {
@@ -1679,88 +1655,42 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const sender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
     if (!sender) return reply.code(503).send({ error: 'whatsapp_sender_unavailable' });
     const conversationId = (request.params as { conversationId: string }).conversationId;
-    const prepared = await database.prepareHumanMessage(
-      user.id,
-      tenant.id,
+    const result = await sendHumanMessage({
+      database,
+      sender,
+      authSubject: user.id,
+      tenantId: tenant.id,
       conversationId,
-      parsed.data.idempotencyKey,
-      parsed.data.body,
+      idempotencyKey: parsed.data.idempotencyKey,
+      body: parsed.data.body,
       scope,
-    );
-    if (prepared.status === 'forbidden')
+      onSent: () => salesWorker?.scheduleHandoffSweep(conversationId),
+    });
+    if (result.status === 'forbidden') {
       return reply.code(403).send({ error: 'missing_permission' });
-    if (prepared.status === 'not_found')
+    }
+    if (result.status === 'not_found') {
       return reply.code(404).send({ error: 'conversation_not_found' });
-    if (prepared.status === 'conflict')
+    }
+    if (result.status === 'conflict') {
       return reply.code(409).send({ error: 'conversation_not_human_owned' });
-    if (prepared.status === 'idempotency_conflict')
+    }
+    if (result.status === 'idempotency_conflict') {
       return reply.code(409).send({ error: 'message_idempotency_conflict' });
-    if (prepared.status === 'uncertain')
+    }
+    if (result.status === 'uncertain_attempt') {
       return reply.code(409).send({ error: 'message_send_uncertain' });
-    if (prepared.status === 'sent') {
-      return reply.code(200).send({ messageId: prepared.messageId, duplicate: true });
     }
-
-    let sent: { messageId: string };
-    try {
-      sent = await sender({
-        phoneNumberId: prepared.phoneNumberId,
-        to: prepared.to,
-        body: parsed.data.body,
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'WhatsApp send failed';
-      if (error instanceof MetaSendError && error.outcome !== 'uncertain') {
-        await database.markHumanMessageAttemptFailed(
-          user.id,
-          tenant.id,
-          conversationId,
-          parsed.data.idempotencyKey,
-          reason,
-          scope,
-        );
-        return reply
-          .code(error.outcome === 'retryable' ? 503 : 502)
-          .send({ error: 'message_send_failed' });
-      }
-      await database
-        .markHumanMessageAttemptUncertain(
-          user.id,
-          tenant.id,
-          conversationId,
-          parsed.data.idempotencyKey,
-          reason,
-          scope,
-        )
-        .catch(() => undefined);
-      return reply.code(502).send({ error: 'message_send_uncertain' });
+    if (result.status === 'duplicate') {
+      return reply.code(200).send({ messageId: result.messageId, duplicate: true });
     }
-
-    try {
-      await database.recordHumanMessage(
-        user.id,
-        tenant.id,
-        conversationId,
-        parsed.data.idempotencyKey,
-        sent.messageId,
-        parsed.data.body,
-        scope,
-      );
-      salesWorker?.scheduleHandoffSweep(conversationId);
-    } catch (error) {
-      await database
-        .markHumanMessageAttemptUncertain(
-          user.id,
-          tenant.id,
-          conversationId,
-          parsed.data.idempotencyKey,
-          error instanceof Error ? error.message : 'Human message persistence failed',
-          scope,
-        )
-        .catch(() => undefined);
-      return reply.code(502).send({ error: 'message_send_uncertain' });
+    if (result.status === 'sent') return reply.code(201).send({ messageId: result.messageId });
+    if (result.status === 'failed') {
+      return reply
+        .code(result.failure === 'retryable' ? 503 : 502)
+        .send({ error: 'message_send_failed' });
     }
-    return reply.code(201).send({ messageId: sent.messageId });
+    return reply.code(502).send({ error: 'message_send_uncertain' });
   });
 
   app.addHook('onClose', async () => {
