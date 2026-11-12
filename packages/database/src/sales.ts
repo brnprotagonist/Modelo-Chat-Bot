@@ -300,7 +300,194 @@ async function releaseSupersededSalesClaim(
   );
 }
 
+/**
+ * Desfecho de liquidação de um job de vendas reivindicado.
+ *
+ * O worker devolve um destes desfechos por ramo e uma única função grava o
+ * resultado. `delivered`, `send_settled` e `superseded` não chegam aqui: o
+ * envio já liquidou o job pelo módulo de envio de saída e uma geração
+ * superada já liberou a reivindicação.
+ */
+export type SalesJobSettlement =
+  | { outcome: 'without_send'; reason: string }
+  | { outcome: 'retry'; reason: string }
+  | { outcome: 'discard'; reason: string }
+  | { outcome: 'ai_limit' }
+  | { outcome: 'send_uncertain'; reason: string };
+
 export function createSalesStore(pool: Pool) {
+  /**
+   * Uma única implementação de liquidação para os cinco desfechos.
+   *
+   * O worker chama apenas `settleSalesJob`; o módulo de envio de saída (#323)
+   * mantém os nomes `discardSalesGeneration`, `retrySalesGeneration` e
+   * `markSalesSendUncertain`, que delegam para esta mesma liquidação.
+   */
+  async function settleSalesJob(
+    job: ClaimedSalesJob,
+    settlement: SalesJobSettlement,
+  ): Promise<void> {
+    switch (settlement.outcome) {
+      case 'without_send':
+        await finishSalesGenerationWithoutSend(job, settlement.reason);
+        return;
+      case 'retry':
+        await retrySalesGeneration(job, settlement.reason);
+        return;
+      case 'discard':
+        await discardSalesGeneration(job, settlement.reason);
+        return;
+      case 'ai_limit':
+        await pauseSalesGenerationForAiLimit(job);
+        return;
+      case 'send_uncertain':
+        await markSalesSendUncertain(job, settlement.reason);
+        return;
+    }
+  }
+
+  async function pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
+    await withWorker(pool, async (client) => {
+      await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+      const paused = await client.query<{ generation: string }>(
+        `UPDATE conversation_jobs
+          SET processed_generation=GREATEST(processed_generation,$2),
+              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
+              last_error='AI consultation limit reached',updated_at=now()
+          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
+            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
+          RETURNING generation`,
+        [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
+      );
+      if (Number(paused.rows[0]?.generation) !== job.generation) return;
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'ai-usage:' + job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'AI_USAGE_LIMIT',
+      });
+    });
+  }
+
+  async function finishSalesGenerationWithoutSend(
+    job: ClaimedSalesJob,
+    reason: string,
+  ): Promise<void> {
+    await withWorker(pool, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'NONE',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
+      );
+    });
+  }
+
+  async function discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+    await withWorker(pool, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'NONE',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_DECISION_REJECTED',
+      });
+    });
+  }
+
+  async function retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+    await withWorker(pool, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET retry_count = retry_count + 1,
+             processed_generation = CASE
+               WHEN retry_count + 1 >= $5 THEN GREATEST(processed_generation, $2)
+               ELSE processed_generation
+             END,
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
+             available_at = CASE
+               WHEN retry_count + 1 >= $5 THEN available_at
+               ELSE GREATEST(available_at, now() + interval '30 seconds')
+             END,
+             last_error = CASE
+               WHEN retry_count + 1 >= $5 THEN LEFT('Retry limit reached: ' || $3, 2000)
+               ELSE $3
+             END,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_RETRY_BLOCKED',
+      });
+    });
+  }
+
+  async function markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
+    await withWorker(pool, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'UNCERTAIN',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_SEND_UNCERTAIN',
+      });
+    });
+  }
+
   return {
     async nextSalesWakeAt(): Promise<Date | null> {
       return withWorker(pool, async (client) => {
@@ -1074,49 +1261,11 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
-        const paused = await client.query<{ generation: string }>(
-          `UPDATE conversation_jobs
-          SET processed_generation=GREATEST(processed_generation,$2),
-              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
-              last_error='AI consultation limit reached',updated_at=now()
-          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
-            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
-          RETURNING generation`,
-          [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
-        );
-        if (Number(paused.rows[0]?.generation) !== job.generation) return;
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: 'ai-usage:' + job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'AI_USAGE_LIMIT',
-        });
-      });
-    },
-
-    async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'NONE',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
-        );
-      });
-    },
+    settleSalesJob,
+    // O módulo de envio de saída (#323) liquida desfechos de envio com estes nomes.
+    discardSalesGeneration,
+    retrySalesGeneration,
+    markSalesSendUncertain,
 
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
       return withWorker(pool, async (client) => {
@@ -1229,101 +1378,6 @@ export function createSalesStore(pool: Pool) {
             ],
           });
         }
-      });
-    },
-
-    async discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'NONE',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_DECISION_REJECTED',
-        });
-      });
-    },
-
-    async retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET retry_count = retry_count + 1,
-               processed_generation = CASE
-                 WHEN retry_count + 1 >= $5 THEN GREATEST(processed_generation, $2)
-                 ELSE processed_generation
-               END,
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
-               available_at = CASE
-                 WHEN retry_count + 1 >= $5 THEN available_at
-                 ELSE GREATEST(available_at, now() + interval '30 seconds')
-               END,
-               last_error = CASE
-                 WHEN retry_count + 1 >= $5 THEN LEFT('Retry limit reached: ' || $3, 2000)
-                 ELSE $3
-               END,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_RETRY_BLOCKED',
-        });
-      });
-    },
-
-    async markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'UNCERTAIN',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_SEND_UNCERTAIN',
-        });
       });
     },
   };

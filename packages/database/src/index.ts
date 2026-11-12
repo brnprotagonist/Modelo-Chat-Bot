@@ -1922,6 +1922,7 @@ export type {
   PlaybookEntryFlow,
   PlaybookEntryMessage,
   SalesContextData,
+  SalesJobSettlement,
 } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
