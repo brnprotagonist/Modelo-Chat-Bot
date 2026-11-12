@@ -3,6 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '../src/bootstrap-pilot.js';
 import { bootstrapPlatformAdmin } from '../src/bootstrap-platform-admin.js';
 import { createDatabase, migrate } from '../src/index.js';
+import { createInvitationStore } from '../src/invitations.js';
+import { createPlatformStore } from '../src/platform.js';
+import { createPrivacyStore } from '../src/privacy.js';
+import { createSettingsStore } from '../src/settings.js';
 import {
   createTenantTransaction,
   hasPermission,
@@ -456,5 +460,340 @@ describeWithDatabase('tenant membership resolution', () => {
       `SELECT to_regclass('public.tenant_invitations')::text AS relation`,
     );
     expect(invitationTable.rows[0]?.relation).toBe('tenant_invitations');
+  });
+
+  describe('tenant stores on the tenant transaction module', () => {
+    let settings: ReturnType<typeof createSettingsStore>;
+    let privacy: ReturnType<typeof createPrivacyStore>;
+    let platform: ReturnType<typeof createPlatformStore>;
+    let invitations: ReturnType<typeof createInvitationStore>;
+
+    beforeAll(() => {
+      settings = createSettingsStore(rlsPool);
+      privacy = createPrivacyStore(rlsPool);
+      platform = createPlatformStore(rlsPool);
+      invitations = createInvitationStore(rlsPool);
+    });
+
+    it('keeps settings writes inside the acting tenant', async () => {
+      await expect(
+        settings.syncAdminIdentity('auth-daniel', 'daniel@example.test', 'Daniel Prado'),
+      ).resolves.toBeUndefined();
+      const view = await settings.getTenantSettings('auth-daniel', robinsonTenantId);
+      expect(view).toMatchObject({ canManageTeam: true, canManagePaymentMethods: true });
+      const supportView = await settings.getTenantSettings(
+        'auth-platform-admin',
+        robinsonTenantId,
+        'PLATFORM_SUPPORT',
+      );
+      expect(supportView).toMatchObject({ canManageTeam: true, canManagePaymentMethods: true });
+
+      await expect(settings.getTenantSettings('auth-daniel', otherTenantId)).rejects.toThrow(
+        'Settings membership was not found',
+      );
+      await expect(
+        settings.replacePaymentMethods(
+          'auth-daniel',
+          robinsonTenantId,
+          [
+            {
+              label: 'PIX Robinson',
+              pixKeyType: 'EMAIL',
+              pixKey: 'financeiro@robinson.example.test',
+              recipientName: 'Robinson & Robinson',
+              isDefault: true,
+            },
+          ],
+          'test-320-settings',
+        ),
+      ).resolves.toMatchObject({ status: 'updated' });
+
+      await expect(
+        settings.replacePaymentMethods(
+          'auth-daniel',
+          otherTenantId,
+          [
+            {
+              label: 'PIX invasor',
+              pixKeyType: 'EMAIL',
+              pixKey: 'invasor@example.test',
+              recipientName: 'Invasor',
+              isDefault: true,
+            },
+          ],
+          'test-320-settings',
+        ),
+      ).resolves.toEqual({ status: 'forbidden' });
+      await expect(
+        settings.requestPlaybookChange('auth-daniel', otherTenantId, 'test-320-settings'),
+      ).resolves.toEqual({ status: 'forbidden' });
+      await expect(
+        settings.setTeamMemberPermissions(
+          'auth-daniel',
+          otherTenantId,
+          'auth-other',
+          ['ASSUMIR_CHAT'],
+          'test-320-settings',
+        ),
+      ).resolves.toEqual({ status: 'forbidden' });
+
+      const otherPaymentMethods = await admin.query(
+        `SELECT 1 FROM tenant_payment_methods WHERE tenant_id = $1`,
+        [otherTenantId],
+      );
+      expect(otherPaymentMethods.rowCount).toBe(0);
+      const otherPermissions = await admin.query(
+        `SELECT 1 FROM membership_permissions WHERE tenant_id = $1`,
+        [otherTenantId],
+      );
+      expect(otherPermissions.rowCount).toBe(0);
+      const ownPaymentMethods = await admin.query<{ label: string }>(
+        `SELECT label FROM tenant_payment_methods WHERE tenant_id = $1 AND is_active`,
+        [robinsonTenantId],
+      );
+      expect(ownPaymentMethods.rows).toEqual([{ label: 'PIX Robinson' }]);
+    });
+
+    it('keeps privacy requests inside the acting tenant', async () => {
+      const otherContactId = '44444444-4444-4444-8444-444444444443';
+      await admin.query(
+        `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+         VALUES ($1, $2, '5513000000033', 'Contato Privacidade Outro')
+         ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+        [otherContactId, otherTenantId],
+      );
+      const seeded = await admin.query<{ id: string }>(
+        `INSERT INTO privacy_requests (tenant_id, contact_id, request_type)
+         VALUES ($1, $2, 'CORRECTION') RETURNING id`,
+        [otherTenantId, otherContactId],
+      );
+      const otherRequestId = seeded.rows[0]!.id;
+
+      await expect(
+        privacy.getPrivacyRequest('auth-daniel', otherTenantId, otherRequestId),
+      ).resolves.toEqual({ status: 'forbidden' });
+      await expect(
+        privacy.resolvePrivacyRequest(
+          'auth-daniel',
+          otherTenantId,
+          otherRequestId,
+          { resolutionSummary: 'Invasão', correction: { displayName: 'Invadido' } },
+          'test-320-privacy',
+        ),
+      ).resolves.toEqual({ status: 'forbidden' });
+
+      const untouched = await admin.query<{ status: string; display_name: string }>(
+        `SELECT privacy_requests.status, contacts.display_name
+         FROM privacy_requests
+         JOIN contacts
+           ON contacts.tenant_id = privacy_requests.tenant_id
+          AND contacts.id = privacy_requests.contact_id
+         WHERE privacy_requests.id = $1`,
+        [otherRequestId],
+      );
+      expect(untouched.rows[0]).toEqual({
+        status: 'PENDING',
+        display_name: 'Contato Privacidade Outro',
+      });
+
+      const ownContactId = '44444444-4444-4444-8444-444444444444';
+      await admin.query(
+        `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+         VALUES ($1, $2, '5513000000044', 'Contato Privacidade Robinson')
+         ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+        [ownContactId, robinsonTenantId],
+      );
+      const created = await privacy.createPrivacyRequest(
+        'auth-daniel',
+        robinsonTenantId,
+        ownContactId,
+        'ACCESS',
+        'test-320-privacy',
+      );
+      if (created.status !== 'created') throw new Error('Privacy request was not created');
+      await expect(
+        privacy.getPrivacyRequest('auth-daniel', robinsonTenantId, created.request.id),
+      ).resolves.toMatchObject({ status: 'ok' });
+      await expect(
+        privacy.resolvePrivacyRequest(
+          'auth-daniel',
+          robinsonTenantId,
+          created.request.id,
+          { resolutionSummary: 'Dados entregues', correction: null },
+          'test-320-privacy',
+        ),
+      ).resolves.toMatchObject({ status: 'resolved' });
+    });
+
+    it('keeps platform operations inside the Pulso Operator authority', async () => {
+      await expect(platform.isPlatformAdmin('auth-daniel')).resolves.toBe(false);
+      const actorTenants = await platform.listPlatformTenants('auth-daniel');
+      expect(actorTenants.map((tenant) => tenant.id)).not.toContain(otherTenantId);
+      await expect(platform.getPlatformTenant('auth-daniel', otherTenantId)).resolves.toBeNull();
+      await expect(
+        platform.setTenantOperationalStatus('auth-daniel', otherTenantId, 'SUSPENDED'),
+      ).resolves.toBe(false);
+      await expect(
+        platform.recordSupportEvent('auth-daniel', otherTenantId, 'PLATFORM_SUPPORT_ENTERED'),
+      ).rejects.toMatchObject({ code: '42501' });
+
+      const stillActive = await admin.query<{ operational_status: string }>(
+        `SELECT operational_status FROM tenants WHERE id = $1`,
+        [otherTenantId],
+      );
+      expect(stillActive.rows[0]?.operational_status).toBe('ACTIVE');
+
+      await expect(platform.isPlatformAdmin('auth-platform-admin')).resolves.toBe(true);
+      const tenants = await platform.listPlatformTenants('auth-platform-admin');
+      expect(tenants.map((tenant) => tenant.id)).toEqual(
+        expect.arrayContaining([robinsonTenantId, otherTenantId]),
+      );
+      await expect(
+        platform.getPlatformTenant('auth-platform-admin', otherTenantId),
+      ).resolves.toMatchObject({ operationalStatus: 'ACTIVE' });
+      await expect(
+        platform.setTenantOperationalStatus('auth-platform-admin', otherTenantId, 'ACTIVE'),
+      ).resolves.toBe(true);
+      await expect(
+        platform.recordSupportEvent(
+          'auth-platform-admin',
+          otherTenantId,
+          'PLATFORM_SUPPORT_ENTERED',
+        ),
+      ).resolves.toBeUndefined();
+      const audit = await admin.query<{ actor_scope: string }>(
+        `SELECT actor_scope FROM audit_events
+         WHERE tenant_id = $1 AND action = 'PLATFORM_SUPPORT_ENTERED'
+         ORDER BY created_at DESC LIMIT 1`,
+        [otherTenantId],
+      );
+      expect(audit.rows[0]?.actor_scope).toBe('PLATFORM');
+    });
+
+    it('keeps invitation management inside the acting tenant', async () => {
+      const robinsonToken = '1'.repeat(64);
+      const otherToken = '2'.repeat(64);
+      const operatorToken = '3'.repeat(64);
+      const intruderToken = '4'.repeat(64);
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await admin.query(
+        `INSERT INTO admin_identities (auth_subject, email, display_name)
+         VALUES ('auth-invitee', 'invitee@example.test', 'Convidado')
+         ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
+      );
+
+      const ownInvitation = await invitations.createInvitation(
+        { authSubject: 'auth-daniel', tenantId: robinsonTenantId, scope: 'TENANT' },
+        {
+          email: 'invitee@example.test',
+          inviteeName: null,
+          role: 'MEMBER',
+          permissions: ['ASSUMIR_CHAT'],
+          tokenSha256: robinsonToken,
+          expiresAt,
+        },
+      );
+      expect(ownInvitation).toMatchObject({
+        tenantId: robinsonTenantId,
+        email: 'invitee@example.test',
+        status: 'PENDING',
+      });
+      await expect(invitations.inspectInvitation(robinsonToken)).resolves.toMatchObject({
+        tenantName: 'Robinson & Robinson Tapeçaria',
+      });
+      await expect(
+        invitations.getManagedInvitation(
+          {
+            authSubject: 'auth-platform-admin',
+            tenantId: robinsonTenantId,
+            scope: 'PLATFORM_SUPPORT',
+          },
+          ownInvitation!.id,
+        ),
+      ).resolves.toMatchObject({ id: ownInvitation!.id });
+
+      const otherInvitation = await invitations.createInvitation(
+        { authSubject: 'auth-other', tenantId: otherTenantId, scope: 'TENANT' },
+        {
+          email: 'other-invitee@example.test',
+          inviteeName: null,
+          role: 'MEMBER',
+          permissions: [],
+          tokenSha256: otherToken,
+          expiresAt,
+        },
+      );
+      const otherManager = {
+        authSubject: 'auth-daniel',
+        tenantId: otherTenantId,
+        scope: 'TENANT' as const,
+      };
+      await expect(
+        invitations.getManagedInvitation(otherManager, otherInvitation!.id),
+      ).resolves.toBeNull();
+      await expect(invitations.revokeInvitation(otherManager, otherInvitation!.id)).resolves.toBe(
+        false,
+      );
+      await expect(
+        invitations.createInvitation(otherManager, {
+          email: 'intruder@example.test',
+          inviteeName: null,
+          role: 'MEMBER',
+          permissions: [],
+          tokenSha256: intruderToken,
+          expiresAt,
+        }),
+      ).resolves.toBeNull();
+
+      const otherRows = await admin.query<{ status: string }>(
+        `SELECT status FROM tenant_invitations WHERE tenant_id = $1 ORDER BY created_at`,
+        [otherTenantId],
+      );
+      expect(otherRows.rows).toEqual([{ status: 'PENDING' }]);
+      const intruder = await admin.query(`SELECT 1 FROM tenant_invitations WHERE email = $1`, [
+        'intruder@example.test',
+      ]);
+      expect(intruder.rowCount).toBe(0);
+
+      const operatorInvitation = await invitations.createInvitation(
+        { authSubject: 'auth-platform-admin', tenantId: otherTenantId, scope: 'PLATFORM' },
+        {
+          email: 'platform-created@example.test',
+          inviteeName: null,
+          role: 'MEMBER',
+          permissions: [],
+          tokenSha256: operatorToken,
+          expiresAt,
+        },
+      );
+      expect(operatorInvitation).toMatchObject({ tenantId: otherTenantId, status: 'PENDING' });
+      await expect(
+        invitations.revokeInvitation(
+          { authSubject: 'auth-platform-admin', tenantId: otherTenantId, scope: 'PLATFORM' },
+          operatorInvitation!.id,
+        ),
+      ).resolves.toBe(true);
+    });
+
+    it('accepts an invitation token for the invited identity only', async () => {
+      await expect(
+        invitations.acceptInvitation('1'.repeat(64), {
+          authSubject: 'auth-invitee',
+          email: 'invitee@example.test',
+        }),
+      ).resolves.toEqual({ status: 'accepted', tenantId: robinsonTenantId, role: 'MEMBER' });
+
+      const membership = await admin.query<{ tenant_id: string; role: string }>(
+        `SELECT tenant_id, role FROM memberships
+         WHERE auth_subject = 'auth-invitee' AND is_active`,
+      );
+      expect(membership.rows).toEqual([{ tenant_id: robinsonTenantId, role: 'MEMBER' }]);
+      const permissions = await admin.query<{ permission: string }>(
+        `SELECT permission FROM membership_permissions
+         WHERE auth_subject = 'auth-invitee' AND tenant_id = $1 AND is_active`,
+        [robinsonTenantId],
+      );
+      expect(permissions.rows).toEqual([{ permission: 'ASSUMIR_CHAT' }]);
+    });
   });
 });
