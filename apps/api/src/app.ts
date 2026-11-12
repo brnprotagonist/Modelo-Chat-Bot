@@ -10,6 +10,7 @@ import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
+import { catalogAvailable } from './assistant-catalog.js';
 import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
 import {
@@ -786,10 +787,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply.code(400).send({ error: 'invalid_assistant_query' });
     const result = await database.getAssistantDraft(actor.authSubject, actor.tenant.id);
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'missing_permission' });
-    const profilePublishingEnabled =
-      options.assistantCatalogEnabled === true &&
-      (options.assistantCatalogTenantSlug === '*' ||
-        actor.tenant.slug === options.assistantCatalogTenantSlug);
+    const profilePublishingEnabled = catalogAvailable(actor.tenant.slug, options);
     const published = profilePublishingEnabled
       ? await database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id)
       : null;
@@ -833,12 +831,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const actor = await resolveTenantRequestActor(request, reply);
       if (!actor) return;
       reply.header('Cache-Control', 'no-store');
-      if (
-        !options.assistantDraftEnabled ||
-        !options.assistantCatalogEnabled ||
-        (options.assistantCatalogTenantSlug !== '*' &&
-          actor.tenant.slug !== options.assistantCatalogTenantSlug)
-      )
+      if (!options.assistantDraftEnabled || !catalogAvailable(actor.tenant.slug, options))
         return reply.code(404).send({ error: 'assistant_profile_disabled' });
       if (actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER')
         return reply.code(403).send({ error: 'missing_permission' });
@@ -927,20 +920,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         tenant: actor.tenant,
         draft: {
           ...reservation.draft,
-          companyConfiguration:
-            options.assistantCatalogEnabled &&
-            (options.assistantCatalogTenantSlug === '*' ||
-              actor.tenant.slug === options.assistantCatalogTenantSlug)
-              ? reservation.draft.companyConfiguration
-              : null,
+          companyConfiguration: catalogAvailable(actor.tenant.slug, options)
+            ? reservation.draft.companyConfiguration
+            : null,
         },
         playbook: reservation.playbook,
-        approvedCatalog:
-          options.assistantCatalogEnabled &&
-          (options.assistantCatalogTenantSlug === '*' ||
-            actor.tenant.slug === options.assistantCatalogTenantSlug)
-            ? (reservation.catalog?.entries ?? [])
-            : [],
+        approvedCatalog: catalogAvailable(actor.tenant.slug, options)
+          ? (reservation.catalog?.entries ?? [])
+          : [],
         messages: parsed.data.messages,
         decider: {
           ...simulationDecider,
@@ -1029,12 +1016,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         message:
           'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
       });
-    if (
-      parsed.data.companyConfiguration &&
-      (!options.assistantCatalogEnabled ||
-        (options.assistantCatalogTenantSlug !== '*' &&
-          actor.tenant.slug !== options.assistantCatalogTenantSlug))
-    )
+    if (parsed.data.companyConfiguration && !catalogAvailable(actor.tenant.slug, options))
       return reply.code(404).send({ error: 'assistant_company_configuration_disabled' });
     const issue = assistantObjectiveIssue(
       `${parsed.data.assistantName}. ${parsed.data.objectiveText}. ${parsed.data.instructionsText ?? ''}. ${parsed.data.companyConfiguration?.handoffRules ?? ''}`,
