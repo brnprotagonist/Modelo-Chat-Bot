@@ -59,7 +59,8 @@ export function registerPaymentCardRoutes(
           throw new TenantRouteError(403, { error: 'missing_permission' });
         if (result.status === 'not_found')
           throw new TenantRouteError(404, { error: 'payment_verification_not_found' });
-        if (result.status === 'busy') throw new TenantRouteError(409, { error: 'conversation_busy' });
+        if (result.status === 'busy')
+          throw new TenantRouteError(409, { error: 'conversation_busy' });
         if (result.status === 'conflict')
           throw new TenantRouteError(409, { error: 'payment_already_decided' });
         if (result.status === 'failed')

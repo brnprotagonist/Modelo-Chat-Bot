@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
-import {
-  closeActionablePendencies,
-} from './notifications.js';
+import { closeActionablePendencies } from './notifications.js';
 import { recordHumanHandoffAction } from './handoff.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 
@@ -198,10 +196,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
         if (!row) return { status: 'not_found' as const };
         if (row.status !== 'PENDING_VERIFICATION') return { status: 'conflict' as const };
         if (row.not_identified_state === 'SENT') return { status: 'conflict' as const };
-        if (
-          row.not_identified_state === 'SENDING' ||
-          row.not_identified_state === 'UNCERTAIN'
-        ) {
+        if (row.not_identified_state === 'SENDING' || row.not_identified_state === 'UNCERTAIN') {
           return { status: 'conflict' as const };
         }
         if (!row.phone_number_id) return { status: 'conflict' as const };

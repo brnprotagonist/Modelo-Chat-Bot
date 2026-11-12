@@ -5,10 +5,7 @@ import {
   readMembershipAccess,
   type TenantActor,
 } from './tenant-transaction.js';
-import {
-  DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
-  readPaymentSettingsText,
-} from './payment-card.js';
+import { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT, readPaymentSettingsText } from './payment-card.js';
 
 export const TEAM_PERMISSIONS = [
   'APROVAR_PAGAMENTOS',
@@ -235,8 +232,7 @@ export function createSettingsStore(pool: Pool) {
           viewerPermissions: actorContext.permissions,
           paymentMethods,
           paymentNotIdentifiedText:
-            paymentSettings.rows[0]?.not_identified_message ??
-            DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
+            paymentSettings.rows[0]?.not_identified_message ?? DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
           whatsapp: { connected: integrationCount > 0, integrationCount },
           retention: DEFAULT_RETENTION_POLICY,
           playbook: activePlaybook
