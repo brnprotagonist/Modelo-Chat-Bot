@@ -29,6 +29,9 @@ const paymentMethodsSchema = z
       value.methods.length === 0 || value.methods.filter((method) => method.isDefault).length === 1,
     { message: 'exactly one default payment method is required' },
   );
+const paymentNotIdentifiedTextSchema = z
+  .object({ message: z.string().trim().min(1).max(2_000) })
+  .strict();
 const addTeamMemberSchema = z.object({ email: z.string().trim().email().max(320) }).strict();
 const teamPermissionsSchema = z
   .object({ permissions: z.array(teamPermissionSchema).max(5) })
@@ -121,6 +124,27 @@ export function registerSettingsRoutes(
         if (result.status === 'forbidden')
           throw new TenantRouteError(403, { error: 'missing_permission' });
         return { paymentMethods: result.paymentMethods };
+      },
+    }),
+  );
+  app.put(
+    '/api/settings/payment-not-identified-text',
+    tenantRoute({
+      body: paymentNotIdentifiedTextSchema,
+      invalid: 'invalid_payment_not_identified_text',
+      handle: async ({ request, actor, body }) => {
+        const result = await database.savePaymentNotIdentifiedText(
+          actor.authSubject,
+          actor.tenant.id,
+          body.message,
+          request.id,
+          actor.scope,
+        );
+        if (result.status === 'forbidden')
+          throw new TenantRouteError(403, { error: 'missing_permission' });
+        if (result.status === 'invalid')
+          throw new TenantRouteError(400, { error: 'invalid_payment_not_identified_text' });
+        return { paymentNotIdentifiedText: result.message };
       },
     }),
   );

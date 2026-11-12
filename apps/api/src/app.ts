@@ -18,6 +18,7 @@ import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
+import { registerPaymentCardRoutes } from './payment-card-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
@@ -159,6 +160,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerClientRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
+  registerPaymentCardRoutes(
+    app,
+    database,
+    resolveTenantRequestActor,
+    whatsappSender,
+    options.crmEnabled ?? false,
+  );
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
   registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService);
   registerAssistantSettingsRoutes(app, {

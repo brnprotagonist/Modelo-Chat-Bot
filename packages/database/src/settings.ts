@@ -5,6 +5,10 @@ import {
   readMembershipAccess,
   type TenantActor,
 } from './tenant-transaction.js';
+import {
+  DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
+  readPaymentSettingsText,
+} from './payment-card.js';
 
 export const TEAM_PERMISSIONS = [
   'APROVAR_PAGAMENTOS',
@@ -218,13 +222,21 @@ export function createSettingsStore(pool: Pool) {
             )
           : [];
         const integrationCount = Number(whatsapp.rows[0]?.count ?? 0);
+        const paymentSettings = await readPaymentSettingsText(client, tenantId);
 
         return {
           canManageTeam: actorContext.canManageTeam,
           canManagePaymentMethods,
+          canEditPaymentNotIdentifiedText:
+            actorContext.role === 'OWNER' ||
+            actorContext.role === 'PLATFORM_ADMIN' ||
+            actorContext.permissions.includes('APROVAR_PAGAMENTOS'),
           canRequestPlaybookChange: actorContext.role !== 'MEMBER',
           viewerPermissions: actorContext.permissions,
           paymentMethods,
+          paymentNotIdentifiedText:
+            paymentSettings.rows[0]?.not_identified_message ??
+            DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
           whatsapp: { connected: integrationCount > 0, integrationCount },
           retention: DEFAULT_RETENTION_POLICY,
           playbook: activePlaybook

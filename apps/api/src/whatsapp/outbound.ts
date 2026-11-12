@@ -31,6 +31,13 @@ type QuoteSendStore = Pick<
   'completeQuoteSend' | 'markQuoteSendUncertain' | 'prepareQuoteApproval'
 >;
 
+type PaymentNotIdentifiedStore = Pick<
+  Database,
+  | 'completePaymentNotIdentified'
+  | 'preparePaymentNotIdentified'
+  | 'settlePaymentNotIdentifiedAttempt'
+>;
+
 export type OutboundMessage =
   | { type: 'text'; body: string }
   | {
@@ -301,6 +308,94 @@ export async function sendHumanMessage(input: {
   if (settled.outcome === 'failed') {
     return { status: 'failed', failure: settled.failure };
   }
+  return { status: 'uncertain' };
+}
+
+export type PaymentNotIdentifiedOutboundResult =
+  | { status: 'forbidden' | 'not_found' | 'conflict' | 'busy' }
+  | { status: 'sent'; messageId: string; idempotent: boolean }
+  | { status: 'failed'; failure: 'retryable' | 'permanent' }
+  | { status: 'uncertain' };
+
+/**
+ * Envia o texto único de "Pagamento não identificado". O banco reserva o envio
+ * antes da Meta, então um clique duplo não manda a mensagem duas vezes.
+ */
+export async function sendPaymentNotIdentified(input: {
+  database: PaymentNotIdentifiedStore;
+  sender: WhatsAppTextSender;
+  authSubject: string;
+  tenantId: string;
+  verificationId: string;
+  reason: string;
+  message: string;
+  correlationId: string | null;
+  scope: ActorScope;
+}): Promise<PaymentNotIdentifiedOutboundResult> {
+  const prepared = await input.database.preparePaymentNotIdentified(
+    input.authSubject,
+    input.tenantId,
+    input.verificationId,
+    input.reason,
+    input.message,
+    input.scope,
+  );
+  if (prepared.status !== 'ok') return { status: prepared.status };
+
+  const settled = await deliverOutbound({
+    kind: 'human_message',
+    send: () =>
+      input.sender({
+        phoneNumberId: prepared.phoneNumberId,
+        to: prepared.to,
+        body: input.message,
+      }),
+    settle: async (settlement) => {
+      if (settlement.outcome === 'sent') {
+        const recorded = await input.database
+          .completePaymentNotIdentified(
+            input.authSubject,
+            input.tenantId,
+            input.verificationId,
+            settlement.messageId,
+            input.message,
+            input.correlationId,
+            input.scope,
+          )
+          .catch((error: unknown) => ({
+            status: 'conflict' as const,
+            reason: error instanceof Error ? error.message : 'payment refusal was not recorded',
+          }));
+        if (recorded.status === 'ok') return;
+        await input.database
+          .settlePaymentNotIdentifiedAttempt(
+            input.authSubject,
+            input.tenantId,
+            input.verificationId,
+            'UNCERTAIN',
+            'reason' in recorded ? recorded.reason : 'payment refusal was not recorded',
+            input.scope,
+          )
+          .catch(() => undefined);
+        return { outcome: 'uncertain', reason: 'Payment refusal could not be recorded' };
+      }
+      await input.database
+        .settlePaymentNotIdentifiedAttempt(
+          input.authSubject,
+          input.tenantId,
+          input.verificationId,
+          settlement.outcome === 'failed' ? 'FAILED' : 'UNCERTAIN',
+          settlement.reason,
+          input.scope,
+        )
+        .catch(() => undefined);
+    },
+  });
+
+  if (settled.outcome === 'sent') {
+    return { status: 'sent', messageId: settled.messageId, idempotent: false };
+  }
+  if (settled.outcome === 'failed') return { status: 'failed', failure: settled.failure };
   return { status: 'uncertain' };
 }
 

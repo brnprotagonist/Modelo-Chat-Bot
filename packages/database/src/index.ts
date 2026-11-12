@@ -28,6 +28,8 @@ import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
 export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
 import { createContactStageStore } from './contact-stage.js';
+import { createPaymentCardStore } from './payment-card.js';
+export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
@@ -217,6 +219,7 @@ export function createDatabase(connectionString: string) {
   const assistant = createAssistantStore(tenantTransaction);
   const crm = createCrmStore(tenantTransaction);
   const contactStage = createContactStageStore(tenantTransaction);
+  const paymentCard = createPaymentCardStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
 
@@ -1359,7 +1362,7 @@ export function createDatabase(connectionString: string) {
           [tenantId, row.opportunity_id, authSubject],
         );
         await client.query(
-          `UPDATE contacts SET relationship = 'CUSTOMER', updated_at = now()
+          `UPDATE contacts SET relationship = 'CUSTOMER', stage = 'Comprou', updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.contact_id],
         );
@@ -1851,6 +1854,7 @@ export function createDatabase(connectionString: string) {
     ...assistant,
     ...crm,
     ...contactStage,
+    ...paymentCard,
     ...configurator,
     ...aiUsage,
     async close() {
