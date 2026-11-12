@@ -395,7 +395,7 @@ export function createCrmStore(transactions: TenantTransaction) {
     async listCrmContacts(user: string, tenant: string, q: string, cursor: string | null) {
       return transaction(user, tenant, async (c) => {
         const r = await c.query(
-          `SELECT a.id,a.display_name AS name,a.whatsapp_user_id AS phone,COALESCE(p.revision,0) AS revision,COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(p.field_values,'{}'::jsonb) AS fields
+          `SELECT a.id,a.display_name AS name,a.whatsapp_user_id AS phone,a.stage,COALESCE(p.revision,0) AS revision,COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(p.field_values,'{}'::jsonb) AS fields
         FROM contacts a LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
         WHERE a.tenant_id=$1 AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR a.whatsapp_user_id ILIKE '%'||$2||'%'
           OR ($4<>'' AND a.whatsapp_user_id LIKE '%'||$4||'%')

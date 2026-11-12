@@ -27,6 +27,15 @@ import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
 export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
+import { createContactStageStore } from './contact-stage.js';
+export {
+  CONTACT_STAGES,
+  ContactStageNotFoundError,
+  ContactStagePermissionError,
+  ContactStageValidationError,
+  isContactStage,
+} from './contact-stage.js';
+export type { ContactStage } from './contact-stage.js';
 export type {
   CompanyCatalogEntry,
   CompanyConfiguration,
@@ -197,6 +206,7 @@ export function createDatabase(connectionString: string) {
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(tenantTransaction);
   const crm = createCrmStore(tenantTransaction);
+  const contactStage = createContactStageStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
 
@@ -1848,6 +1858,7 @@ export function createDatabase(connectionString: string) {
     ...settings,
     ...assistant,
     ...crm,
+    ...contactStage,
     ...configurator,
     ...aiUsage,
     async close() {
