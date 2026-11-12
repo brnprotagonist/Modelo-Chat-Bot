@@ -21,6 +21,7 @@ CREATE POLICY tenant_payment_settings_member_read ON tenant_payment_settings
         AND memberships.auth_subject = current_setting('app.auth_subject', true)
         AND memberships.is_active
     )
+    OR app_platform_supports_tenant(tenant_payment_settings.tenant_id)
   );
 
 CREATE POLICY tenant_payment_settings_authorized_write ON tenant_payment_settings
@@ -42,24 +43,28 @@ CREATE POLICY tenant_payment_settings_authorized_write ON tenant_payment_setting
           )
         )
     )
+    OR app_platform_supports_tenant(tenant_payment_settings.tenant_id)
   )
   WITH CHECK (
     updated_by_auth_subject = current_setting('app.auth_subject', true)
-    AND EXISTS (
-      SELECT 1 FROM memberships
-      WHERE memberships.tenant_id = tenant_payment_settings.tenant_id
-        AND memberships.auth_subject = current_setting('app.auth_subject', true)
-        AND memberships.is_active
-        AND (
-          memberships.role = 'OWNER'
-          OR EXISTS (
-            SELECT 1 FROM membership_permissions
-            WHERE membership_permissions.tenant_id = tenant_payment_settings.tenant_id
-              AND membership_permissions.auth_subject = memberships.auth_subject
-              AND membership_permissions.is_active
-              AND membership_permissions.permission = 'APROVAR_PAGAMENTOS'
+    AND (
+      EXISTS (
+        SELECT 1 FROM memberships
+        WHERE memberships.tenant_id = tenant_payment_settings.tenant_id
+          AND memberships.auth_subject = current_setting('app.auth_subject', true)
+          AND memberships.is_active
+          AND (
+            memberships.role = 'OWNER'
+            OR EXISTS (
+              SELECT 1 FROM membership_permissions
+              WHERE membership_permissions.tenant_id = tenant_payment_settings.tenant_id
+                AND membership_permissions.auth_subject = memberships.auth_subject
+                AND membership_permissions.is_active
+                AND membership_permissions.permission = 'APROVAR_PAGAMENTOS'
+            )
           )
-        )
+      )
+      OR app_platform_supports_tenant(tenant_payment_settings.tenant_id)
     )
   );
 
@@ -69,18 +74,21 @@ CREATE POLICY messages_payment_approver_insert ON messages
   FOR INSERT WITH CHECK (
     direction = 'OUTBOUND'
     AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
-    AND EXISTS (
-      SELECT 1 FROM memberships
-      WHERE memberships.tenant_id = messages.tenant_id
-        AND memberships.auth_subject = current_setting('app.auth_subject', true)
-        AND memberships.is_active
-        AND EXISTS (
-          SELECT 1 FROM membership_permissions
-          WHERE membership_permissions.tenant_id = messages.tenant_id
-            AND membership_permissions.auth_subject = memberships.auth_subject
-            AND membership_permissions.permission = 'APROVAR_PAGAMENTOS'
-            AND membership_permissions.is_active
-        )
+    AND (
+      EXISTS (
+        SELECT 1 FROM memberships
+        WHERE memberships.tenant_id = messages.tenant_id
+          AND memberships.auth_subject = current_setting('app.auth_subject', true)
+          AND memberships.is_active
+          AND EXISTS (
+            SELECT 1 FROM membership_permissions
+            WHERE membership_permissions.tenant_id = messages.tenant_id
+              AND membership_permissions.auth_subject = memberships.auth_subject
+              AND membership_permissions.permission = 'APROVAR_PAGAMENTOS'
+              AND membership_permissions.is_active
+          )
+      )
+      OR app_platform_supports_tenant(tenant_id)
     )
   );
 
