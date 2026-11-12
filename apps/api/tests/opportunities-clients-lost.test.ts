@@ -7,6 +7,7 @@ import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { createWaitFor } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -105,13 +106,7 @@ function authenticatedSession(subject: string) {
   };
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 8_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(8_000);
 
 describeWithDatabase('opportunities, clients and LOST tracer', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;

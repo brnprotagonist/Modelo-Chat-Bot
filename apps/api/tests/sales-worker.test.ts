@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -21,6 +20,7 @@ import {
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { MetaSendError } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -415,26 +415,9 @@ function payload(from: string, messages: Array<{ id: string; body: string; times
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
+const { postWebhook } = webhookHelpers(appSecret);
 
-async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/webhooks/meta/whatsapp',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-    payload: body,
-  });
-}
-
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(5_000);
 
 async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
   await waitFor(() => sends.length === 1);
