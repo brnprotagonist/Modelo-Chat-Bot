@@ -2,33 +2,17 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createDatabase, InvalidConversationCursorError } from '@pulso/database';
-import type { WhatsAppTextSender } from './sales/contracts.js';
 import type { MediaExternalAdapters } from './media.js';
-import { sendHumanMessage } from './whatsapp/outbound.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
-type SalesWorkerControl = {
-  wake(delayMs?: number): void;
-  scheduleHandoffSweep(conversationId: string): void;
-};
-
 const messagePageQuery = z.object({ before: z.string().min(1).max(512).optional() }).strict();
-const humanMessageSchema = z
-  .object({
-    body: z.string().trim().min(1).max(4096),
-    idempotencyKey: z.string().uuid(),
-  })
-  .strict();
 
 export function registerConversationRoutes(
   app: FastifyInstance,
   input: {
     database: ReturnType<typeof createDatabase>;
     resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>;
-    sender: WhatsAppTextSender | undefined;
-    salesWorker: SalesWorkerControl | null;
     mediaAdapters: Pick<MediaExternalAdapters, 'readRawMedia'> | undefined;
-    burstWindowMs: number;
   },
 ) {
   const tenantRoute = createTenantRoute({ resolveActor: input.resolveActor });
@@ -126,97 +110,6 @@ export function registerConversationRoutes(
         reply.header('Content-Disposition', `inline; filename*=UTF-8''${encodedFilename}`);
         if (raw.contentLength !== null) reply.header('Content-Length', String(raw.contentLength));
         return reply.send(Readable.from(raw.body));
-      },
-    }),
-  );
-  app.post(
-    '/api/conversations/:conversationId/takeover',
-    tenantRoute({
-      handle: async ({ request, actor, params }) => {
-        const conversationId = (params as { conversationId: string }).conversationId;
-        const result = await input.database.takeoverConversation(
-          actor.user.id,
-          actor.tenant.id,
-          conversationId,
-          request.id,
-          actor.scope,
-        );
-        if (result.status === 'forbidden')
-          throw new TenantRouteError(403, { error: 'missing_permission' });
-        if (result.status === 'not_found')
-          throw new TenantRouteError(404, { error: 'conversation_not_found' });
-        if (result.status === 'conflict')
-          throw new TenantRouteError(409, { error: 'conversation_busy' });
-        input.salesWorker?.scheduleHandoffSweep(conversationId);
-        return result;
-      },
-    }),
-  );
-  app.post(
-    '/api/conversations/:conversationId/return-to-ai',
-    tenantRoute({
-      handle: async ({ request, actor, params }) => {
-        const conversationId = (params as { conversationId: string }).conversationId;
-        const result = await input.database.returnConversationToAI(
-          actor.user.id,
-          actor.tenant.id,
-          conversationId,
-          request.id,
-          actor.scope,
-        );
-        if (result.status === 'forbidden')
-          throw new TenantRouteError(403, { error: 'missing_permission' });
-        if (result.status === 'not_found')
-          throw new TenantRouteError(404, { error: 'conversation_not_found' });
-        if (result.status === 'closed_won')
-          throw new TenantRouteError(409, { error: 'won_conversation_is_human_only' });
-        if (result.status === 'closed_lost')
-          throw new TenantRouteError(409, {
-            error: 'lost_opportunity_requires_new_opportunity',
-          });
-        input.salesWorker?.wake(input.burstWindowMs + 50);
-        return result;
-      },
-    }),
-  );
-  app.post(
-    '/api/conversations/:conversationId/messages',
-    tenantRoute({
-      body: humanMessageSchema,
-      invalid: 'invalid_message',
-      handle: async ({ reply, actor, params, body }) => {
-        if (!input.sender)
-          throw new TenantRouteError(503, { error: 'whatsapp_sender_unavailable' });
-        const conversationId = (params as { conversationId: string }).conversationId;
-        const result = await sendHumanMessage({
-          database: input.database,
-          sender: input.sender,
-          authSubject: actor.user.id,
-          tenantId: actor.tenant.id,
-          conversationId,
-          idempotencyKey: body.idempotencyKey,
-          body: body.body,
-          scope: actor.scope,
-          onSent: () => input.salesWorker?.scheduleHandoffSweep(conversationId),
-        });
-        if (result.status === 'forbidden')
-          throw new TenantRouteError(403, { error: 'missing_permission' });
-        if (result.status === 'not_found')
-          throw new TenantRouteError(404, { error: 'conversation_not_found' });
-        if (result.status === 'conflict')
-          throw new TenantRouteError(409, { error: 'conversation_not_human_owned' });
-        if (result.status === 'idempotency_conflict')
-          throw new TenantRouteError(409, { error: 'message_idempotency_conflict' });
-        if (result.status === 'uncertain_attempt')
-          throw new TenantRouteError(409, { error: 'message_send_uncertain' });
-        if (result.status === 'duplicate')
-          return reply.code(200).send({ messageId: result.messageId, duplicate: true });
-        if (result.status === 'sent') return reply.code(201).send({ messageId: result.messageId });
-        if (result.status === 'failed')
-          throw new TenantRouteError(result.failure === 'retryable' ? 503 : 502, {
-            error: 'message_send_failed',
-          });
-        throw new TenantRouteError(502, { error: 'message_send_uncertain' });
       },
     }),
   );

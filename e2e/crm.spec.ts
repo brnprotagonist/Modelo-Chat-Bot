@@ -142,7 +142,7 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   );
   await settings.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
   expect((await saved).status()).toBe(200);
-  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await page.getByRole('button', { name: /Novo contato/ }).click();
   await page
     .getByRole('region', { name: 'Contatos', exact: true })
@@ -157,7 +157,8 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'Contatos', exact: true }).click();
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await page.getByLabel('Buscar contatos').fill('+55 (11) 99999-8831');
   await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
   await page.getByLabel('Buscar contatos').fill('Prioritário CRM');
