@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { moveBoardSummary, type BoardSummary } from './crm-board-state.js';
 import { CrmPaymentCardSection } from './crm-payment-card.js';
+import { CrmQuoteCard, type CrmQuote } from './crm-quote-card.js';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
 import './crm.css';
@@ -83,6 +84,7 @@ type Meta = {
   configuration: Config;
   canConfigure: boolean;
   canEdit: boolean;
+  canApproveQuotes: boolean;
   members: Member[];
   pendingAutomation: number;
 };
@@ -179,6 +181,7 @@ export function CrmPage({
   const [demoCount, setDemoCount] = useState(0);
   const [error, setError] = useState('');
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const [quotes, setQuotes] = useState<Record<string, CrmQuote>>({});
   const pendingMoves = useRef(new Set<string>());
   const mutationEpoch = useRef(0);
   const reconcileBoard = useRef(false);
@@ -251,6 +254,13 @@ export function CrmPage({
     canRun: () => !drag.current && !boardRequest.current && !pendingMoves.current.size && !movingId,
     wakeOnFocus: true,
     onInvalidate: () => setBoardVersion((version) => version + 1),
+  });
+  const quotesResource = usePanelResource<{ items: CrmQuote[] }>({
+    key: () => (view === 'kanban' && !busy && meta?.canApproveQuotes ? 'crm:quotes' : null),
+    load: (signal) => request('/api/crm/quotes', { signal }),
+    wakeOnFocus: true,
+    onData: (data) =>
+      setQuotes(Object.fromEntries(data.items.map((quote) => [quote.opportunityId, quote]))),
   });
 
   const contactUrl = (extra?: string) =>
@@ -563,6 +573,23 @@ export function CrmPage({
     })();
   }
 
+  async function sendQuote(quote: CrmQuote, amountCents: number) {
+    try {
+      await request<unknown>(`/api/quote-requests/${encodeURIComponent(quote.id)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ valueType: 'FINAL', amountCents }),
+      });
+      setQuotes((current) => {
+        const next = { ...current };
+        delete next[quote.opportunityId];
+        return next;
+      });
+    } finally {
+      setBoardVersion((value) => value + 1);
+      void quotesResource.reload();
+    }
+  }
+
   function saveConfiguration() {
     if (!config || !canConfigure || configLocked) return;
     const keys = config.fields.filter((f) => !f.archived).map((f) => f.key.trim());
@@ -711,6 +738,7 @@ export function CrmPage({
   function renderCard(o: Opportunity) {
     const name = o.name || o.phone;
     const assigneeName = members.find((m) => m.id === o.assignee)?.name;
+    const quote = !o.isDemo && meta?.canApproveQuotes ? quotes[o.id] : undefined;
     const status =
       o.result === 'WON'
         ? 'Ganho'
@@ -815,6 +843,7 @@ export function CrmPage({
             </button>
           )}
         </div>
+        {quote && <CrmQuoteCard quote={quote} disabled={busy} onSend={sendQuote} />}
         <details className="crm-card-actions">
           <summary>Gerenciar cartão</summary>
           <p className="muted">{o.phone}</p>

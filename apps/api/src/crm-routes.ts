@@ -110,6 +110,14 @@ export function registerCrmRoutes(
         database.moveCrmDemoCard(actor.authSubject, actor.tenant.id, params.id, body),
     }),
   );
+  app.get(
+    '/api/crm/quotes',
+    tenantRoute({
+      feature,
+      gate,
+      handle: ({ actor }) => database.listCrmQuotes(actor.authSubject, actor.tenant.id),
+    }),
+  );
   app.post(
     '/api/crm/automation/retry',
     tenantRoute({

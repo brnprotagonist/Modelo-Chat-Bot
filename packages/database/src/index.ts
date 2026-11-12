@@ -1113,6 +1113,20 @@ export function createDatabase(connectionString: string) {
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, requestId],
         );
+        // O envio move a Etapa do contato. A autorização do ator foi conferida
+        // em prepareQuoteApproval; a RLS de contatos só permite mudar a Etapa
+        // pelo worker, então o UPDATE usa o principal de worker e volta ao ator.
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+        await client.query(
+          `UPDATE contacts
+           SET stage = 'Orçamento enviado', updated_at = now()
+           WHERE tenant_id = $1
+             AND id = (
+               SELECT contact_id FROM quote_requests WHERE tenant_id = $1 AND id = $2
+             )`,
+          [tenantId, requestId],
+        );
+        await client.query(`SELECT set_config('app.worker', '', true)`);
         // O orçamento é uma ação humana que resolveu a Pendência; a IA volta
         // 15 minutos depois desta ação.
         await recordHumanHandoffAction(client, {
