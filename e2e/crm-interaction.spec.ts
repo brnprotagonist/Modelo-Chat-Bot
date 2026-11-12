@@ -220,7 +220,7 @@ test('escape cancels the drag and a rejected write restores only its card', asyn
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(first.locator(`[data-card-id="${id}"]`)).toBeVisible();
   expect(writes).toBe(1);
-  await expect(page.getByRole('button', { name: 'Contatos', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Contatos', exact: true })).toBeVisible();
   await expect(page.getByText('Filtros', { exact: true })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'wait' });
   await page.request.delete(api + '/demo-cards');

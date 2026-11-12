@@ -522,11 +522,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    const takeover = await owner.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${critical!.conversationId}/takeover`,
-    });
-    expect(takeover.statusCode).toBe(200);
+    await assumeConversation(critical!.conversationId!);
     await app.close();
   });
 
@@ -588,14 +584,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    expect(
-      (
-        await owner.inject(app, {
-          method: 'POST',
-          url: `/api/conversations/${humanItem!.conversationId}/takeover`,
-        })
-      ).statusCode,
-    ).toBe(200);
+    await assumeConversation(humanItem!.conversationId);
     const before = notifications.filter((item) => item.pendencyId === humanItem!.id).length;
     await forcePendencyDue(humanItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -650,11 +639,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    const criticalTakeover = await owner.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${criticalConversationId}/takeover`,
-    });
-    expect(criticalTakeover.statusCode).toBe(200);
+    await assumeConversation(criticalConversationId);
     const criticalBefore = notifications.filter(
       (item) => item.pendencyId === criticalItem!.id,
     ).length;
@@ -665,6 +650,17 @@ describeWithDatabase('actionable alert tracer', () => {
     );
     await app.close();
   }, 15_000);
+
+  async function assumeConversation(conversationId: string) {
+    const database = createDatabase(databaseUrl!);
+    try {
+      await expect(
+        database.takeoverConversation('auth-notify-owner', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+    } finally {
+      await database.close();
+    }
+  }
 
   async function forceNotificationDue(targetId: string) {
     const client = await pool.connect();

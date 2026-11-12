@@ -319,33 +319,6 @@ describeWithDatabase('team and settings tracer', () => {
     expect(memberMe.statusCode).toBe(200);
     expect(memberMe.json().tenant).toMatchObject({ id: tenantId, role: 'MEMBER' });
 
-    const firstTakeover = await app.inject({
-      method: 'POST',
-      url: `/api/conversations/${conversationOne}/takeover`,
-      headers: { cookie: memberCookie },
-    });
-    expect(firstTakeover.statusCode).toBe(200);
-
-    const permissionsWithoutChat = allPermissions.filter(
-      (permission) => permission !== 'ASSUMIR_CHAT',
-    );
-    const revokedChat = await app.inject({
-      method: 'PUT',
-      url: '/api/settings/team/auth-team-member/permissions',
-      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
-      payload: { permissions: permissionsWithoutChat },
-    });
-    expect(revokedChat.statusCode).toBe(200);
-    expect(revokedChat.json().permissions).toEqual([...permissionsWithoutChat].sort());
-
-    const secondTakeover = await app.inject({
-      method: 'POST',
-      url: `/api/conversations/${conversationTwo}/takeover`,
-      headers: { cookie: memberCookie },
-    });
-    expect(secondTakeover.statusCode).toBe(403);
-    expect(secondTakeover.json()).toEqual({ error: 'missing_permission' });
-
     await app.close();
   });
 

@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
   type PointerEvent,
   type KeyboardEvent,
 } from 'react';
@@ -144,17 +143,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return raw as T;
 }
 
-export function CrmPage({
-  onOpenConversation,
-  mode = 'kanban',
-  onSelectContact,
-  contactHistory,
-}: {
-  onOpenConversation: (id: string) => void;
-  mode?: 'kanban' | 'contacts';
-  onSelectContact?: (id: string) => void;
-  contactHistory?: ReactNode;
-}) {
+export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: string) => void }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -172,7 +161,7 @@ export function CrmPage({
   const [configLocked, setConfigLocked] = useState(false);
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const view = mode;
+  const [view, setView] = useState<'kanban' | 'contacts'>('kanban');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newContactOpen, setNewContactOpen] = useState(false);
   const [summary, setSummary] = useState<BoardSummary | null>(null);
@@ -371,7 +360,7 @@ export function CrmPage({
 
   useEffect(() => {
     setHistory([]);
-    if (!selected?.id || contactHistory !== undefined) return;
+    if (!selected?.id) return;
     let active = true;
     request<{ items: ContactHistory[] }>(`/api/crm/contacts/${selected.id}/history`)
       .then((data) => {
@@ -469,7 +458,6 @@ export function CrmPage({
         },
       );
       setSelected({ ...draft, revision: saved.revision });
-      onSelectContact?.(draft.id);
       setContactVersion((n) => n + 1);
       setBoardVersion((n) => n + 1);
     }, 'Contato salvo.');
@@ -913,6 +901,13 @@ export function CrmPage({
         <div>{view === 'kanban' ? <h1>CRM</h1> : <h2>Contatos</h2>}</div>
         {view === 'kanban' ? (
           <div className="crm-toolbar">
+            <button
+              className="crm-contacts-button"
+              type="button"
+              onClick={() => setView('contacts')}
+            >
+              Contatos
+            </button>
             <label className="crm-pipeline">
               <span className="sr-only">Funil</span>
               <select
@@ -949,11 +944,16 @@ export function CrmPage({
             )}
           </div>
         ) : (
-          canEdit && (
-            <button className="crm-primary" onClick={() => setNewContactOpen(true)}>
-              ＋ Novo contato
+          <div className="crm-toolbar">
+            <button className="secondary" type="button" onClick={() => setView('kanban')}>
+              Voltar ao CRM
             </button>
-          )
+            {canEdit && (
+              <button className="crm-primary" onClick={() => setNewContactOpen(true)}>
+                ＋ Novo contato
+              </button>
+            )}
+          </div>
         )}
       </header>
       {view === 'contacts' && (
@@ -1014,7 +1014,6 @@ export function CrmPage({
                     disabled={busy}
                     onClick={() => {
                       setSelected(clone(c));
-                      onSelectContact?.(c.id);
                     }}
                   >
                     {c.name} <small className="muted">{c.phone}</small>
@@ -1156,8 +1155,7 @@ export function CrmPage({
                 {canEdit && <button disabled={busy}>Salvar contato</button>}
               </form>
             )}
-            {selected && contactHistory}
-            {selected && contactHistory === undefined && (
+            {selected && (
               <details open>
                 <summary>Últimas oportunidades</summary>
                 {!history.length && <p className="muted">Nenhuma oportunidade registrada.</p>}

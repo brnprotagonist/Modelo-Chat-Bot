@@ -127,6 +127,24 @@ withDatabase('Conversation messages API with restricted runtime credentials', ()
       ).statusCode,
     ).toBe(403);
   });
+  it('answers 404 for removed takeover, return-to-ai and human message routes', async () => {
+    const removed = [
+      { method: 'POST' as const, url: `/api/conversations/${conversation}/takeover` },
+      { method: 'POST' as const, url: `/api/conversations/${conversation}/return-to-ai` },
+      {
+        method: 'POST' as const,
+        url: `/api/conversations/${conversation}/messages`,
+        payload: {
+          body: 'Mensagem livre não deve mais sair.',
+          idempotencyKey: '50000000-0000-4000-8000-000000000341',
+        },
+      },
+    ];
+    for (const request of removed) {
+      const response = await app.inject({ ...request, headers: owner });
+      expect(response.statusCode, request.url).toBe(404);
+    }
+  });
   it('walks the full205 message history and preserves the latest100 contract', async () => {
     const first = await initial();
     expect(first.messages).toHaveLength(100);

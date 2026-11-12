@@ -596,12 +596,6 @@ describeWithDatabase('payment verification tracer', () => {
         .paymentsAwaitingVerification.items.some((item: { id: string }) => item.id === payment.id),
     ).toBe(false);
 
-    const returnToAi = await daniel.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${payment.conversationId}/return-to-ai`,
-    });
-    expect(returnToAi.statusCode).toBe(409);
-
     const audit = await pool.query<{ action: string }>(
       `SELECT action FROM audit_events
        WHERE tenant_id = $1 AND target_type = 'PAYMENT_VERIFICATION' AND target_id = $2

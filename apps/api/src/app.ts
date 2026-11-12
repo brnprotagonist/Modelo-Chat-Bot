@@ -152,10 +152,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConversationRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
-    sender: whatsappSender,
-    salesWorker,
     mediaAdapters: options.mediaAdapters,
-    burstWindowMs: BURST_WINDOW_MS,
   });
   registerClientRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);

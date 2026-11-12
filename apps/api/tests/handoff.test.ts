@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -11,7 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -86,30 +85,6 @@ function payload(id: string, body: string, timestamp: string) {
 
 const { postWebhook } = webhookHelpers(appSecret);
 const waitFor = createWaitFor(8_000);
-
-type TestApp = Awaited<ReturnType<typeof buildApp>>;
-
-function authenticatedSession(subject: string) {
-  const cookies = new Map<string, string>();
-  const initial = fakeNeonSessionCookie(subject);
-  const separator = initial.indexOf('=');
-  cookies.set(initial.slice(0, separator), initial.slice(separator + 1));
-  return {
-    async inject(app: TestApp, options: InjectOptions) {
-      const cookie = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
-      const response = await app.inject({
-        ...options,
-        headers: { ...(options.headers ?? {}), cookie },
-      });
-      for (const value of response.headers['set-cookie'] ?? []) {
-        const first = Array.isArray(value) ? value[0]! : value;
-        const [name, ...rest] = first.split('=');
-        if (name && rest.length) cookies.set(name, rest.join('=').split(';', 1)[0]!);
-      }
-      return response;
-    },
-  };
-}
 
 describeWithDatabase('handoff silencioso', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
@@ -187,7 +162,6 @@ describeWithDatabase('handoff silencioso', () => {
         },
       },
     });
-    const owner = authenticatedSession('auth-notify-owner');
     const database = createDatabase(databaseUrl!);
     try {
       expect(
@@ -240,11 +214,9 @@ describeWithDatabase('handoff silencioso', () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(sends).toHaveLength(1);
 
-      const takeover = await owner.inject(app, {
-        method: 'POST',
-        url: `/api/conversations/${conversationId}/takeover`,
-      });
-      expect(takeover.statusCode).toBe(200);
+      await expect(
+        database.takeoverConversation('auth-notify-owner', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
 
       // Ainda dentro dos 15 minutos após a ação humana.
       await expect(database.resumeResolvedHandoffs()).resolves.toBe(0);

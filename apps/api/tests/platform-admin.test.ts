@@ -328,13 +328,13 @@ describeWithDatabase('platform admin support', () => {
 
     const supportCommercialWrite = await app.inject({
       method: 'POST',
-      url: '/api/conversations/c4000000-0000-4000-8000-000000000001/messages',
+      url: '/api/quote-requests/c4000000-0000-4000-8000-000000000001/approve',
       headers: {
         cookie: supportCookie,
         'x-pulso-support-tenant': tenantA,
         'content-type': 'application/json',
       },
-      payload: { body: 'Mensagem que não pode sair com tenant suspenso.' },
+      payload: { valueType: 'FINAL', amountCents: 10000 },
     });
     expect(supportCommercialWrite.statusCode).toBe(423);
     expect(supportCommercialWrite.json()).toEqual({ error: 'tenant_suspended' });

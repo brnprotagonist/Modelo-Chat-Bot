@@ -828,10 +828,14 @@ describeWithDatabase('multimodal media tracer', () => {
       expect.objectContaining({ kind: 'CRITICAL_BLOCK', reasonCode: 'KNOWLEDGE_CONFLICT' }),
     ]);
     expect(contexts[0]!.approved_sources).toEqual([playbookPath]);
-    await owner.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${conversationId}/takeover`,
-    });
+    const database = createDatabase(databaseUrl!);
+    try {
+      await expect(
+        database.takeoverConversation('auth-media-owner', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+    } finally {
+      await database.close();
+    }
     await app.close();
   }, 15_000);
 
