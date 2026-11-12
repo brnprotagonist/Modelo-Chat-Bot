@@ -1379,63 +1379,57 @@ export async function publishPlaybookVersion(
   const entryFlow = validatedEntryFlow(input.entryFlow);
   const serializedEntryFlow = entryFlow === null ? null : JSON.stringify(entryFlow);
   const pool = new Pool({ connectionString });
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.operator', 'pulso', true)`);
-    const existing = await client.query<{
-      id: string;
-      content_sha256: string;
-      source_refs: string[];
-      entry_flow: PlaybookEntryFlow | null;
-    }>(
-      `SELECT id, content_sha256, source_refs, entry_flow
+    return await createTenantTransaction(pool).asLegacyPulsoOperator(null, async (client) => {
+      const existing = await client.query<{
+        id: string;
+        content_sha256: string;
+        source_refs: string[];
+        entry_flow: PlaybookEntryFlow | null;
+      }>(
+        `SELECT id, content_sha256, source_refs, entry_flow
        FROM playbook_versions
        WHERE tenant_id = $1 AND version = $2`,
-      [input.tenantId, input.version],
-    );
+        [input.tenantId, input.version],
+      );
 
-    let playbookId = existing.rows[0]?.id;
-    if (playbookId) {
-      const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
-      const sameEntryFlow =
-        JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
-      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
-        throw new Error(`Playbook ${input.version} is already published and immutable`);
-      }
-    } else {
-      const inserted = await client.query<{ id: string }>(
-        `INSERT INTO playbook_versions (
+      let playbookId = existing.rows[0]?.id;
+      if (playbookId) {
+        const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
+        const sameEntryFlow =
+          JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
+        if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
+          throw new Error(`Playbook ${input.version} is already published and immutable`);
+        }
+      } else {
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO playbook_versions (
            tenant_id, version, content_markdown, content_sha256, source_refs, published_by, entry_flow
          ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)
          RETURNING id`,
-        [
-          input.tenantId,
-          input.version,
-          input.contentMarkdown,
-          contentSha256,
-          sourceRefs,
-          input.publishedBy,
-          serializedEntryFlow,
-        ],
-      );
-      playbookId = inserted.rows[0]!.id;
-    }
+          [
+            input.tenantId,
+            input.version,
+            input.contentMarkdown,
+            contentSha256,
+            sourceRefs,
+            input.publishedBy,
+            serializedEntryFlow,
+          ],
+        );
+        playbookId = inserted.rows[0]!.id;
+      }
 
-    await client.query(
-      `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
+      await client.query(
+        `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
        VALUES ($1, $2)
        ON CONFLICT (tenant_id) DO UPDATE
        SET playbook_version_id = EXCLUDED.playbook_version_id, activated_at = now()`,
-      [input.tenantId, playbookId],
-    );
-    await client.query('COMMIT');
-    return playbookId;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+        [input.tenantId, playbookId],
+      );
+      return playbookId;
+    });
   } finally {
-    client.release();
     await pool.end();
   }
 }

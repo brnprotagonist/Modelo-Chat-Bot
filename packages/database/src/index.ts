@@ -245,19 +245,13 @@ export function createDatabase(connectionString: string) {
     },
     async ingestWhatsAppMessages(phoneNumberId: string, messages: IncomingWhatsAppMessage[]) {
       if (messages.length === 0) return true;
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+      return tenantTransaction.asWebhookPhoneNumber(phoneNumberId, async (client) => {
         const integration = await client.query<{ tenant_id: string }>(
           'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
           [phoneNumberId],
         );
         const tenantId = integration.rows[0]?.tenant_id;
-        if (!tenantId) {
-          await client.query('ROLLBACK');
-          return false;
-        }
+        if (!tenantId) return false;
         await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
@@ -351,14 +345,8 @@ export function createDatabase(connectionString: string) {
           }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
-        await client.query('COMMIT');
         return true;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
     async recordWhatsAppDeliveryStatuses(statuses: WhatsAppDeliveryStatusInput[]) {
       if (statuses.length === 0) return true;
@@ -370,25 +358,21 @@ export function createDatabase(connectionString: string) {
       }
 
       for (const [phoneNumberId, items] of byPhone) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-          const integration = await client.query<{ tenant_id: string }>(
-            `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
-            [phoneNumberId],
-          );
-          const tenantId = integration.rows[0]?.tenant_id;
-          if (!tenantId) {
-            await client.query('ROLLBACK');
-            return false;
-          }
-          await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const handled = await tenantTransaction.asWebhookPhoneNumber(
+          phoneNumberId,
+          async (client) => {
+            const integration = await client.query<{ tenant_id: string }>(
+              `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
+              [phoneNumberId],
+            );
+            const tenantId = integration.rows[0]?.tenant_id;
+            if (!tenantId) return false;
+            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+            await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
 
-          for (const status of items) {
-            const updated = await client.query<{ id: string; conversation_id: string }>(
-              `UPDATE messages
+            for (const status of items) {
+              const updated = await client.query<{ id: string; conversation_id: string }>(
+                `UPDATE messages
                SET delivery_status = $3, delivery_status_at = $4, delivery_error_codes = $5
                WHERE tenant_id = $1
                  AND external_message_id = $2
@@ -416,58 +400,55 @@ export function createDatabase(connectionString: string) {
                    END
                  )
                RETURNING id, conversation_id`,
-              [
-                tenantId,
-                status.externalMessageId,
-                status.status,
-                status.occurredAt,
-                status.errorCodes,
-              ],
-            );
-            const message = updated.rows[0];
-            if (!message || status.status !== 'FAILED') continue;
+                [
+                  tenantId,
+                  status.externalMessageId,
+                  status.status,
+                  status.occurredAt,
+                  status.errorCodes,
+                ],
+              );
+              const message = updated.rows[0];
+              if (!message || status.status !== 'FAILED') continue;
 
-            const failedQuote = await client.query<{ quote_request_id: string }>(
-              `UPDATE quote_versions
+              const failedQuote = await client.query<{ quote_request_id: string }>(
+                `UPDATE quote_versions
                SET send_state = 'UNCERTAIN', presented_at = NULL, expires_at = NULL
                WHERE tenant_id = $1
                  AND external_message_id = $2
                  AND send_state = 'SENT'
                RETURNING quote_request_id`,
-              [tenantId, status.externalMessageId],
-            );
-            const quoteRequestId = failedQuote.rows[0]?.quote_request_id;
-            if (quoteRequestId) {
-              await client.query(
-                `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
-                 WHERE tenant_id = $1 AND id = $2 AND status = 'SENT'`,
-                [tenantId, quoteRequestId],
+                [tenantId, status.externalMessageId],
               );
+              const quoteRequestId = failedQuote.rows[0]?.quote_request_id;
+              if (quoteRequestId) {
+                await client.query(
+                  `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'SENT'`,
+                  [tenantId, quoteRequestId],
+                );
+              }
+
+              await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+              await ensureActionablePendency(client, {
+                tenantId,
+                kind: 'CRITICAL_BLOCK',
+                dedupeKey: `whatsapp-delivery:${status.externalMessageId}`,
+                targetType: 'MESSAGE',
+                targetId: message.id,
+                conversationId: message.conversation_id,
+                requiredPermission: 'ASSUMIR_CHAT',
+                reasonCode: status.errorCodes.includes(131047)
+                  ? 'WHATSAPP_WINDOW_CLOSED'
+                  : 'WHATSAPP_DELIVERY_FAILED',
+              });
+              await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
             }
 
-            await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-            await ensureActionablePendency(client, {
-              tenantId,
-              kind: 'CRITICAL_BLOCK',
-              dedupeKey: `whatsapp-delivery:${status.externalMessageId}`,
-              targetType: 'MESSAGE',
-              targetId: message.id,
-              conversationId: message.conversation_id,
-              requiredPermission: 'ASSUMIR_CHAT',
-              reasonCode: status.errorCodes.includes(131047)
-                ? 'WHATSAPP_WINDOW_CLOSED'
-                : 'WHATSAPP_DELIVERY_FAILED',
-            });
-            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          }
-
-          await client.query('COMMIT');
-        } catch (error) {
-          await client.query('ROLLBACK');
-          throw error;
-        } finally {
-          client.release();
-        }
+            return true;
+          },
+        );
+        if (!handled) return false;
       }
       return true;
     },
@@ -1579,10 +1560,7 @@ export function createDatabase(connectionString: string) {
       });
     },
     async autoReturnInactiveHumanConversations(inactivityMs = 15 * 60 * 1_000, limit = 100) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
+      return tenantTransaction.asWorker('lifecycle', null, async (client) => {
         const candidates = await client.query<{
           id: string;
           tenant_id: string;
@@ -1669,14 +1647,8 @@ export function createDatabase(connectionString: string) {
           );
         }
 
-        await client.query('COMMIT');
         return candidates.rowCount ?? 0;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
     async prepareHumanMessage(
       authSubject: string,
@@ -1871,33 +1843,28 @@ const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 
 export async function migrate(connectionString: string): Promise<void> {
   const pool = new Pool({ connectionString });
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('pulso_schema_migrations'))");
-    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
-      version text PRIMARY KEY,
-      applied_at timestamptz NOT NULL DEFAULT now()
-    )`);
-    const migrationFiles = (await readdir(migrationsDir))
-      .filter((name) => name.endsWith('.sql'))
-      .sort();
-    for (const filename of migrationFiles) {
-      const version = filename.replace(/\.sql$/, '');
-      const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
-        version,
-      ]);
-      if (applied.rowCount === 0) {
-        await client.query(await readFile(`${migrationsDir}/${filename}`, 'utf8'));
-        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
+    await createTenantTransaction(pool).asDatabaseSetup(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('pulso_schema_migrations'))");
+      await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+        version text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      const migrationFiles = (await readdir(migrationsDir))
+        .filter((name) => name.endsWith('.sql'))
+        .sort();
+      for (const filename of migrationFiles) {
+        const version = filename.replace(/\.sql$/, '');
+        const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
+          version,
+        ]);
+        if (applied.rowCount === 0) {
+          await client.query(await readFile(`${migrationsDir}/${filename}`, 'utf8'));
+          await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
+        }
       }
-    }
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+    });
   } finally {
-    client.release();
     await pool.end();
   }
 }
