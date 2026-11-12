@@ -492,7 +492,9 @@ describeWithDatabase('opportunities, clients and LOST tracer', () => {
       method: 'GET',
       url: `/api/conversations/${conversationId}`,
     });
-    expect(conversation.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
+    // A nova oportunidade é ação humana: a conversa segue em Handoff e a IA só
+    // volta 15 minutos depois, pela regra do Handoff.
+    expect(conversation.json()).toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
     await app.close();
   });
 
