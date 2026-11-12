@@ -1,5 +1,5 @@
-import type { Pool, PoolClient } from 'pg';
-import { setTenantPrincipal } from './principal.js';
+import type { PoolClient } from 'pg';
+import type { TenantTransaction } from './tenant-transaction.js';
 
 export type CompanyCatalogEntry = {
   kind: 'SERVICE' | 'PRODUCT';
@@ -42,7 +42,7 @@ export type PublishedAssistantProfile = Omit<AssistantDraftInput, 'revision'> & 
 const fields = `assistant_name AS "assistantName", personality,
   objective_text AS "objectiveText", instructions_text AS "instructionsText", company_configuration AS "companyConfiguration", revision, updated_at AS "updatedAt", state`;
 
-export function createAssistantStore(pool: Pool) {
+export function createAssistantStore(transactions: TenantTransaction) {
   async function hasIntegratedPublishedProfile(client: PoolClient, tenantId: string) {
     const result = await client.query(
       `SELECT 1 FROM assistant_profile_active a
@@ -52,29 +52,9 @@ export function createAssistantStore(pool: Pool) {
     );
     return result.rowCount === 1;
   }
-  async function transaction<T>(
-    authSubject: string,
-    tenantId: string,
-    fn: (client: PoolClient) => Promise<T>,
-  ): Promise<T> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await setTenantPrincipal(client, authSubject, tenantId);
-      const result = await fn(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   return {
     async getPublishedAssistantProfile(authSubject: string, tenantId: string) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const member = await client.query(
           `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active
@@ -111,7 +91,7 @@ export function createAssistantStore(pool: Pool) {
       correlationId: string | null,
       configuratorRevision?: number,
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const owner = await client.query(
           `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
@@ -252,7 +232,7 @@ export function createAssistantStore(pool: Pool) {
       });
     },
     async getAssistantCatalog(authSubject: string, tenantId: string) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const member = await client.query(
           `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
           WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active
@@ -306,7 +286,7 @@ export function createAssistantStore(pool: Pool) {
       }>,
       correlationId: string | null,
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const actor = await client.query(
           `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
             WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
@@ -353,7 +333,7 @@ export function createAssistantStore(pool: Pool) {
       restoreVersion: number,
       correlationId: string | null,
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const owner = await client.query(
           `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
            WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND m.role='OWNER'
@@ -406,7 +386,7 @@ export function createAssistantStore(pool: Pool) {
       });
     },
     async reserveAssistantSimulation(authSubject: string, tenantId: string, revision: number) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const owner = await client.query(
           `SELECT 1 FROM memberships JOIN tenants ON tenants.id=memberships.tenant_id
           WHERE memberships.tenant_id=$1 AND memberships.auth_subject=$2 AND memberships.is_active AND memberships.role='OWNER'
@@ -486,7 +466,7 @@ export function createAssistantStore(pool: Pool) {
       runId: string,
       outcome: 'SUCCESS' | 'REJECTED' | 'FAILED' | 'STALE',
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const result = await client.query(
           `UPDATE assistant_simulation_usage SET active_run=NULL,lease_until=NULL,
           last_outcome=$4,updated_at=now() WHERE tenant_id=$1 AND active_run=$3
@@ -504,7 +484,7 @@ export function createAssistantStore(pool: Pool) {
       });
     },
     async listAssistantSuggestions(authSubject: string, tenantId: string) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const result = await client.query<{
           id: string;
           instructionsText: string;
@@ -530,7 +510,7 @@ export function createAssistantStore(pool: Pool) {
       instructionsText: string,
       correlationId: string | null,
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const result = await client.query<{ id: string }>(
           `INSERT INTO assistant_guidance_suggestions
            (tenant_id,authored_by_auth_subject,instructions_text)
@@ -554,7 +534,7 @@ export function createAssistantStore(pool: Pool) {
       });
     },
     async getAssistantDraft(authSubject: string, tenantId: string) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         const actor = await client.query<{ role: string }>(
           `SELECT memberships.role FROM memberships
           JOIN tenants ON tenants.id=memberships.tenant_id
@@ -579,7 +559,7 @@ export function createAssistantStore(pool: Pool) {
       input: AssistantDraftInput,
       correlationId: string | null = null,
     ) {
-      return transaction(authSubject, tenantId, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId }, async (client) => {
         // Do not row-lock membership/tenant here: PostgreSQL also applies their
         // UPDATE policies to locking SELECTs, which would deny ordinary owners.
         const actor = await client.query(
