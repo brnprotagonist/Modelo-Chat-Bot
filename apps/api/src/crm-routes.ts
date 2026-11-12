@@ -7,8 +7,8 @@ import {
   CrmPermissionError,
   CrmValidationError,
 } from '@pulso/database';
+import { createTenantRoute, type TenantActor } from './tenant-route.js';
 
-type Actor = { authSubject: string; tenant: { id: string }; scope: string };
 const identifier = z.string().uuid();
 const contactInput = z
   .object({
@@ -31,178 +31,205 @@ const opportunityInput = z
 export function registerCrmRoutes(
   app: FastifyInstance,
   database: ReturnType<typeof createDatabase>,
-  resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<Actor | null>,
+  resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
   enabled: boolean,
 ) {
-  async function actor(request: FastifyRequest, reply: FastifyReply) {
-    if (!enabled) {
-      reply.code(404).send({ error: 'crm_disabled' });
-      return null;
-    }
-    reply.header('Cache-Control', 'no-store');
-    const value = await resolve(request, reply);
-    if (value?.scope === 'PLATFORM_SUPPORT') {
-      reply.code(403).send({ error: 'crm_requires_membership' });
-      return null;
-    }
-    return value;
-  }
-  async function run(reply: FastifyReply, fn: () => Promise<unknown>) {
-    try {
-      return await fn();
-    } catch (error) {
+  const tenantRoute = createTenantRoute({
+    resolveActor: resolve,
+    mapError(error) {
       if (error instanceof CrmPermissionError)
-        return reply.code(403).send({ error: 'crm_forbidden' });
+        return { status: 403, body: { error: 'crm_forbidden' } };
       if (error instanceof CrmConflictError)
-        return reply.code(409).send({
-          error: 'crm_revision_conflict',
-          message: 'O registro mudou em outra sessão. Recarregue antes de salvar.',
-        });
+        return {
+          status: 409,
+          body: {
+            error: 'crm_revision_conflict',
+            message: 'O registro mudou em outra sessão. Recarregue antes de salvar.',
+          },
+        };
       if (error instanceof CrmValidationError || error instanceof z.ZodError)
-        return reply.code(400).send({ error: 'crm_invalid_data' });
-      throw error;
-    }
-  }
-  app.get('/api/crm', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    return run(reply, () => database.getCrm(a.authSubject, a.tenant.id));
+        return { status: 400, body: { error: 'crm_invalid_data' } };
+      return null;
+    },
   });
-  app.post('/api/crm/initialize', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    return run(reply, () => database.initializeCrm(a.authSubject, a.tenant.id));
-  });
-  app.post('/api/crm/demo-cards', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = z.object({ pipelineId: identifier }).strict().safeParse(request.body);
-    if (!input.success) return reply.code(400).send({ error: 'invalid_demo_pipeline' });
-    return run(reply, () =>
-      database.createCrmDemoCards(a.authSubject, a.tenant.id, input.data.pipelineId),
-    );
-  });
-  app.delete('/api/crm/demo-cards', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    return run(reply, () => database.removeCrmDemoCards(a.authSubject, a.tenant.id));
-  });
-  app.put('/api/crm/demo-cards/:id', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const id = identifier.safeParse((request.params as { id: string }).id);
-    const input = z
-      .object({
-        revision: z.number().int().nonnegative(),
-        pipelineId: identifier.nullable(),
-        stageId: identifier.nullable(),
-      })
-      .strict()
-      .safeParse(request.body);
-    if (!id.success || !input.success) return reply.code(400).send({ error: 'invalid_demo_card' });
-    return run(reply, () =>
-      database.moveCrmDemoCard(a.authSubject, a.tenant.id, id.data, input.data),
-    );
-  });
-  app.post('/api/crm/automation/retry', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    return run(reply, () => database.recoverCrmAutomation(a.authSubject, a.tenant.id));
-  });
-  app.put('/api/crm/configuration', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = crmConfigurationSchema.safeParse(request.body);
-    if (!input.success) return reply.code(400).send({ error: 'invalid_crm_configuration' });
-    return run(reply, () => database.saveCrmConfiguration(a.authSubject, a.tenant.id, input.data));
-  });
-  app.get('/api/crm/contacts', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const q = z
-      .object({ q: z.string().trim().max(120).default(''), cursor: identifier.optional() })
-      .strict()
-      .safeParse(request.query);
-    if (!q.success) return reply.code(400).send({ error: 'invalid_crm_query' });
-    return run(reply, () =>
-      database.listCrmContacts(a.authSubject, a.tenant.id, q.data.q, q.data.cursor ?? null),
-    );
-  });
-  app.post('/api/crm/contacts', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = z
-      .object({
-        name: z.string().trim().min(1).max(120),
-        phone: z.string().regex(/^\+?[1-9]\d{7,14}$/),
-      })
-      .strict()
-      .safeParse(request.body);
-    if (!input.success) return reply.code(400).send({ error: 'invalid_crm_contact' });
-    return run(reply, () =>
-      database.createCrmContact(
-        a.authSubject,
-        a.tenant.id,
-        input.data.name,
-        input.data.phone.replace(/^\+/, ''),
-      ),
-    );
-  });
-  app.put('/api/crm/contacts/:id', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = contactInput.safeParse(request.body),
-      id = identifier.safeParse((request.params as { id: string }).id);
-    if (!input.success || !id.success)
-      return reply.code(400).send({ error: 'invalid_crm_contact' });
-    return run(reply, () =>
-      database.saveCrmContact(a.authSubject, a.tenant.id, id.data, input.data),
-    );
-  });
-  app.get('/api/crm/contacts/:id/history', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const id = identifier.safeParse((request.params as { id: string }).id);
-    if (!id.success) return reply.code(400).send({ error: 'invalid_crm_contact' });
-    return run(reply, () => database.getCrmContactHistory(a.authSubject, a.tenant.id, id.data));
-  });
-  app.get('/api/crm/board', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = z
-      .object({
-        pipelineId: identifier.optional(),
-        cursor: identifier.optional(),
-        q: z.string().trim().max(120).optional(),
-        temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']).optional(),
-        assignee: z.string().min(1).max(200).optional(),
-        unassigned: z
-          .enum(['true', 'false'])
-          .transform((v) => v === 'true')
-          .optional(),
-      })
-      .strict()
-      .safeParse(request.query);
-    if (!input.success) return reply.code(400).send({ error: 'invalid_crm_pipeline' });
-    return run(reply, () =>
-      database.getCrmBoard(
-        a.authSubject,
-        a.tenant.id,
-        input.data.pipelineId ?? null,
-        input.data.cursor ?? null,
-        input.data,
-      ),
-    );
-  });
-  app.put('/api/crm/opportunities/:id', async (request, reply) => {
-    const a = await actor(request, reply);
-    if (!a) return;
-    const input = opportunityInput.safeParse(request.body),
-      id = identifier.safeParse((request.params as { id: string }).id);
-    if (!input.success || !id.success)
-      return reply.code(400).send({ error: 'invalid_crm_opportunity' });
-    return run(reply, () =>
-      database.saveCrmOpportunity(a.authSubject, a.tenant.id, id.data, input.data),
-    );
-  });
+  const feature = () => (enabled ? null : { status: 404, body: { error: 'crm_disabled' } });
+  const gate = (actor: TenantActor) =>
+    actor.scope === 'PLATFORM_SUPPORT'
+      ? { status: 403, body: { error: 'crm_requires_membership' } }
+      : null;
+  app.get(
+    '/api/crm',
+    tenantRoute({
+      feature,
+      gate,
+      handle: ({ actor }) => database.getCrm(actor.authSubject, actor.tenant.id),
+    }),
+  );
+  app.post(
+    '/api/crm/initialize',
+    tenantRoute({
+      feature,
+      gate,
+      handle: ({ actor }) => database.initializeCrm(actor.authSubject, actor.tenant.id),
+    }),
+  );
+  app.post(
+    '/api/crm/demo-cards',
+    tenantRoute({
+      feature,
+      gate,
+      body: z.object({ pipelineId: identifier }).strict(),
+      invalid: 'invalid_demo_pipeline',
+      handle: ({ actor, body }) =>
+        database.createCrmDemoCards(actor.authSubject, actor.tenant.id, body.pipelineId),
+    }),
+  );
+  app.delete(
+    '/api/crm/demo-cards',
+    tenantRoute({
+      feature,
+      gate,
+      handle: ({ actor }) => database.removeCrmDemoCards(actor.authSubject, actor.tenant.id),
+    }),
+  );
+  app.put(
+    '/api/crm/demo-cards/:id',
+    tenantRoute({
+      feature,
+      gate,
+      params: z.object({ id: identifier }).strict(),
+      body: z
+        .object({
+          revision: z.number().int().nonnegative(),
+          pipelineId: identifier.nullable(),
+          stageId: identifier.nullable(),
+        })
+        .strict(),
+      invalid: 'invalid_demo_card',
+      handle: ({ actor, params, body }) =>
+        database.moveCrmDemoCard(actor.authSubject, actor.tenant.id, params.id, body),
+    }),
+  );
+  app.post(
+    '/api/crm/automation/retry',
+    tenantRoute({
+      feature,
+      gate,
+      handle: ({ actor }) => database.recoverCrmAutomation(actor.authSubject, actor.tenant.id),
+    }),
+  );
+  app.put(
+    '/api/crm/configuration',
+    tenantRoute({
+      feature,
+      gate,
+      body: crmConfigurationSchema,
+      invalid: 'invalid_crm_configuration',
+      handle: ({ actor, body }) =>
+        database.saveCrmConfiguration(actor.authSubject, actor.tenant.id, body),
+    }),
+  );
+  app.get(
+    '/api/crm/contacts',
+    tenantRoute({
+      feature,
+      gate,
+      query: z
+        .object({ q: z.string().trim().max(120).default(''), cursor: identifier.optional() })
+        .strict(),
+      invalid: 'invalid_crm_query',
+      handle: ({ actor, query }) =>
+        database.listCrmContacts(
+          actor.authSubject,
+          actor.tenant.id,
+          query.q,
+          query.cursor ?? null,
+        ),
+    }),
+  );
+  app.post(
+    '/api/crm/contacts',
+    tenantRoute({
+      feature,
+      gate,
+      body: z
+        .object({
+          name: z.string().trim().min(1).max(120),
+          phone: z.string().regex(/^\+?[1-9]\d{7,14}$/),
+        })
+        .strict(),
+      invalid: 'invalid_crm_contact',
+      handle: ({ actor, body }) =>
+        database.createCrmContact(
+          actor.authSubject,
+          actor.tenant.id,
+          body.name,
+          body.phone.replace(/^\+/, ''),
+        ),
+    }),
+  );
+  app.put(
+    '/api/crm/contacts/:id',
+    tenantRoute({
+      feature,
+      gate,
+      params: z.object({ id: identifier }).strict(),
+      body: contactInput,
+      invalid: 'invalid_crm_contact',
+      handle: ({ actor, params, body }) =>
+        database.saveCrmContact(actor.authSubject, actor.tenant.id, params.id, body),
+    }),
+  );
+  app.get(
+    '/api/crm/contacts/:id/history',
+    tenantRoute({
+      feature,
+      gate,
+      params: z.object({ id: identifier }).strict(),
+      invalid: 'invalid_crm_contact',
+      handle: ({ actor, params }) =>
+        database.getCrmContactHistory(actor.authSubject, actor.tenant.id, params.id),
+    }),
+  );
+  app.get(
+    '/api/crm/board',
+    tenantRoute({
+      feature,
+      gate,
+      query: z
+        .object({
+          pipelineId: identifier.optional(),
+          cursor: identifier.optional(),
+          q: z.string().trim().max(120).optional(),
+          temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']).optional(),
+          assignee: z.string().min(1).max(200).optional(),
+          unassigned: z
+            .enum(['true', 'false'])
+            .transform((v) => v === 'true')
+            .optional(),
+        })
+        .strict(),
+      invalid: 'invalid_crm_pipeline',
+      handle: ({ actor, query }) =>
+        database.getCrmBoard(
+          actor.authSubject,
+          actor.tenant.id,
+          query.pipelineId ?? null,
+          query.cursor ?? null,
+          query,
+        ),
+    }),
+  );
+  app.put(
+    '/api/crm/opportunities/:id',
+    tenantRoute({
+      feature,
+      gate,
+      params: z.object({ id: identifier }).strict(),
+      body: opportunityInput,
+      invalid: 'invalid_crm_opportunity',
+      handle: ({ actor, params, body }) =>
+        database.saveCrmOpportunity(actor.authSubject, actor.tenant.id, params.id, body),
+    }),
+  );
 }

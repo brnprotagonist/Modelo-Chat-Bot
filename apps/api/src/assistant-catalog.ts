@@ -1,5 +1,18 @@
 import { z } from 'zod';
 
+export type CatalogAvailability = {
+  assistantCatalogEnabled?: boolean;
+  assistantCatalogTenantSlug?: string;
+};
+
+export function catalogAvailable(tenantSlug: string, options: CatalogAvailability): boolean {
+  return (
+    options.assistantCatalogEnabled === true &&
+    options.assistantCatalogTenantSlug !== undefined &&
+    (options.assistantCatalogTenantSlug === '*' || options.assistantCatalogTenantSlug === tenantSlug)
+  );
+}
+
 export const catalogEntrySchema = z
   .object({
     kind: z.enum(['SERVICE', 'PRODUCT']),
