@@ -14,6 +14,7 @@ import { buildApp as buildProductionApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
 import {
   acceptSalesDecision,
+  contactStageForDecision,
   customerRecentlyRequestedPix,
   validateSalesDecision,
 } from '../src/sales/decision.js';
@@ -417,6 +418,24 @@ function payload(from: string, messages: Array<{ id: string; body: string; times
 const { postWebhook } = webhookHelpers(appSecret);
 
 const waitFor = createWaitFor(5_000);
+
+async function contactStageFor(whatsappUserId: string) {
+  const pool = new Pool({ connectionString: databaseUrl! });
+  try {
+    const result = await pool.query<{ stage: string; control_state: string }>(
+      `SELECT contacts.stage, conversations.control_state
+       FROM contacts
+       JOIN conversations
+         ON conversations.tenant_id = contacts.tenant_id
+        AND conversations.contact_id = contacts.id
+       WHERE contacts.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+      [tenantId, whatsappUserId],
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    await pool.end();
+  }
+}
 
 async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
   await waitFor(() => sends.length === 1);
@@ -1943,6 +1962,219 @@ describeWithDatabase('guided first contact entry flow', () => {
       entryFlow.messages[2]!.body,
     ]);
     await pool.end();
+    await app.close();
+  });
+});
+
+describeWithDatabase('contact stage worker', () => {
+  beforeEach(clearPendingSalesJobs);
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [playbookPath, catalogPath],
+      publishedBy: 'test-operator',
+    });
+  });
+
+  it('RR-028 move a Etapa entre as permitidas e nunca para Comprou', async () => {
+    const from = '5513996060631';
+    const sends: string[] = [];
+    const stages = ['Aguardando orçamento', 'Orçamento enviado'] as const;
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          commercial_stage: 'CLOSING',
+          contact_stage: stages[decideCalls++] ?? 'Comprovante enviado',
+        }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.stage.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.stage.in.1', body: 'Quanto custa reformar meu sofá?' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Aguardando orçamento',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.stage.in.2', body: 'Pode seguir com o orçamento' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Orçamento enviado',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(() =>
+      validateSalesDecision(
+        { ...validDecision, contact_stage: 'Comprou' as never },
+        guardrailContext,
+      ),
+    ).toThrow();
+    expect(contactStageForDecision({ ...validDecision, commercial_stage: 'WON' })).toBeNull();
+    expect(
+      contactStageForDecision({
+        ...validDecision,
+        commercial_stage: 'LOST',
+      }),
+    ).toBe('Sem interesse');
+
+    await app.close();
+  });
+
+  it('RR-029 marca Sem interesse e volta para Em atendimento quando o cliente retorna', async () => {
+    const from = '5513996060632';
+    const sends: string[] = [];
+    const stages = ['Sem interesse', 'Em atendimento'] as const;
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          contact_stage: stages[decideCalls++] ?? 'Em atendimento',
+        }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.refusal.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.refusal.in.1', body: 'Achei caro, não quero mais' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Sem interesse',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.refusal.in.2', body: 'Pensando melhor, quero fechar' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Em atendimento',
+      control_state: 'AI_ACTIVE',
+    });
+
+    await app.close();
+  });
+
+  it('RR-030 atende de novo um contato em Comprou que envia nova mensagem', async () => {
+    const from = '5513996060633';
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({ ...validDecision, contact_stage: 'Em atendimento' }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.purchased.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.purchased.in.1', body: 'Quero reformar meu sofá' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(
+      `UPDATE contacts SET stage = 'Comprou' WHERE tenant_id = $1 AND whatsapp_user_id = $2`,
+      [tenantId, from],
+    );
+    await pool.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL
+       WHERE tenant_id = $1
+         AND contact_id = (SELECT id FROM contacts WHERE tenant_id = $1 AND whatsapp_user_id = $2)`,
+      [tenantId, from],
+    );
+    await pool.end();
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Comprou',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.purchased.in.2', body: 'Agora quero reformar as cadeiras' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Em atendimento',
+      control_state: 'AI_ACTIVE',
+    });
+
     await app.close();
   });
 });

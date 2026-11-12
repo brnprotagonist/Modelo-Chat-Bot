@@ -10,6 +10,7 @@ import {
 } from './contracts.js';
 import {
   acceptSalesDecision,
+  contactStageForDecision,
   customerRecentlyRequestedPix,
   RejectedDecisionError,
   validateSalesDecision,
@@ -398,6 +399,13 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         outcome: 'without_send',
         reason: 'Conversation became HUMAN_ACTIVE before commercial state update',
       };
+    }
+    // A Etapa é do contato e a IA a move sozinha; nenhuma Etapa muda o
+    // control_state nem silencia a conversa. `Comprou` nunca é aceito aqui.
+    const nextContactStage = contactStageForDecision(decision);
+    if (nextContactStage) {
+      const contact = await round.data();
+      await database.moveContactStageForAI(job.tenantId, contact.contact.id, nextContactStage);
     }
     if (crmEnabled) {
       try {
