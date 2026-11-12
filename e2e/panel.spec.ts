@@ -54,6 +54,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     .getByRole('navigation', { name: 'Navegação principal' })
     .getByRole('link');
   await expect(navigation).toHaveText(['Atendimento', 'CRM', 'Assistente']);
+  await expect(navigation.filter({ hasText: /^(Contatos|Relatórios)$/ })).toHaveCount(0);
   await expect(page.getByText('Robinson & Robinson Tapeçaria', { exact: true })).toBeVisible();
 
   const pendingCards = page.getByTestId('pending-card');
