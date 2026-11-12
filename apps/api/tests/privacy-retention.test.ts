@@ -132,11 +132,12 @@ describeWithDatabase('privacy request tracer', () => {
   beforeEach(async () => {
     if (!databaseUrl) return;
     await pool.query(
-      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, relationship, updated_at)
-       VALUES ($1, $2, '5513995900001', 'Maria Privacidade', 'CUSTOMER', now())
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, relationship, stage, updated_at)
+       VALUES ($1, $2, '5513995900001', 'Maria Privacidade', 'CUSTOMER', 'Orçamento enviado', now())
        ON CONFLICT (id) DO UPDATE
        SET whatsapp_user_id = '5513995900001', display_name = 'Maria Privacidade',
-           relationship = 'CUSTOMER', updated_at = now(), anonymized_at = NULL`,
+           relationship = 'CUSTOMER', stage = 'Orçamento enviado', updated_at = now(),
+           anonymized_at = NULL`,
       [contactId, tenantId],
     );
     await pool.query(
@@ -271,9 +272,9 @@ describeWithDatabase('privacy request tracer', () => {
       [paymentId, tenantId, contactId, conversationId, opportunityId, quoteRequestId],
     );
     await pool.query(
-      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
-       VALUES ($1, $2, '5513995999999', 'Outro Cliente Privado')
-       ON CONFLICT (id) DO UPDATE SET display_name = 'Outro Cliente Privado'`,
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+       VALUES ($1, $2, '5513995999999', 'Outro Cliente Privado', 'Comprou')
+       ON CONFLICT (id) DO UPDATE SET display_name = 'Outro Cliente Privado', stage = 'Comprou'`,
       [otherContactId, otherTenantId],
     );
   });
@@ -526,14 +527,17 @@ describeWithDatabase('privacy request tracer', () => {
           displayName: 'Maria Privacidade',
           whatsappUserId: '5513995900001',
           relationship: 'CUSTOMER',
+          stage: 'Orçamento enviado',
         },
       },
     });
+    expect(detail.json().data.contact.stage).toBe('Orçamento enviado');
     expect(JSON.stringify(detail.json())).toContain('Rua Exemplo 10');
     expect(JSON.stringify(detail.json().data.contact.crmProfile)).toContain(
       'Endereço privado da ficha',
     );
     expect(JSON.stringify(detail.json())).not.toContain('Outro Cliente Privado');
+    expect(JSON.stringify(detail.json().data)).not.toContain('Comprou');
 
     const audit = await pool.query<{ action: string; correlation_id: string | null }>(
       `SELECT action, correlation_id FROM audit_events
@@ -636,6 +640,16 @@ describeWithDatabase('privacy request tracer', () => {
     });
 
     expect(conversation.json().contact.whatsappUserId).toMatch(/^anonymized:/);
+    const deletedStage = await pool.query(
+      'SELECT stage FROM contacts WHERE tenant_id=$1 AND id=$2',
+      [tenantId, contactId],
+    );
+    expect(deletedStage.rows[0]?.stage).toBe('Novo');
+    const otherStage = await pool.query('SELECT stage FROM contacts WHERE tenant_id=$1 AND id=$2', [
+      otherTenantId,
+      otherContactId,
+    ]);
+    expect(otherStage.rows[0]?.stage).toBe('Comprou');
     expect(conversation.json().messages[0]).toMatchObject({
       body: null,
       media: { filename: null, transcript: null, observation: null },
@@ -708,13 +722,14 @@ describeWithDatabase('privacy request tracer', () => {
     const staleMessageId = 'a4000000-0000-4000-8000-000000005903';
 
     await pool.query(
-      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, updated_at)
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage, updated_at)
        VALUES
-         ($1, $3, '5513995900002', 'Conteúdo 90 dias', now()),
-         ($2, $3, '5513995900003', 'Memória 12 meses', now() - interval '13 months')
+         ($1, $3, '5513995900002', 'Conteúdo 90 dias', 'Orçamento enviado', now()),
+         ($2, $3, '5513995900003', 'Memória 12 meses', 'Comprou', now() - interval '13 months')
        ON CONFLICT (id) DO UPDATE
        SET whatsapp_user_id = EXCLUDED.whatsapp_user_id,
            display_name = EXCLUDED.display_name,
+           stage = EXCLUDED.stage,
            updated_at = EXCLUDED.updated_at,
            anonymized_at = NULL`,
       [contentContactId, staleContactId, tenantId],
@@ -856,6 +871,15 @@ describeWithDatabase('privacy request tracer', () => {
     expect(staleDetail.json().contact).toMatchObject({ name: null });
     expect(staleDetail.json().contact.whatsappUserId).toMatch(/^anonymized:/);
     expect(staleDetail.json().messages[0].body).toBeNull();
+
+    const retainedStages = await pool.query<{ id: string; stage: string }>(
+      'SELECT id, stage FROM contacts WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[contentContactId, staleContactId]],
+    );
+    expect(retainedStages.rows).toEqual([
+      { id: contentContactId, stage: 'Orçamento enviado' },
+      { id: staleContactId, stage: 'Novo' },
+    ]);
 
     const firstState = await pool.query<{
       content_expired_at: Date;
