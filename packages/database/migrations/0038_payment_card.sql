@@ -63,6 +63,27 @@ CREATE POLICY tenant_payment_settings_authorized_write ON tenant_payment_setting
     )
   );
 
+-- Quem aprova pagamentos recusa o comprovante. A RLS de messages exige
+-- ASSUMIR_CHAT ou APROVAR_REJEITAR_ORCAMENTOS, permissões que esse papel não tem.
+CREATE POLICY messages_payment_approver_insert ON messages
+  FOR INSERT WITH CHECK (
+    direction = 'OUTBOUND'
+    AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM memberships
+      WHERE memberships.tenant_id = messages.tenant_id
+        AND memberships.auth_subject = current_setting('app.auth_subject', true)
+        AND memberships.is_active
+        AND EXISTS (
+          SELECT 1 FROM membership_permissions
+          WHERE membership_permissions.tenant_id = messages.tenant_id
+            AND membership_permissions.auth_subject = memberships.auth_subject
+            AND membership_permissions.permission = 'APROVAR_PAGAMENTOS'
+            AND membership_permissions.is_active
+        )
+    )
+  );
+
 -- O envio do "Pagamento não identificado" é reservado antes da chamada à Meta.
 -- `SENT` nunca reenvia; `SENDING`/`UNCERTAIN` bloqueiam novo envio; `FAILED`
 -- permite uma nova tentativa.

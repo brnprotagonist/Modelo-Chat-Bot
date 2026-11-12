@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
+import { usePanelResource } from './panel-resource.js';
 
 type PaymentCardItem = {
   id: string;
@@ -22,8 +23,8 @@ type DecisionDraft = { id: string; reason: string; message: string };
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-async function readPaymentCards(): Promise<PaymentCardsResponse> {
-  const response = await apiFetch('/api/crm/payment-cards');
+async function readPaymentCards(signal?: AbortSignal): Promise<PaymentCardsResponse> {
+  const response = await apiFetch('/api/crm/payment-cards', signal ? { signal } : {});
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return (await response.json()) as PaymentCardsResponse;
 }
@@ -45,18 +46,13 @@ export function CrmPaymentCardSection({
   const [busy, setBusy] = useState('');
   const [draft, setDraft] = useState<DecisionDraft | null>(null);
 
-  async function load() {
-    try {
-      setData(await readPaymentCards());
-      setError('');
-    } catch {
-      setError('Não foi possível carregar os comprovantes.');
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const cardsResource = usePanelResource<PaymentCardsResponse>({
+    key: () => 'crm:payment-cards',
+    load: (signal) => readPaymentCards(signal),
+    classifyError: () => ({ message: 'Não foi possível carregar os comprovantes.' }),
+    onData: setData,
+    onError: (message) => setError(message ?? ''),
+  });
 
   if (!data || !data.canDecide || data.items.length === 0) return null;
 
@@ -89,7 +85,7 @@ export function CrmPaymentCardSection({
         return;
       }
       setNotice('Pagamento confirmado. O contato foi para Comprou.');
-      await load();
+      await cardsResource.reload();
       onChanged();
     } catch {
       setError('Não foi possível concluir a decisão. Verifique sua conexão.');
@@ -129,7 +125,7 @@ export function CrmPaymentCardSection({
       }
       setNotice('Mensagem enviada. O contato foi para Aguardando pagamento.');
       setDraft(null);
-      await load();
+      await cardsResource.reload();
       onChanged();
     } catch {
       setError('Não foi possível enviar a mensagem. Verifique sua conexão.');
@@ -169,12 +165,7 @@ export function CrmPaymentCardSection({
                 <span>Etapa: {item.contactStage}</span>
               </div>
               <form className="team-actions" onSubmit={(event) => void decide(event, item)}>
-                <button
-                  type="submit"
-                  name="result"
-                  value="CONFIRMED"
-                  disabled={Boolean(busy)}
-                >
+                <button type="submit" name="result" value="CONFIRMED" disabled={Boolean(busy)}>
                   Confirmar pagamento
                 </button>
                 <button
@@ -200,7 +191,10 @@ export function CrmPaymentCardSection({
                 </button>
               </form>
               {draft?.id === item.id ? (
-                <form className="operation-form" onSubmit={(event) => void sendNotIdentified(event)}>
+                <form
+                  className="operation-form"
+                  onSubmit={(event) => void sendNotIdentified(event)}
+                >
                   <label>
                     Motivo obrigatório
                     <input

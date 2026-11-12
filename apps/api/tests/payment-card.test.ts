@@ -44,6 +44,7 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
   let auth: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDatabase>;
+  let appPool: Pool;
   let owner: ReturnType<typeof authenticatedSession>;
   let member: ReturnType<typeof authenticatedSession>;
   let otherOwner: ReturnType<typeof authenticatedSession>;
@@ -99,7 +100,11 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
          tenant_id, quote_request_id, version, value_type, amount_cents,
          approved_by_auth_subject, send_state, presented_at
        ) VALUES ($1, $2, 1, 'FINAL', 100000, $3, 'SENT', now())`,
-      [tenantId, quote.rows[0]!.id, tenantId === tenant ? 'auth-payments-owner' : 'auth-payments-cross'],
+      [
+        tenantId,
+        quote.rows[0]!.id,
+        tenantId === tenant ? 'auth-payments-owner' : 'auth-payments-cross',
+      ],
     );
     const verification = await admin.query<{ id: string }>(
       `INSERT INTO payment_verifications (
@@ -174,6 +179,7 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
       (runtime.searchParams.get('options') ?? '') + ' -c role=pulso_payment_card_340',
     );
     db = createDatabase(runtime.toString());
+    appPool = new Pool({ connectionString: runtime.toString() });
     auth = await startFakeNeonAuth();
     app = await buildApp({
       databaseUrl: runtime.toString(),
@@ -198,6 +204,7 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
     await app?.close();
     await auth?.close();
     await db?.close();
+    await appPool?.end();
     await admin?.end();
   });
 
@@ -219,9 +226,106 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
       url: '/api/crm/payment-cards',
     });
     expect(denied.statusCode).toBe(200);
-    expect(denied.json()).toEqual(
-      expect.objectContaining({ canDecide: false, items: [] }),
+    expect(denied.json()).toEqual(expect.objectContaining({ canDecide: false, items: [] }));
+  });
+
+  it('keeps the payment text inside the tenant and audits who changed it', async () => {
+    const initial = await member.inject(app, { method: 'GET', url: '/api/settings' });
+    expect(initial.statusCode, initial.body).toBe(200);
+    expect(initial.json()).toMatchObject({
+      canEditPaymentNotIdentifiedText: true,
+      paymentNotIdentifiedText: expect.stringContaining('Ainda não identificamos seu pagamento'),
+    });
+
+    const forbidden = await authenticatedSession('auth-quote-member').inject(app, {
+      method: 'PUT',
+      url: '/api/settings/payment-not-identified-text',
+      headers: { 'content-type': 'application/json' },
+      payload: { message: 'Texto não autorizado' },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const saved = await member.inject(app, {
+      method: 'PUT',
+      url: '/api/settings/payment-not-identified-text',
+      headers: { 'content-type': 'application/json' },
+      payload: { message: 'Confira o comprovante e o horário do Pix.' },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({
+      paymentNotIdentifiedText: 'Confira o comprovante e o horário do Pix.',
+    });
+
+    const cards = await owner.inject(app, { method: 'GET', url: '/api/crm/payment-cards' });
+    expect(cards.json().defaultText).toBe('Confira o comprovante e o horário do Pix.');
+
+    const otherSettings = await otherOwner.inject(app, { method: 'GET', url: '/api/settings' });
+    expect(otherSettings.statusCode).toBe(200);
+    expect(otherSettings.json().paymentNotIdentifiedText).toContain(
+      'Ainda não identificamos seu pagamento',
     );
+    expect(otherSettings.json().paymentNotIdentifiedText).not.toBe(
+      'Confira o comprovante e o horário do Pix.',
+    );
+
+    const otherCards = await otherOwner.inject(app, {
+      method: 'GET',
+      url: '/api/crm/payment-cards',
+    });
+    expect(otherCards.json().items).toHaveLength(1);
+    expect(otherCards.json().items[0].id).toBe(pending.get('3')!.verificationId);
+    expect(otherCards.json().defaultText).not.toBe('Confira o comprovante e o horário do Pix.');
+
+    const audit = await admin.query<{ action: string; actor_auth_subject: string }>(
+      `SELECT action, actor_auth_subject FROM audit_events
+       WHERE tenant_id = $1 AND action = 'PAYMENT_NOT_IDENTIFIED_TEXT_UPDATED'
+         AND target_type = 'TENANT' AND target_id = $1`,
+      [tenant],
+    );
+    expect(audit.rows).toEqual([
+      {
+        action: 'PAYMENT_NOT_IDENTIFIED_TEXT_UPDATED',
+        actor_auth_subject: 'auth-payments-member',
+      },
+    ]);
+  });
+
+  it('forces RLS on the payment text table for a restricted role', async () => {
+    const flags = await admin.query<{ rowsecurity: boolean; forcerowsecurity: boolean }>(
+      `SELECT relrowsecurity AS rowsecurity, relforcerowsecurity AS forcerowsecurity
+       FROM pg_class WHERE oid = 'tenant_payment_settings'::regclass`,
+    );
+    expect(flags.rows[0]).toEqual({ rowsecurity: true, forcerowsecurity: true });
+
+    const client = await appPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('app.auth_subject', 'auth-payments-member', true),
+                set_config('app.tenant_id', $1, true)`,
+        [tenant],
+      );
+      const own = await client.query<{ tenant_id: string }>(
+        'SELECT tenant_id FROM tenant_payment_settings',
+      );
+      expect(own.rows).toEqual([{ tenant_id: tenant }]);
+      await client.query('ROLLBACK');
+
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('app.auth_subject', 'auth-payments-cross', true),
+                set_config('app.tenant_id', $1, true)`,
+        [otherTenant],
+      );
+      const hidden = await client.query(
+        'SELECT tenant_id FROM tenant_payment_settings WHERE tenant_id = $1',
+        [tenant],
+      );
+      expect(hidden.rows).toEqual([]);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
   });
 
   it('requires a reason and authorization before refusing a receipt', async () => {
