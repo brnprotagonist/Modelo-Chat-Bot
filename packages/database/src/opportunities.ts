@@ -1,4 +1,4 @@
-import { markConversationAiActive, takeoverHandoff } from './handoff.js';
+import { recordHumanHandoffAction, takeoverHandoff } from './handoff.js';
 import { closeActionablePendencies } from './notifications.js';
 import type { ActorScope } from './principal.js';
 import { isOwner, type TenantTransaction } from './tenant-transaction.js';
@@ -352,7 +352,12 @@ export function createOpportunityStore(transactions: TenantTransaction) {
            ${opportunityJoins}`,
           [tenantId, row.conversation_id, contactId, interest],
         );
-        await markConversationAiActive(client, { tenantId, conversationId: row.conversation_id });
+        // A nova necessidade é uma ação humana: a IA volta só pela regra do
+        // Handoff, 15 minutos depois da última ação que resolveu a Pendência.
+        await recordHumanHandoffAction(client, {
+          tenantId,
+          conversationId: row.conversation_id,
+        });
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await closeActionablePendencies(client, {
           tenantId,
