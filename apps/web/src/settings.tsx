@@ -46,10 +46,12 @@ type PendingInvitation = {
 type SettingsView = {
   canManageTeam: boolean;
   canManagePaymentMethods: boolean;
+  canEditPaymentNotIdentifiedText: boolean;
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
   whatsapp: { connected: boolean; integrationCount: number };
   paymentMethods: PaymentMethod[];
+  paymentNotIdentifiedText: string;
   retention: {
     rawMediaDaysAfterOpportunityClose: number;
     messagesDaysAfterOpportunityClose: number;
@@ -188,6 +190,33 @@ export function SettingsPage(props: { tenantId: string }) {
       remaining[0] = { ...remaining[0]!, isDefault: true };
     }
     await persistPaymentMethods(remaining, 'Chave PIX removida.');
+  }
+
+  async function savePaymentNotIdentifiedText(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = String(new FormData(event.currentTarget).get('message') ?? '').trim();
+    if (!message) return;
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/settings/payment-not-identified-text', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      if (!response.ok) {
+        setError(
+          response.status === 403
+            ? 'Seu acesso não permite alterar o texto de pagamento.'
+            : 'Não foi possível salvar o texto.',
+        );
+        return;
+      }
+      setNotice('Texto de Pagamento não identificado salvo.');
+      await settingsResource.reload();
+    } catch {
+      setError('Não foi possível salvar o texto. Verifique sua conexão.');
+    }
   }
 
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
@@ -490,6 +519,36 @@ export function SettingsPage(props: { tenantId: string }) {
               </>
             ) : (
               <p>Somente o proprietário pode alterar as chaves de pagamento.</p>
+            )}
+          </section>
+
+          <section className="settings-card" aria-labelledby="payment-text-title">
+            <div className="settings-section-heading">
+              <div>
+                <span className="eyebrow">Pagamento</span>
+                <h2 id="payment-text-title">Texto de Pagamento não identificado</h2>
+                <p>
+                  Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
+                  comprovante não foi identificado.
+                </p>
+              </div>
+            </div>
+            {settings.canEditPaymentNotIdentifiedText ? (
+              <form className="team-invite-form" onSubmit={savePaymentNotIdentifiedText}>
+                <label>
+                  Mensagem padrão
+                  <textarea
+                    name="message"
+                    rows={3}
+                    maxLength={2_000}
+                    defaultValue={settings.paymentNotIdentifiedText}
+                    required
+                  />
+                </label>
+                <button type="submit">Salvar texto</button>
+              </form>
+            ) : (
+              <p>{settings.paymentNotIdentifiedText}</p>
             )}
           </section>
 

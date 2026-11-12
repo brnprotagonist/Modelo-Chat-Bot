@@ -1,0 +1,236 @@
+import { useState, type FormEvent } from 'react';
+import { apiFetch } from './api.js';
+import { usePanelResource } from './panel-resource.js';
+
+type PaymentCardItem = {
+  id: string;
+  conversationId: string;
+  contactName: string | null;
+  whatsappUserId: string;
+  contactStage: string;
+  quoteAmountCents: number;
+  expectedAmountCents: number | null;
+  receiptReceivedAt: string;
+};
+
+type PaymentCardsResponse = {
+  canDecide: boolean;
+  defaultText: string;
+  items: PaymentCardItem[];
+};
+
+type DecisionDraft = { id: string; reason: string; message: string };
+
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+async function readPaymentCards(signal?: AbortSignal): Promise<PaymentCardsResponse> {
+  const response = await apiFetch('/api/crm/payment-cards', signal ? { signal } : {});
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as PaymentCardsResponse;
+}
+
+/**
+ * Card "Comprovante enviado" do kanban. Confirmar pagamento é o único caminho
+ * para Comprou; Pagamento não identificado exige motivo e envia o texto uma vez.
+ */
+export function CrmPaymentCardSection({
+  onChanged,
+  onOpenConversation,
+}: {
+  onChanged: () => void;
+  onOpenConversation: (conversationId: string) => void;
+}) {
+  const [data, setData] = useState<PaymentCardsResponse | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState('');
+  const [draft, setDraft] = useState<DecisionDraft | null>(null);
+
+  const cardsResource = usePanelResource<PaymentCardsResponse>({
+    key: () => 'crm:payment-cards',
+    load: (signal) => readPaymentCards(signal),
+    classifyError: () => ({ message: 'Não foi possível carregar os comprovantes.' }),
+    onData: setData,
+    onError: (message) => setError(message ?? ''),
+  });
+
+  if (!data || !data.canDecide || data.items.length === 0) return null;
+
+  async function decide(event: FormEvent<HTMLFormElement>, item: PaymentCardItem) {
+    event.preventDefault();
+    if (busy) return;
+    const result = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
+    if (!result) return;
+    setBusy(item.id + result);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/payment-verifications/${encodeURIComponent(item.id)}/decision`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            result,
+            amountCents: item.expectedAmountCents ?? item.quoteAmountCents,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(
+          response.status === 403
+            ? 'Seu acesso não permite confirmar pagamentos.'
+            : 'Não foi possível concluir a decisão. Recarregue antes de tentar novamente.',
+        );
+        return;
+      }
+      setNotice('Pagamento confirmado. O contato foi para Comprou.');
+      await cardsResource.reload();
+      onChanged();
+    } catch {
+      setError('Não foi possível concluir a decisão. Verifique sua conexão.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function sendNotIdentified(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || busy) return;
+    if (!draft.reason.trim() || !draft.message.trim()) {
+      setError('Informe o motivo e a mensagem antes de enviar.');
+      return;
+    }
+    setBusy(draft.id + 'NOT_IDENTIFIED');
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/payment-verifications/${encodeURIComponent(draft.id)}/not-identified`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reason: draft.reason, message: draft.message }),
+        },
+      );
+      if (!response.ok) {
+        setError(
+          response.status === 403
+            ? 'Seu acesso não permite recusar pagamentos.'
+            : response.status === 409
+              ? 'Esta mensagem já foi enviada ou ainda está em processamento.'
+              : 'Não foi possível enviar a mensagem. O comprovante segue pendente.',
+        );
+        return;
+      }
+      setNotice('Mensagem enviada. O contato foi para Aguardando pagamento.');
+      setDraft(null);
+      await cardsResource.reload();
+      onChanged();
+    } catch {
+      setError('Não foi possível enviar a mensagem. Verifique sua conexão.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <section className="settings-card crm-payment-cards" aria-labelledby="payment-cards-title">
+      <div className="settings-section-heading">
+        <div>
+          <span className="eyebrow">Comprovante enviado</span>
+          <h2 id="payment-cards-title">Pagamentos para conferir</h2>
+          <p>Receber comprovante não confirma pagamento. A decisão é humana.</p>
+        </div>
+      </div>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
+      <div className="team-list">
+        {data.items.map((item) => {
+          const name = item.contactName || item.whatsappUserId;
+          const amount = item.expectedAmountCents ?? item.quoteAmountCents;
+          return (
+            <article className="team-member" key={item.id} aria-label={`Comprovante de ${name}`}>
+              <div>
+                <strong>{name}</strong>
+                <span>{item.whatsappUserId}</span>
+                <span>
+                  Valor previsto: {money.format(amount / 100)} · recebido em{' '}
+                  {new Date(item.receiptReceivedAt).toLocaleString('pt-BR')}
+                </span>
+                <span>Etapa: {item.contactStage}</span>
+              </div>
+              <form className="team-actions" onSubmit={(event) => void decide(event, item)}>
+                <button type="submit" name="result" value="CONFIRMED" disabled={Boolean(busy)}>
+                  Confirmar pagamento
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={Boolean(busy)}
+                  onClick={() =>
+                    setDraft((current) =>
+                      current?.id === item.id
+                        ? null
+                        : { id: item.id, reason: '', message: data.defaultText },
+                    )
+                  }
+                >
+                  Pagamento não identificado
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => onOpenConversation(item.conversationId)}
+                >
+                  Abrir conversa
+                </button>
+              </form>
+              {draft?.id === item.id ? (
+                <form
+                  className="operation-form"
+                  onSubmit={(event) => void sendNotIdentified(event)}
+                >
+                  <label>
+                    Motivo obrigatório
+                    <input
+                      required
+                      maxLength={2_000}
+                      value={draft.reason}
+                      onChange={(event) =>
+                        setDraft((current) =>
+                          current ? { ...current, reason: event.target.value } : current,
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Mensagem para o cliente
+                    <textarea
+                      required
+                      rows={3}
+                      maxLength={2_000}
+                      value={draft.message}
+                      onChange={(event) =>
+                        setDraft((current) =>
+                          current ? { ...current, message: event.target.value } : current,
+                        )
+                      }
+                    />
+                  </label>
+                  <button type="submit" disabled={Boolean(busy)}>
+                    Enviar mensagem
+                  </button>
+                </form>
+              ) : null}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

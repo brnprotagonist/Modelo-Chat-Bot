@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { moveBoardSummary, type BoardSummary } from './crm-board-state.js';
+import { CrmPaymentCardSection } from './crm-payment-card.js';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
 import './crm.css';
@@ -1160,6 +1161,10 @@ export function CrmPage({
         <h2 id="board-title" className="sr-only">
           Kanban
         </h2>
+        <CrmPaymentCardSection
+          onChanged={() => setBoardVersion((value) => value + 1)}
+          onOpenConversation={onOpenConversation}
+        />
         {!activePipeline && (
           <p className="crm-empty">
             {canConfigure
