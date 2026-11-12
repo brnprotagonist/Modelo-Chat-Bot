@@ -22,7 +22,7 @@ import {
   sessionExpiredEvent,
   setSupportTenantId,
 } from './api.js';
-import { startAutoRefresh } from './auto-refresh.js';
+import { usePanelResource } from './panel-resource.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 const SettingsPage = lazy(() =>
@@ -1329,7 +1329,6 @@ function ClientsPage({
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<ClientHistoryItem | null>(null);
-  const [historyVersion, setHistoryVersion] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const selectedClientIdRef = useRef(selectedId);
@@ -1351,53 +1350,28 @@ function ClientsPage({
       : null
     : (clients.find((client) => client.id === selectedId) ?? null);
 
-  useEffect(() => {
-    setSelectedDetail((previous) => (previous?.id === selectedId ? previous : null));
-    setHistoryError('');
-    if (!crmEnabled || !selectedId) {
-      setHistoryLoading(false);
-      return;
-    }
-    const contactId = selectedId;
-    const controller = new AbortController();
-    let running = false;
-    const refresh = async () => {
-      if (running || controller.signal.aborted || document.visibilityState !== 'visible') return;
-      running = true;
-      setHistoryLoading(true);
+  const historyResource = usePanelResource<ClientHistoryItem>({
+    key: () => (crmEnabled && selectedId ? selectedId : null),
+    load: (signal) =>
+      getJson<ClientHistoryItem>(
+        '/api/clients/' + encodeURIComponent(selectedClientIdRef.current ?? ''),
+        'Não foi possível carregar o histórico.',
+        { signal },
+      ),
+    clearOnKeyChange: true,
+    classifyError: (error) => {
+      const status = (error as { status?: number } | null)?.status;
+      const clear = status === 401 || status === 403 || status === 404;
+      return { message: 'Não foi possível carregar o histórico. Tente novamente.', clear };
+    },
+    onData: setSelectedDetail,
+    onError: (message) => setHistoryError(message ?? ''),
+    onClear: () => {
+      setSelectedDetail(null);
       setHistoryError('');
-      try {
-        const item = await getJson<ClientHistoryItem>(
-          '/api/clients/' + encodeURIComponent(contactId),
-          'Não foi possível carregar o histórico.',
-          { signal: controller.signal },
-        );
-        if (!controller.signal.aborted) setSelectedDetail(item);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          const status = (error as { status?: number } | null)?.status;
-          if (status === 401 || status === 403 || status === 404) setSelectedDetail(null);
-          setHistoryError('Não foi possível carregar o histórico. Tente novamente.');
-        }
-      } finally {
-        running = false;
-        if (!controller.signal.aborted) setHistoryLoading(false);
-      }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      if (document.visibilityState !== 'visible') return;
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [crmEnabled, selectedId, historyVersion]);
+    },
+    onLoading: setHistoryLoading,
+  });
 
   const [saving, setSaving] = useState(false);
 
@@ -1463,7 +1437,7 @@ function ClientsPage({
       formElement.reset();
       setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
       if (crmEnabled) {
-        setHistoryVersion((version) => version + 1);
+        void historyResource.reload();
       } else {
         await onRefresh().catch(() => {
           setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
@@ -1489,11 +1463,7 @@ function ClientsPage({
       {crmEnabled && historyError && !selected ? (
         <div>
           <p role="alert">{historyError}</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setHistoryVersion((version) => version + 1)}
-          >
+          <button type="button" className="secondary" onClick={() => void historyResource.reload()}>
             Recarregar histórico
           </button>
         </div>
@@ -1554,7 +1524,7 @@ function ClientsPage({
                 type="button"
                 className="secondary"
                 disabled={historyLoading}
-                onClick={() => setHistoryVersion((version) => version + 1)}
+                onClick={() => void historyResource.reload()}
               >
                 Recarregar histórico
               </button>
@@ -1641,8 +1611,8 @@ function ClientsPage({
         mode="contacts"
         onOpenConversation={onOpenConversation}
         onSelectContact={(id) => {
+          if (selectedId === id) void historyResource.reload();
           setSelectedId(id);
-          setHistoryVersion((version) => version + 1);
           setFeedback('');
         }}
         contactHistory={historyPanel}
@@ -2036,30 +2006,15 @@ export function App() {
     };
   }, [session, clearPanelData, commitSession]);
 
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      session.tenant.operationalStatus === 'SUSPENDED'
-    )
-      return;
-    const contextKey = sessionContextKey(session);
-    let disposed = false;
-    const refresh = async () => {
-      try {
-        const value = await loadSettingsSummary();
-        if (!disposed && sessionContextRef.current === contextKey) setSettingsSummary(value);
-      } catch {
-        // An unavailable connection status must not block the active workspace.
-      }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    return () => {
-      disposed = true;
-      autoRefresh.stop();
-    };
-  }, [session]);
+  usePanelResource<SettingsSummary>({
+    key: () =>
+      session && session.scope !== 'PLATFORM' && session.tenant.operationalStatus !== 'SUSPENDED'
+        ? sessionContextRef.current
+        : null,
+    load: () => loadSettingsSummary(),
+    onData: setSettingsSummary,
+    classifyError: () => null,
+  });
 
   useEffect(() => {
     if (
@@ -2069,148 +2024,87 @@ export function App() {
     )
       return;
     setPanelError('');
-    if (
-      (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') ||
-      (page === 'clientes' && session.crmEnabled)
-    ) {
-      setPanelLoading(false);
-      return;
-    }
-    setPanelLoading(true);
-    const contextKey = sessionContextKey(session);
-    const controller = new AbortController();
-    const isCurrent = () => !controller.signal.aborted && sessionContextRef.current === contextKey;
-    let running = false;
-    let pending = false;
-    const refresh = async (force = false) => {
-      if (!isCurrent()) return;
-      if (running) {
-        pending = true;
-        return;
-      }
-      if (!force && document.visibilityState !== 'visible') return;
-      running = true;
-      let failed = false;
-      const onFailure = () => {
-        if (isCurrent()) failed = true;
-      };
+  }, [session, page]);
+
+  const collectionsResource = usePanelResource<void>({
+    key: () => {
+      if (
+        !session ||
+        session.scope === 'PLATFORM' ||
+        session.tenant.operationalStatus === 'SUSPENDED'
+      )
+        return null;
+      if (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') return null;
+      if (page === 'clientes' && session.crmEnabled) return null;
+      return `${sessionContextRef.current}:${page}`;
+    },
+    load: async (signal) => {
+      const contextKey = sessionContextRef.current;
+      const isCurrent = () => !signal.aborted && sessionContextRef.current === contextKey;
       const tasks: Promise<void>[] = [];
       if (page === 'hoje' || page === 'conversas') {
         tasks.push(
-          loadConversations(controller.signal)
-            .then((items) => {
-              if (!isCurrent()) return;
-              setConversations(items);
-              setSelectedId((current) => {
-                const next = current ?? items[0]?.id ?? null;
-                selectedIdRef.current = next;
-                return next;
-              });
-            })
-            .catch(onFailure)
-            .finally(() => {
-              if (isCurrent() && page === 'conversas') setPanelLoading(false);
-            }),
-          loadActionCenter(controller.signal)
-            .then((value) => {
-              if (isCurrent()) setActionCenter(value);
-            })
-            .catch(onFailure),
+          loadConversations(signal).then((items) => {
+            if (!isCurrent()) return;
+            setConversations(items);
+            setSelectedId((current) => {
+              const next = current ?? items[0]?.id ?? null;
+              selectedIdRef.current = next;
+              return next;
+            });
+          }),
+          loadActionCenter(signal).then((value) => {
+            if (isCurrent()) setActionCenter(value);
+          }),
         );
       } else {
         tasks.push(
-          loadClients(controller.signal)
-            .then((items) => {
-              if (isCurrent()) setClients(items);
-            })
-            .catch(onFailure),
+          loadClients(signal).then((items) => {
+            if (isCurrent()) setClients(items);
+          }),
         );
       }
-      try {
-        await Promise.all(tasks);
-        if (isCurrent())
-          setPanelError(failed ? 'Não foi possível atualizar os dados. Tente novamente.' : '');
-      } finally {
-        if (isCurrent()) setPanelLoading(false);
-        running = false;
-        if (pending && isCurrent()) {
-          pending = false;
-          void refresh();
-        }
-      }
-    };
-    void refresh(true);
-    const autoRefresh = startAutoRefresh(() => refresh());
-    const wake = () => {
-      if (document.visibilityState !== 'visible' || !isCurrent()) return;
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [session, page]);
+      const results = await Promise.allSettled(tasks);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    },
+    classifyError: () => ({
+      message: 'Não foi possível atualizar os dados. Tente novamente.',
+    }),
+    onError: (message) => setPanelError(message ?? ''),
+    onLoading: setPanelLoading,
+  });
 
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
-      !selectedId
-    ) {
-      setDetail(null);
-      return;
-    }
-    if (page !== 'hoje' && page !== 'conversas') return;
-    const contextKey = sessionContextKey(session);
-    const conversationId = selectedId;
-    const isCurrentConversation = () =>
-      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
-    const controller = new AbortController();
-    let lastSuccessfulRefreshAt: number | null = null;
-    const refresh = async () => {
+  const lastConversationRefreshAt = useRef<number | null>(null);
+  usePanelResource<ConversationDetail>({
+    key: () => {
       if (
-        document.visibilityState !== 'visible' ||
-        controller.signal.aborted ||
-        !isCurrentConversation()
+        !session ||
+        session.scope === 'PLATFORM' ||
+        (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
+        !selectedIdRef.current
       )
-        return;
-      try {
-        const conversation = await loadConversation(conversationId, controller.signal);
-        if (controller.signal.aborted || !isCurrentConversation()) return;
-        setDetail(conversation);
-        setConversationError('');
-        lastSuccessfulRefreshAt = Date.now();
-      } catch (cause) {
-        if (controller.signal.aborted || !isCurrentConversation()) return;
-        const status =
-          cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
-        if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
-          setDetail(null);
-          setConversationError('Acesso à conversa indisponível. Atualize o painel.');
-        } else {
-          setConversationError(
-            `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastSuccessfulRefreshAt)}.`,
-          );
-        }
+        return null;
+      if (page !== 'hoje' && page !== 'conversas') return null;
+      return `${sessionContextRef.current}:${selectedIdRef.current}`;
+    },
+    load: (signal) => loadConversation(selectedIdRef.current ?? '', signal),
+    classifyError: (cause) => {
+      const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
+      if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
+        return { message: 'Acesso à conversa indisponível. Atualize o painel.', clear: true };
       }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [session, selectedId, page]);
+      return {
+        message: `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastConversationRefreshAt.current)}.`,
+      };
+    },
+    onData: (conversation) => {
+      lastConversationRefreshAt.current = Date.now();
+      setDetail(conversation);
+    },
+    onError: (message) => setConversationError(message ?? ''),
+    onClear: () => setDetail(null),
+  });
 
   useEffect(() => {
     if (page === 'conversas' && conversationEntryView === 'chat') {
@@ -2218,51 +2112,24 @@ export function App() {
     }
   }, [page, conversationEntryView]);
 
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
-      page !== 'metricas'
-    )
-      return;
-    const contextKey = sessionContextKey(session);
-    const period = metricPeriod;
-    const isCurrentMetrics = () =>
-      sessionContextRef.current === contextKey && period === metricPeriodRef.current;
-    const controller = new AbortController();
-    const refresh = () => {
+  usePanelResource<PilotMetrics>({
+    key: () => {
       if (
-        document.visibilityState !== 'visible' ||
-        controller.signal.aborted ||
-        !isCurrentMetrics()
+        !session ||
+        session.scope === 'PLATFORM' ||
+        (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
+        page !== 'metricas'
       )
-        return;
-      void loadMetrics(period, controller.signal)
-        .then((result) => {
-          if (controller.signal.aborted || !isCurrentMetrics()) return;
-          setMetrics(result);
-          setMetricsError('');
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && isCurrentMetrics())
-            setMetricsError('Não foi possível carregar as métricas.');
-        });
-    };
-    setMetrics(null);
-    refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      autoRefresh.restart();
-      refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [session, page, metricPeriod]);
+        return null;
+      return `${sessionContextRef.current}:${metricPeriodRef.current}`;
+    },
+    load: (signal) => loadMetrics(metricPeriodRef.current, signal),
+    clearOnKeyChange: true,
+    onClear: () => setMetrics(null),
+    onData: setMetrics,
+    classifyError: () => ({ message: 'Não foi possível carregar as métricas.' }),
+    onError: (message) => setMetricsError(message ?? ''),
+  });
 
   async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2455,21 +2322,7 @@ export function App() {
   }
 
   async function refreshCollections() {
-    const contextKey = sessionContextRef.current;
-    if (page === 'hoje' || page === 'conversas') {
-      const [items, center] = await Promise.all([loadConversations(), loadActionCenter()]);
-      if (sessionContextRef.current !== contextKey) return;
-      setConversations(items);
-      setActionCenter(center);
-    } else if (
-      page === 'clientes' &&
-      session &&
-      session.scope !== 'PLATFORM' &&
-      !session.crmEnabled
-    ) {
-      const items = await loadClients();
-      if (sessionContextRef.current === contextKey) setClients(items);
-    }
+    if (!(await collectionsResource.reload())) throw new Error('panel_refresh_failed');
   }
 
   async function controlConversation(action: 'takeover' | 'return-to-ai') {
