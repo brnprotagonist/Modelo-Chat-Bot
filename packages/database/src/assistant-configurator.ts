@@ -1,33 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
-import { setTenantPrincipal } from './principal.js';
+import type { PoolClient } from 'pg';
+import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 
-export function createConfiguratorStore(pool: Pool) {
+export function createConfiguratorStore(transactions: TenantTransaction) {
   async function transaction<T>(
     subject: string,
     tenant: string,
     fn: (c: PoolClient) => Promise<T>,
   ) {
-    const c = await pool.connect();
-    try {
-      await c.query('BEGIN');
-      await setTenantPrincipal(c, subject, tenant);
-      const owner = await c.query(
-        `SELECT 1 FROM memberships m JOIN tenants t ON t.id=m.tenant_id
-        WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.role='OWNER' AND m.is_active AND t.operational_status='ACTIVE'`,
-        [tenant, subject],
-      );
-      if (owner.rowCount !== 1) throw new Error('configurator_forbidden');
+    return transactions.asTenantActor({ authSubject: subject, tenantId: tenant }, async (c) => {
+      const access = await readMembershipAccess(c, { authSubject: subject, tenantId: tenant });
+      if (!access?.tenantActive || access.role !== 'OWNER')
+        throw new Error('configurator_forbidden');
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenant + ':configurator']);
-      const result = await fn(c);
-      await c.query('COMMIT');
-      return result;
-    } catch (e) {
-      await c.query('ROLLBACK');
-      throw e;
-    } finally {
-      c.release();
-    }
+      return fn(c);
+    });
   }
   async function row(c: PoolClient, tenant: string) {
     await c.query(

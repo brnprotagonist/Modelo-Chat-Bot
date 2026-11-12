@@ -1,6 +1,6 @@
-import type { Pool, PoolClient } from 'pg';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { setTenantPrincipal } from './principal.js';
+import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 import {
   crmConfigurationSchema,
   emptyCrmConfiguration,
@@ -24,34 +24,21 @@ const acceptedCrmDecision = z.object({
   handoff: z.object({ requested: z.boolean() }).optional(),
   missing_required_fields: z.array(z.string()).optional(),
 });
-export function createCrmStore(pool: Pool) {
+export function createCrmStore(transactions: TenantTransaction) {
   async function transaction<T>(
     user: string,
     tenant: string,
     fn: (client: PoolClient, owner: boolean, edit: boolean) => Promise<T>,
   ): Promise<T> {
-    const c = await pool.connect();
-    try {
-      await c.query('BEGIN');
-      await setTenantPrincipal(c, user, tenant);
-      const r = await c.query<{ role: string; editable: boolean }>(
-        `SELECT m.role,
-        t.operational_status='ACTIVE' AND (m.role='OWNER' OR EXISTS (
-          SELECT 1 FROM membership_permissions p WHERE p.tenant_id=m.tenant_id AND p.auth_subject=m.auth_subject AND p.permission='ASSUMIR_CHAT' AND p.is_active)) AS editable
-        FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active`,
-        [tenant, user],
-      );
-      const actor = r.rows[0];
-      if (!actor) throw new CrmPermissionError();
-      const value = await fn(c, actor.role === 'OWNER' && actor.editable, actor.editable);
-      await c.query('COMMIT');
-      return value;
-    } catch (error) {
-      await c.query('ROLLBACK');
-      throw error;
-    } finally {
-      c.release();
-    }
+    return transactions.asTenantActor({ authSubject: user, tenantId: tenant }, async (c) => {
+      const access = await readMembershipAccess(c, { authSubject: user, tenantId: tenant });
+      if (!access) throw new CrmPermissionError();
+      const owner = access.tenantActive && access.role === 'OWNER';
+      const edit =
+        access.tenantActive &&
+        (access.role === 'OWNER' || access.permissions.includes('ASSUMIR_CHAT'));
+      return fn(c, owner, edit);
+    });
   }
   async function configuration(c: PoolClient, tenant: string): Promise<CrmConfiguration> {
     const r = await c.query('SELECT configuration,revision FROM crm_settings WHERE tenant_id=$1', [
@@ -199,38 +186,20 @@ export function createCrmStore(pool: Pool) {
       });
     },
     async getCrmRuntimeContext(job: ClaimedSalesJob) {
-      const c = await pool.connect();
-      try {
-        await c.query('BEGIN');
-        await c.query(
-          "SELECT set_config('app.worker','sales',true),set_config('app.tenant_id',$1,true)",
-          [job.tenantId],
-        );
+      return transactions.asWorker('sales', job.tenantId, async (c) => {
         const config = await configuration(c, job.tenantId);
         const fields = config.automation.fields
           ? config.fields
               .filter((f) => f.aiEnabled && !f.archived)
               .map((f) => ({ key: f.key, name: f.name, type: f.type }))
           : [];
-        await c.query('COMMIT');
         return fields;
-      } catch (error) {
-        await c.query('ROLLBACK');
-        throw error;
-      } finally {
-        c.release();
-      }
+      });
     },
     async applyCrmAutomation(
       job: Pick<ClaimedSalesJob, 'id' | 'tenantId' | 'generation'>,
     ): Promise<boolean> {
-      const c = await pool.connect();
-      try {
-        await c.query('BEGIN');
-        await c.query(
-          "SELECT set_config('app.worker','sales',true),set_config('app.tenant_id',$1,true)",
-          [job.tenantId],
-        );
+      return transactions.asWorker('sales', job.tenantId, async (c) => {
         await lock(c, job.tenantId);
         const eventKey = job.id + ':' + job.generation;
         const prior = await c.query(
@@ -238,7 +207,6 @@ export function createCrmStore(pool: Pool) {
           [job.tenantId, eventKey],
         );
         if (!prior.rowCount) {
-          await c.query('COMMIT');
           return false;
         }
         const parsed = acceptedCrmDecision.safeParse(prior.rows[0].decision);
@@ -247,7 +215,6 @@ export function createCrmStore(pool: Pool) {
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"invalid_saved_decision"}\' WHERE tenant_id=$1 AND event_key=$2',
             [job.tenantId, eventKey],
           );
-          await c.query('COMMIT');
           return false;
         }
         const decision = parsed.data;
@@ -262,7 +229,6 @@ export function createCrmStore(pool: Pool) {
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"conversation_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
             [job.tenantId, eventKey],
           );
-          await c.query('COMMIT');
           return false;
         }
         const config = await configuration(c, job.tenantId);
@@ -271,7 +237,6 @@ export function createCrmStore(pool: Pool) {
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"configuration_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
             [job.tenantId, eventKey],
           );
-          await c.query('COMMIT');
           return false;
         }
         if (!Object.values(config.automation).some((value) => value === true)) {
@@ -279,7 +244,6 @@ export function createCrmStore(pool: Pool) {
             'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"automation_disabled"}\' WHERE tenant_id=$1 AND event_key=$2',
             [job.tenantId, eventKey],
           );
-          await c.query('COMMIT');
           return false;
         }
         const p = await c.query(
@@ -348,14 +312,8 @@ export function createCrmStore(pool: Pool) {
             }),
           ],
         );
-        await c.query('COMMIT');
         return true;
-      } catch (error) {
-        await c.query('ROLLBACK');
-        throw error;
-      } finally {
-        c.release();
-      }
+      });
     },
     async getCrm(user: string, tenant: string) {
       return transaction(user, tenant, async (c, owner, edit) => ({

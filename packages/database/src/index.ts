@@ -6,7 +6,7 @@ import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { Pool, type PoolClient } from 'pg';
+import { Pool } from 'pg';
 export {
   crmConfigurationSchema,
   emptyCrmConfiguration,
@@ -19,7 +19,8 @@ import { createOpportunityStore } from './opportunities.js';
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
-import { setTenantPrincipal, type ActorScope } from './principal.js';
+import type { ActorScope } from './principal.js';
+import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
@@ -182,151 +183,25 @@ export type HumanAttentionItem = {
   openedAt: Date;
 };
 
-async function withPrincipal<T>(
-  pool: Pool,
-  authSubject: string,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-async function withTenantPrincipal<T>(
-  pool: Pool,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await setTenantPrincipal(client, authSubject, tenantId, scope);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
+  const tenantTransaction = createTenantTransaction(pool);
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
-  const opportunities = createOpportunityStore(pool);
+  const opportunities = createOpportunityStore(tenantTransaction);
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
-  const metrics = createMetricsStore(pool);
+  const metrics = createMetricsStore(tenantTransaction);
   const settings = createSettingsStore(pool);
-  const assistant = createAssistantStore(pool);
-  const crm = createCrmStore(pool);
-  const configurator = createConfiguratorStore(pool);
-  const aiUsage = createAiUsageStore(pool);
-
-  async function hasPlatformSupportAuthority(
-    client: PoolClient,
-    scope: ActorScope,
-  ): Promise<boolean> {
-    if (scope !== 'PLATFORM_SUPPORT') return false;
-    const result = await client.query<{ allowed: boolean }>(
-      `SELECT app_is_platform_admin() AS allowed`,
-    );
-    return result.rows[0]?.allowed === true;
-  }
-
-  async function hasTakeoverPermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'ASSUMIR_CHAT' AND is_active
-           )
-         )`,
-      [tenantId, authSubject],
-    );
-    return allowed.rowCount === 1;
-  }
-
-  async function hasQuotePermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    mode: 'view' | 'approve',
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const permissions =
-      mode === 'approve'
-        ? ['APROVAR_REJEITAR_ORCAMENTOS']
-        : ['VISUALIZAR_ORCAMENTOS', 'APROVAR_REJEITAR_ORCAMENTOS'];
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = ANY($3::text[]) AND is_active
-           )
-         )`,
-      [tenantId, authSubject, permissions],
-    );
-    return allowed.rowCount === 1;
-  }
-
-  async function hasPaymentPermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'APROVAR_PAGAMENTOS' AND is_active
-           )
-         )`,
-      [tenantId, authSubject],
-    );
-    return allowed.rowCount === 1;
-  }
+  const assistant = createAssistantStore(tenantTransaction);
+  const crm = createCrmStore(tenantTransaction);
+  const configurator = createConfiguratorStore(tenantTransaction);
+  const aiUsage = createAiUsageStore(tenantTransaction);
 
   async function listVisibleTenants(authSubject: string): Promise<TenantMembership[]> {
-    return withPrincipal(pool, authSubject, async (client) => {
+    return tenantTransaction.asIdentity(authSubject, async (client) => {
       const result = await client.query<TenantMembership>(
         `SELECT tenants.id, tenants.slug, tenants.name, memberships.role,
                 tenants.operational_status AS "operationalStatus"
@@ -591,7 +466,7 @@ export function createDatabase(connectionString: string) {
       tenantId: string,
       scope: ActorScope = 'TENANT',
     ): Promise<ConversationListItem[]> {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const result = await client.query<{
           id: string;
           control_state: ConversationControlState;
@@ -696,7 +571,7 @@ export function createDatabase(connectionString: string) {
       });
     },
     async listActionCenter(authSubject: string, tenantId: string, scope: ActorScope = 'TENANT') {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         // `NONE` means the engine did not propose another structured action for this hot lead.
         const result = await client.query<{
           opportunity_id: string;
@@ -736,7 +611,12 @@ export function createDatabase(connectionString: string) {
         }));
 
         let quoteItems: QuoteRequestView[] = [];
-        if (await hasQuotePermission(client, authSubject, tenantId, 'view', scope)) {
+        if (
+          await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ])
+        ) {
           const quotes = await client.query<{
             id: string;
             status: QuoteRequestView['status'];
@@ -771,7 +651,7 @@ export function createDatabase(connectionString: string) {
         }
         let paymentItems: PaymentVerificationView[] = [];
         let confirmedValueCents = 0;
-        if (await hasPaymentPermission(client, authSubject, tenantId, scope)) {
+        if (await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS')) {
           const payments = await client.query<{
             id: string;
             status: PaymentVerificationView['status'];
@@ -886,8 +766,13 @@ export function createDatabase(connectionString: string) {
       requestId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasQuotePermission(client, authSubject, tenantId, 'view', scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ]))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -966,8 +851,14 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasQuotePermission(client, authSubject, tenantId, 'approve', scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(
+            client,
+            { authSubject, tenantId, scope },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -1078,7 +969,7 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const prepared = await client.query<{ conversation_id: string }>(
           `SELECT quote_requests.conversation_id
            FROM quote_requests
@@ -1138,7 +1029,7 @@ export function createDatabase(connectionString: string) {
       version: number,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const updated = await client.query<{ conversation_id: string }>(
           `UPDATE quote_versions AS versions
            SET send_state = 'UNCERTAIN'
@@ -1176,8 +1067,10 @@ export function createDatabase(connectionString: string) {
       verificationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasPaymentPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const result = await client.query<{
@@ -1261,8 +1154,10 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasPaymentPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const verification = await client.query<{
@@ -1365,11 +1260,10 @@ export function createDatabase(connectionString: string) {
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.contact_id],
         );
-        const canOwnConversation = await hasTakeoverPermission(
+        const canOwnConversation = await hasPermission(
           client,
-          authSubject,
-          tenantId,
-          scope,
+          { authSubject, tenantId, scope },
+          'ASSUMIR_CHAT',
         );
         await client.query(
           `UPDATE conversations
@@ -1422,7 +1316,7 @@ export function createDatabase(connectionString: string) {
       conversationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const conversation = await client.query<{
           id: string;
           control_state: ConversationControlState;
@@ -1461,7 +1355,7 @@ export function createDatabase(connectionString: string) {
       before: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const visible = await client.query(
           'SELECT 1 FROM conversations WHERE tenant_id=$1 AND id=$2',
           [tenantId, conversationId],
@@ -1477,7 +1371,7 @@ export function createDatabase(connectionString: string) {
       mediaId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const result = await client.query<{
           id: string;
           kind: MediaContextItem['kind'];
@@ -1518,8 +1412,8 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
           return { status: 'forbidden' as const };
         }
 
@@ -1618,8 +1512,8 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
           return { status: 'forbidden' as const };
         }
         const conversation = await client.query<{
@@ -1783,8 +1677,8 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       const bodySha256 = createHash('sha256').update(body).digest('hex');
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
           return { status: 'forbidden' as const };
         }
         const conversation = await client.query<{
@@ -1873,7 +1767,7 @@ export function createDatabase(connectionString: string) {
       error: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         await client.query(
           `UPDATE human_message_attempts
            SET status = 'FAILED', error = $5, updated_at = now()
@@ -1891,7 +1785,7 @@ export function createDatabase(connectionString: string) {
       error: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         await client.query(
           `UPDATE human_message_attempts
            SET status = 'UNCERTAIN', error = $5, updated_at = now()
@@ -1911,7 +1805,7 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       const bodySha256 = createHash('sha256').update(body).digest('hex');
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const completed = await client.query(
           `UPDATE human_message_attempts
            SET status = 'SENT', external_message_id = $5, error = NULL, updated_at = now()

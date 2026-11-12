@@ -1,5 +1,5 @@
-import { Pool, type PoolClient } from 'pg';
-import { setTenantPrincipal, type ActorScope } from './principal.js';
+import type { ActorScope } from './principal.js';
+import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 
 export type MetricPeriod = { from: Date; to: Date };
 
@@ -18,46 +18,11 @@ export type PilotMetrics = {
   lostReasons: Array<{ reason: string; count: number }>;
 };
 
-async function withPrincipal<T>(
-  pool: Pool,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await setTenantPrincipal(client, authSubject, tenantId, scope);
-    if (scope === 'PLATFORM_SUPPORT') {
-      const platform = await client.query<{ allowed: boolean }>(
-        `SELECT app_is_platform_admin() AS allowed`,
-      );
-      if (platform.rows[0]?.allowed !== true)
-        throw new Error('Metric platform support was not authorized');
-    } else {
-      const membership = await client.query(
-        `SELECT 1 FROM memberships WHERE tenant_id = $1 AND auth_subject = $2 AND is_active`,
-        [tenantId, authSubject],
-      );
-      if (membership.rowCount !== 1) throw new Error('Metric tenant membership was not found');
-    }
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 function number(value: string | null): number {
   return value === null ? 0 : Number(value);
 }
 
-export function createMetricsStore(pool: Pool) {
+export function createMetricsStore(transactions: TenantTransaction) {
   return {
     async getPilotMetrics(
       authSubject: string,
@@ -65,7 +30,14 @@ export function createMetricsStore(pool: Pool) {
       period: MetricPeriod,
       scope: ActorScope = 'TENANT',
     ): Promise<PilotMetrics> {
-      return withPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return transactions.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        const access = await readMembershipAccess(client, { authSubject, tenantId, scope });
+        if (scope === 'PLATFORM_SUPPORT') {
+          if (access?.role !== 'PLATFORM_ADMIN')
+            throw new Error('Metric platform support was not authorized');
+        } else if (!access) {
+          throw new Error('Metric tenant membership was not found');
+        }
         const summary = await client.query<{
           customers_served: string;
           won_count: string;
