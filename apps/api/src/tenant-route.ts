@@ -17,22 +17,30 @@ export type TenantActor = {
 export type TenantRouteFailure = {
   status: number;
   body: { error: string; message?: string };
+  headers?: Record<string, string>;
 };
 
 export class TenantRouteError extends Error {
   readonly status: number;
   readonly body: { error: string; message?: string };
+  readonly headers: Record<string, string> | undefined;
 
-  constructor(status: number, body: { error: string; message?: string }) {
+  constructor(
+    status: number,
+    body: { error: string; message?: string },
+    headers?: Record<string, string>,
+  ) {
     super(body.error);
     this.name = 'TenantRouteError';
     this.status = status;
     this.body = body;
+    this.headers = headers;
   }
 }
 
 export type TenantRouteInput<Params, Body, Query> = {
   request: FastifyRequest;
+  reply: FastifyReply;
   actor: TenantActor;
   params: Params;
   body: Body;
@@ -46,7 +54,8 @@ export type TenantRouteDefinition<Params, Body, Query> = {
   params?: z.ZodType<Params>;
   body?: z.ZodType<Body>;
   query?: z.ZodType<Query>;
-  invalid?: string;
+  // A string keeps the previous `{ error }` response; an object preserves a message.
+  invalid?: string | { error: string; message?: string };
   handle: (input: TenantRouteInput<Params, Body, Query>) => unknown;
 };
 
@@ -67,24 +76,41 @@ export function createTenantRoute(options: {
   return function tenantRoute(definition) {
     return async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
+      const sendFailure = (failure: TenantRouteFailure) => {
+        for (const [name, value] of Object.entries(failure.headers ?? {}))
+          reply.header(name, value);
+        return reply.code(failure.status).send(failure.body);
+      };
       const unavailable = definition.feature?.();
-      if (unavailable) return reply.code(unavailable.status).send(unavailable.body);
+      if (unavailable) return sendFailure(unavailable);
       const actor = await options.resolveActor(request, reply);
       if (!actor) return;
       const blocked = definition.gate?.(actor);
-      if (blocked) return reply.code(blocked.status).send(blocked.body);
+      if (blocked) return sendFailure(blocked);
       const params = parse(definition.params, request.params);
       const body = parse(definition.body, request.body);
       const query = parse(definition.query, request.query);
       if (params === null || body === null || query === null)
-        return reply.code(400).send({ error: definition.invalid ?? 'invalid_request' });
+        return reply
+          .code(400)
+          .send(
+            typeof definition.invalid === 'string' || definition.invalid === undefined
+              ? { error: definition.invalid ?? 'invalid_request' }
+              : definition.invalid,
+          );
       try {
-        return await definition.handle({ request, actor, params, body, query });
+        return await definition.handle({ request, reply, actor, params, body, query });
       } catch (error) {
-        const failure =
-          error instanceof TenantRouteError ? error : (options.mapError?.(error) ?? undefined);
+        const failure: TenantRouteFailure | undefined =
+          error instanceof TenantRouteError
+            ? {
+                status: error.status,
+                body: error.body,
+                ...(error.headers ? { headers: error.headers } : {}),
+              }
+            : (options.mapError?.(error) ?? undefined);
         if (!failure) throw error;
-        return reply.code(failure.status).send(failure.body);
+        return sendFailure(failure);
       }
     };
   };
