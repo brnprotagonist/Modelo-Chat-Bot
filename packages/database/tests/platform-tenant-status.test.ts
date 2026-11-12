@@ -7,8 +7,9 @@ import { createTenantTransaction, type TenantTransaction } from '../src/tenant-t
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 
-const suspendedTenantId = '77777777-7777-4777-8777-777777777771';
-const platformAdminSubject = 'auth-status-platform';
+const suspendedTenantId = 'a9a9a9a9-a9a9-49a9-89a9-a9a9a9a9a9a1';
+const otherTargetId = 'a9a9a9a9-a9a9-49a9-89a9-a9a9a9a9a9a2';
+const platformAdminSubject = 'auth-platform-admin';
 const ownerSubject = 'auth-status-owner';
 const memberSubject = 'auth-status-member';
 const nonAdminSubject = 'auth-status-non-admin';
@@ -25,7 +26,7 @@ describeWithDatabase('platform tenant operational status audit', () => {
     await admin.query(
       `INSERT INTO admin_identities (auth_subject, email, display_name)
        VALUES
-         ($1, 'status-platform@example.test', 'Pulso Status'),
+         ($1, 'platform@example.test', 'Pulso Platform'),
          ($2, 'status-owner@example.test', 'Dono Status'),
          ($3, 'status-member@example.test', 'Integrante Status'),
          ($4, 'status-non-admin@example.test', 'Sem Autoridade')
@@ -34,10 +35,14 @@ describeWithDatabase('platform tenant operational status audit', () => {
     );
     await admin.query(
       `INSERT INTO tenants (id, slug, name, operational_status)
-       VALUES ($1, 'status-suspensao', 'Tenant Suspensão', 'ACTIVE')
+       VALUES ($1, 'tenant-status-suspensao-a9a9', 'Tenant Suspensão', 'ACTIVE')
        ON CONFLICT (id) DO UPDATE SET operational_status = 'ACTIVE'`,
       [suspendedTenantId],
     );
+    await admin.query(`DELETE FROM memberships WHERE auth_subject IN ($1, $2)`, [
+      ownerSubject,
+      memberSubject,
+    ]);
     await admin.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role)
        VALUES ($1, $2, 'OWNER'), ($1, $3, 'MEMBER')
@@ -45,6 +50,7 @@ describeWithDatabase('platform tenant operational status audit', () => {
       [suspendedTenantId, ownerSubject, memberSubject],
     );
     await admin.query(`DELETE FROM audit_events WHERE tenant_id = $1`, [suspendedTenantId]);
+    await admin.query(`DELETE FROM platform_admins WHERE auth_subject = 'auth-status-platform'`);
     await admin.query(
       `INSERT INTO platform_admins (auth_subject, is_active)
        VALUES ($1, true)
@@ -229,7 +235,7 @@ describeWithDatabase('platform tenant operational status audit', () => {
           tenantId: suspendedTenantId,
           actorAuthSubject: platformAdminSubject,
           action: 'TENANT_SUSPENDED',
-          targetId: '77777777-7777-4777-8777-777777777772',
+          targetId: otherTargetId,
         }),
       ),
     ).rejects.toMatchObject({ code: '42501' });
