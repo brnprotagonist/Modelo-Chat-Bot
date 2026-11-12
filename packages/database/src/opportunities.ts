@@ -1,3 +1,4 @@
+import { markConversationAiActive, takeoverHandoff } from './handoff.js';
 import { closeActionablePendencies } from './notifications.js';
 import type { ActorScope } from './principal.js';
 import { isOwner, type TenantTransaction } from './tenant-transaction.js';
@@ -351,13 +352,7 @@ export function createOpportunityStore(transactions: TenantTransaction) {
            ${opportunityJoins}`,
           [tenantId, row.conversation_id, contactId, interest],
         );
-        await client.query(
-          `UPDATE conversations
-           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, row.conversation_id],
-        );
+        await markConversationAiActive(client, { tenantId, conversationId: row.conversation_id });
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await closeActionablePendencies(client, {
           tenantId,
@@ -438,13 +433,11 @@ export function createOpportunityStore(transactions: TenantTransaction) {
            WHERE tenant_id = $1 AND id = $2 AND result IS NULL`,
           [tenantId, opportunityId, input.reason, input.note, authSubject],
         );
-        await client.query(
-          `UPDATE conversations
-           SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, row.conversation_id, authSubject],
-        );
+        await takeoverHandoff(client, {
+          tenantId,
+          conversationId: row.conversation_id,
+          ownerAuthSubject: authSubject,
+        });
         await client.query(
           `UPDATE quote_requests
            SET status = 'CANCELLED', updated_at = now()
