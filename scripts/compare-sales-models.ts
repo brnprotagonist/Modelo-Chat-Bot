@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { conversationStyleWarnings } from '../apps/api/src/evals.js';
-import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { acceptSalesDecision } from '../apps/api/src/sales/decision.js';
 import {
   createOpenAISalesDecider,
@@ -13,6 +12,7 @@ import {
   salesInstructions,
   type SalesModelUsage,
 } from '../apps/api/src/sales/openai.js';
+import { buildSalesRoundContext } from '../apps/api/src/sales/round.js';
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -61,21 +61,27 @@ function sumUsage(items: readonly SalesModelUsage[]): UsageTotal {
 
 const results = [];
 for (const scenario of scenarios) {
-  const context = buildContextPack({
-    tenant: { id: 'pulso-comparison', name: 'Pulso Demo' },
-    contact: { name: null },
-    playbookVersion,
-    playbookMarkdown,
-    approvedSources: [playbookPath],
-    opportunitySummary: null,
-    recentMessages: [
-      {
-        direction: 'INBOUND',
-        body: scenario.customer,
-        sentAt: new Date('2026-09-22T12:00:00.000Z'),
+  const context = await buildSalesRoundContext(
+    {
+      tenant: { id: 'pulso-comparison', name: 'Pulso Demo' },
+      contact: { name: null, relationship: 'FIRST_CONTACT' },
+      playbook: {
+        version: playbookVersion,
+        contentMarkdown: playbookMarkdown,
+        sourceRefs: [playbookPath],
       },
-    ],
-  });
+      opportunitySummary: null,
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: scenario.customer,
+          sentAt: new Date('2026-09-22T12:00:00.000Z'),
+        },
+      ],
+    },
+    // Demo comparison only; this tenant has no published profile or catalog.
+    { catalog: { kind: 'none' } },
+  );
 
   for (const config of configs) {
     const usage: SalesModelUsage[] = [];
