@@ -134,7 +134,7 @@ entender
 → fechar
 ```
 
-Quando o cliente estiver pronto, o bot pede ação explicitamente. Não encerra oportunidade clara apenas com “qualquer dúvida estou à disposição”.
+Quando o cliente estiver pronto, o bot pede ação explicitamente. Não encerra um atendimento claro apenas com “qualquer dúvida estou à disposição”.
 
 ### 1.8 Limite de insistência
 
@@ -161,7 +161,7 @@ Nunca inventar:
 
 No MVP, não existe score `0–100`.
 
-Cada oportunidade possui:
+Cada contato possui:
 
 - temperatura: frio, morno ou quente;
 - sinais observados;
@@ -175,7 +175,7 @@ A temperatura é dinâmica e representa a intenção atual.
 O esqueleto diferencia:
 
 - contato;
-- oportunidade;
+- Etapa;
 - fatos declarados;
 - inferências da IA;
 - histórico de orçamento;
@@ -199,7 +199,7 @@ bot coleta dados mínimos
 → bot apresenta e continua a venda
 ```
 
-O ADM também pode assumir toda a conversa. Nesse caso, a IA fica silenciosa; em takeover manual, volta por ação **Devolver para IA** ou automaticamente após 15 minutos sem resposta humana. Cada resposta do proprietário reinicia a janela, e handoffs definitivos/terminais permanecem humanos.
+O ADM também pode decidir o orçamento pelo card do CRM. Enquanto a pendência está aberta, a IA fica silenciosa. Ela volta 15 minutos depois da última ação humana que resolveu a pendência, e cada ação humana reinicia essa janela. Sem ação humana, o dono recebe um lembrete a cada 30 minutos.
 
 Cada Playbook decide qual modo vale para cada serviço.
 
@@ -207,11 +207,11 @@ Cada Playbook decide qual modo vale para cada serviço.
 
 No MVP, o agente **não inicia reativação comercial**. Não existe follow-up automático nem campanha manual dentro do produto.
 
-Quando o próprio contato retorna, o motor usa a memória comercial permitida para continuar do contexto correto ou criar uma nova oportunidade. Se o contato passou 30 minutos sem responder depois de uma mensagem do bot, a sessão anterior é considerada encerrada apenas como limite técnico. Esse timeout, sozinho, não gera uma mensagem especial nem obriga o cliente a escolher entre continuar ou tratar de um assunto novo.
+Quando o próprio contato retorna, o motor usa a memória comercial permitida para continuar do contexto correto. Se o contato passou 30 minutos sem responder depois de uma mensagem do bot, a sessão anterior é considerada encerrada apenas como limite técnico. Esse timeout, sozinho, não gera uma mensagem especial nem obriga o cliente a escolher entre continuar ou tratar de um assunto novo.
 
-Na nova mensagem, o Motor primeiro considera o que a pessoa acabou de dizer. Se a intenção já estiver clara, responde diretamente. Se a mensagem for vaga, usa o contexto comercial existente: oportunidade aberta, contato conhecido ou cliente com venda `WON`. Assim, um cliente recorrente pode ser reconhecido como tal e uma oportunidade em andamento pode ser retomada sem reiniciar o atendimento.
+Na nova mensagem, o Motor primeiro considera o que a pessoa acabou de dizer. Se a intenção já estiver clara, responde diretamente. Se a mensagem for vaga, usa o contexto comercial existente: contato conhecido, Etapa atual ou histórico de Comprou. Assim, um cliente recorrente pode ser reconhecido como tal e um atendimento em andamento pode ser retomado sem reiniciar.
 
-Encerrar a sessão por inatividade não marca a oportunidade como `LOST`, não apaga memória válida e não envia mensagem por conta própria durante o período de silêncio. Um módulo outbound de reativação fica para uma fase futura, depois da validação da estrutura principal.
+Encerrar a sessão por inatividade não muda a Etapa, não apaga memória válida e não envia mensagem por conta própria durante o período de silêncio. Um módulo outbound de reativação fica para uma fase futura, depois da validação da estrutura principal.
 
 ### 1.14 Handoff humano
 
@@ -299,7 +299,7 @@ Princípio:
 
 ### 5.0 Runtime do Sales Brain — EVE
 
-A partir da validação de 22/09/2026, o núcleo de raciocínio conversacional passa a usar **Eve** como harness single-agent do Sales Brain, sem substituir o Motor Pulso. O backend continua sendo a fonte de verdade para WhatsApp, tenant, conversa, memória comercial, oportunidade, multimodal, aprovações, pagamento, handoff e guardrails determinísticos.
+A partir da validação de 22/09/2026, o núcleo de raciocínio conversacional passa a usar **Eve** como harness single-agent do Sales Brain, sem substituir o Motor Pulso. O backend continua sendo a fonte de verdade para WhatsApp, tenant, conversa, memória comercial, Etapa do contato, multimodal, aprovações, pagamento, handoff e guardrails determinísticos.
 
 Cada turno cria uma sessão isolada do Eve, entrega o `Context Pack` atual como contexto efêmero e exige uma `SalesTurnDecision` estruturada. A sessão Eve é descartada ao final do turno; memória e estado duráveis continuam somente na Pulso. Skills de venda do Eve podem ser carregadas sob demanda, mas não ganham autoridade sobre o Playbook ativo nem sobre os guardrails do Motor.
 
@@ -328,9 +328,9 @@ Conversas reais podem gerar candidatos a melhoria, como:
 
 Nenhuma dessas descobertas altera automaticamente o esqueleto ou o Playbook. Elas passam por revisão humana, teste e aprovação.
 
-### 5.3 Takeover humano como fonte de aprendizado
+### 5.3 Ação humana como fonte de aprendizado
 
-Quando um ADM assume uma conversa e resolve algo que a IA não conseguiu, o sistema pode registrar aquilo como **sugestão de aprendizado**.
+Quando uma pessoa resolve uma pendência que a IA não conseguiu, o sistema pode registrar aquilo como **sugestão de aprendizado**.
 
 A sugestão pode virar:
 
@@ -339,21 +339,14 @@ A sugestão pode virar:
 - novo eval;
 - regra global do esqueleto, somente se for realmente reutilizável.
 
-### 5.4 Motivos de ganho e perda
+### 5.4 Resultado comercial
 
-O produto deve permitir registrar resultados comerciais de oportunidades, como:
+O produto registra o resultado comercial pela Etapa do contato:
 
-- `WON`;
-- `LOST_PRICE`;
-- `LOST_TIMING`;
-- `LOST_COMPETITOR`;
-- `LOST_TRUST`;
-- `LOST_NO_FIT`;
-- `LOST_NO_BUDGET`;
-- `LOST_NO_RESPONSE`;
-- `LOST_UNAVAILABLE`;
-- `LOST_DECISION_MAKER`;
-- `LOST_OTHER`.
+- `Comprou`, só pelo botão **Confirmar pagamento**;
+- `Sem interesse`, que a IA pode marcar quando o cliente recusa claramente.
+
+O MVP não mantém uma taxonomia de motivos de perda. Etiquetas da empresa podem registrar contexto adicional.
 
 A taxonomia pode evoluir com os pilotos, mas o princípio de registrar **por que ganhou ou perdeu** está decidido.
 
@@ -447,7 +440,7 @@ Cada resposta deve receber somente o contexto de alta relevância para aquele mo
 Esqueleto comercial
 + regras relevantes do Playbook
 + conhecimento necessário para a dúvida atual
-+ resumo da oportunidade
++ resumo do contato
 + mensagens recentes
 + dados ainda faltantes
 + estado de orçamento/handoff

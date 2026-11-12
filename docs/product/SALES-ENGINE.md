@@ -98,7 +98,7 @@ Exemplos:
 - “Quer seguir com o pagamento?”
 - “Posso agendar esse próximo passo?”
 
-Evitar encerrar oportunidades claras com mensagens passivas como “qualquer dúvida estou à disposição”.
+Evitar encerrar atendimentos claros com mensagens passivas como “qualquer dúvida estou à disposição”.
 
 ## 8. Princípios de conversa já aprovados
 
@@ -459,19 +459,19 @@ Cada orçamento permanece registrado com:
 
 Orçamento antigo é histórico, **não preço atual**. Reutilização de valor exige regra válida ou nova aprovação.
 
-### 13.6 Contato e oportunidade são conceitos diferentes
+### 13.6 A Etapa pertence ao contato
 
-A mesma pessoa pode ter várias oportunidades comerciais ao longo do tempo.
+Cada contato tem exatamente uma Etapa do funil fixo do sistema. A mesma pessoa pode comprar várias vezes ao longo do tempo, sem perder o histórico.
 
 Exemplo:
 
 ```text
 Contato: João
-├── Oportunidade 1: reforma de sofá — encerrada
-└── Oportunidade 2: reforma de cadeiras — ativa
+├── Comprou: reforma de sofá
+└── Em atendimento: reforma de cadeiras
 ```
 
-Quando o contato retorna, o motor decide pelo contexto se está continuando uma oportunidade existente ou iniciando outra.
+Quando o contato retorna, o motor decide pelo contexto se continua a conversa ou começa um novo atendimento. Se ele voltar com outra necessidade, a IA atende de novo e move a Etapa.
 
 ### 13.7 Isolamento absoluto por empresa
 
@@ -485,7 +485,7 @@ O bot não guarda tudo “para talvez usar depois”. Persistem somente dados co
 
 ### 13.9 Resumo comercial vivo
 
-Além do histórico bruto, cada oportunidade deve possuir um resumo comercial atualizado para orientar o vendedor.
+Além do histórico bruto, cada contato deve possuir um resumo comercial atualizado para orientar o vendedor.
 
 Exemplo conceitual:
 
@@ -511,8 +511,8 @@ Isso reduz custo de mensagens e mantém o primeiro piloto focado no atendimento 
 
 Depois que a estrutura principal estiver validada, um módulo de reativação poderá ser desenhado como função separada do painel. Nessa fase futura, regras de consentimento, audiência, template, custo Meta e confirmação de envio precisarão ser decididas novamente com base na política vigente.
 
-### 13.15 Encerramento de oportunidade
+### 13.15 Mudança de Etapa
 
-Quando uma venda for concluída, perdida ou abandonada, a oportunidade pode ser encerrada sem apagar seu histórico.
+Quando a venda for concluída, recusada ou o atendimento esfriar, a Etapa registra o momento sem apagar o histórico.
 
-Se o cliente voltar, o motor usa o histórico permitido para decidir se reabre a oportunidade ou cria uma nova.
+Se o cliente voltar, a IA atende de novo, usa o histórico permitido e move a Etapa a partir do novo contexto, sem restaurar preço ou condição antiga automaticamente.

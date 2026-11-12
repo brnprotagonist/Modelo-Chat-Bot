@@ -27,7 +27,7 @@ A sidebar segue exatamente esta ordem:
 
 1. `Hoje`;
 2. `Conversas`;
-3. `Oportunidades`;
+3. `CRM`;
 4. `Clientes`;
 5. `Métricas`;
 6. `Configurações`.
@@ -77,7 +77,7 @@ Cada cartão exibe a contagem atual e abre a lista já filtrada para aquela pend
 Quatro números, nesta ordem:
 
 1. `Conversas`;
-2. `Oportunidades`;
+2. `Contatos`;
 3. `Orçamentos`;
 4. `Vendas`.
 
@@ -115,13 +115,9 @@ A conversa deve parecer uma inbox do WhatsApp dentro do painel e manter:
 - última atividade;
 - badge `WhatsApp`;
 - mensagens em bolhas;
-- preview de fotos e demais mídias suportadas;
-- respostas rápidas contextuais quando disponíveis;
-- campo de mensagem;
-- anexo;
-- envio.
+- preview de fotos e demais mídias suportadas.
 
-As respostas rápidas da imagem são exemplos de forma. O conteúdo real é contextual e precisa respeitar Playbook, permissões e Conversation Lock.
+O Atendimento só mostra o histórico: não há campo de mensagem nem envio livre no painel. As ações humanas ficam nos cards do CRM.
 
 #### Coluna direita: contexto comercial
 
@@ -133,11 +129,10 @@ Mostrar, nesta ordem visual:
 - resumo curto em um único parágrafo, com no máximo três fatos essenciais e sem expor chaves técnicas da memória comercial;
 - motivo da classificação;
 - próxima ação;
-- oportunidade atual;
-- estado da conversa, como `AI_ACTIVE` ou `HUMAN_ACTIVE`;
-- botão `Devolver para IA` quando permitido.
+- Etapa atual e etiquetas;
+- estado da conversa, como `AI_ACTIVE` ou `HUMAN_ACTIVE`.
 
-Quando a conversa estiver em `AI_ACTIVE`, a ação principal `Assumir conversa` fica no rodapé do chat, imediatamente abaixo do aviso de que a IA está atendendo. O contexto lateral não duplica essa ação. Em takeover manual, 15 minutos sem resposta do proprietário devolvem a conversa para a IA; uma resposta humana reinicia o prazo.
+A IA fica em silêncio enquanto a pendência de Handoff está aberta. A pessoa age pelos cards do CRM. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos.
 
 O backend continua sendo a autoridade para permissões e estado. A interface nunca transforma um botão visível em autorização implícita.
 
@@ -157,8 +152,7 @@ Mostrar:
 - valor aprovado;
 - entrada;
 - prazo/validade aplicável;
-- ação `Enviar e deixar IA continuar`;
-- ação `Assumir conversa`.
+- ação `Enviar orçamento`.
 
 A interface não calcula preço. Ela apresenta e registra decisão humana conforme `docs/product/QUOTE-APPROVAL.md`.
 
@@ -171,22 +165,20 @@ Mostrar:
 - sinal esperado;
 - comprovante recebido;
 - `Confirmar pagamento`;
-- `Valor divergente`;
-- `Não localizado`;
-- `Assumir conversa`.
+- `Pagamento não identificado`.
 
 Receber comprovante não confirma pagamento. A confirmação depende de `APROVAR_PAGAMENTOS`.
 
-#### Card 3: funil de oportunidades
+#### Card 3: resumo do funil por Etapa
 
-Na tela `Hoje`, o resumo visual fica agrupado em quatro colunas como na referência:
+Na tela `Hoje`, o resumo visual agrupa as Etapas em quatro colunas:
 
-1. `Em conversa`;
-2. `Orçamento`;
-3. `Aguardando decisão`;
-4. `WON`.
+1. `Em atendimento`;
+2. `Aguardando orçamento`;
+3. `Aguardando pagamento`;
+4. `Comprou`.
 
-Esse agrupamento é uma visão resumida. Estados internos adicionais, incluindo perda, podem continuar existindo no domínio e aparecer na tela completa de `Oportunidades`.
+Esse agrupamento é uma visão resumida. O Kanban do CRM mostra as oito Etapas.
 
 ## Tela `Conversas`
 
@@ -196,29 +188,28 @@ Usa os mesmos componentes do workspace da tela `Hoje`, em espaço maior. Deve pe
 - abrir uma conversa;
 - ler histórico e mídias;
 - ver resumo comercial, temperatura, motivo e Next Best Action;
-- responder como humano quando autorizado;
-- assumir conversa pelo rodapé do chat quando a IA estiver atendendo;
-- devolver para IA quando permitido;
+- ver a Etapa do contato e as etiquetas;
 - visualizar auditoria relevante.
 
 Não criar um segundo padrão visual para esta tela.
 
-## Tela `Oportunidades`
+## Tela `CRM`
 
-Usa o mesmo padrão visual do funil mostrado na referência, com espaço para navegar pelo pipeline completo.
+Usa o mesmo padrão visual do funil mostrado na referência, com espaço para navegar pelo pipeline completo por Etapa.
 
 No MVP deve permitir:
 
-- visualizar cards por estágio;
+- visualizar cards por Etapa;
 - abrir contato/conversa correspondente;
 - ver interesse, último valor, última atividade e pendência;
-- filtrar oportunidades ganhas/perdidas quando necessário.
+- filtrar contatos em `Comprou` ou `Sem interesse` quando necessário;
+- agir pelas ações do card, como `Enviar orçamento` e `Confirmar pagamento`.
 
 Não transformar o MVP em CRM genérico.
 
 ## Tela `Clientes`
 
-Lista os contatos que já viraram clientes do tenant. Deve permitir abrir o histórico comercial e novas oportunidades sem reutilizar automaticamente preço ou escopo antigo.
+Lista os contatos em `Comprou`. Deve permitir abrir o histórico comercial e novas compras sem reutilizar automaticamente preço ou escopo antigo.
 
 ## Tela `Métricas`
 
@@ -231,7 +222,7 @@ O período padrão é **Este mês**, com seletor de período no topo. A Robinson
 Mostrar, nesta ordem conceitual:
 
 1. `Clientes atendidos no mês` — quantidade de contatos/clientes atendidos no período;
-2. `Fecharam com a gente` — quantidade de oportunidades `WON` no período;
+2. `Fecharam com a gente` — quantidade de contatos em `Comprou` no período;
 3. `Valor confirmado` — soma de pagamentos efetivamente confirmados por fonte/usuário autorizado no período;
 4. `Orçamentos aguardando aprovação` — solicitações de orçamento que ainda dependem de decisão humana.
 
@@ -241,11 +232,11 @@ Mostrar, nesta ordem conceitual:
 
 Mostrar também:
 
-- `Taxa orçamento → venda` (`QUOTE_TO_WON_RATE`);
+- `Taxa orçamento → venda` (`QUOTE_TO_SALE_RATE`);
 - `Tempo médio até orçamento`/tempo até Quote Ready, usando a métrica oficial definida para o piloto;
 - `Pagamentos pendentes` — valor/quantidade aguardando verificação, sem contar como receita confirmada;
-- `Handoffs humanos` — quantidade de intervenções/takeovers humanos no período;
-- `Principais motivos de perda` — distribuição dos motivos `LOST`;
+- `Handoffs humanos` — quantidade de Handoffs no período;
+- `Sem interesse` — quantidade de contatos que recusaram no período;
 - `Leads quentes sem próximo passo` como indicador operacional complementar quando houver dados suficientes.
 
 ### Visualização
@@ -256,14 +247,14 @@ No desktop:
 
 - usar grade ampla de quatro cards principais;
 - abaixo, organizar métricas secundárias em duas ou mais colunas;
-- reservar uma área maior para `Principais motivos de perda`;
+- reservar uma área maior para `Sem interesse`;
 - manter todo o conteúdo visível na mesma tela sem transformar a página em BI complexo.
 
 No mobile:
 
 - os mesmos cards e indicadores aparecem em sequência vertical/grade de duas colunas quando couber;
 - não remover métricas para economizar espaço;
-- `Principais motivos de perda` fica abaixo dos indicadores;
+- `Sem interesse` fica abaixo dos indicadores;
 - o seletor de período permanece no topo.
 
 Evitar BI complexo e gráficos sem decisão associada.
@@ -286,33 +277,22 @@ Roteamento por capacidade:
 
 - orçamento/condição comercial → proprietário + usuários autorizados a aprovar/rejeitar orçamentos;
 - pagamento → proprietário + usuários com `APROVAR_PAGAMENTOS`;
-- takeover/reclamação/garantia → proprietário + usuários aptos a assumir a conversa;
+- reclamação, garantia ou pedido de humano → proprietário + usuários com permissão de atendimento;
 - problema administrativo de equipe → proprietário + usuários com `GERENCIAR_EQUIPE` quando aplicável.
 
 Usuários sem permissão para resolver uma pendência não devem receber dados sensíveis daquela ação apenas para aumentar o número de notificações.
 
-A notificação permanece pendente até alguém assumir/resolver a ação. Marcar como lida não significa resolver. O sistema deve evitar duplicatas do mesmo evento. A cadência aprovada é: alerta imediato, novo alerta após 3 minutos, novo alerta após 10 minutos e, depois disso, um novo alerta a cada 30 minutos enquanto a pendência continuar aberta. A repetição para assim que alguém assumir ou resolver a ação.
+A notificação permanece pendente até alguém resolver a ação. Marcar como lida não significa resolver. O sistema deve evitar duplicatas do mesmo evento. A cadência aprovada é: alerta imediato e, depois disso, um novo lembrete a cada 30 minutos enquanto a pendência continuar aberta. A repetição para assim que alguém resolver a ação.
 
 Não gerar push urgente para toda mensagem nova, mudança de temperatura ou evento informativo.
 
-## Regra de `LOST`
+## Regra de *Sem interesse*
 
-A IA não encerra oportunidade como `LOST` sozinha. Ela pode sugerir o encerramento e um motivo, mas a decisão final é humana.
+A IA pode marcar *Sem interesse* quando o cliente recusa claramente a compra. Ela nunca marca *Comprou*.
 
-A ação `Marcar como perdida` aparece na oportunidade e no contexto lateral da conversa. O usuário escolhe um motivo obrigatório:
+`Sem interesse` é reversível. Se o cliente voltar com interesse, a Etapa passa a *Em atendimento* e o histórico permanece, sem restaurar preço ou condições antigas automaticamente.
 
-- `Preço`;
-- `Timing / adiou`;
-- `Escolheu concorrente`;
-- `Confiança`;
-- `Sem orçamento / condição financeira`;
-- `Sem fit`;
-- `Sem resposta`;
-- `Outro`, com nota curta obrigatória.
-
-Usar `LOST` quando houver evidência real de encerramento daquela oportunidade. Não usar apenas porque o cliente disse `vou pensar`, ficou alguns dias sem responder, pediu desconto, teve pagamento não localizado ou deixou um orçamento vencer.
-
-Se o cliente voltar depois, o histórico permanece. O sistema pode reabrir a oportunidade ou criar outra conforme o contexto, sem restaurar preço ou condições antigas automaticamente.
+Não usar *Sem interesse* apenas porque o cliente disse `vou pensar`, ficou alguns dias sem responder, pediu desconto ou deixou um orçamento vencer. Esses casos continuam nas Etapas do funil até a próxima ação do cliente.
 
 ## Tela `Configurações`
 
@@ -353,7 +333,6 @@ A interface deve respeitar `docs/product/ACCESS-CONTROL.md` e permitir, conforme
 
 - adicionar integrante;
 - revogar acesso;
-- conceder/revogar `ASSUMIR_CHAT`;
 - conceder/revogar `APROVAR_PAGAMENTOS`;
 - conceder/revogar `VISUALIZAR_ORCAMENTOS`;
 - conceder/revogar `APROVAR_REJEITAR_ORCAMENTOS`;

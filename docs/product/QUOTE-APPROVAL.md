@@ -39,19 +39,15 @@ bot informa             Solicitação de Orçamento
 preço aprovado                   ↓
    │                       ADM recebe resumo
    │                             ↓
-   │                    ┌────────┴────────┐
-   │                    │                 │
-   │              informar valor    assumir conversa
-   │                    │                 │
-   │              bot apresenta      IA silenciada
-   │                    │                 │
-   └───────────────> bot continua    humano atende
-                         venda             │
-                                          ↓
-                                    devolver ao bot
-                                          ↓
-                                     IA continua
+   │                     ADM informa o valor
+   │                             ↓
+   │                     bot envia o orçamento
+   │                             ↓
+   └───────────────> bot continua a venda
 ```
+
+A pendência fica aberta enquanto o orçamento não é enviado. A IA fica em silêncio durante a pendência e volta 15 minutos depois da última ação humana que a resolveu.
+
 
 ---
 
@@ -154,47 +150,6 @@ O proprietário não precisa assumir toda a conversa apenas para informar preço
 
 ---
 
-## Ação B — ADM assume a conversa
-
-Quando a situação exigir negociação humana, o ADM pode escolher **Assumir conversa**.
-
-Nesse momento:
-
-- a IA fica totalmente silenciosa para aquele cliente;
-- mensagens continuam sendo registradas;
-- o humano conversa com o cliente pelo canal habilitado;
-- o contexto continua sendo preservado;
-- a IA volta após **Devolver ao bot** ou, em takeover manual, após 15 minutos sem resposta do proprietário; cada resposta humana reinicia essa janela; handoffs definitivos/terminais não usam esse timeout.
-
-Nunca permitir que IA e humano respondam simultaneamente.
-
----
-
-## Quando usar cada caminho
-
-### Informar somente o valor
-
-Preferir quando:
-
-- o pedido está claro;
-- o proprietário só precisa precificar;
-- não existe negociação especial;
-- o bot consegue continuar normalmente depois do valor.
-
-### Assumir conversa
-
-Preferir quando:
-
-- cliente pede explicitamente um humano;
-- existe reclamação/conflito;
-- há negociação especial;
-- desconto depende de conversa;
-- escopo está ambíguo;
-- contrato/condição é excepcional;
-- proprietário decide conduzir pessoalmente.
-
----
-
 ## Regras anti-gargalo obrigatórias
 
 ### Contexto completo antes de chamar o ADM
@@ -207,7 +162,7 @@ Cada orçamento possui identificador próprio. No primeiro MVP, decisões sensí
 
 ### Usuário autorizado
 
-Estar cadastrado na empresa não basta. Aprovar/rejeitar orçamento exige `APROVAR_REJEITAR_ORCAMENTOS`; assumir conversa exige `ASSUMIR_CHAT`. O proprietário possui a autoridade inicial do piloto e pode delegar essas capacidades por meio das permissões definidas em `docs/product/ACCESS-CONTROL.md`.
+Estar cadastrado na empresa não basta. Aprovar/rejeitar orçamento exige `APROVAR_REJEITAR_ORCAMENTOS`; confirmar pagamento exige `APROVAR_PAGAMENTOS`. O proprietário possui a autoridade inicial do piloto e pode delegar essas capacidades por meio das permissões definidas em `docs/product/ACCESS-CONTROL.md`.
 
 ### Lock bot/humano
 
@@ -274,8 +229,8 @@ O motor implementa a capacidade uma vez. O Playbook de cada empresa decide:
 - se desconto exige humano;
 - quando orçamento perde validade;
 - quais mudanças exigem nova aprovação;
-- em quais situações o humano deve assumir a conversa;
-- como a conversa volta para a IA.
+- em quais situações a IA abre um Handoff;
+- como a pendência do Handoff é resolvida.
 
 Não criar código específico por cliente para isso.
 
@@ -289,7 +244,7 @@ Durante a criação de qualquer Playbook Comercial, perguntar:
 2. O bot pode informar algum preço sozinho?
 3. Quais dados o vendedor humano precisa antes de calcular o valor?
 4. Quem pode aprovar o orçamento?
-5. O ADM quer apenas informar preço ou assumir a conversa em determinados casos?
+5. Em quais casos o ADM precisa agir pelo card do CRM?
 6. Quais condições de pagamento a IA pode informar sem nova autorização?
 7. Desconto exige humano?
 8. O que invalida um orçamento já aprovado?

@@ -6,6 +6,8 @@ Referência funcional/visual: `docs/product/ADMIN-PANEL.md`
 Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam à OCI gratuita com Cloudflare Tunnel)
 
 > O Product Definition Gate foi aprovado em 28/08/2026 e a spec oficial está em `docs/specs/2026-08-28-pulso-mvp-pilot.md`. Este checklist continua como mapa de cobertura; a execução real deve seguir os tickets verticais publicados a partir da spec.
+>
+> Registro histórico até 10/11/2026. Os itens concluídos descrevem o desenho daquele período. As menções a Oportunidade, `WON`, `LOST` e takeover nesses itens são históricas. O vocabulário vigente está em `CONTEXT.md`.
 
 ## 0. Gate antes do código
 
@@ -138,10 +140,10 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] resumo da tela `Hoje` em uma leitura/coleta simples;
 - [ ] lista paginada de conversas + filtros;
 - [ ] conversa e mensagens;
-- [ ] contexto comercial do contato/oportunidade;
+- [ ] contexto comercial do contato e a Etapa;
 - [ ] orçamento atual e histórico necessário;
 - [ ] verificações de pagamento pendentes;
-- [ ] oportunidades por estágio;
+- [ ] contatos por Etapa;
 - [ ] clientes;
 - [ ] métricas por período;
 - [ ] equipe/memberships/permissões;
@@ -150,18 +152,14 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 
 ### 2.3 Ações necessárias
 
-- [ ] assumir conversa;
-- [ ] devolver conversa para IA quando permitido;
-- [ ] enviar resposta humana;
 - [ ] aprovar/rejeitar orçamento;
 - [ ] informar valor e condições aprovadas;
-- [ ] enviar orçamento e deixar IA continuar;
+- [ ] enviar orçamento pelo card;
 - [ ] confirmar pagamento;
-- [ ] marcar valor divergente;
-- [ ] marcar pagamento não localizado;
+- [ ] marcar pagamento não identificado com motivo;
 - [x] convidar/revogar integrante por e-mail conforme onboarding aprovado;
 - [ ] conceder/revogar permissões;
-- [ ] iniciar nova oportunidade para cliente existente;
+- [ ] registrar nova compra para cliente existente;
 - [ ] demais ações somente quando estiverem explicitamente aprovadas na spec.
 
 ## 3. Banco de dados Neon
@@ -182,7 +180,7 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] conversas;
 - [ ] mensagens;
 - [ ] referências de mídia, sem armazenar bruto no PostgreSQL quando o object storage privado estiver configurado;
-- [ ] oportunidades;
+- [ ] Etapa e etiquetas do contato;
 - [ ] temperatura/motivo/Next Best Action atual;
 - [ ] memória comercial estruturada;
 - [ ] solicitações de orçamento;
@@ -197,14 +195,14 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] registrar eventos/estados de negócio suficientes para reconstruir as métricas oficiais;
 - [ ] calcular agregações do MVP com consultas SQL simples sobre eventos/estados existentes;
 - [ ] garantir que `Valor confirmado` some somente pagamentos `CONFIRMED`;
-- [ ] garantir que `WON` seja derivado da condição comercial aprovada, não de mero comprovante;
+- [ ] garantir que `Comprou` venha só do botão **Confirmar pagamento**, não de mero comprovante;
 - [ ] registrar timestamps necessários para `MEDIAN_TIME_TO_QUOTE_READY`;
 - [ ] registrar origem/tipo dos handoffs para diferenciar esperado de inesperado;
-- [ ] registrar motivo de perda quando `LOST` for aprovado no painel.
+- [ ] registrar o motivo informado em `Pagamento não identificado`.
 
 ### 3.4 Retenção
 
-- [ ] mídia bruta expira 30 dias após encerramento da oportunidade;
+- [ ] mídia bruta expira 30 dias após o contato chegar a `Comprou` ou `Sem interesse`;
 - [ ] mensagens/transcrições expiram em 90 dias;
 - [ ] memória comercial estruturada expira em 12 meses desde última atividade;
 - [ ] logs técnicos comuns expiram em 30 dias;
@@ -256,8 +254,8 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] envio humano usa o mesmo canal oficial;
 - [ ] respeitar janela/template da Meta;
 - [ ] mídia recebida mantém referência segura e política de retenção;
-- [ ] `HUMAN_ACTIVE` bloqueia envio da IA antes do envio efetivo;
-- [ ] após `PAYMENT_CONFIRMED`, painel reflete `WON` + `CLIENTE` + `HUMAN_ACTIVE`.
+- [ ] pendência de Handoff aberta bloqueia o envio da IA antes do envio efetivo;
+- [ ] após `PAYMENT_CONFIRMED`, o painel reflete o contato em `Comprou`, a relação de Cliente e a pendência resolvida.
 
 ## 7. Orçamentos e pagamentos
 
@@ -271,8 +269,7 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] mudança relevante de escopo invalida/reabre aprovação conforme Playbook;
 - [ ] desconto nunca automático no piloto;
 - [ ] parcelamento/juros nunca calculados pela IA;
-- [ ] ação padrão do painel: `Enviar e deixar IA continuar`;
-- [ ] alternativa: `Assumir conversa`.
+- [ ] ação padrão do painel: `Enviar orçamento`.
 
 ### 7.2 Pagamento
 
@@ -284,20 +281,20 @@ Infraestrutura: registro do wiki PM-20261110-b2f6186d (Backend e webhook passam 
 - [ ] guardar verificador e horário;
 - [ ] `PAYMENT_CONFIRMED` atualiza os indicadores financeiros;
 - [ ] `PAYMENT_CONFIRMED` conclui a venda conforme Close Policy do piloto;
-- [ ] depois de `WON`, IA fica silenciosa naquela oportunidade.
+- [ ] depois de `Comprou`, a IA continua disponível para uma nova necessidade do contato.
 
 ## 8. Métricas
 
 ### 8.1 Definições do painel
 
 - [ ] Clientes atendidos = regra única e documentada na spec, sem dupla contagem no mesmo período;
-- [ ] Fecharam com a gente = oportunidades `WON` no período;
+- [ ] Fecharam com a gente = contatos em `Comprou` no período;
 - [ ] Valor confirmado = soma do valor realmente confirmado no período, não valor de orçamento;
 - [ ] Orçamentos aguardando aprovação = solicitações atualmente pendentes;
-- [ ] `QUOTE_TO_WON_RATE` usa orçamentos apresentados como denominador;
+- [ ] `QUOTE_TO_SALE_RATE` usa orçamentos apresentados como denominador;
 - [ ] `MEDIAN_TIME_TO_QUOTE_READY` continua sendo a métrica oficial de tempo, mesmo que a UI use rótulo mais simples;
 - [ ] pagamentos pendentes não entram em receita confirmada;
-- [ ] motivos de perda vêm do estado real da oportunidade;
+- [ ] `Sem interesse` vem da Etapa real do contato;
 - [ ] dados sempre filtrados por tenant e período.
 
 ### 8.2 Baseline Robinson & Robinson
@@ -356,7 +353,9 @@ Estes pontos precisam ser aprovados antes de virar comportamento de produção. 
 - [x] se o cliente voltar por conta própria, o bot usa a memória permitida;
 - [x] módulo de reativação fica para uma fase futura, depois da estrutura principal.
 
-### 10.2 Marcar oportunidade como `LOST` — DECIDIDO
+### 10.2 Marcar `LOST` — decisão histórica
+
+> Decisão histórica de 2026, substituída pela regra de *Sem interesse* em `docs/product/ADMIN-PANEL.md`.
 
 **A IA nunca marca `LOST` sozinha.** Ela pode sugerir a perda e o motivo, mas a decisão final fica com o proprietário ou usuário autorizado para a decisão comercial.
 

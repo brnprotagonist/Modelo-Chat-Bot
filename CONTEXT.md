@@ -10,7 +10,7 @@ Comportamento comercial reutilizável compartilhado por todas as empresas. Não 
 
 ## Tenant / Empresa
 
-Negócio isolado dentro da plataforma. Dados, conhecimento, usuários, contatos, oportunidades e ações de um tenant nunca podem atravessar para outro.
+Negócio isolado dentro da plataforma. Dados, conhecimento, usuários, contatos e ações de um tenant nunca podem atravessar para outro.
 
 ## Proprietário
 
@@ -34,31 +34,60 @@ Vínculo entre uma identidade autenticada e um tenant. É por esse vínculo que 
 
 ## Contato
 
-Pessoa que se comunica com uma empresa. Um contato pode ter várias oportunidades ao longo do tempo.
+Pessoa que se comunica com uma empresa. O contato tem uma Etapa e pode receber Etiquetas. Ele conversa com a empresa quantas vezes quiser ao longo do tempo.
+
+## Etapa
+
+Posição do contato no funil fixo do sistema. Todo contato tem exatamente uma Etapa. A Etapa é um dado do contato, não da conversa, e a empresa não cria Etapa.
+
+O funil tem sete Etapas de percurso e uma fora dele.
+
+| Etapa | Significado |
+| --- | --- |
+| Novo | O contato ainda não recebeu atendimento. |
+| Em atendimento | A IA ou uma pessoa conversa com o contato e ainda não há orçamento em jogo. |
+| Aguardando orçamento | O cliente pediu um orçamento que depende de um valor definido por uma pessoa. |
+| Orçamento enviado | O orçamento foi enviado ao cliente e ele ainda não respondeu. |
+| Aguardando pagamento | O cliente aceitou o orçamento e o pagamento ainda não foi feito. |
+| Comprovante enviado | O cliente enviou um comprovante que depende de verificação humana. |
+| Comprou | O pagamento foi confirmado pelo botão **Confirmar pagamento**. |
+| Sem interesse | O cliente recusou a compra. |
+
+Nenhuma Etapa silencia a IA. Um contato em *Comprou* que volta com outra necessidade é atendido de novo.
+
+A IA move a Etapa sozinha entre as Etapas de percurso. Ela pode marcar *Sem interesse* e nunca marca *Comprou*.
+
+*Comprou* só acontece pelo botão **Confirmar pagamento** do card do CRM. Comprovante sozinho não leva o contato a *Comprou*.
+
+*Sem interesse* é reversível. Quando o cliente volta com interesse, a Etapa passa a *Em atendimento*.
+
+## Etiqueta
+
+Classificação que a empresa cria para agrupar contatos além da Etapa, como origem, tipo de serviço ou prioridade. A Etiqueta não substitui a Etapa nem autoriza preço, desconto ou condição.
 
 ## Cliente
 
-Relação comercial de um contato com um tenant depois que uma oportunidade cumpre a condição de venda ganha. Não é sinônimo de oportunidade.
+Relação comercial de um contato com um tenant depois que o contato chega a *Comprou*. Não é sinônimo de contato. O mesmo contato pode comprar de novo sem perder o histórico.
 
 ## Conversa
 
-Canal/histórico de mensagens entre contato e empresa. O estado de controle da conversa é separado do estágio comercial da oportunidade.
+Canal/histórico de mensagens entre contato e empresa. O estado de controle da conversa é separado da Etapa do contato.
+
+## Coexistência
+
+Uso simultâneo do app WhatsApp Business pelo dono e da Cloud API pela Pulso no mesmo número. Permite que uma mensagem do dono pelo app conte como ação humana naquela conversa. Fica em standby até a decisão de ativar.
 
 ## Sessão de atendimento
 
-Trecho contínuo de interação dentro de uma Conversa. Uma sessão pode terminar por inatividade e ser retomada depois sem encerrar a Conversa, apagar o contexto ou marcar a Oportunidade como perdida.
-
-## Oportunidade
-
-Necessidade comercial específica de um contato. Possui contexto, temperatura, estágio, orçamento e resultado próprios.
+Trecho contínuo de interação dentro de uma Conversa. Uma sessão pode terminar por inatividade e ser retomada depois sem encerrar a Conversa, apagar o contexto ou mudar a Etapa.
 
 ## Temperatura
 
-Qualificação dinâmica da oportunidade como `FRIO`, `MORNO` ou `QUENTE`, sempre acompanhada de sinais, motivo e próxima ação recomendada. Não existe score 0–100 no MVP.
+Qualificação dinâmica do contato como `FRIO`, `MORNO` ou `QUENTE`, sempre acompanhada de sinais, motivo e próxima ação recomendada. Não existe score 0–100 no MVP.
 
 ## Next Best Action
 
-Próxima ação comercial recomendada para a oportunidade com base no contexto atual e nas regras do Playbook.
+Próxima ação comercial recomendada para o contato com base no contexto atual e nas regras do Playbook.
 
 ## Playbook Comercial
 
@@ -74,11 +103,13 @@ Recorte do conhecimento e da memória relevante para decidir uma rodada de conve
 
 ## Solicitação de Orçamento
 
-Pendência ligada a uma oportunidade quando o preço exige decisão humana. Guarda contexto fornecido, status e histórico de aprovação.
+Pendência ligada a um contato quando o preço exige decisão humana. Guarda contexto fornecido, status e histórico de aprovação.
 
 ## Orçamento
 
 Valor e condições autorizados para um escopo específico. Pode ser estimativa ou valor final conforme o Playbook. Nunca é reutilizado automaticamente depois de vencimento ou mudança relevante de escopo.
+
+A IA pode repetir o valor de um orçamento enviado pelo painel. Depois da coexistência, ela também pode repetir um preço que o dono escreveu no app naquela conversa. Ela nunca cria um valor novo.
 
 ## Solicitação de Verificação de Pagamento
 
@@ -86,27 +117,23 @@ Pendência criada quando existe comprovante ou alegação de pagamento que preci
 
 ## `AI_ACTIVE`
 
-Estado em que a IA controla a conversa e pode responder, desde que todas as demais regras permitam.
+Estado em que a IA controla a conversa e pode responder, desde que todas as demais regras permitam. Nenhuma Etapa impede esse estado.
 
 ## `HUMAN_ACTIVE`
 
-Estado em que uma pessoa controla a conversa. A IA permanece silenciosa. Em takeover manual com proprietário identificado, 15 minutos sem resposta humana devolvem automaticamente a conversa para `AI_ACTIVE`; cada mensagem humana reinicia a janela. Handoffs definitivos de pós-venda e estados terminais continuam fora desse retorno automático.
+Estado em que uma pessoa controla a conversa porque uma Pendência acionável está aberta. A IA permanece silenciosa. O estado termina quando a pendência é resolvida e passam 15 minutos da última ação humana que a resolveu. A pessoa age pelos cards do CRM.
 
 ## Handoff
 
-Transferência explícita do controle da conversa da IA para humano. Não é sinônimo de oportunidade perdida.
-
-## `WON`
-
-Resultado de oportunidade que cumpriu a condição comercial definida pelo Playbook. No piloto com Pix, exige confirmação autorizada do pagamento previsto pela Close Policy.
-
-## `LOST`
-
-Resultado de oportunidade encerrada como perdida por decisão humana autorizada e com motivo registrado. A IA pode sugerir, mas não confirmar `LOST` sozinha.
+Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de *Sem interesse*.
 
 ## Pendência acionável
 
 Situação que bloqueia o avanço do cliente porque depende de uma ação humana, como orçamento, pagamento, pedido de humano, garantia/conflito ou knowledge gap bloqueante.
+
+## Pendência resolvida
+
+Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de *Pagamento não identificado* enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, a IA continua em silêncio.
 
 ## Core Eval
 
