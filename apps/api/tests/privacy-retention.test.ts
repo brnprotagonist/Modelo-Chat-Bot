@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
+import { createWaitFor } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -23,14 +24,7 @@ const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
 type TestApp = Awaited<ReturnType<typeof buildApp>>;
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('Timed out waiting for lifecycle worker');
-}
+const waitFor = createWaitFor(5_000, 25);
 
 async function signIn(app: TestApp, email: string) {
   const response = await app.inject({

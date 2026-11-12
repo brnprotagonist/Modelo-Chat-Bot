@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +5,7 @@ import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@
 import { buildApp } from '../src/app.js';
 import { loadClientEvalSuite } from '../src/evals.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -71,22 +71,10 @@ function payload(from: string, scenarioId: string, messages: readonly string[], 
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
+const { signature } = webhookHelpers(appSecret);
 
 const runtimeWaitTimeoutMs = process.env.EVAL_DATABASE_URL ? 20_000 : 7_000;
-
-async function waitFor(
-  predicate: () => boolean | Promise<boolean>,
-  timeoutMs = runtimeWaitTimeoutMs,
-) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(runtimeWaitTimeoutMs);
 
 describeWithDatabase('canonical Client Evals through the real Motor runtime', async () => {
   const suite = await loadClientEvalSuite(clientEvalUrl);
