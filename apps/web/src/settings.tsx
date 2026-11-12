@@ -1,7 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
-import { startAutoRefresh } from './auto-refresh.js';
+import { usePanelResource } from './panel-resource.js';
 
 type TeamPermission =
   | 'ASSUMIR_CHAT'
@@ -85,8 +85,8 @@ const pixKeyTypeLabels: Record<PixKeyType, string> = {
   RANDOM: 'Chave aleatória',
 };
 
-async function loadSettings(): Promise<SettingsView> {
-  const response = await apiFetch('/api/settings');
+async function loadSettings(signal?: AbortSignal): Promise<SettingsView> {
+  const response = await apiFetch('/api/settings', signal ? { signal } : {});
   if (!response.ok) throw new Error('settings_failed');
   return response.json() as Promise<SettingsView>;
 }
@@ -97,31 +97,13 @@ export function SettingsPage(props: { tenantId: string }) {
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
 
-  async function refresh() {
-    try {
-      setSettings(await loadSettings());
-      setError('');
-    } catch {
-      setError('Não foi possível carregar as configurações.');
-    }
-  }
-
-  useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refresh();
-    };
-    poll();
-    const autoRefresh = startAutoRefresh(poll);
-    const wake = () => {
-      autoRefresh.restart();
-      poll();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, []);
+  const settingsResource = usePanelResource<SettingsView>({
+    key: () => `settings:${props.tenantId}`,
+    load: (signal) => loadSettings(signal),
+    classifyError: () => ({ message: 'Não foi possível carregar as configurações.' }),
+    onData: setSettings,
+    onError: (message) => setError(message ?? ''),
+  });
 
   async function persistPaymentMethods(methods: PaymentMethod[], successMessage: string) {
     setError('');
@@ -154,7 +136,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return false;
       }
       setNotice(successMessage);
-      await refresh();
+      await settingsResource.reload();
       return true;
     } catch {
       setError('Não foi possível salvar as chaves de pagamento. Verifique sua conexão.');
@@ -241,7 +223,7 @@ export function SettingsPage(props: { tenantId: string }) {
       } else {
         setNotice('Convite enviado.');
       }
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível gerar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -266,7 +248,7 @@ export function SettingsPage(props: { tenantId: string }) {
         setManualInviteUrl('');
         setNotice(`Convite para ${invitation.email} reenviado.`);
       }
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível renovar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -285,7 +267,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Convite para ${invitation.email} revogado.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível revogar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -311,7 +293,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Permissões de ${member.displayName ?? member.email} atualizadas.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível salvar as permissões. Verifique sua conexão e tente novamente.');
     }
@@ -330,7 +312,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Acesso de ${member.displayName ?? member.email} revogado.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível revogar o acesso. Verifique sua conexão e tente novamente.');
     }
@@ -349,7 +331,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice('Solicitação de alteração enviada.');
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível registrar o pedido. Verifique sua conexão e tente novamente.');
     }
