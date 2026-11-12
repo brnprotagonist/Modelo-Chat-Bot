@@ -1,5 +1,5 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
-import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
+import type { ClaimedSalesJob, createDatabase, SalesJobSettlement } from '@pulso/database';
 import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -97,44 +97,120 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   );
 }
 
-async function processJob(
-  database: Database,
-  adapters: SalesExternalAdapters,
-  mediaAdapters: MediaExternalAdapters | undefined,
+export type SalesJobOutcome =
+  | { outcome: 'delivered'; replyPartCount: number }
+  | { outcome: 'send_settled' }
+  | { outcome: 'superseded' }
+  | SalesJobSettlement;
+
+type SalesJobSettlementStore = Pick<Database, 'settleSalesJob'>;
+
+type SalesJobSettlementHandlers = {
+  [K in SalesJobOutcome['outcome']]: (
+    database: SalesJobSettlementStore,
+    job: ClaimedSalesJob,
+    outcome: Extract<SalesJobOutcome, { outcome: K }>,
+  ) => Promise<void>;
+};
+
+/**
+ * Tabela desfecho → liquidação.
+ *
+ * Cada ramo do worker devolve um desfecho; este é o único lugar que decide se
+ * e como o job é liquidado. `delivered` e `send_settled` já foram liquidados
+ * pelo envio, e `superseded` perdeu a reivindicação dentro do banco.
+ */
+export const SALES_JOB_SETTLEMENTS: SalesJobSettlementHandlers = {
+  delivered: async () => {},
+  send_settled: async () => {},
+  superseded: async () => {},
+  without_send: (database, job, outcome) =>
+    database.settleSalesJob(job, { outcome: 'without_send', reason: outcome.reason }),
+  retry: (database, job, outcome) =>
+    database.settleSalesJob(job, { outcome: 'retry', reason: outcome.reason }),
+  discard: (database, job, outcome) =>
+    database.settleSalesJob(job, { outcome: 'discard', reason: outcome.reason }),
+  ai_limit: (database, job) => database.settleSalesJob(job, { outcome: 'ai_limit' }),
+  send_uncertain: (database, job, outcome) =>
+    database.settleSalesJob(job, { outcome: 'send_uncertain', reason: outcome.reason }),
+};
+
+/** Único ponto que liquida o job depois que o ramo devolve o desfecho. */
+export async function settleSalesJob(
+  database: SalesJobSettlementStore,
   job: ClaimedSalesJob,
-  allowedWhatsappUserIds?: ReadonlySet<string>,
-  firstContactSince?: Date,
-  logger?: SalesWorkerLogger,
-  catalogTenantSlug?: string,
-  crmEnabled = false,
+  outcome: SalesJobOutcome,
 ): Promise<void> {
+  const settle = SALES_JOB_SETTLEMENTS[outcome.outcome] as (
+    database: SalesJobSettlementStore,
+    job: ClaimedSalesJob,
+    outcome: SalesJobOutcome,
+  ) => Promise<void>;
+  await settle(database, job, outcome);
+}
+
+export type SalesJobInput = {
+  database: Database;
+  adapters: SalesExternalAdapters;
+  mediaAdapters?: MediaExternalAdapters | undefined;
+  job: ClaimedSalesJob;
+  allowedWhatsappUserIds?: ReadonlySet<string> | undefined;
+  firstContactSince?: Date | undefined;
+  logger?: SalesWorkerLogger | undefined;
+  catalogTenantSlug?: string | undefined;
+  crmEnabled?: boolean | undefined;
+};
+
+/**
+ * Processa um job de vendas reivindicado.
+ *
+ * A interface é o único jeito de exercitar o worker: cada ramo devolve um
+ * `SalesJobOutcome` e a liquidação acontece num único ponto antes do retorno.
+ */
+export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
+  const outcome = await runSalesJob(input);
+  await settleSalesJob(input.database, input.job, outcome);
+  return outcome;
+}
+
+async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
+  const {
+    database,
+    adapters,
+    mediaAdapters,
+    job,
+    allowedWhatsappUserIds,
+    firstContactSince,
+    logger,
+    catalogTenantSlug,
+    crmEnabled = false,
+  } = input;
+
   if (allowedWhatsappUserIds?.size) {
     try {
       // Pre-round guard: the controlled test allowlist is checked before any media
       // work, so this read stays outside the round snapshot.
       const data = await database.loadSalesContextData(job);
       if (!allowedWhatsappUserIds.has(data.contact.whatsappUserId)) {
-        await database.finishSalesGenerationWithoutSend(
-          job,
-          'Contact is outside the controlled test allowlist',
-        );
-        return;
+        return {
+          outcome: 'without_send',
+          reason: 'Contact is outside the controlled test allowlist',
+        };
       }
     } catch (error) {
-      await database.retrySalesGeneration(
-        job,
-        error instanceof Error ? error.message : 'Controlled test allowlist check failed',
-      );
-      return;
+      return {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Controlled test allowlist check failed',
+      };
     }
   }
 
   if (job.sendState === 'SENDING' && job.decisionGeneration === job.generation) {
-    await database.markSalesSendUncertain(
-      job,
-      'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
-    );
-    return;
+    return {
+      outcome: 'send_uncertain',
+      reason:
+        'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
+    };
   }
 
   // The sales round owns the Context Pack assembly and loads the conversation data
@@ -164,7 +240,7 @@ async function processJob(
         : null;
     if (persistedDeterministic?.success) {
       const data = await round.data();
-      await deliverSalesMessages({
+      const delivered = await deliverSalesMessages({
         database,
         adapters,
         job,
@@ -173,7 +249,9 @@ async function processJob(
         to: data.contact.whatsappUserId,
         markEntryFlowSent: persistedDeterministic.data.kind === 'ENTRY_FLOW',
       });
-      return;
+      return delivered === 'delivered'
+        ? { outcome: 'delivered', replyPartCount: persistedDeterministic.data.messages.length }
+        : { outcome: 'send_settled' };
     }
     if (job.decisionGeneration !== job.generation) {
       // A fresh read before media processing: the entry flow may fall through to
@@ -185,8 +263,10 @@ async function processJob(
           playbook_version: data.playbook.version,
           messages: data.playbook.entryFlow.messages,
         });
-        if (!(await database.saveSalesDecision(job, entryDecision))) return;
-        await deliverSalesMessages({
+        if (!(await database.saveSalesDecision(job, entryDecision))) {
+          return { outcome: 'superseded' };
+        }
+        const delivered = await deliverSalesMessages({
           database,
           adapters,
           job,
@@ -195,39 +275,35 @@ async function processJob(
           to: data.contact.whatsappUserId,
           markEntryFlowSent: true,
         });
-        return;
+        return delivered === 'delivered'
+          ? { outcome: 'delivered', replyPartCount: entryDecision.messages.length }
+          : { outcome: 'send_settled' };
       }
     }
   } catch (error) {
-    await database.retrySalesGeneration(
-      job,
-      error instanceof Error ? error.message : 'Deterministic conversation decision failed',
-    );
-    return;
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Deterministic conversation decision failed',
+    };
   }
 
   try {
     await processPendingMediaForSalesJob(database, mediaAdapters, job);
   } catch (error) {
-    if (error instanceof AiUsageLimitError) {
-      await database.pauseSalesGenerationForAiLimit(job);
-      return;
-    }
-    await database.retrySalesGeneration(
-      job,
-      error instanceof Error ? error.message : 'Media processing failed',
-    );
-    return;
+    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Media processing failed',
+    };
   }
 
   try {
     await database.ensurePaymentVerificationForIncoming(job);
   } catch (error) {
-    await database.retrySalesGeneration(
-      job,
-      error instanceof Error ? error.message : 'Payment verification creation failed',
-    );
-    return;
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+    };
   }
 
   let decision: SalesTurnDecision;
@@ -237,8 +313,7 @@ async function processJob(
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
       if (!parsed.success) {
-        await database.discardSalesGeneration(job, 'Persisted SalesTurnDecision is invalid');
-        return;
+        return { outcome: 'discard', reason: 'Persisted SalesTurnDecision is invalid' };
       }
       decision = parsed.data;
       sentReplyParts = job.sentReplyParts;
@@ -283,7 +358,9 @@ async function processJob(
           'sales decision accepted with style warning',
         );
       }
-      if (!(await database.saveSalesDecision(job, decision, crmEnabled))) return;
+      if (!(await database.saveSalesDecision(job, decision, crmEnabled))) {
+        return { outcome: 'superseded' };
+      }
       logger?.info(
         {
           event: 'sales_decision_accepted',
@@ -317,11 +394,10 @@ async function processJob(
       opportunityUpdates: decision.opportunity_updates,
     });
     if (!opportunityId) {
-      await database.finishSalesGenerationWithoutSend(
-        job,
-        'Conversation became HUMAN_ACTIVE before commercial state update',
-      );
-      return;
+      return {
+        outcome: 'without_send',
+        reason: 'Conversation became HUMAN_ACTIVE before commercial state update',
+      };
     }
     if (crmEnabled) {
       try {
@@ -364,22 +440,18 @@ async function processJob(
       await database.ensureQuoteRequest(job, opportunityId);
     }
   } catch (error) {
-    if (error instanceof AiUsageLimitError) {
-      await database.pauseSalesGenerationForAiLimit(job);
-      return;
-    }
+    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
     if (error instanceof RejectedDecisionError) {
       logger?.warn(
         { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
         'sales decision rejected',
       );
-      if (!context) {
-        await database.discardSalesGeneration(job, error.message);
-        return;
-      }
+      if (!context) return { outcome: 'discard', reason: error.message };
       try {
         decision = rejectedDecisionFallback(context);
-        if (!(await database.saveSalesDecision(job, decision))) return;
+        if (!(await database.saveSalesDecision(job, decision))) {
+          return { outcome: 'superseded' };
+        }
         if (decision.proposed_action === 'HANDOFF') {
           await database.ensureActionablePendency({
             tenantId: job.tenantId,
@@ -402,18 +474,16 @@ async function processJob(
           'sales decision replaced with deterministic fallback',
         );
       } catch (fallbackError) {
-        await database.discardSalesGeneration(
-          job,
-          fallbackError instanceof Error ? fallbackError.message : error.message,
-        );
-        return;
+        return {
+          outcome: 'discard',
+          reason: fallbackError instanceof Error ? fallbackError.message : error.message,
+        };
       }
     } else {
-      await database.retrySalesGeneration(
-        job,
-        error instanceof Error ? error.message : 'Sales decision failed',
-      );
-      return;
+      return {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Sales decision failed',
+      };
     }
   }
 
@@ -426,16 +496,16 @@ async function processJob(
     sentReplyParts,
     to: deliveryData.contact.whatsappUserId,
   });
-  if (delivered) {
-    logger?.info(
-      {
-        event: 'sales_message_sent',
-        ...salesLogBase(job),
-        replyPartCount: decision.reply_parts.length,
-      },
-      'sales message sent',
-    );
-  }
+  if (delivered !== 'delivered') return { outcome: 'send_settled' };
+  logger?.info(
+    {
+      event: 'sales_message_sent',
+      ...salesLogBase(job),
+      replyPartCount: decision.reply_parts.length,
+    },
+    'sales message sent',
+  );
+  return { outcome: 'delivered', replyPartCount: decision.reply_parts.length };
 }
 
 const HUMAN_TAKEOVER_INACTIVITY_MS = 15 * 60 * 1_000;
@@ -512,7 +582,7 @@ export function startSalesWorker(
       }, 30_000);
       leaseTimer.unref();
       try {
-        await processJob(
+        await processSalesJob({
           database,
           adapters,
           mediaAdapters,
@@ -522,7 +592,7 @@ export function startSalesWorker(
           logger,
           catalogTenantSlug,
           crmEnabled,
-        );
+        });
       } finally {
         clearInterval(leaseTimer);
         // AI decisions can create notification pendencies without a new HTTP
