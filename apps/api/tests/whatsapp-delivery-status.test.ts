@@ -1,10 +1,10 @@
-import { createHmac } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -20,9 +20,7 @@ const appSecret = 'meta-app-secret-ticket-204';
 const verifyToken = 'verify-token-ticket-204';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
+const { signature } = webhookHelpers(appSecret);
 
 function statusPayload(
   status: 'sent' | 'delivered' | 'read' | 'failed',

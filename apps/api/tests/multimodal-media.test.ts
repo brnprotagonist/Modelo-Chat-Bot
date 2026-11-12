@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
@@ -12,6 +11,7 @@ import {
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -154,20 +154,9 @@ function textPayload(input: {
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
-
 type TestApp = Awaited<ReturnType<typeof buildApp>>;
 
-async function postWebhook(app: TestApp, body: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/webhooks/meta/whatsapp',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-    payload: body,
-  });
-}
+const { postWebhook } = webhookHelpers(appSecret);
 
 function authenticatedSession(subject: string) {
   const cookies = new Map<string, string>();
@@ -200,13 +189,7 @@ function authenticatedSession(subject: string) {
   };
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 10_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(10_000);
 
 function mediaAdapters(input: {
   stored: StoredMedia[];
