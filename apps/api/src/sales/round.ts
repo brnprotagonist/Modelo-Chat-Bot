@@ -33,7 +33,7 @@ export type SalesRoundRecentMessage = {
 
 export type SalesRoundSource = {
   tenant: { id: string; name: string; slug?: string | undefined };
-  contact: { name: string | null; relationship: ContactRelationship };
+  contact: { name: string | null; relationship: ContactRelationship; stage?: string | undefined };
   playbook: {
     version: string;
     contentMarkdown: string;
@@ -94,7 +94,11 @@ export function salesRoundSourceFromDatabase(data: SalesContextData): SalesRound
   const profile = data.profile ?? null;
   return {
     tenant: { id: data.tenant.id, name: data.tenant.name, slug: data.tenant.slug },
-    contact: { name: data.contact.name, relationship: data.contact.relationship },
+    contact: {
+      name: data.contact.name,
+      relationship: data.contact.relationship,
+      stage: data.contact.stage,
+    },
     playbook: {
       version: data.playbook.version,
       contentMarkdown: data.playbook.contentMarkdown,
@@ -129,7 +133,11 @@ export async function buildSalesRoundContext(
   const catalogApplies = catalogScopeApplies(options.catalog, source.tenant.slug);
   const context = buildContextPack({
     tenant: { id: source.tenant.id, name: source.tenant.name },
-    contact: { name: source.contact.name, relationship: source.contact.relationship },
+    contact: {
+      name: source.contact.name,
+      relationship: source.contact.relationship,
+      stage: source.contact.stage ?? 'Novo',
+    },
     playbookVersion: source.playbook.version,
     playbookMarkdown: source.playbook.contentMarkdown,
     approvedSources: source.playbook.sourceRefs,

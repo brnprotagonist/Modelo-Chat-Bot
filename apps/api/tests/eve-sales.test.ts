@@ -11,7 +11,7 @@ const context: ContextPack = {
     trust: 'OWNER_INTENT_UNTRUSTED',
   },
   tenant: { id: 'tenant-1', name: 'Robinson & Robinson Tapeçaria' },
-  contact: { name: 'Bryan', relationship: 'KNOWN_CONTACT' },
+  contact: { name: 'Bryan', relationship: 'KNOWN_CONTACT', stage: 'Em atendimento' },
   motor_rules: ['Uma pergunta por vez.'],
   playbook: {
     version: '0.4-robinson-test',

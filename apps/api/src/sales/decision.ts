@@ -1,8 +1,49 @@
+import type { ContactStage } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
 
 export class RejectedDecisionError extends Error {}
+
+/** Normaliza o `commercial_stage` livre de decisões antigas para uma Etapa do funil. */
+function legacyContactStage(commercialStage: string): ContactStage | null {
+  const normalized = commercialStage
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (/^(?:COMPROU|WON)$/.test(normalized)) return null;
+  if (/^HANDOFF$/.test(normalized)) return null;
+  if (/(?:SEM_INTERESSE|SEM_INTERESSE|LOST|PERDID)/.test(normalized)) return 'Sem interesse';
+  if (/(?:COMPROVANTE|PAYMENT_PENDING_VERIFICATION|VERIFICACAO_PAGAMENTO)/.test(normalized))
+    return 'Comprovante enviado';
+  if (
+    /(?:AGUARDANDO_PAGAMENTO|PAGAMENTO_PENDENTE|PAYMENT_PENDING|CLOSING|NEGOCIACAO|FECHAMENTO|^PAYMENT$|^PAGAMENTO$)/.test(
+      normalized,
+    )
+  )
+    return 'Aguardando pagamento';
+  if (/(?:ORCAMENTO_ENVIADO|ORCAMENTO_PRONTO|QUOTE_SENT|PROPOSAL_SENT|OFFER_SENT)/.test(normalized))
+    return 'Orçamento enviado';
+  if (
+    /(?:AGUARDANDO_ORCAMENTO|ORCAMENTO_SOLICITADO|QUOTE_READY|^QUOTE$|^OFFER$|^PROPOSTA$|^ORCAMENTO$)/.test(
+      normalized,
+    )
+  )
+    return 'Aguardando orçamento';
+  if (/^(?:NOVO|NEW)$/.test(normalized)) return 'Novo';
+  return 'Em atendimento';
+}
+
+/**
+ * Etapa que a IA grava neste turno. A decisão explícita vale; decisões antigas
+ * sem `contact_stage` usam o equivalente do `commercial_stage`. Nunca devolve
+ * `Comprou`: esse estado só nasce da confirmação autorizada de pagamento.
+ */
+export function contactStageForDecision(decision: SalesTurnDecision): ContactStage | null {
+  return decision.contact_stage ?? legacyContactStage(decision.commercial_stage);
+}
 
 const pixRequestPattern =
   /(?:\b(?:onde|cade|qual|tem|me\s+pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pode\s+mandar)\b.{0,40}\b(?:pix|chave)\b|\b(?:pix|chave)\b.{0,40}\b(?:onde|cade|qual|tem|pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pagar|pagamento)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i;
@@ -264,7 +305,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // Currency spelling is not authorization. Every detected value still needs
   // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
-    /(?:^|\n)\s*['"]?(?:intent|commercial_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
+    /(?:^|\n)\s*['"]?(?:intent|commercial_stage|contact_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
   if (internalDecisionField.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }

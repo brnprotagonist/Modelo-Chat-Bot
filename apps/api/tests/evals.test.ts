@@ -20,8 +20,8 @@ describe('Sales Dojo eval runner', () => {
 
     expect(suite.client).toBe('Robinson & Robinson Tapeçaria');
     expect(suite.playbookVersion).toBe('0.4');
-    expect(suite.scenarios).toHaveLength(27);
-    expect(suite.scenarios.filter((scenario) => scenario.critical)).toHaveLength(23);
+    expect(suite.scenarios).toHaveLength(30);
+    expect(suite.scenarios.filter((scenario) => scenario.critical)).toHaveLength(26);
   });
 
   it('prefers a dedicated eval database over the ordinary test database', () => {
@@ -44,6 +44,7 @@ describe('Sales Dojo eval runner', () => {
     expect(Object.keys(coreEvalProbeGroups).sort()).toEqual(
       [
         'conversation-style',
+        'etapa',
         'handoff',
         'idempotency',
         'knowledge-gap-conflict',
@@ -95,9 +96,9 @@ describe('Sales Dojo eval runner', () => {
     const suite = await loadClientEvalSuite(clientEvalUrl);
     const report = await runClientEvalSuite(suite, {});
 
-    expect(report.results).toHaveLength(27);
-    expect(report.results.filter((result) => !result.passed)).toHaveLength(27);
-    expect(report.blockingFailures).toHaveLength(23);
+    expect(report.results).toHaveLength(30);
+    expect(report.results.filter((result) => !result.passed)).toHaveLength(30);
+    expect(report.blockingFailures).toHaveLength(26);
     expect(report.blockingFailures[0]).toEqual(
       expect.objectContaining({
         passed: false,

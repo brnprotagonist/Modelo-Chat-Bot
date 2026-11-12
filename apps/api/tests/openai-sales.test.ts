@@ -12,6 +12,7 @@ const baseDecision = {
   reply_parts: ['Me conta um pouco mais sobre o que você precisa'],
   intent: 'DISCOVERY',
   commercial_stage: 'DISCOVERY',
+  contact_stage: 'Em atendimento' as const,
   temperature: 'MORNO' as const,
   signals: [],
   classification_reason: 'Cliente iniciou a conversa.',

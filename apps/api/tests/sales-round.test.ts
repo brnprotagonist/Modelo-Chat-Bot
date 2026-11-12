@@ -34,7 +34,13 @@ Treinamentos sob orçamento humano.`;
 function salesContextData(overrides: Partial<SalesContextData> = {}): SalesContextData {
   return {
     tenant: { id: 'tenant-acme', name: 'Acme', slug: 'acme' },
-    contact: { name: 'Ana', whatsappUserId: '5511999990000', relationship: 'KNOWN_CONTACT' },
+    contact: {
+      id: '77777777-7777-4777-8777-777777777777',
+      name: 'Ana',
+      whatsappUserId: '5511999990000',
+      relationship: 'KNOWN_CONTACT',
+      stage: 'Em atendimento',
+    },
     profile: {
       name: 'Lia',
       personality: 'FRIENDLY_CLOSE',
@@ -89,7 +95,11 @@ describe('Rodada de vendas', () => {
     });
     const previousAssembly = buildContextPack({
       tenant: { id: data.tenant.id, name: data.tenant.name },
-      contact: { name: data.contact.name, relationship: data.contact.relationship },
+      contact: {
+        name: data.contact.name,
+        relationship: data.contact.relationship,
+        stage: data.contact.stage,
+      },
       playbookVersion: data.playbook.version,
       playbookMarkdown: data.playbook.contentMarkdown,
       approvedSources: data.playbook.sourceRefs,

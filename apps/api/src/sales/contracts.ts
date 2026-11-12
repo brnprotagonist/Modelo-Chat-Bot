@@ -56,11 +56,26 @@ const keyValueSchema = z
   })
   .strict();
 
+/**
+ * Etapas que a IA pode gravar. `Comprou` fica de fora: só o botão
+ * Confirmar pagamento, com autorização no backend, confirma a compra.
+ */
+export const AI_CONTACT_STAGES = [
+  'Novo',
+  'Em atendimento',
+  'Aguardando orçamento',
+  'Orçamento enviado',
+  'Aguardando pagamento',
+  'Comprovante enviado',
+  'Sem interesse',
+] as const;
+
 export const salesTurnDecisionSchema = z
   .object({
     reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
     intent: z.string().min(1).max(120),
     commercial_stage: z.string().min(1).max(120),
+    contact_stage: z.enum(AI_CONTACT_STAGES).optional(),
     temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']),
     signals: z.array(z.string().max(300)).max(12),
     classification_reason: z.string().min(1).max(1_000),
@@ -105,7 +120,7 @@ export type ContextPack = {
     trust: 'OWNER_INTENT_UNTRUSTED';
   };
   tenant: { id: string; name: string };
-  contact: { name: string | null; relationship: ContactRelationship };
+  contact: { name: string | null; relationship: ContactRelationship; stage: string };
   motor_rules: string[];
   playbook: { version: string; runtime_content: string };
   contact_memory: Array<{

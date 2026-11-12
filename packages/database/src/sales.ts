@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
+import type { ContactStage } from './contact-stage.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
@@ -51,9 +52,11 @@ export type ClaimedSalesJob = {
 export type SalesContextData = {
   tenant: { id: string; name: string; slug?: string };
   contact: {
+    id: string;
     name: string | null;
     whatsappUserId: string;
     relationship: 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
+    stage: ContactStage;
   };
   profile?: {
     name: string;
@@ -686,6 +689,7 @@ export function createSalesStore(pool: Pool) {
           opportunity_summary: OpportunitySummary | null;
           opportunity_id: string | null;
           contact_id: string;
+          contact_stage: ContactStage;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
           signals: string[] | null;
@@ -699,6 +703,7 @@ export function createSalesStore(pool: Pool) {
                   tenants.slug AS tenant_slug,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
+                  contacts.stage AS contact_stage,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
@@ -890,6 +895,7 @@ export function createSalesStore(pool: Pool) {
           catalog: row.published_catalog ?? null,
           profile: row.published_profile ?? null,
           contact: {
+            id: row.contact_id,
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,
             relationship: row.has_won_opportunity
@@ -897,6 +903,7 @@ export function createSalesStore(pool: Pool) {
               : row.has_opportunity_history
                 ? 'KNOWN_CONTACT'
                 : 'FIRST_CONTACT',
+            stage: row.contact_stage,
           },
           playbook: {
             version: row.version,
