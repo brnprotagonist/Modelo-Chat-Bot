@@ -12,6 +12,13 @@ type SalesDeliveryStore = Pick<
   | 'retrySalesGeneration'
 >;
 
+/**
+ * Desfecho da entrega: `delivered` quando todas as partes foram confirmadas;
+ * `settled_elsewhere` quando o módulo de envio já gravou retry, descarte ou
+ * incerteza para o job, e o worker não deve liquidar de novo.
+ */
+export type SalesDeliveryOutcome = 'delivered' | 'settled_elsewhere';
+
 export async function deliverSalesMessages(input: {
   database: SalesDeliveryStore;
   adapters: SalesExternalAdapters;
@@ -20,7 +27,7 @@ export async function deliverSalesMessages(input: {
   sentReplyParts: number;
   to: string;
   markEntryFlowSent?: boolean;
-}): Promise<boolean> {
+}): Promise<SalesDeliveryOutcome> {
   for (let partIndex = input.sentReplyParts; partIndex < input.messages.length; partIndex += 1) {
     const result = await sendSalesReplyPart({
       database: input.database,
@@ -32,7 +39,7 @@ export async function deliverSalesMessages(input: {
       to: input.to,
       markEntryFlowSent: input.markEntryFlowSent,
     });
-    if (result.outcome !== 'sent') return false;
+    if (result.outcome !== 'sent') return 'settled_elsewhere';
   }
-  return true;
+  return 'delivered';
 }
