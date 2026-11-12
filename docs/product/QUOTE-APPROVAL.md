@@ -146,7 +146,7 @@ A IA pode então:
 - avançar para fechamento;
 - pedir nova autorização se surgir uma condição não aprovada.
 
-O proprietário não precisa assumir toda a conversa apenas para informar preço.
+O proprietário não precisa conduzir toda a conversa apenas para informar preço.
 
 ---
 
