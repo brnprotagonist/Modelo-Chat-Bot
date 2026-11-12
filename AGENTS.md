@@ -41,7 +41,7 @@ Decisões, restrições, preferências do Brian e fatos operacionais datados fic
 - a IA repete o valor de um orçamento enviado pelo painel e, depois da coexistência, um preço que o dono escreveu no app naquela conversa; ela nunca cria um valor novo;
 - comprovante sozinho não confirma pagamento;
 - `Comprou` somente pelo botão **Confirmar pagamento**, com autorização no backend;
-- a IA move a Etapa sozinha, pode marcar *Sem interesse* e nunca marca *Comprou*;
+- a IA move a Etapa sozinha, pode marcar _Sem interesse_ e nunca marca _Comprou_;
 - reativação outbound fica fora do MVP;
 - retenção, auditoria e pedidos de privacidade seguem os documentos aprovados.
 

@@ -42,24 +42,24 @@ Posição do contato no funil fixo do sistema. Todo contato tem exatamente uma E
 
 O funil tem sete Etapas de percurso e uma fora dele.
 
-| Etapa | Significado |
-| --- | --- |
-| Novo | O contato ainda não recebeu atendimento. |
-| Em atendimento | A IA ou uma pessoa conversa com o contato e ainda não há orçamento em jogo. |
+| Etapa                | Significado                                                                   |
+| -------------------- | ----------------------------------------------------------------------------- |
+| Novo                 | O contato ainda não recebeu atendimento.                                      |
+| Em atendimento       | A IA ou uma pessoa conversa com o contato e ainda não há orçamento em jogo.   |
 | Aguardando orçamento | O cliente pediu um orçamento que depende de um valor definido por uma pessoa. |
-| Orçamento enviado | O orçamento foi enviado ao cliente e ele ainda não respondeu. |
-| Aguardando pagamento | O cliente aceitou o orçamento e o pagamento ainda não foi feito. |
-| Comprovante enviado | O cliente enviou um comprovante que depende de verificação humana. |
-| Comprou | O pagamento foi confirmado pelo botão **Confirmar pagamento**. |
-| Sem interesse | O cliente recusou a compra. |
+| Orçamento enviado    | O orçamento foi enviado ao cliente e ele ainda não respondeu.                 |
+| Aguardando pagamento | O cliente aceitou o orçamento e o pagamento ainda não foi feito.              |
+| Comprovante enviado  | O cliente enviou um comprovante que depende de verificação humana.            |
+| Comprou              | O pagamento foi confirmado pelo botão **Confirmar pagamento**.                |
+| Sem interesse        | O cliente recusou a compra.                                                   |
 
-Nenhuma Etapa silencia a IA. Um contato em *Comprou* que volta com outra necessidade é atendido de novo.
+Nenhuma Etapa silencia a IA. Um contato em _Comprou_ que volta com outra necessidade é atendido de novo.
 
-A IA move a Etapa sozinha entre as Etapas de percurso. Ela pode marcar *Sem interesse* e nunca marca *Comprou*.
+A IA move a Etapa sozinha entre as Etapas de percurso. Ela pode marcar _Sem interesse_ e nunca marca _Comprou_.
 
-*Comprou* só acontece pelo botão **Confirmar pagamento** do card do CRM. Comprovante sozinho não leva o contato a *Comprou*.
+_Comprou_ só acontece pelo botão **Confirmar pagamento** do card do CRM. Comprovante sozinho não leva o contato a _Comprou_.
 
-*Sem interesse* é reversível. Quando o cliente volta com interesse, a Etapa passa a *Em atendimento*.
+_Sem interesse_ é reversível. Quando o cliente volta com interesse, a Etapa passa a _Em atendimento_.
 
 ## Etiqueta
 
@@ -67,7 +67,7 @@ Classificação que a empresa cria para agrupar contatos além da Etapa, como or
 
 ## Cliente
 
-Relação comercial de um contato com um tenant depois que o contato chega a *Comprou*. Não é sinônimo de contato. O mesmo contato pode comprar de novo sem perder o histórico.
+Relação comercial de um contato com um tenant depois que o contato chega a _Comprou_. Não é sinônimo de contato. O mesmo contato pode comprar de novo sem perder o histórico.
 
 ## Conversa
 
@@ -125,7 +125,7 @@ Estado em que uma pessoa controla a conversa porque uma Pendência acionável es
 
 ## Handoff
 
-Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de *Sem interesse*.
+Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de _Sem interesse_.
 
 ## Pendência acionável
 
@@ -133,7 +133,7 @@ Situação que bloqueia o avanço do cliente porque depende de uma ação humana
 
 ## Pendência resolvida
 
-Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de *Pagamento não identificado* enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, a IA continua em silêncio.
+Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de _Pagamento não identificado_ enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, a IA continua em silêncio.
 
 ## Core Eval
 
