@@ -6,7 +6,7 @@ Status: **APROVADO PARA O PRIMEIRO PILOTO EM 26/08/2026**
 
 > **Acesso à empresa e permissão para executar uma ação são coisas diferentes.**
 
-O sistema deve usar permissões granulares por tenant. Nenhum integrante da equipe ganha automaticamente poder para assumir conversa, ver orçamento, aprovar preço ou confirmar pagamento apenas por estar cadastrado.
+O sistema deve usar permissões granulares por tenant. Nenhum integrante da equipe ganha automaticamente poder para decidir uma pendência, ver orçamento, aprovar preço ou confirmar pagamento apenas por estar cadastrado.
 
 
 ## Administração da plataforma Pulso
@@ -59,13 +59,9 @@ A identidade de proprietário não deve ser substituída por uma permissão comu
 
 ## Permissões aprovadas
 
-### `ASSUMIR_CHAT`
-
-Permite assumir uma conversa e alterar seu controle para `HUMAN_ACTIVE`. Sem essa permissão, o usuário não pode tirar a conversa da IA.
-
 ### `APROVAR_PAGAMENTOS`
 
-Permite executar decisões de verificação de pagamento que alterem o estado financeiro/comercial da oportunidade, incluindo confirmação ou rejeição conforme o fluxo aprovado.
+Permite executar decisões de verificação de pagamento que alterem o estado financeiro/comercial do contato, incluindo confirmação ou rejeição conforme o fluxo aprovado.
 
 ### `VISUALIZAR_ORCAMENTOS`
 
@@ -95,8 +91,8 @@ aprovar/rejeitar orçamento
 confirmar/rejeitar pagamento
 → exige APROVAR_PAGAMENTOS
 
-assumir conversa
-→ exige ASSUMIR_CHAT
+enviar orçamento
+→ exige APROVAR_REJEITAR_ORCAMENTOS
 
 gerenciar integrante
 → exige GERENCIAR_EQUIPE ou autoridade de proprietário
@@ -122,7 +118,7 @@ Devem permanecer auditáveis as ações já previstas em `docs/product/PRIVACY-R
 
 - orçamento;
 - pagamento;
-- handoff/assunção de conversa;
+- handoff e ação humana no card;
 - alterações administrativas;
 - pedidos de privacidade.
 
@@ -133,7 +129,7 @@ Publicar Playbook **não é uma permissão de integrante do tenant** no primeiro
 - o proprietário pode solicitar mudança;
 - integrantes podem relatar informação incorreta pela operação normal, mas isso não lhes dá autoridade de publicação;
 - a equipe interna da Pulso valida e publica a nova versão;
-- nenhuma das permissões `ASSUMIR_CHAT`, `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS` ou `GERENCIAR_EQUIPE` concede poder para editar/publicar Playbook.
+- nenhuma das permissões `APROVAR_PAGAMENTOS`, `VISUALIZAR_ORCAMENTOS`, `APROVAR_REJEITAR_ORCAMENTOS` ou `GERENCIAR_EQUIPE` concede poder para editar/publicar Playbook.
 
 Essa separação evita que uma permissão operacional do cliente altere conhecimento ou regras críticas do agente sem revisão.
 

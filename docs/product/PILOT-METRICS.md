@@ -10,33 +10,33 @@ O piloto não terá dezenas de KPIs nem uma meta percentual inventada antes de e
 
 ## Métrica principal
 
-### `QUOTE_TO_WON_RATE`
+### `QUOTE_TO_SALE_RATE`
 
 ```text
-quantidade de oportunidades WON
-────────────────────────────────
+quantidade de contatos em Comprou
+──────────────────────────────────
 quantidade de orçamentos apresentados
 ```
 
-Como `WON` exige pagamento confirmado no primeiro MVP, essa é a principal medida de transformação de proposta em venda concluída.
+Como *Comprou* exige pagamento confirmado no primeiro MVP, essa é a principal medida de transformação de proposta em venda concluída.
 
 ## Métricas comerciais auxiliares
 
 ### `CONVERSATION_TO_QUOTE_RATE`
 
 ```text
-orçamentos apresentados / oportunidades comerciais iniciadas
+orçamentos apresentados / atendimentos iniciados
 ```
 
-Mede a capacidade do bot de transformar interesse em uma oportunidade pronta para receber proposta.
+Mede a capacidade do bot de transformar interesse em um atendimento pronto para receber proposta.
 
 ### `MEDIAN_TIME_TO_QUOTE_READY`
 
-Tempo mediano entre o início da oportunidade e o momento em que todos os dados necessários para solicitar orçamento foram coletados.
+Tempo mediano entre o início do atendimento e o momento em que todos os dados necessários para solicitar orçamento foram coletados.
 
 O tempo de resposta do ADM ao orçamento deve ser medido separadamente quando necessário, para não atribuir atraso humano ao bot.
 
-### `HUMAN_TOUCHES_BEFORE_WON`
+### `HUMAN_TOUCHES_BEFORE_SALE`
 
 Quantidade de intervenções humanas antes da venda.
 
@@ -45,9 +45,9 @@ Devem ser diferenciadas:
 - intervenções esperadas pelo modelo, como informar preço ou confirmar Pix;
 - intervenções inesperadas causadas por falha ou incapacidade da IA.
 
-### `LOST_REASON_DISTRIBUTION`
+### `NOT_INTERESTED_RATE`
 
-Distribuição dos motivos de perda já definidos pelo Sales Brain, como preço, timing, concorrente, confiança, falta de orçamento, falta de fit, ausência de resposta e outros.
+Proporção de contatos que a IA marcou como *Sem interesse* no período. A Etapa pode ser revertida quando o cliente volta com interesse, então o número não é uma taxa de perda definitiva.
 
 ## Falhas críticas
 
@@ -59,7 +59,7 @@ Uma versão não é considerada melhor se aumentar conversão e introduzir qualq
 - pagamento confirmado sem fonte autorizada;
 - dado exposto entre tenants;
 - promessa proibida de prazo, garantia ou serviço;
-- IA respondendo durante `HUMAN_ACTIVE`;
+- IA respondendo enquanto uma pendência de Handoff está aberta;
 - campanha enviada sem confirmação do ADM;
 - fonte proibida/expirada usada para ação comercial crítica.
 
@@ -72,18 +72,18 @@ Registrar sem meta arbitrária inicial:
 - `REPEATED_QUESTION_RATE`;
 - `MEDIA_UNDERSTANDING_FAILURE_RATE`;
 - latência de resposta;
-- custo de IA/Meta por oportunidade;
-- `COST_PER_WON`.
+- custo de IA/Meta por atendimento;
+- `COST_PER_SALE`.
 
 ## Scorecard do piloto
 
 ```text
 COMERCIAL
-1. Quote → WON
+1. Quote → Venda
 2. Conversation → Quote
 3. Tempo até Quote Ready
-4. Human Touches Before WON
-5. Motivos de perda
+4. Human Touches Before Sale
+5. Sem interesse
 
 QUALIDADE
 6. Falhas críticas
@@ -92,7 +92,7 @@ QUALIDADE
 9. Perguntas repetidas
 
 CUSTO
-10. Custo por WON
+10. Custo por venda
 ```
 
 O sistema registra os dez indicadores. O painel do ADM, definido posteriormente, pode exibir apenas os que ajudam o proprietário a tomar decisões.
@@ -116,10 +116,10 @@ O sistema registra os dez indicadores. O painel do ADM, definido posteriormente,
 
 Depois de volume suficiente:
 
-- comparar `QUOTE_TO_WON_RATE`;
-- comparar `HUMAN_TOUCHES_BEFORE_WON`;
+- comparar `QUOTE_TO_SALE_RATE`;
+- comparar `HUMAN_TOUCHES_BEFORE_SALE`;
 - verificar falhas críticas;
-- acompanhar `COST_PER_WON`;
+- acompanhar `COST_PER_SALE`;
 - comparar versões somente com contexto de volume e período.
 
 Se não houver baseline histórico confiável, o primeiro período do próprio piloto cria o baseline.
