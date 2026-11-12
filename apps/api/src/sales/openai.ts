@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
-import { salesTurnDecisionSchema } from './contracts.js';
+import { AI_CONTACT_STAGES, salesTurnDecisionSchema } from './contracts.js';
 
 export type SalesModelUsage = {
   inputTokens: number | null;
@@ -51,6 +51,9 @@ export function salesDecisionSchemaForContext(
     ...string[],
   ];
   return salesTurnDecisionSchema.extend({
+    // O structured output da OpenAI exige todo campo como obrigatório; a
+    // decisão persistida continua aceitando o campo ausente por compatibilidade.
+    contact_stage: z.enum(AI_CONTACT_STAGES),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
   });
 }

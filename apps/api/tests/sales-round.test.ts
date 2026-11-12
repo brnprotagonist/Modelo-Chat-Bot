@@ -95,7 +95,11 @@ describe('Rodada de vendas', () => {
     });
     const previousAssembly = buildContextPack({
       tenant: { id: data.tenant.id, name: data.tenant.name },
-      contact: { name: data.contact.name, relationship: data.contact.relationship },
+      contact: {
+        name: data.contact.name,
+        relationship: data.contact.relationship,
+        stage: data.contact.stage,
+      },
       playbookVersion: data.playbook.version,
       playbookMarkdown: data.playbook.contentMarkdown,
       approvedSources: data.playbook.sourceRefs,
