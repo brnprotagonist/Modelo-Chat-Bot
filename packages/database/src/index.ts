@@ -6,7 +6,7 @@ import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { Pool, type PoolClient } from 'pg';
+import { Pool } from 'pg';
 export {
   crmConfigurationSchema,
   emptyCrmConfiguration,
@@ -611,7 +611,12 @@ export function createDatabase(connectionString: string) {
         }));
 
         let quoteItems: QuoteRequestView[] = [];
-        if (await hasPermission(client, { authSubject, tenantId, scope }, ['VISUALIZAR_ORCAMENTOS', 'APROVAR_REJEITAR_ORCAMENTOS'])) {
+        if (
+          await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ])
+        ) {
           const quotes = await client.query<{
             id: string;
             status: QuoteRequestView['status'];
@@ -762,7 +767,12 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        if (!(await hasPermission(client, { authSubject, tenantId, scope }, ['VISUALIZAR_ORCAMENTOS', 'APROVAR_REJEITAR_ORCAMENTOS']))) {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ]))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -842,7 +852,13 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_REJEITAR_ORCAMENTOS'))) {
+        if (
+          !(await hasPermission(
+            client,
+            { authSubject, tenantId, scope },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -1052,7 +1068,9 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))) {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const result = await client.query<{
@@ -1137,7 +1155,9 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))) {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const verification = await client.query<{

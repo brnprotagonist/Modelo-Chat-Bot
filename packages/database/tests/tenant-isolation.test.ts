@@ -3,6 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '../src/bootstrap-pilot.js';
 import { bootstrapPlatformAdmin } from '../src/bootstrap-platform-admin.js';
 import { createDatabase, migrate } from '../src/index.js';
+import {
+  createTenantTransaction,
+  hasPermission,
+  isOwner,
+  readMembershipAccess,
+  type TenantTransaction,
+} from '../src/tenant-transaction.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -12,6 +19,8 @@ const otherTenantId = '22222222-2222-4222-8222-222222222222';
 describeWithDatabase('tenant membership resolution', () => {
   let admin: Pool;
   let rlsDatabaseUrl: string;
+  let rlsPool: Pool;
+  let tenantTransaction: TenantTransaction;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -88,9 +97,12 @@ describeWithDatabase('tenant membership resolution', () => {
     url.username = 'pulso_rls_test';
     url.password = 'pulso-rls-test-password';
     rlsDatabaseUrl = url.toString();
+    rlsPool = new Pool({ connectionString: rlsDatabaseUrl });
+    tenantTransaction = createTenantTransaction(rlsPool);
   });
 
   afterAll(async () => {
+    if (rlsPool) await rlsPool.end();
     if (admin) await admin.end();
   });
 
@@ -257,6 +269,109 @@ describeWithDatabase('tenant membership resolution', () => {
         platformSupport: true,
       }),
     ).resolves.toEqual([]);
+  });
+
+  describe('tenant transaction module', () => {
+    it('reads only the acting tenant', async () => {
+      const ids = await tenantTransaction.asTenantActor(
+        { authSubject: 'auth-daniel', tenantId: robinsonTenantId },
+        async (client) => {
+          const result = await client.query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+          );
+          return result.rows.map((row) => row.id);
+        },
+      );
+      expect(ids).toEqual(['33333333-3333-4333-8333-333333333331']);
+    });
+
+    it('does not write another tenant', async () => {
+      const updated = await tenantTransaction.asTenantActor(
+        { authSubject: 'auth-daniel', tenantId: robinsonTenantId },
+        (client) =>
+          client.query(
+            `UPDATE conversations SET control_state = 'HUMAN_ACTIVE' WHERE tenant_id = $1`,
+            [otherTenantId],
+          ),
+      );
+      expect(updated.rowCount).toBe(0);
+
+      await expect(
+        tenantTransaction.asTenantActor(
+          { authSubject: 'auth-daniel', tenantId: robinsonTenantId },
+          (client) =>
+            client.query(
+              `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+               VALUES ($1, '5513000000099', 'Intruso')`,
+              [otherTenantId],
+            ),
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+
+      const unchanged = await admin.query<{ control_state: string }>(
+        `SELECT control_state FROM conversations WHERE id = '33333333-3333-4333-8333-333333333332'`,
+      );
+      expect(unchanged.rows[0]?.control_state).toBe('AI_ACTIVE');
+    });
+
+    it('exposes the Membership role and permissions of the actor', async () => {
+      const actor = { authSubject: 'auth-daniel', tenantId: robinsonTenantId };
+      const access = await tenantTransaction.asTenantActor(actor, (client) =>
+        readMembershipAccess(client, actor),
+      );
+      expect(access).toMatchObject({ role: 'OWNER', tenantActive: true });
+
+      await expect(
+        tenantTransaction.asTenantActor(actor, (client) =>
+          hasPermission(client, actor, 'ASSUMIR_CHAT'),
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        tenantTransaction.asTenantActor(actor, (client) => isOwner(client, actor)),
+      ).resolves.toBe(true);
+      await expect(
+        tenantTransaction.asTenantActor(actor, (client) =>
+          readMembershipAccess(client, { authSubject: 'auth-daniel', tenantId: otherTenantId }),
+        ),
+      ).resolves.toBeNull();
+      await expect(
+        tenantTransaction.asTenantActor(actor, (client) =>
+          hasPermission(
+            client,
+            { authSubject: 'auth-daniel', tenantId: otherTenantId },
+            'ASSUMIR_CHAT',
+          ),
+        ),
+      ).resolves.toBe(false);
+    });
+
+    it('keeps Pulso operator support inside the selected tenant', async () => {
+      const ids = await tenantTransaction.asPulsoSupport(
+        'auth-platform-admin',
+        robinsonTenantId,
+        async (client) => {
+          const result = await client.query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+          );
+          return result.rows.map((row) => row.id);
+        },
+      );
+      expect(ids).toEqual(['33333333-3333-4333-8333-333333333331']);
+
+      const inactive = await tenantTransaction.asPulsoSupport(
+        'auth-platform-inactive',
+        robinsonTenantId,
+        (client) =>
+          readMembershipAccess(client, {
+            authSubject: 'auth-platform-inactive',
+            tenantId: robinsonTenantId,
+            scope: 'PLATFORM_SUPPORT',
+          }),
+      );
+      expect(inactive).toBeNull();
+    });
   });
 
   it('bootstraps the same platform admin idempotently', async () => {
