@@ -177,8 +177,14 @@ export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOut
   const outcome = await runSalesJob(input);
   await settleSalesJob(input.database, input.job, outcome);
   // A resposta que originou a Pendência sai primeiro; só depois a conversa
-  // entra em Handoff. Pendências abertas por falha de envio também silenciam.
-  await input.database.syncHandoffFromOpenPendencies(input.job.tenantId, input.job.conversationId);
+  // entra em Handoff. `retry` e `send_settled` ainda podem continuar a mesma
+  // resposta, então não silenciam: a próxima mensagem do cliente sincroniza.
+  if (outcome.outcome !== 'retry' && outcome.outcome !== 'send_settled') {
+    await input.database.syncHandoffFromOpenPendencies(
+      input.job.tenantId,
+      input.job.conversationId,
+    );
+  }
   return outcome;
 }
 

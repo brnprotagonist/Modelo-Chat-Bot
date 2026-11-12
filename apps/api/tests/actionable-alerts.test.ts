@@ -2,7 +2,12 @@ import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -272,6 +277,27 @@ describeWithDatabase('actionable alert tracer', () => {
     await app.close();
   });
 
+  async function resolveOpenHandoff(conversationId: string) {
+    // Simula a ação humana que resolve a Pendência e a janela de 15 minutos.
+    await pool.query(
+      `UPDATE actionable_pendencies
+       SET status = 'RESOLVED', closed_at = now(), next_notification_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    await pool.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.resumeResolvedHandoffs();
+    } finally {
+      await database.close();
+    }
+  }
+
   it('keeps a failed external alert observable while the payment stays canonical in Hoje', async () => {
     const attempts: NotificationSend[] = [];
     let turn = 0;
@@ -342,6 +368,13 @@ describeWithDatabase('actionable alert tracer', () => {
         })
       ).statusCode,
     ).toBe(201);
+    // O orçamento enviado reinicia os 15 minutos de silêncio; o teste avança a
+    // janela para que o comprovante seja processado.
+    const approvedQuote = await pool.query<{ conversation_id: string }>(
+      `SELECT conversation_id FROM quote_requests WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, quoteId],
+    );
+    await resolveOpenHandoff(approvedQuote.rows[0]!.conversation_id);
     expect(
       (
         await postWebhook(

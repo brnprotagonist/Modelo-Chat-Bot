@@ -21,11 +21,17 @@ export type HandoffTarget = {
 /**
  * Uma Pendência que conta como Handoff.
  *
- * `AI_USAGE_LIMIT` pausa a IA por limite da plataforma e não coloca a conversa
- * sob controle humano; o lembrete correspondente também é omitido.
+ * Bloqueios operacionais da própria IA — limite de uso, falha de envio,
+ * decisão rejeitada — alertam o dono mas não transferem o controle da
+ * conversa: a IA continua atendendo. Só conhecimento bloqueante é Handoff,
+ * porque depende de uma resposta humana ao cliente. O lembrete de todos eles
+ * segue a cadência normal.
  */
-const OPEN_HANDOFF_PENDENCY = `status = 'OPEN'
-  AND NOT (kind = 'CRITICAL_BLOCK' AND reason_code = 'AI_USAGE_LIMIT')`;
+export const OPEN_HANDOFF_PENDENCY_SQL = `status = 'OPEN'
+  AND (
+    kind <> 'CRITICAL_BLOCK'
+    OR reason_code IN ('KNOWLEDGE_CONFLICT', 'KNOWLEDGE_GAP')
+  )`;
 
 /** A pessoa assume a conversa para agir na Pendência. */
 export async function takeoverHandoff(
@@ -91,7 +97,7 @@ export async function syncHandoffFromOpenPendencies(
          SELECT 1 FROM actionable_pendencies
          WHERE actionable_pendencies.tenant_id = $1
            AND actionable_pendencies.conversation_id = $2
-           AND ${OPEN_HANDOFF_PENDENCY}
+           AND ${OPEN_HANDOFF_PENDENCY_SQL}
        )`,
     [target.tenantId, target.conversationId],
   );

@@ -31,6 +31,7 @@ import { createContactStageStore } from './contact-stage.js';
 import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
+  OPEN_HANDOFF_PENDENCY_SQL,
   recordHumanHandoffAction,
   syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
@@ -256,11 +257,7 @@ export function createDatabase(connectionString: string) {
              SELECT 1 FROM actionable_pendencies
              WHERE actionable_pendencies.tenant_id = conversations.tenant_id
                AND actionable_pendencies.conversation_id = conversations.id
-               AND actionable_pendencies.status = 'OPEN'
-               AND NOT (
-                 actionable_pendencies.kind = 'CRITICAL_BLOCK'
-                 AND actionable_pendencies.reason_code = 'AI_USAGE_LIMIT'
-               )
+               AND ${OPEN_HANDOFF_PENDENCY_SQL}
            )
            AND NOT EXISTS (
              SELECT 1 FROM human_message_attempts
