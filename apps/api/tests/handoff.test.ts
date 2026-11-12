@@ -165,7 +165,7 @@ describeWithDatabase('handoff silencioso', () => {
 
   it('silences while the Pendência is open, resumes 15 minutes after the human action, and reminds every 30 minutes', async () => {
     const sends: string[] = [];
-    const notifications: NotificationDispatch[] = [];
+    const notifications: Omit<NotificationDispatch, 'attemptId' | 'reasonCode'>[] = [];
     let turn = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,

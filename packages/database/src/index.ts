@@ -50,10 +50,7 @@ export type {
   AssistantDraft,
   PublishedAssistantProfile,
 } from './assistant.js';
-export {
-  HANDOFF_REMINDER_INTERVAL_MS,
-  HANDOFF_RESUME_DELAY_MS,
-} from './handoff.js';
+export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
 export type { HandoffTarget } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
@@ -437,7 +434,8 @@ export function createDatabase(connectionString: string) {
           if (salesReady) {
             // Uma Pendência acionável aberta coloca a conversa em Handoff antes
             // de qualquer novo job: a IA não responde enquanto ninguém age.
-            await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+            // O módulo grava sob o worker `sales`, o único com UPDATE na conversa.
+            await client.query(`SELECT set_config('app.worker', 'sales', true)`);
             handoffActive =
               (await synchronizeHandoff(client, {
                 tenantId,
@@ -1674,10 +1672,7 @@ export function createDatabase(connectionString: string) {
         synchronizeHandoff(client, { tenantId, conversationId }),
       );
     },
-    /** Compatibilidade: mesma varredura do Handoff, com atraso explícito. */
-    async autoReturnInactiveHumanConversations(inactivityMs = HANDOFF_RESUME_DELAY_MS, limit = 100) {
-      return resumeResolvedHandoffs(inactivityMs, limit);
-    },
+
     async prepareHumanMessage(
       authSubject: string,
       tenantId: string,

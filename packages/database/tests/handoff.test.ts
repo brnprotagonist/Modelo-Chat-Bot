@@ -3,10 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  recordHumanHandoffAction,
-  syncHandoffFromOpenPendencies,
-} from '../src/handoff.js';
+import { recordHumanHandoffAction } from '../src/handoff.js';
 import { createDatabase, migrate } from '../src/index.js';
 import { createTenantTransaction } from '../src/tenant-transaction.js';
 
@@ -73,9 +70,27 @@ describeWithDatabase('handoff', () => {
         END IF;
       END
     $$`);
-    await admin.query('GRANT USAGE ON SCHEMA public TO pulso_handoff_rls');
-    await admin.query('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_handoff_rls');
-    await admin.query('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_handoff_rls');
+    // Outros arquivos de teste criam papéis e concedem privilégios no mesmo
+    // schema em paralelo; um GRANT concorrente pode devolver
+    // "tuple concurrently updated" sem indicar falha real.
+    async function grantWithRetry(sql: string) {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await admin.query(sql);
+          return;
+        } catch (error) {
+          if (attempt >= 5 || !String(error).includes('tuple concurrently updated')) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+        }
+      }
+    }
+    await grantWithRetry('GRANT USAGE ON SCHEMA public TO pulso_handoff_rls');
+    await grantWithRetry(
+      'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_handoff_rls',
+    );
+    await grantWithRetry(
+      'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_handoff_rls',
+    );
 
     const url = new URL(databaseUrl);
     url.username = 'pulso_handoff_rls';
@@ -112,16 +127,16 @@ describeWithDatabase('handoff', () => {
   it('silences only the tenant with an open Pendência', async () => {
     await openPendency(tenantA, conversationA, 'handoff-a');
 
-    await expect(
-      database.syncHandoffFromOpenPendencies(tenantA, conversationA),
-    ).resolves.toBe(true);
+    await expect(database.syncHandoffFromOpenPendencies(tenantA, conversationA)).resolves.toBe(
+      true,
+    );
     expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
     expect(await controlState(conversationB)).toBe('AI_ACTIVE');
 
     // Um tenant não consegue silenciar a conversa de outro.
-    await expect(
-      database.syncHandoffFromOpenPendencies(tenantA, conversationB),
-    ).resolves.toBe(false);
+    await expect(database.syncHandoffFromOpenPendencies(tenantA, conversationB)).resolves.toBe(
+      false,
+    );
     expect(await controlState(conversationB)).toBe('AI_ACTIVE');
 
     // A ação humana reinicia a janela apenas na conversa do tenant certo.
@@ -183,6 +198,31 @@ describeWithDatabase('handoff', () => {
       [tenantA, conversationA],
     );
     expect(job.rows[0]?.latest_external_message_id).toBe('handoff-waiting-a');
+  });
+
+  it('resumes a Comprou conversation after Confirmar pagamento instead of keeping a legacy HUMAN_ACTIVE', async () => {
+    await admin.query(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary, result, won_at
+       ) VALUES ($1, $2, $3, 'WON', 'QUENTE', '[]', '[]', 'Pagamento confirmado',
+                 'Nenhuma ação pendente', 'REPLY_ONLY', '{}', 'WON', now())`,
+      [tenantA, conversationA, contactA],
+    );
+    await admin.query(`UPDATE contacts SET stage = 'Comprou' WHERE id = $1`, [contactA]);
+    await admin.query(
+      `UPDATE conversations
+       SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = 'auth-handoff-a',
+           control_updated_at = now() - interval '16 minutes'
+       WHERE id = $1`,
+      [conversationA],
+    );
+
+    // A Etapa Comprou não silencia a IA: o Handoff termina quando não resta
+    // Pendência aberta e a janela de 15 minutos passou.
+    await expect(database.resumeResolvedHandoffs()).resolves.toBe(1);
+    expect(await controlState(conversationA)).toBe('AI_ACTIVE');
   });
 
   it('keeps control_state writes inside the handoff module', async () => {

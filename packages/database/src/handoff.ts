@@ -72,24 +72,6 @@ export async function markConversationAiActive(
 }
 
 /**
- * Chamado no ponto em que a conversa deixa de ter Pendência aberta.
- * Mantém `HUMAN_ACTIVE` para o silêncio de 15 minutos.
- */
-export async function settleHandoffAfterResolution(
-  client: PoolClient,
-  target: HandoffTarget,
-): Promise<void> {
-  await client.query(
-    `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE',
-         human_owner_auth_subject = human_owner_auth_subject,
-         control_updated_at = now(), updated_at = now()
-     WHERE tenant_id = $1 AND id = $2`,
-    [target.tenantId, target.conversationId],
-  );
-}
-
-/**
  * Sincroniza o silêncio com as Pendências acionáveis abertas.
  *
  * É a integração usada pelo webhook e pelo worker comercial: se existe

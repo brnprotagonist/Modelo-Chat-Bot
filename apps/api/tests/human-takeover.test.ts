@@ -298,7 +298,7 @@ describeWithDatabase('human takeover tracer', () => {
 
     const database = createDatabase(databaseUrl!);
     try {
-      await database.autoReturnInactiveHumanConversations();
+      await database.resumeResolvedHandoffs();
     } finally {
       await database.close();
     }
@@ -391,7 +391,7 @@ describeWithDatabase('human takeover tracer', () => {
 
     const database = createDatabase(databaseUrl!);
     try {
-      await database.autoReturnInactiveHumanConversations();
+      await database.resumeResolvedHandoffs();
     } finally {
       await database.close();
     }
@@ -482,7 +482,7 @@ describeWithDatabase('human takeover tracer', () => {
     );
     const database = createDatabase(databaseUrl!);
     try {
-      await database.autoReturnInactiveHumanConversations();
+      await database.resumeResolvedHandoffs();
     } finally {
       await database.close();
     }

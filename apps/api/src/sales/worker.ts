@@ -178,10 +178,7 @@ export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOut
   await settleSalesJob(input.database, input.job, outcome);
   // A resposta que originou a Pendência sai primeiro; só depois a conversa
   // entra em Handoff. Pendências abertas por falha de envio também silenciam.
-  await input.database.syncHandoffFromOpenPendencies(
-    input.job.tenantId,
-    input.job.conversationId,
-  );
+  await input.database.syncHandoffFromOpenPendencies(input.job.tenantId, input.job.conversationId);
   return outcome;
 }
 
@@ -552,10 +549,7 @@ export function startSalesWorker(
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : 'unknown error';
         if (logger) {
-          logger.error(
-            { event: 'handoff_resume_failed', reason },
-            'handoff resume failed',
-          );
+          logger.error({ event: 'handoff_resume_failed', reason }, 'handoff resume failed');
         } else {
           console.error('handoff resume failed:', reason);
         }
