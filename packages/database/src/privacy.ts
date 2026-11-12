@@ -1,6 +1,7 @@
 import { Pool, type PoolClient } from 'pg';
 import { closeActionablePendencies } from './notifications.js';
 import { setTenantPrincipal, type ActorScope } from './principal.js';
+import { isOwner } from './tenant-transaction.js';
 
 export type PrivacyRequestType = 'ACCESS' | 'CORRECTION' | 'DELETION';
 export type PrivacyRequestStatus = 'PENDING' | 'RESOLVED';
@@ -43,26 +44,6 @@ async function setPrincipal(
   scope: ActorScope,
 ) {
   await setTenantPrincipal(client, authSubject, tenantId, scope);
-}
-
-async function isOwner(
-  client: PoolClient,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-) {
-  if (scope === 'PLATFORM_SUPPORT') {
-    const platform = await client.query<{ allowed: boolean }>(
-      `SELECT app_is_platform_admin() AS allowed`,
-    );
-    return platform.rows[0]?.allowed === true;
-  }
-  const result = await client.query(
-    `SELECT 1 FROM memberships
-     WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER' AND is_active`,
-    [tenantId, authSubject],
-  );
-  return result.rowCount === 1;
 }
 
 function mapRequest(row: PrivacyRequestRow) {
@@ -671,7 +652,7 @@ export function createPrivacyStore(pool: Pool) {
     ) {
       return transaction(pool, async (client) => {
         await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
+        if (!(await isOwner(client, { authSubject, tenantId, scope })))
           return { status: 'forbidden' as const };
         const contact = await client.query(
           `SELECT 1 FROM contacts WHERE tenant_id = $1 AND id = $2`,
@@ -704,7 +685,7 @@ export function createPrivacyStore(pool: Pool) {
     ) {
       return transaction(pool, async (client) => {
         await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
+        if (!(await isOwner(client, { authSubject, tenantId, scope })))
           return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId);
         if (!request) return { status: 'not_found' as const };
@@ -724,7 +705,7 @@ export function createPrivacyStore(pool: Pool) {
     ) {
       return transaction(pool, async (client) => {
         await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
+        if (!(await isOwner(client, { authSubject, tenantId, scope })))
           return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId, true);
         if (!request) return { status: 'not_found' as const };

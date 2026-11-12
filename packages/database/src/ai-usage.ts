@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
-import { setTenantPrincipal, type ActorScope } from './principal.js';
+import type { PoolClient } from 'pg';
+import type { ActorScope } from './principal.js';
+import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 
 export type AiCallSource =
   | 'SALES'
@@ -31,32 +32,7 @@ const validNumber = (n: number | null) => n === null || (Number.isSafeInteger(n)
 const sum = (value: string | null) =>
   value === null || !Number.isSafeInteger(Number(value)) ? null : Number(value);
 
-export function createAiUsageStore(pool: Pool) {
-  async function transaction<T>(
-    tenantId: string,
-    principal: { subject: string; scope: ActorScope } | null,
-    run: (c: PoolClient) => Promise<T>,
-  ) {
-    const c = await pool.connect();
-    try {
-      await c.query('BEGIN');
-      if (principal) await setTenantPrincipal(c, principal.subject, tenantId, principal.scope);
-      else
-        await c.query(
-          "SELECT set_config('app.worker','ai_usage',true),set_config('app.tenant_id',$1,true)",
-          [tenantId],
-        );
-      const result = await run(c);
-      await c.query('COMMIT');
-      return result;
-    } catch (cause) {
-      await c.query('ROLLBACK');
-      throw cause;
-    } finally {
-      c.release();
-    }
-  }
-
+export function createAiUsageStore(transactions: TenantTransaction) {
   async function lock(c: PoolClient, tenantId: string) {
     await c.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('ai_usage:' || $1::uuid::text,0))",
@@ -71,28 +47,16 @@ export function createAiUsageStore(pool: Pool) {
   }
 
   async function access(c: PoolClient, subject: string, tenantId: string, scope: ActorScope) {
-    const membership = await c.query<{ role: string }>(
-      `SELECT m.role FROM memberships m JOIN tenants t ON t.id=m.tenant_id
-      WHERE m.tenant_id=$1 AND m.auth_subject=$2 AND m.is_active AND t.operational_status='ACTIVE'`,
-      [tenantId, subject],
-    );
-    if (membership.rows[0])
-      return { canEdit: scope === 'TENANT' && membership.rows[0].role === 'OWNER' };
-    if (scope === 'PLATFORM_SUPPORT') {
-      const supported = await c.query(
-        "SELECT 1 FROM tenants WHERE id=$1 AND operational_status='ACTIVE' AND app_platform_supports_tenant(id)",
-        [tenantId],
-      );
-      if (supported.rowCount) return { canEdit: false };
-    }
-    return null;
+    const membership = await readMembershipAccess(c, { authSubject: subject, tenantId, scope });
+    if (!membership?.tenantActive) return null;
+    return { canEdit: scope === 'TENANT' && membership.role === 'OWNER' };
   }
 
   return {
     async reserveAiCall(input: { tenantId: string; source: AiCallSource; model: string }) {
       if (!sources.includes(input.source) || !input.model.trim() || input.model.length > 200)
         throw new Error('ai_usage_invalid');
-      return transaction(input.tenantId, null, async (c) => {
+      return transactions.asWorker('ai_usage', input.tenantId, async (c) => {
         await lock(c, input.tenantId);
         const active = await c.query(
           "SELECT 1 FROM tenants WHERE id=$1 AND operational_status='ACTIVE'",
@@ -124,7 +88,7 @@ export function createAiUsageStore(pool: Pool) {
     },
 
     async startAiCall(tenantId: string, id: string) {
-      return transaction(tenantId, null, async (c) => {
+      return transactions.asWorker('ai_usage', tenantId, async (c) => {
         await lock(c, tenantId);
         const r = await c.query(
           `UPDATE ai_usage_calls a SET status='STARTED',started_at=clock_timestamp()
@@ -142,7 +106,7 @@ export function createAiUsageStore(pool: Pool) {
     },
 
     async cancelAiCall(tenantId: string, id: string) {
-      return transaction(tenantId, null, async (c) => {
+      return transactions.asWorker('ai_usage', tenantId, async (c) => {
         const r = await c.query(
           "UPDATE ai_usage_calls SET status='CANCELLED',finished_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND status='RESERVED'",
           [tenantId, id],
@@ -169,7 +133,7 @@ export function createAiUsageStore(pool: Pool) {
         (u.providerCalls !== null && u.providerCalls > 1_000_000)
       )
         throw new Error('ai_usage_invalid');
-      return transaction(tenantId, null, async (c) => {
+      return transactions.asWorker('ai_usage', tenantId, async (c) => {
         const r = await c.query(
           `UPDATE ai_usage_calls SET status=$3,finished_at=clock_timestamp(),
           input_tokens=$4,output_tokens=$5,cost_micro_usd=$6,provider_calls=$7
@@ -194,7 +158,7 @@ export function createAiUsageStore(pool: Pool) {
         input.revision > 2_147_483_646
       )
         return { status: 'invalid' as const };
-      return transaction(tenantId, { subject, scope }, async (c) => {
+      return transactions.asTenantActor({ authSubject: subject, tenantId, scope }, async (c) => {
         const allowed = await access(c, subject, tenantId, scope);
         if (!allowed?.canEdit) return { status: 'forbidden' as const };
         await lock(c, tenantId);
@@ -215,7 +179,7 @@ export function createAiUsageStore(pool: Pool) {
     },
 
     async getAiUsage(subject: string, tenantId: string, scope: ActorScope = 'TENANT') {
-      return transaction(tenantId, { subject, scope }, async (c) => {
+      return transactions.asTenantActor({ authSubject: subject, tenantId, scope }, async (c) => {
         const allowed = await access(c, subject, tenantId, scope);
         if (!allowed) return null;
         const policy = await c.query<{
