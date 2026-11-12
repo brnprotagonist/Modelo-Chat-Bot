@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '../src/bootstrap-pilot.js';
 import { bootstrapPlatformAdmin } from '../src/bootstrap-platform-admin.js';
@@ -375,6 +375,79 @@ describeWithDatabase('tenant membership resolution', () => {
           }),
       );
       expect(inactive).toBeNull();
+    });
+
+    it('keeps a sales worker reading only the selected tenant', async () => {
+      const visible = (client: PoolClient) =>
+        client
+          .query<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ANY($1::uuid[]) ORDER BY id`,
+            [['33333333-3333-4333-8333-333333333331', '33333333-3333-4333-8333-333333333332']],
+          )
+          .then((result) => result.rows.map((row) => row.id));
+
+      const actingTenant = await tenantTransaction.asWorker('sales', robinsonTenantId, visible);
+      expect(actingTenant).toEqual(['33333333-3333-4333-8333-333333333331']);
+
+      const otherTenant = await tenantTransaction.asWorker('sales', robinsonTenantId, (client) =>
+        client
+          .query<{ id: string }>(`SELECT id FROM conversations WHERE tenant_id = $1`, [
+            otherTenantId,
+          ])
+          .then((result) => result.rows.map((row) => row.id)),
+      );
+      expect(otherTenant).toEqual([]);
+
+      const withoutTenant = await tenantTransaction.asWorker('sales', null, visible);
+      expect(withoutTenant).toEqual([]);
+    });
+
+    it('does not let a worker transaction write another tenant', async () => {
+      const ownWrite = await tenantTransaction.asWorker('sales', robinsonTenantId, (client) =>
+        client.query(
+          `UPDATE conversations SET control_state = 'HUMAN_ACTIVE' WHERE id = '33333333-3333-4333-8333-333333333331'`,
+        ),
+      );
+      expect(ownWrite.rowCount).toBe(1);
+      await tenantTransaction.asWorker('sales', robinsonTenantId, (client) =>
+        client.query(
+          `UPDATE conversations SET control_state = 'AI_ACTIVE' WHERE id = '33333333-3333-4333-8333-333333333331'`,
+        ),
+      );
+
+      const otherWrite = await tenantTransaction.asWorker('sales', robinsonTenantId, (client) =>
+        client.query(
+          `UPDATE conversations SET control_state = 'HUMAN_ACTIVE' WHERE tenant_id = $1`,
+          [otherTenantId],
+        ),
+      );
+      expect(otherWrite.rowCount).toBe(0);
+
+      await expect(
+        tenantTransaction.asWorker('sales', robinsonTenantId, (client) =>
+          client.query(
+            `INSERT INTO opportunities (
+               tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+               signals, signal_history, classification_reason, next_best_action,
+               proposed_action, summary
+             ) VALUES (
+               $1, '33333333-3333-4333-8333-333333333332',
+               '44444444-4444-4444-8444-444444444442', 'NEW', 'FRIO',
+               '[]'::jsonb, '[]'::jsonb, 'teste de isolamento', 'NONE', 'NONE', '{}'::jsonb
+             )`,
+            [otherTenantId],
+          ),
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+
+      const untouched = await admin.query<{ control_state: string; opportunities: number }>(
+        `SELECT
+           (SELECT control_state FROM conversations
+            WHERE id = '33333333-3333-4333-8333-333333333332') AS control_state,
+           (SELECT count(*)::int FROM opportunities WHERE tenant_id = $1) AS opportunities`,
+        [otherTenantId],
+      );
+      expect(untouched.rows[0]).toEqual({ control_state: 'AI_ACTIVE', opportunities: 0 });
     });
   });
 
