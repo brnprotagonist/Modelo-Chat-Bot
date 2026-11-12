@@ -1,5 +1,6 @@
-import { Pool, type PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { BURST_WINDOW_MS, type ClaimedSalesJob } from './sales.js';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export type MediaObservation = {
   visibleFacts: string[];
@@ -30,32 +31,11 @@ export type MediaContextItem = {
   observation: MediaObservation | null;
 };
 
-async function withWorker<T>(
-  pool: Pool,
-  worker: 'sales' | 'media',
-  tenantId: string | null,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.worker', $1, true)`, [worker]);
-    if (tenantId) await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export function createMediaStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
   return {
     async listPendingMediaForSalesJob(job: ClaimedSalesJob): Promise<MediaWorkItem[]> {
-      return withWorker(pool, 'sales', job.tenantId, async (client) => {
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
         const result = await client.query<{
           id: string;
           message_id: string;
@@ -113,7 +93,7 @@ export function createMediaStore(pool: Pool) {
       tenantId: string;
       mediaId: string;
     }): Promise<void> {
-      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+      await transactions.asWorker('sales', input.tenantId, async (client) => {
         await client.query(
           `UPDATE message_media
            SET processing_attempted_at = now(),
@@ -132,7 +112,7 @@ export function createMediaStore(pool: Pool) {
       mimeType: string;
       sha256: string | null;
     }): Promise<void> {
-      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+      await transactions.asWorker('sales', input.tenantId, async (client) => {
         await client.query(
           `UPDATE message_media
            SET mime_type = $3,
@@ -152,7 +132,7 @@ export function createMediaStore(pool: Pool) {
       transcript: string | null;
       observation: MediaObservation | null;
     }): Promise<void> {
-      await withWorker(pool, 'sales', input.tenantId, async (client) => {
+      await transactions.asWorker('sales', input.tenantId, async (client) => {
         await client.query(
           `UPDATE message_media
            SET transcript = $3,
@@ -174,7 +154,7 @@ export function createMediaStore(pool: Pool) {
     async listExpiredRawMedia(
       limit = 100,
     ): Promise<Array<{ id: string; tenantId: string; key: string }>> {
-      return withWorker(pool, 'media', null, async (client) => {
+      return transactions.asWorker('media', null, async (client) => {
         const result = await client.query<{ id: string; tenant_id: string; storage_key: string }>(
           `SELECT media.id, media.tenant_id, media.storage_key
            FROM message_media AS media
@@ -216,7 +196,7 @@ export function createMediaStore(pool: Pool) {
     },
 
     async markRawMediaDeleted(tenantId: string, mediaId: string): Promise<void> {
-      await withWorker(pool, 'media', tenantId, async (client) => {
+      await transactions.asWorker('media', tenantId, async (client) => {
         await client.query(
           `UPDATE message_media
            SET storage_status = 'DELETED', raw_deleted_at = now(), updated_at = now()

@@ -3,6 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
@@ -234,22 +235,6 @@ export function quoteScopeFingerprint(summary: OpportunitySummary): string {
     .digest('hex');
 }
 
-async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.worker', 'sales', true)`);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export async function enqueueConversationJob(
   client: PoolClient,
   input: {
@@ -301,9 +286,10 @@ async function releaseSupersededSalesClaim(
 }
 
 export function createSalesStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
   return {
     async nextSalesWakeAt(): Promise<Date | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query<{ wake_at: Date | null }>(
           `SELECT MIN(GREATEST(jobs.available_at,
                     CASE WHEN jobs.processing_generation IS NOT NULL
@@ -319,7 +305,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async claimSalesJob(): Promise<ClaimedSalesJob | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query<{
           id: string;
           tenant_id: string;
@@ -377,7 +363,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async renewSalesLease(job: ClaimedSalesJob): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
            SET lease_until = now() + ($4 * interval '1 second'), updated_at = now()
@@ -389,7 +375,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const target = await client.query<{
           text_body: string | null;
@@ -491,7 +477,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const header = await client.query<{
           tenant_name: string;
@@ -787,7 +773,7 @@ export function createSalesStore(pool: Pool) {
       job: ClaimedSalesJob,
       input: OpportunityQualificationInput,
     ): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const existing = await client.query<{
           id: string;
@@ -899,7 +885,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const opportunity = await client.query<{
           contact_id: string;
@@ -1029,7 +1015,7 @@ export function createSalesStore(pool: Pool) {
       decision: unknown,
       crmEnabled = false,
     ): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
            SET decision = $3::jsonb,
@@ -1075,7 +1061,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
         const paused = await client.query<{ generation: string }>(
           `UPDATE conversation_jobs
@@ -1102,7 +1088,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, $2),
@@ -1119,7 +1105,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
           `SELECT operational_status FROM tenants WHERE id = $1`,
@@ -1178,7 +1164,7 @@ export function createSalesStore(pool: Pool) {
       messageType: 'text' | 'interactive' = 'text',
       markEntryFlowSent = false,
     ): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         await client.query(
           `INSERT INTO messages (
@@ -1233,7 +1219,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, $2),
@@ -1261,7 +1247,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(
           `UPDATE conversation_jobs
            SET retry_count = retry_count + 1,
@@ -1300,7 +1286,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, $2),
