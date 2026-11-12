@@ -105,6 +105,14 @@ export type TenantTransaction = {
     tenantId: string,
     fn: (client: PoolClient) => Promise<T>,
   ): Promise<T>;
+  /** Portador de um convite, antes de existir identidade ou Membership. */
+  asInvitationToken<T>(tokenSha256: string, fn: (client: PoolClient) => Promise<T>): Promise<T>;
+  /** Identidade aceitando um convite, sem Tenant escolhido. */
+  asInvitationAcceptance<T>(
+    tokenSha256: string,
+    identity: { authSubject: string; email: string },
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T>;
   /** Worker interno; sem tenantId só a RLS global do worker se aplica. */
   asWorker<T>(
     worker: TenantWorker,
@@ -154,6 +162,22 @@ export function createTenantTransaction(pool: Pool): TenantTransaction {
         (client) => setTenantPrincipal(client, authSubject, tenantId, 'PLATFORM_SUPPORT'),
         fn,
       );
+    },
+    asInvitationToken(tokenSha256, fn) {
+      return run(async (client) => {
+        await client.query(`SELECT set_config('app.invite_token_sha256', $1, true)`, [tokenSha256]);
+      }, fn);
+    },
+    asInvitationAcceptance(tokenSha256, identity, fn) {
+      return run(async (client) => {
+        await client.query(`SELECT set_config('app.invite_token_sha256', $1, true)`, [tokenSha256]);
+        await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [
+          identity.authSubject,
+        ]);
+        await client.query(`SELECT set_config('app.auth_email', $1, true)`, [
+          identity.email.trim().toLowerCase(),
+        ]);
+      }, fn);
     },
     asWorker(worker, tenantId, fn) {
       return run(async (client) => {
