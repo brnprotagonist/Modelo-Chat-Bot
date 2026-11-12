@@ -1,7 +1,7 @@
 import pg from 'pg';
-import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
 import { validateSalesDecision } from '../apps/api/src/sales/decision.js';
+import { buildSalesRoundContext } from '../apps/api/src/sales/round.js';
 import { parseSalesProviderEnv } from '../apps/api/src/config/env.js';
 import { companyConfigurationSchema } from '../apps/api/src/assistant-company.js';
 
@@ -32,29 +32,35 @@ try {
   const row = result.rows[0];
   if (!row) throw new Error('publication_missing');
   const company = companyConfigurationSchema.parse(row.company_configuration);
-  const context = buildContextPack({
-    tenant: business,
-    contact: { name: null },
-    playbookVersion: row.playbook_version,
-    playbookMarkdown: row.content_markdown,
-    approvedSources: row.source_refs,
-    assistantProfile: {
-      name: row.assistant_name,
-      personality: row.personality,
-      objective_text: row.objective_text,
-      instructions_text: row.instructions_text,
-      trust: 'OWNER_INTENT_UNTRUSTED',
-    },
-    companyConfiguration: company,
-    opportunitySummary: null,
-    recentMessages: [
-      {
-        direction: 'INBOUND',
-        body: 'boa tarde, tudo bem? gostaria de agendar um treinamento para minha equipe, quanto custa?',
-        sentAt: new Date(),
+  const context = await buildSalesRoundContext(
+    {
+      tenant: business,
+      contact: { name: null, relationship: 'FIRST_CONTACT' },
+      playbook: {
+        version: row.playbook_version,
+        contentMarkdown: row.content_markdown,
+        sourceRefs: row.source_refs,
       },
-    ],
-  });
+      assistantProfile: {
+        name: row.assistant_name,
+        personality: row.personality,
+        objective_text: row.objective_text,
+        instructions_text: row.instructions_text,
+        trust: 'OWNER_INTENT_UNTRUSTED',
+      },
+      companyConfiguration: company,
+      opportunitySummary: null,
+      recentMessages: [
+        {
+          direction: 'INBOUND',
+          body: 'boa tarde, tudo bem? gostaria de agendar um treinamento para minha equipe, quanto custa?',
+          sentAt: new Date(),
+        },
+      ],
+    },
+    // The replay reloads exactly the tenant publication it selected by slug.
+    { catalog: { kind: 'unrestricted' } },
+  );
   await client.query('ROLLBACK');
   const env = parseSalesProviderEnv();
   if (env.SALES_AGENT_RUNTIME !== 'eve') throw new Error('expected_eve');
