@@ -1,6 +1,10 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
+import {
+  hasPermission,
+  readMembershipAccess,
+  type TenantTransaction,
+} from './tenant-transaction.js';
 import {
   crmConfigurationSchema,
   emptyCrmConfiguration,
@@ -320,6 +324,11 @@ export function createCrmStore(transactions: TenantTransaction) {
         configuration: await configuration(c, tenant),
         canConfigure: owner,
         canEdit: edit,
+        canApproveQuotes: await hasPermission(
+          c,
+          { authSubject: user, tenantId: tenant },
+          'APROVAR_REJEITAR_ORCAMENTOS',
+        ),
         members: await members(c, tenant),
         pendingAutomation: (
           await c.query(
