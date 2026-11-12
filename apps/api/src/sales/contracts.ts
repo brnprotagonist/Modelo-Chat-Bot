@@ -165,8 +165,7 @@ export type ContextPack = {
  * para este resultado; `failure` descreve a falha sem expor a classe concreta.
  */
 export type WhatsAppSendResult =
-  | { messageId: string }
-  | { failure: 'retryable' | 'permanent' | 'uncertain'; reason: string };
+  { messageId: string } | { failure: 'retryable' | 'permanent' | 'uncertain'; reason: string };
 
 export type WhatsAppTextSender = (input: {
   phoneNumberId: string;
