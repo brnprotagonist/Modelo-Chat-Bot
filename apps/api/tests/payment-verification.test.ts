@@ -3,7 +3,12 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -288,6 +293,19 @@ describeWithDatabase('payment verification tracer', () => {
       },
     });
     expect(approval.statusCode).toBe(201);
+    // O orçamento enviado é ação humana que resolve a Pendência: a IA fica em
+    // silêncio por 15 minutos. O teste avança a janela para exercitar a volta.
+    await pool.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.resumeResolvedHandoffs();
+    } finally {
+      await database.close();
+    }
     return { daniel, conversationId };
   }
 
@@ -313,6 +331,15 @@ describeWithDatabase('payment verification tracer', () => {
               candidate.contact.whatsappUserId === from,
           ) ?? null;
       return payment !== null;
+    });
+    // A Pendência nasce antes do fim do job; o Handoff só silencia depois que a
+    // resposta da IA sai e o worker sincroniza o control_state.
+    await waitFor(async () => {
+      const state = await pool.query<{ control_state: string }>(
+        `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, payment!.conversationId],
+      );
+      return state.rows[0]?.control_state === 'HUMAN_ACTIVE';
     });
     return { daniel, payment: payment! };
   }
@@ -401,7 +428,7 @@ describeWithDatabase('payment verification tracer', () => {
       );
     expect(conversation).toEqual(
       expect.objectContaining({
-        controlState: 'AI_ACTIVE',
+        controlState: 'HUMAN_ACTIVE',
         contact: expect.objectContaining({ relationship: 'LEAD' }),
         opportunity: expect.objectContaining({ result: null }),
       }),
@@ -480,7 +507,7 @@ describeWithDatabase('payment verification tracer', () => {
         );
       expect(conversation).toEqual(
         expect.objectContaining({
-          controlState: 'AI_ACTIVE',
+          controlState: 'HUMAN_ACTIVE',
           contact: expect.objectContaining({ relationship: 'LEAD' }),
           opportunity: expect.objectContaining({ result: null }),
         }),

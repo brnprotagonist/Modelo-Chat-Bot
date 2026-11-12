@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { takeoverHandoff } from './handoff.js';
 import { closeActionablePendencies } from './notifications.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
@@ -331,13 +332,9 @@ async function stopPendingCommercialWork(
     [tenantId, conversationIds],
   );
   await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
-  await client.query(
-    `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
-         control_updated_at = now(), updated_at = now()
-     WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
-    [tenantId, conversationIds],
-  );
+  for (const conversationId of conversationIds) {
+    await takeoverHandoff(client, { tenantId, conversationId, ownerAuthSubject: null });
+  }
   await client.query(
     `UPDATE quote_requests
      SET status = 'CANCELLED', updated_at = now()

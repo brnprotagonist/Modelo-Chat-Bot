@@ -469,9 +469,9 @@ async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: st
          AND conversation_jobs.latest_external_message_id = $2`,
       [tenantId, externalMessageId],
     );
-    // A human request is queued; only an operator can activate manual control.
+    // A Pendência de Handoff está aberta: a IA já respondeu e agora fica em silêncio.
     expect(result.rows).toEqual([
-      { control_state: 'AI_ACTIVE', result: null, human_pending: true },
+      { control_state: 'HUMAN_ACTIVE', result: null, human_pending: true },
     ]);
   } finally {
     await pool.end();

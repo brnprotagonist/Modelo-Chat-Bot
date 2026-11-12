@@ -1,5 +1,10 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
-import type { ClaimedSalesJob, createDatabase, SalesJobSettlement } from '@pulso/database';
+import {
+  HANDOFF_RESUME_DELAY_MS,
+  type ClaimedSalesJob,
+  type createDatabase,
+  type SalesJobSettlement,
+} from '@pulso/database';
 import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -171,6 +176,15 @@ export type SalesJobInput = {
 export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const outcome = await runSalesJob(input);
   await settleSalesJob(input.database, input.job, outcome);
+  // A resposta que originou a Pendência sai primeiro; só depois a conversa
+  // entra em Handoff. `retry` e `send_settled` ainda podem continuar a mesma
+  // resposta, então não silenciam: a próxima mensagem do cliente sincroniza.
+  if (outcome.outcome !== 'retry' && outcome.outcome !== 'send_settled') {
+    await input.database.syncHandoffFromOpenPendencies(
+      input.job.tenantId,
+      input.job.conversationId,
+    );
+  }
   return outcome;
 }
 
@@ -516,8 +530,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   return { outcome: 'delivered', replyPartCount: decision.reply_parts.length };
 }
 
-const HUMAN_TAKEOVER_INACTIVITY_MS = 15 * 60 * 1_000;
-const HUMAN_TAKEOVER_SWEEP_MS = 15 * 60_000;
+const HANDOFF_SWEEP_MS = 60_000;
 
 export function startSalesWorker(
   database: Database,
@@ -534,20 +547,17 @@ export function startSalesWorker(
   let activeTick: Promise<void> | null = null;
   let activeHandoffSweep: Promise<void> | null = null;
 
-  async function sweepInactiveHumanTakeovers() {
+  async function sweepResolvedHandoffs() {
     if (activeHandoffSweep || stopped) return;
     activeHandoffSweep = database
-      .autoReturnInactiveHumanConversations(HUMAN_TAKEOVER_INACTIVITY_MS)
+      .resumeResolvedHandoffs()
       .then(() => undefined)
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : 'unknown error';
         if (logger) {
-          logger.error(
-            { event: 'human_takeover_auto_return_failed', reason },
-            'human takeover auto-return failed',
-          );
+          logger.error({ event: 'handoff_resume_failed', reason }, 'handoff resume failed');
         } else {
-          console.error('human takeover auto-return failed:', reason);
+          console.error('handoff resume failed:', reason);
         }
       })
       .finally(() => {
@@ -638,12 +648,9 @@ export function startSalesWorker(
       );
     },
   );
-  const handoffTimer = setInterval(
-    () => void sweepInactiveHumanTakeovers(),
-    HUMAN_TAKEOVER_SWEEP_MS,
-  );
+  const handoffTimer = setInterval(() => void sweepResolvedHandoffs(), HANDOFF_SWEEP_MS);
   handoffTimer.unref();
-  void sweepInactiveHumanTakeovers();
+  void sweepResolvedHandoffs();
 
   const handoffWakes = new Map<string, ReturnType<typeof setTimeout>>();
   function scheduleHandoffSweep(conversationId: string) {
@@ -651,8 +658,8 @@ export function startSalesWorker(
     if (previous) clearTimeout(previous);
     const timer = setTimeout(() => {
       handoffWakes.delete(conversationId);
-      void sweepInactiveHumanTakeovers().then(() => scheduler.wake(1_300));
-    }, HUMAN_TAKEOVER_INACTIVITY_MS + 250);
+      void sweepResolvedHandoffs().then(() => scheduler.wake(1_300));
+    }, HANDOFF_RESUME_DELAY_MS + 250);
     timer.unref();
     handoffWakes.set(conversationId, timer);
   }
