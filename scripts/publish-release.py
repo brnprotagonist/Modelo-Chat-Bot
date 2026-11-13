@@ -246,8 +246,9 @@ def unpooled(url):
 
 
 def drill_counts(container, password):
+    # verify-audit-database.ts clone adds one synthetic tenant and contact for the isolation probe.
     sql = ("SELECT json_build_object("
-           "'contacts',(SELECT count(*) FROM contacts),"
+           "'contacts',(SELECT count(*) FROM contacts WHERE tenant_id<>'b3110000-0000-4000-8000-000000000001'),"
            "'conversations',(SELECT count(*) FROM conversations),"
            "'messages',(SELECT count(*) FROM messages),"
            "'opportunities',(SELECT count(*) FROM opportunities),"
