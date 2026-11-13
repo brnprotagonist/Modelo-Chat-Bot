@@ -516,7 +516,7 @@ describeWithDatabase('payment verification tracer', () => {
     },
   );
 
-  it('confirms payment exactly once, closes WON, converts the contact, updates revenue and permanently silences AI', async () => {
+  it('confirms payment exactly once, converts the contact, updates revenue and starts the 15-minute human window', async () => {
     const app = await buildPaymentApp();
     const from = '5513995300004';
     const { daniel, payment } = await createPendingPayment(app, from, 4);

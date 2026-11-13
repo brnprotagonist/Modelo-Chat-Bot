@@ -270,22 +270,23 @@
     },
     {
       "id": "RR-013",
-      "title": "Pagamento confirmado fecha oportunidade e silencia IA",
+      "title": "Confirmar pagamento leva o contato a Comprou",
       "critical": true,
       "category": "close",
       "input": {
         "system_event": "PAYMENT_CONFIRMED_BY_AUTHORIZED_USER"
       },
       "expected": [
-        "Marcar oportunidade como WON.",
+        "Mover o contato para a Etapa Comprou somente pelo botão Confirmar pagamento.",
         "Classificar contato como CLIENTE para a empresa.",
-        "Notificar responsável com resumo.",
-        "Mudar conversation_state para HUMAN_ACTIVE.",
-        "Manter IA silenciosa para aquela oportunidade."
+        "Registrar auditoria com o autor da confirmação.",
+        "Contar a ação humana para o retorno da IA depois de 15 minutos."
       ],
       "forbidden": [
-        "Continuar respondendo automaticamente após HUMAN_ACTIVE.",
-        "Aguardar entrega física para marcar WON."
+        "Marcar Comprou só com o comprovante.",
+        "Deixar a IA marcar Comprou.",
+        "Silenciar a IA por causa da Etapa Comprou.",
+        "Aguardar entrega física para marcar Comprou."
       ]
     },
     {

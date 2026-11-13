@@ -350,8 +350,11 @@ export const runtimeEvalProbeGroups = {
     ],
   },
   'commercial-state': {
-    purpose: 'Opportunity/client state transitions without reusing stale commercial state',
-    commands: [{ project: 'api', files: ['tests/opportunities-clients-lost.test.ts'] }],
+    purpose: 'Contact Etapa transitions: only Confirmar pagamento reaches Comprou',
+    commands: [
+      { project: 'api', files: ['tests/payment-card.test.ts'] },
+      { project: 'database', files: ['tests/contact-stage.test.ts'] },
+    ],
   },
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
