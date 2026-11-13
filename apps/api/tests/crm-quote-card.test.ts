@@ -183,7 +183,7 @@ withDatabase('CRM card Aguardando orçamento', () => {
     const item = owner.json().items.find((quote: { id: string }) => quote.id === quoteToSend);
     expect(item).toEqual(
       expect.objectContaining({
-        opportunityId: opportunityA,
+        contactId: contactA,
         conversationId: conversationA,
         scope: expect.objectContaining({
           facts: expect.arrayContaining([

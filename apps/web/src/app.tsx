@@ -56,8 +56,6 @@ type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
   id: string;
-  result: 'WON' | 'LOST' | null;
-  commercialStage: string;
   temperature: Temperature;
   signals: string[];
   classificationReason: string;
@@ -73,7 +71,12 @@ type Conversation = {
   id: string;
   controlState: ControlState;
   humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
+  contact: {
+    name: string | null;
+    whatsappUserId: string;
+    relationship: 'LEAD' | 'CUSTOMER';
+    stage?: string;
+  };
   lastMessage: { id: string; type: string; body: string | null; sentAt: string } | null;
   opportunity: OpportunitySummary | null;
 };
@@ -739,8 +742,8 @@ function CommercialContext({
                 <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
               </div>
               <div>
-                <dt>Etapa comercial</dt>
-                <dd>{opportunity?.commercialStage ?? 'Sem negociação ativa'}</dd>
+                <dt>Etapa</dt>
+                <dd>{conversation?.contact.stage ?? 'Novo'}</dd>
               </div>
               <div>
                 <dt>Estado da conversa</dt>

@@ -596,11 +596,11 @@ describeWithDatabase('sales worker tracer', () => {
       );
       expect(contacts.items[0].tags).toContain(tag);
       expect(contacts.items[0].fields[field]).toBe('sofá');
-      const board = await database.getCrmBoard('auth-daniel', tenantId, config.pipelines[0]!.id);
-      const card = board.items.find((c) => c.contactId === contacts.items[0].id)!;
-      expect(card.stageId).toBe(config.pipelines[0]!.stages[1]!.id);
-      expect(card.manualStage).toBe(false);
-      expect(card.result).toBeNull();
+      const board = await database.getCrmBoard('auth-daniel', tenantId);
+      const card = board.columns
+        .flatMap((column) => column.items)
+        .find((c) => c.contactId === contacts.items[0].id)!;
+      expect(card.tags).toContain(tag);
       expect((await database.getCrm('auth-daniel', tenantId)).pendingAutomation).toBe(0);
       expect(calls).toBe(1);
       expect(sends).toBe(1);

@@ -119,19 +119,6 @@ withDatabase('restricted runtime role matches tenant isolation tested by the API
       headers: { cookie: fakeNeonSessionCookie('auth-team-owner') },
     });
     expect(denied.statusCode).toBe(404);
-    const contact = await app.inject({
-      method: 'GET',
-      url: '/api/clients/a3400000-0000-4000-8000-000000000002',
-      headers: { cookie: fakeNeonSessionCookie('auth-team-owner') },
-    });
-    expect(contact.statusCode).toBe(200);
-    expect(contact.json().id).toBe('a3400000-0000-4000-8000-000000000002');
-    const otherContact = await app.inject({
-      method: 'GET',
-      url: '/api/clients/b3400000-0000-4000-8000-000000000002',
-      headers: { cookie: fakeNeonSessionCookie('auth-team-owner') },
-    });
-    expect(otherContact.statusCode).toBe(404);
   });
 
   it('ingests and sends a synthetic WhatsApp reply with the restricted runtime role', async () => {

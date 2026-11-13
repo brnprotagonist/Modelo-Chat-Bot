@@ -15,7 +15,6 @@ export {
   planCrmAutomation,
 } from './crm-policy.js';
 export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy.js';
-import { createOpportunityStore } from './opportunities.js';
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
@@ -115,7 +114,12 @@ export type ConversationListItem = {
   id: string;
   controlState: ConversationControlState;
   humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
+  contact: {
+    name: string | null;
+    whatsappUserId: string;
+    relationship: 'LEAD' | 'CUSTOMER';
+    stage: string;
+  };
   lastMessage: {
     id: string;
     type: string;
@@ -210,7 +214,6 @@ export function createDatabase(connectionString: string) {
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
-  const opportunities = createOpportunityStore(tenantTransaction);
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
@@ -581,6 +584,7 @@ export function createDatabase(connectionString: string) {
           display_name: string | null;
           whatsapp_user_id: string;
           relationship: 'LEAD' | 'CUSTOMER';
+          stage: string;
           last_message_id: string | null;
           message_type: string | null;
           text_body: string | null;
@@ -601,6 +605,7 @@ export function createDatabase(connectionString: string) {
              contacts.display_name,
              contacts.whatsapp_user_id,
              contacts.relationship,
+             contacts.stage,
              latest.id AS last_message_id,
              latest.message_type,
              latest.text_body,
@@ -645,6 +650,7 @@ export function createDatabase(connectionString: string) {
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,
             relationship: row.relationship,
+            stage: row.stage,
           },
           lastMessage:
             row.last_message_id && row.message_type && row.sent_at
@@ -1804,7 +1810,6 @@ export function createDatabase(connectionString: string) {
     ...sales,
     ...notifications,
     ...media,
-    ...opportunities,
     ...privacy,
     ...metrics,
     ...settings,
@@ -1911,10 +1916,3 @@ export type {
   PrivacyRequestType,
   PrivacyResolutionInput,
 } from './privacy.js';
-
-export type {
-  ClientHistoryItem,
-  LostReason,
-  OpportunityBoardItem,
-  OpportunityResultFilter,
-} from './opportunities.js';

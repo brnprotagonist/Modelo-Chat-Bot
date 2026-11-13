@@ -61,8 +61,6 @@ async function fixture(page: Page, authenticated = true) {
         hotLeadsWithoutNextStep: empty,
         confirmedValueCents: 0,
       };
-    else if (path === '/api/opportunities') body = { items: [] };
-    else if (path === '/api/clients') body = [];
     else if (path === '/api/settings')
       body = {
         whatsapp: { connected: true, integrationCount: 1 },
@@ -83,14 +81,7 @@ async function fixture(page: Page, authenticated = true) {
         canConfigure: false,
       };
     else if (path.startsWith('/api/crm/contacts')) body = { items: [], nextCursor: null };
-    else if (path.startsWith('/api/crm/board'))
-      body = {
-        items: [],
-        demoItems: [],
-        summary: { open: 0, hot: 0, quoted: 0 },
-        nextCursor: null,
-        demoCount: 0,
-      };
+    else if (path.startsWith('/api/crm/board')) body = { columns: [] };
     else {
       await route.fulfill({ status: 404, json: {} });
       return;

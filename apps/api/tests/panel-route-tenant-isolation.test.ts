@@ -69,6 +69,7 @@ withDatabase('panel route tenant isolation', () => {
     );
     auth = await startFakeNeonAuth();
     app = await buildApp({
+      crmEnabled: true,
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: auth.baseUrl,
       authCookieSecret: 'panel-route-cookie-secret-longer-than-32-characters',
@@ -108,26 +109,14 @@ withDatabase('panel route tenant isolation', () => {
     expect((await app.inject({ url: '/api/conversations/' + conversationA })).statusCode).toBe(401);
   });
 
-  it('keeps clients and opportunities inside the resolved tenant', async () => {
-    const foreign = await app.inject({
-      url: '/api/clients/' + contactB,
-      headers: headers('crm-owner'),
-    });
-    expect(foreign.statusCode).toBe(404);
-    expect(foreign.json()).toEqual({ error: 'client_not_found' });
-    expect(
-      (await app.inject({ url: '/api/clients?includeLeads=true', headers: headers('crm-owner') }))
-        .json()
-        .map((item: { id: string }) => item.id),
-    ).toEqual([contactA]);
-    const lost = await app.inject({
-      method: 'POST',
-      url: '/api/opportunities/' + opportunityB + '/lost',
-      headers: headers('crm-owner'),
-      payload: { reason: 'NO_FIT' },
-    });
-    expect(lost.statusCode).toBe(404);
-    expect(lost.json()).toEqual({ error: 'opportunity_not_found' });
+  it('keeps the CRM board inside the resolved tenant', async () => {
+    const board = await app.inject({ url: '/api/crm/board', headers: headers('crm-owner') });
+    expect(board.statusCode, board.body).toBe(200);
+    const ids = (board.json().columns as Array<{ items: Array<{ contactId: string }> }>).flatMap(
+      (column) => column.items.map((item) => item.contactId),
+    );
+    expect(ids).toContain(contactA);
+    expect(ids).not.toContain(contactB);
   });
 
   it('keeps metrics counting only the resolved tenant', async () => {

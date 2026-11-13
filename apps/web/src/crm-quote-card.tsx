@@ -10,7 +10,7 @@ export type CrmQuoteScope = {
 
 export type CrmQuote = {
   id: string;
-  opportunityId: string;
+  contactId: string;
   conversationId: string;
   scope: CrmQuoteScope;
 };

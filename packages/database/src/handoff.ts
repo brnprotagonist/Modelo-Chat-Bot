@@ -62,22 +62,6 @@ export async function recordHumanHandoffAction(
   );
 }
 
-/**
- * Ação humana fora de uma Pendência: reinicia os 15 minutos só se a conversa
- * já está em Handoff. Com a IA no controle, a conversa continua com a IA.
- */
-export async function restartHandoffWindow(
-  client: PoolClient,
-  target: HandoffTarget,
-): Promise<void> {
-  await client.query(
-    `UPDATE conversations
-     SET control_updated_at = now(), updated_at = now()
-     WHERE tenant_id = $1 AND id = $2 AND control_state = 'HUMAN_ACTIVE'`,
-    [target.tenantId, target.conversationId],
-  );
-}
-
 /** A IA volta a controlar a conversa. */
 export async function markConversationAiActive(
   client: PoolClient,

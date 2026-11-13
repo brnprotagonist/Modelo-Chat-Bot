@@ -4,7 +4,7 @@ test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL');
 
 const api = 'http://localhost:3001/api';
-const quoteOpportunityId = 'b3420000-0000-4000-8000-000000000003';
+const quoteContactId = 'b3420000-0000-4000-8000-000000000001';
 const quoteRequestId = 'b3420000-0000-4000-8000-000000000004';
 
 async function signIn(page: Page) {
@@ -37,7 +37,7 @@ test('o card Aguardando orçamento envia o valor e move o contato para Orçament
 }) => {
   await openCrm(page);
 
-  const card = page.locator(`[data-card-id="${quoteOpportunityId}"]`);
+  const card = page.locator(`[data-card-id="${quoteContactId}"]`);
   await expect(card).toBeVisible({ timeout: 10_000 });
   const form = card.locator('form.crm-quote-card');
   await expect(form).toBeVisible({ timeout: 10_000 });

@@ -562,14 +562,14 @@ export function SettingsPage(props: { tenantId: string }) {
                 <dt>Mídia bruta</dt>
                 <dd>
                   {settings.retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da
-                  oportunidade
+                  negociação
                 </dd>
               </div>
               <div>
                 <dt>Mensagens e transcrições</dt>
                 <dd>
                   {settings.retention.messagesDaysAfterOpportunityClose} dias após o encerramento da
-                  oportunidade
+                  negociação
                 </dd>
               </div>
               <div>

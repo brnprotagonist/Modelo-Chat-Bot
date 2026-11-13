@@ -9,7 +9,6 @@ import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
 import { catalogAvailable } from './assistant-catalog.js';
-import { registerClientRoutes } from './client-routes.js';
 import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
 import type { SimulationDecider } from './assistant-simulation.js';
@@ -154,7 +153,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     resolveActor: resolveTenantRequestActor,
     mediaAdapters: options.mediaAdapters,
   });
-  registerClientRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPaymentCardRoutes(

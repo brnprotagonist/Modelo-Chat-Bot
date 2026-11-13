@@ -10,12 +10,27 @@ import {
   emptyCrmConfiguration,
   parseCrmValue,
   planCrmAutomation,
-  readyCrmConfiguration,
-  crmStageFor,
   type CrmConfiguration,
   type CrmValue,
 } from './crm-policy.js';
+import { CONTACT_STAGES, type ContactStage } from './contact-stage.js';
 import type { ClaimedSalesJob } from './sales.js';
+
+type CrmBoardRow = {
+  contactId: string;
+  name: string;
+  phone: string;
+  stage: ContactStage;
+  tags: string[];
+  conversationId: string | null;
+  controlState: 'AI_ACTIVE' | 'HUMAN_ACTIVE' | null;
+  temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
+  nextBestAction: string | null;
+  lastActivityAt: Date | null;
+  pending: boolean;
+  lastQuoteCents: string | null;
+};
+export type CrmBoardCard = Omit<CrmBoardRow, 'lastQuoteCents'> & { lastQuoteCents: number | null };
 
 export class CrmConflictError extends Error {}
 export class CrmPermissionError extends Error {}
@@ -76,119 +91,6 @@ export function createCrmStore(transactions: TenantTransaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['crm:' + tenant]);
   }
   return {
-    async initializeCrm(user: string, tenant: string) {
-      return transaction(user, tenant, async (c, owner) => {
-        if (!owner) throw new CrmPermissionError();
-        await lock(c, tenant);
-        const before = await configuration(c, tenant);
-        if (before.pipelines.length) return { configuration: before };
-        const defaults = readyCrmConfiguration();
-        const next = {
-          ...before,
-          revision: before.revision + 1,
-          pipelines: defaults.pipelines,
-          automation: {
-            ...before.automation,
-            stages: true,
-            pipelineId: defaults.automation.pipelineId,
-          },
-        };
-        await c.query(
-          `INSERT INTO crm_settings(tenant_id,revision,configuration) VALUES($1,$2,$3::jsonb)
-          ON CONFLICT(tenant_id) DO UPDATE SET revision=EXCLUDED.revision,configuration=EXCLUDED.configuration,updated_at=now()`,
-          [tenant, next.revision, JSON.stringify(next)],
-        );
-        // Organize existing open cards from accepted sales state, preserving manual choices.
-        const opportunities = await c.query(
-          'SELECT id,commercial_stage,temperature,proposed_action FROM opportunities WHERE tenant_id=$1 AND result IS NULL',
-          [tenant],
-        );
-        const states = opportunities.rows.flatMap((o) => {
-          const mapped = crmStageFor(next, o.commercial_stage, {
-            temperature: o.temperature,
-            proposed_action: o.proposed_action,
-          });
-          return mapped ? [{ id: o.id, ...mapped }] : [];
-        });
-        if (states.length) {
-          await c.query(
-            `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id)
-            SELECT $1,x.id,1,x."pipelineId",x."stageId" FROM jsonb_to_recordset($2::jsonb) AS x(id uuid,"pipelineId" uuid,"stageId" uuid)
-            ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=crm_opportunity_state.revision+1,
-              pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,updated_at=now()
-            WHERE NOT crm_opportunity_state.manual_stage`,
-            [tenant, JSON.stringify(states)],
-          );
-        }
-        await audit(c, tenant, user, 'CRM_READY_BOARD_INITIALIZED', tenant);
-        return { configuration: next };
-      });
-    },
-    async createCrmDemoCards(user: string, tenant: string, pipelineId: string) {
-      return transaction(user, tenant, async (c, owner) => {
-        if (!owner) throw new CrmPermissionError();
-        await lock(c, tenant);
-        const config = await configuration(c, tenant);
-        const pipeline = config.pipelines.find((p) => p.id === pipelineId && !p.archived);
-        if (!pipeline) throw new CrmValidationError('pipeline_required');
-        const prior = await c.query('SELECT pipeline_id FROM crm_demo_cards WHERE tenant_id=$1', [
-          tenant,
-        ]);
-        if (prior.rows.some((row) => row.pipeline_id !== pipelineId))
-          throw new CrmConflictError('demo_already_exists');
-        const stages = pipeline.stages.filter((s) => !s.archived);
-        if (!stages.length) throw new CrmValidationError('active_stage_required');
-        const examples = [
-          ['Ana · demonstração', 'FRIO', 'Primeiro contato recebido.'],
-          ['Bruno · demonstração', 'MORNO', 'Necessidade identificada; confirmar o serviço.'],
-          ['Carla · demonstração', 'QUENTE', 'Cliente interessado na proposta.'],
-          ['Diego · demonstração', 'QUENTE', 'Cliente esclarecendo condições para contratar.'],
-          ['Elisa · demonstração', 'MORNO', 'Aguardando atendimento da equipe.'],
-        ];
-        for (const [i, example] of examples.entries()) {
-          const stage = stages[i % stages.length];
-          if (!stage) continue;
-          await c.query(
-            `INSERT INTO crm_demo_cards(tenant_id,sample_key,name,temperature,next_best_action,pipeline_id,stage_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(tenant_id,sample_key) DO NOTHING`,
-            [tenant, String(i), ...example, pipeline.id, stage.id],
-          );
-        }
-        await audit(c, tenant, user, 'CRM_DEMO_CREATED', tenant);
-        return { created: true };
-      });
-    },
-    async removeCrmDemoCards(user: string, tenant: string) {
-      return transaction(user, tenant, async (c, owner) => {
-        if (!owner) throw new CrmPermissionError();
-        await c.query('DELETE FROM crm_demo_cards WHERE tenant_id=$1', [tenant]);
-        await audit(c, tenant, user, 'CRM_DEMO_REMOVED', tenant);
-        return { removed: true };
-      });
-    },
-    async moveCrmDemoCard(
-      user: string,
-      tenant: string,
-      id: string,
-      input: { revision: number; pipelineId: string | null; stageId: string | null },
-    ) {
-      return transaction(user, tenant, async (c, _owner, edit) => {
-        if (!edit) throw new CrmPermissionError();
-        await lock(c, tenant);
-        const config = await configuration(c, tenant);
-        const pipeline = config.pipelines.find((p) => p.id === input.pipelineId && !p.archived);
-        if (!pipeline?.stages.some((s) => s.id === input.stageId && !s.archived))
-          throw new CrmValidationError('invalid_stage');
-        const r = await c.query(
-          `UPDATE crm_demo_cards SET pipeline_id=$3,stage_id=$4,revision=revision+1
-          WHERE tenant_id=$1 AND id=$2 AND revision=$5 RETURNING revision,pipeline_id AS "pipelineId",stage_id AS "stageId"`,
-          [tenant, id, input.pipelineId, input.stageId, input.revision],
-        );
-        if (!r.rowCount) throw new CrmConflictError();
-        await audit(c, tenant, user, 'CRM_DEMO_MOVED', id);
-        return r.rows[0];
-      });
-    },
     async getCrmRuntimeContext(job: ClaimedSalesJob) {
       return transactions.asWorker('sales', job.tenantId, async (c) => {
         const config = await configuration(c, job.tenantId);
@@ -353,7 +255,7 @@ export function createCrmStore(transactions: TenantTransaction) {
         )
           throw new CrmPermissionError();
         const r = await c.query(
-          `SELECT id,opportunity_id AS "opportunityId",conversation_id AS "conversationId",scope_snapshot AS scope
+          `SELECT id,contact_id AS "contactId",conversation_id AS "conversationId",scope_snapshot AS scope
           FROM quote_requests WHERE tenant_id=$1 AND status='PENDING' ORDER BY created_at,id`,
           [tenant],
         );
@@ -426,7 +328,7 @@ export function createCrmStore(transactions: TenantTransaction) {
     async listCrmContacts(user: string, tenant: string, q: string, cursor: string | null) {
       return transaction(user, tenant, async (c) => {
         const r = await c.query(
-          `SELECT a.id,a.display_name AS name,a.whatsapp_user_id AS phone,a.stage,COALESCE(p.revision,0) AS revision,COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(p.field_values,'{}'::jsonb) AS fields
+          `SELECT a.id,a.display_name AS name,a.whatsapp_user_id AS phone,a.stage,(SELECT v.id FROM conversations v WHERE v.tenant_id=a.tenant_id AND v.contact_id=a.id ORDER BY v.updated_at DESC LIMIT 1) AS "conversationId",COALESCE(p.revision,0) AS revision,COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(p.field_values,'{}'::jsonb) AS fields
         FROM contacts a LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
         WHERE a.tenant_id=$1 AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR a.whatsapp_user_id ILIKE '%'||$2||'%'
           OR ($4<>'' AND a.whatsapp_user_id LIKE '%'||$4||'%')
@@ -455,22 +357,6 @@ export function createCrmStore(transactions: TenantTransaction) {
         );
         await audit(c, tenant, user, 'CRM_CONTACT_CREATED', r.rows[0].id);
         return { id: r.rows[0].id };
-      });
-    },
-    async getCrmContactHistory(user: string, tenant: string, contactId: string) {
-      return transaction(user, tenant, async (c) => {
-        const contact = await c.query('SELECT id FROM contacts WHERE tenant_id=$1 AND id=$2', [
-          tenant,
-          contactId,
-        ]);
-        if (!contact.rowCount) throw new CrmValidationError('contact_not_found');
-        const history = await c.query(
-          `SELECT o.id,o.conversation_id AS "conversationId",o.commercial_stage AS "commercialStage",o.temperature,o.result,o.started_at AS "startedAt",s.assignee_auth_subject AS assignee
-          FROM opportunities o LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
-          WHERE o.tenant_id=$1 AND o.contact_id=$2 ORDER BY o.started_at DESC,o.id DESC LIMIT 20`,
-          [tenant, contactId],
-        );
-        return { items: history.rows };
       });
     },
     async saveCrmContact(
@@ -558,154 +444,60 @@ export function createCrmStore(transactions: TenantTransaction) {
         return { revision: input.revision + 1 };
       });
     },
-    async getCrmBoard(
-      user: string,
-      tenant: string,
-      pipelineId: string | null,
-      cursor: string | null = null,
-      filters: {
-        q?: string | undefined;
-        temperature?: string | undefined;
-        assignee?: string | undefined;
-        unassigned?: boolean | undefined;
-      } = {},
-    ) {
+    /**
+     * Quadro do CRM: os contatos nas oito Etapas fixas do funil. Cada coluna
+     * traz os 50 contatos com atividade mais recente e o total da Etapa.
+     */
+    async getCrmBoard(user: string, tenant: string, q = '') {
       return transaction(user, tenant, async (c) => {
-        const filterSql = `AND ($4='' OR c.display_name ILIKE '%'||$4||'%' OR c.whatsapp_user_id ILIKE '%'||$4||'%')
-          AND ($5::text IS NULL OR o.temperature=$5) AND ($6::text IS NULL OR s.assignee_auth_subject=$6)
-          AND (NOT $7::boolean OR s.assignee_auth_subject IS NULL)`;
-        const values = [
-          filters.q ?? '',
-          filters.temperature ?? null,
-          filters.assignee ?? null,
-          filters.unassigned ?? false,
-        ];
-        const r = await c.query(
-          `SELECT o.id,o.conversation_id AS "conversationId",o.contact_id AS "contactId",c.display_name AS name,c.whatsapp_user_id AS phone,o.result,o.commercial_stage AS "commercialStage",o.temperature,o.next_best_action AS "nextBestAction",v.control_state AS "controlState",COALESCE(p.tags,'{}'::uuid[]) AS tags,COALESCE(s.revision,0) AS revision,s.pipeline_id AS "pipelineId",s.stage_id AS "stageId",s.assignee_auth_subject AS assignee,COALESCE(s.manual_stage,false) AS "manualStage"
-        FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id LEFT JOIN crm_contact_profiles p ON p.tenant_id=o.tenant_id AND p.contact_id=o.contact_id LEFT JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
-        WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) AND ($3::uuid IS NULL OR o.id>$3::uuid) ${filterSql} ORDER BY o.id LIMIT 51`,
-          [tenant, pipelineId, cursor, ...values],
+        const r = await c.query<CrmBoardRow & { total: number }>(
+          `WITH base AS (
+            SELECT a.id AS "contactId",COALESCE(a.display_name,'') AS name,a.whatsapp_user_id AS phone,a.stage,
+              COALESCE(p.tags,'{}'::uuid[]) AS tags,v.id AS "conversationId",v.control_state AS "controlState",
+              o.temperature,o.next_best_action AS "nextBestAction",
+              GREATEST(a.updated_at,v.updated_at,m.last_at) AS "lastActivityAt",
+              EXISTS(SELECT 1 FROM actionable_pendencies ap WHERE ap.tenant_id=a.tenant_id AND ap.conversation_id=v.id AND ap.status='OPEN') AS pending,
+              (SELECT qv.amount_cents FROM quote_versions qv JOIN quote_requests qr ON qr.tenant_id=qv.tenant_id AND qr.id=qv.quote_request_id
+                WHERE qr.tenant_id=a.tenant_id AND qr.contact_id=a.id AND qv.send_state='SENT' ORDER BY qv.approved_at DESC LIMIT 1)::text AS "lastQuoteCents"
+            FROM contacts a
+            LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
+            LEFT JOIN LATERAL (SELECT id,control_state,updated_at FROM conversations WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY updated_at DESC LIMIT 1) v ON true
+            LEFT JOIN LATERAL (SELECT max(received_at) AS last_at FROM messages WHERE tenant_id=a.tenant_id AND conversation_id=v.id) m ON true
+            LEFT JOIN LATERAL (SELECT temperature,next_best_action FROM opportunities WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY started_at DESC,id DESC LIMIT 1) o ON true
+            WHERE a.tenant_id=$1 AND a.anonymized_at IS NULL
+              AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR ($3<>'' AND a.whatsapp_user_id LIKE '%'||$3||'%'))
+          ), ranked AS (
+            SELECT base.*,row_number() OVER (PARTITION BY stage ORDER BY "lastActivityAt" DESC NULLS LAST,"contactId") AS position,
+              count(*) OVER (PARTITION BY stage)::int AS total FROM base
+          )
+          SELECT * FROM ranked WHERE position<=50 ORDER BY position`,
+          [tenant, q, /^[+d().s-]+$/.test(q) ? q.replace(/D/g, '') : ''],
         );
-        const totals = await c.query(
-          `WITH visible AS (
-          SELECT o.id,o.result,s.stage_id,s.assignee_auth_subject FROM opportunities o JOIN contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id
-          LEFT JOIN crm_opportunity_state s ON s.tenant_id=o.tenant_id AND s.opportunity_id=o.id
-          WHERE o.tenant_id=$1 AND ($2::uuid IS NULL OR s.pipeline_id=$2 OR s.pipeline_id IS NULL) ${filterSql}
-        ) SELECT count(*) FILTER(WHERE result IS NULL)::int AS open,
-          count(*) FILTER(WHERE assignee_auth_subject IS NOT NULL)::int AS assigned,
-          count(*) FILTER(WHERE stage_id IS NULL)::int AS unstaged,
-          CASE WHEN EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.auth_subject=$3 AND m.is_active AND (m.role='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions mp WHERE mp.tenant_id=m.tenant_id AND mp.auth_subject=m.auth_subject AND mp.is_active AND mp.permission IN('VISUALIZAR_ORCAMENTOS','APROVAR_REJEITAR_ORCAMENTOS'))))
-            THEN count(*) FILTER(WHERE EXISTS(SELECT 1 FROM quote_requests qr JOIN quote_versions qv ON qv.tenant_id=qr.tenant_id AND qv.quote_request_id=qr.id WHERE qr.tenant_id=$1 AND qr.opportunity_id=visible.id AND qv.send_state='SENT'))::int ELSE NULL END AS "withSentProposal",
-          (SELECT COALESCE(jsonb_object_agg(stage_id,n),'{}'::jsonb) FROM (SELECT stage_id,count(*)::int AS n FROM visible WHERE stage_id IS NOT NULL GROUP BY stage_id) counts) AS "stageCounts"
-          FROM visible`,
-          [tenant, pipelineId, user, ...values],
-        );
-        return {
-          items: r.rows.slice(0, 50),
-          demoItems: (
-            await c.query(
-              `SELECT id,name,temperature,next_best_action AS "nextBestAction",pipeline_id AS "pipelineId",stage_id AS "stageId",revision,true AS "isDemo",'{}'::uuid[] AS tags,NULL AS assignee,NULL AS result,NULL AS "controlState",NULL AS "conversationId",'' AS phone FROM crm_demo_cards WHERE tenant_id=$1 AND ($2::uuid IS NULL OR pipeline_id=$2) AND ($3='' OR name ILIKE '%'||$3||'%') AND ($4::text IS NULL OR temperature=$4) AND $5::text IS NULL ORDER BY sample_key`,
-              [
-                tenant,
-                pipelineId,
-                filters.q ?? '',
-                filters.temperature ?? null,
-                filters.assignee ?? null,
-              ],
-            )
-          ).rows,
-          demoCount: (
-            await c.query('SELECT count(*)::int AS n FROM crm_demo_cards WHERE tenant_id=$1', [
-              tenant,
-            ])
-          ).rows[0].n as number,
-          nextCursor: r.rows.length > 50 ? r.rows[49].id : null,
-          summary: totals.rows[0] as {
-            open: number;
-            assigned: number;
-            unstaged: number;
-            withSentProposal: number | null;
-            stageCounts: Record<string, number>;
-          },
-        };
-      });
-    },
-    async saveCrmOpportunity(
-      user: string,
-      tenant: string,
-      opportunityId: string,
-      input: {
-        revision: number;
-        pipelineId: string | null;
-        stageId: string | null;
-        assignee: string | null;
-        automaticStage?: boolean | undefined;
-      },
-    ) {
-      return transaction(user, tenant, async (c, _owner, edit) => {
-        if (!edit) throw new CrmPermissionError();
-        await lock(c, tenant);
-        const o = await c.query(
-          'SELECT id,result,commercial_stage,temperature,proposed_action FROM opportunities WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
-          [tenant, opportunityId],
-        );
-        if (!o.rowCount) throw new CrmValidationError('opportunity_not_found');
-        const config = await configuration(c, tenant);
-        if (input.automaticStage) {
-          if (!config.automation.stages || o.rows[0].result)
-            throw new CrmValidationError('automation_unavailable');
-          const stage = crmStageFor(config, o.rows[0].commercial_stage, {
-            temperature: o.rows[0].temperature,
-            proposed_action: o.rows[0].proposed_action,
+        const columns = CONTACT_STAGES.map((stage) => ({
+          stage,
+          total: 0,
+          items: [] as CrmBoardCard[],
+        }));
+        for (const row of r.rows) {
+          const column = columns.find((item) => item.stage === row.stage);
+          if (!column) continue;
+          column.total = row.total;
+          column.items.push({
+            contactId: row.contactId,
+            name: row.name,
+            phone: row.phone,
+            stage: row.stage,
+            tags: row.tags,
+            conversationId: row.conversationId,
+            controlState: row.controlState,
+            temperature: row.temperature,
+            nextBestAction: row.nextBestAction,
+            lastActivityAt: row.lastActivityAt,
+            pending: row.pending,
+            lastQuoteCents: row.lastQuoteCents === null ? null : Number(row.lastQuoteCents),
           });
-          if (!stage) throw new CrmValidationError('stage_not_mapped');
-          input = { ...input, ...stage };
         }
-        const pipeline = config.pipelines.find((p) => p.id === input.pipelineId && !p.archived);
-        if (
-          input.pipelineId &&
-          (!pipeline || !pipeline.stages.some((s) => s.id === input.stageId && !s.archived))
-        )
-          throw new CrmValidationError('invalid_stage');
-        if (!input.pipelineId && input.stageId) throw new CrmValidationError('invalid_stage');
-        if (input.assignee && !(await members(c, tenant)).some((m) => m.id === input.assignee))
-          throw new CrmValidationError('invalid_assignee');
-        const r = await c.query(
-          'SELECT * FROM crm_opportunity_state WHERE tenant_id=$1 AND opportunity_id=$2 FOR UPDATE',
-          [tenant, opportunityId],
-        );
-        if ((r.rows[0]?.revision ?? 0) !== input.revision) throw new CrmConflictError();
-        const updated = await c.query(
-          `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id,assignee_auth_subject,manual_stage,manual_assignee) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=EXCLUDED.revision,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,manual_stage=EXCLUDED.manual_stage,manual_assignee=EXCLUDED.manual_assignee,updated_at=now()
-        RETURNING revision,pipeline_id AS "pipelineId",stage_id AS "stageId",assignee_auth_subject AS assignee,manual_stage AS "manualStage"`,
-          [
-            tenant,
-            opportunityId,
-            input.revision + 1,
-            input.pipelineId,
-            input.stageId,
-            input.assignee,
-            !input.automaticStage &&
-              Boolean(
-                r.rows[0]?.manual_stage ||
-                (r.rows[0]?.pipeline_id ?? null) !== input.pipelineId ||
-                (r.rows[0]?.stage_id ?? null) !== input.stageId,
-              ),
-            Boolean(
-              r.rows[0]?.manual_assignee ||
-              (r.rows[0]?.assignee_auth_subject ?? null) !== input.assignee,
-            ),
-          ],
-        );
-        await audit(c, tenant, user, 'CRM_OPPORTUNITY_UPDATED', opportunityId);
-        return updated.rows[0] as {
-          revision: number;
-          pipelineId: string | null;
-          stageId: string | null;
-          assignee: string | null;
-          manualStage: boolean;
-        };
+        return { columns };
       });
     },
   };

@@ -18,16 +18,6 @@ const contactInput = z
     fields: z.record(identifier, z.union([z.string().max(1000), z.number().finite(), z.boolean()])),
   })
   .strict();
-const opportunityInput = z
-  .object({
-    revision: z.number().int().nonnegative(),
-    pipelineId: identifier.nullable(),
-    stageId: identifier.nullable(),
-    assignee: z.string().min(1).max(200).nullable(),
-    automaticStage: z.boolean().optional(),
-  })
-  .strict();
-
 export function registerCrmRoutes(
   app: FastifyInstance,
   database: ReturnType<typeof createDatabase>,
@@ -63,51 +53,6 @@ export function registerCrmRoutes(
       feature,
       gate,
       handle: ({ actor }) => database.getCrm(actor.authSubject, actor.tenant.id),
-    }),
-  );
-  app.post(
-    '/api/crm/initialize',
-    tenantRoute({
-      feature,
-      gate,
-      handle: ({ actor }) => database.initializeCrm(actor.authSubject, actor.tenant.id),
-    }),
-  );
-  app.post(
-    '/api/crm/demo-cards',
-    tenantRoute({
-      feature,
-      gate,
-      body: z.object({ pipelineId: identifier }).strict(),
-      invalid: 'invalid_demo_pipeline',
-      handle: ({ actor, body }) =>
-        database.createCrmDemoCards(actor.authSubject, actor.tenant.id, body.pipelineId),
-    }),
-  );
-  app.delete(
-    '/api/crm/demo-cards',
-    tenantRoute({
-      feature,
-      gate,
-      handle: ({ actor }) => database.removeCrmDemoCards(actor.authSubject, actor.tenant.id),
-    }),
-  );
-  app.put(
-    '/api/crm/demo-cards/:id',
-    tenantRoute({
-      feature,
-      gate,
-      params: z.object({ id: identifier }).strict(),
-      body: z
-        .object({
-          revision: z.number().int().nonnegative(),
-          pipelineId: identifier.nullable(),
-          stageId: identifier.nullable(),
-        })
-        .strict(),
-      invalid: 'invalid_demo_card',
-      handle: ({ actor, params, body }) =>
-        database.moveCrmDemoCard(actor.authSubject, actor.tenant.id, params.id, body),
     }),
   );
   app.get(
@@ -184,55 +129,14 @@ export function registerCrmRoutes(
     }),
   );
   app.get(
-    '/api/crm/contacts/:id/history',
-    tenantRoute({
-      feature,
-      gate,
-      params: z.object({ id: identifier }).strict(),
-      invalid: 'invalid_crm_contact',
-      handle: ({ actor, params }) =>
-        database.getCrmContactHistory(actor.authSubject, actor.tenant.id, params.id),
-    }),
-  );
-  app.get(
     '/api/crm/board',
     tenantRoute({
       feature,
       gate,
-      query: z
-        .object({
-          pipelineId: identifier.optional(),
-          cursor: identifier.optional(),
-          q: z.string().trim().max(120).optional(),
-          temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']).optional(),
-          assignee: z.string().min(1).max(200).optional(),
-          unassigned: z
-            .enum(['true', 'false'])
-            .transform((v) => v === 'true')
-            .optional(),
-        })
-        .strict(),
-      invalid: 'invalid_crm_pipeline',
+      query: z.object({ q: z.string().trim().max(120).default('') }).strict(),
+      invalid: 'invalid_crm_query',
       handle: ({ actor, query }) =>
-        database.getCrmBoard(
-          actor.authSubject,
-          actor.tenant.id,
-          query.pipelineId ?? null,
-          query.cursor ?? null,
-          query,
-        ),
-    }),
-  );
-  app.put(
-    '/api/crm/opportunities/:id',
-    tenantRoute({
-      feature,
-      gate,
-      params: z.object({ id: identifier }).strict(),
-      body: opportunityInput,
-      invalid: 'invalid_crm_opportunity',
-      handle: ({ actor, params, body }) =>
-        database.saveCrmOpportunity(actor.authSubject, actor.tenant.id, params.id, body),
+        database.getCrmBoard(actor.authSubject, actor.tenant.id, query.q),
     }),
   );
 }

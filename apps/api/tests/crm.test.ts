@@ -368,10 +368,11 @@ suite('CRM tenant boundaries and persistent actions', () => {
     expect(await db.applyCrmAutomation(job)).toBe(false);
     const data = await db.listCrmContacts('crm-owner', tenant, '', null);
     expect(data.items[0].fields[field]).toBe(20);
-    const board = await db.getCrmBoard('crm-owner', tenant, pipeline);
-    expect(board.items[0].stageId).toBe(stage);
-    expect(board.items[0].assignee).toBe('crm-owner');
-    expect(board.items[0].result).toBeNull();
+    const board = await db.getCrmBoard('crm-owner', tenant);
+    const card = board.columns
+      .flatMap((column) => column.items)
+      .find((i) => i.contactId === contact);
+    expect(card?.tags).toEqual(data.items[0].tags);
     const event = await admin.query(
       'SELECT count(*)::int AS n FROM crm_automation_events WHERE tenant_id=$1',
       [tenant],
@@ -391,31 +392,48 @@ suite('CRM tenant boundaries and persistent actions', () => {
     await admin.query('UPDATE conversation_jobs SET generation=2 WHERE id=$1', [jobId]);
     expect(await db.applyCrmAutomation({ ...job, generation: 2 })).toBe(false);
   });
-  it('counts the whole filtered board without leaking proposals or using the current page as totals', async () => {
-    const response = await app.inject({
-      url: '/api/crm/board?pipelineId=' + pipeline + '&cursor=c3000000-0000-4000-8000-000000000011',
-      headers: headers(),
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().items).toEqual([]);
-    expect(response.json().summary).toMatchObject({
-      open: 1,
-      assigned: 1,
-      withSentProposal: 0,
-      stageCounts: { [stage]: 1 },
-    });
-    const member = await app.inject({ url: '/api/crm/board', headers: headers('crm-member') });
-    expect(member.json().summary.withSentProposal).toBeNull();
+  it('shows each contact once in its fixed Etapa column, per tenant and per search', async () => {
+    const response = await app.inject({ url: '/api/crm/board', headers: headers() });
+    expect(response.statusCode, response.body).toBe(200);
+    const columns = response.json().columns as Array<{
+      stage: string;
+      total: number;
+      items: Array<{ contactId: string; stage: string }>;
+    }>;
+    expect(columns.map((column) => column.stage)).toEqual([
+      'Novo',
+      'Em atendimento',
+      'Aguardando orçamento',
+      'Orçamento enviado',
+      'Aguardando pagamento',
+      'Comprovante enviado',
+      'Comprou',
+      'Sem interesse',
+    ]);
+    const placed = columns.filter((column) => column.items.some((i) => i.contactId === contact));
+    expect(placed).toHaveLength(1);
+    expect(placed[0]!.items.every((item) => item.stage === placed[0]!.stage)).toBe(true);
+    expect(placed[0]!.total).toBe(placed[0]!.items.length);
     const isolated = await app.inject({ url: '/api/crm/board', headers: headers('crm-other') });
-    expect(isolated.json().summary.open).toBe(0);
+    expect(
+      (isolated.json().columns as Array<{ items: Array<{ contactId: string }> }>).some((column) =>
+        column.items.some((item) => item.contactId === contact),
+      ),
+    ).toBe(false);
     const filtered = await app.inject({
       url: '/api/crm/board?q=nao-existe-no-crm',
       headers: headers(),
     });
     expect(filtered.statusCode, filtered.body).toBe(200);
-    expect(filtered.json().summary.open).toBe(0);
+    expect(
+      (filtered.json().columns as Array<{ total: number }>).every((column) => column.total === 0),
+    ).toBe(true);
+    expect(
+      (await app.inject({ url: '/api/crm/board?pipelineId=' + pipeline, headers: headers() }))
+        .statusCode,
+    ).toBe(400);
   });
-  it('counts only confirmed proposal sends and never duplicates an opportunity for multiple versions', async () => {
+  it('shows the last value only for a sent quote and only to who can see quotes', async () => {
     const request = (
       await admin.query(
         `INSERT INTO quote_requests(tenant_id,contact_id,conversation_id,opportunity_id,source_external_message_id,scope_snapshot,scope_fingerprint)
@@ -427,19 +445,21 @@ suite('CRM tenant boundaries and persistent actions', () => {
       `INSERT INTO quote_versions(tenant_id,quote_request_id,version,value_type,amount_cents,approved_by_auth_subject,send_state) VALUES($1,$2,1,'FINAL',55000,'crm-owner','UNCERTAIN')`,
       [tenant, request],
     );
-    expect((await db.getCrmBoard('crm-owner', tenant, pipeline)).summary.withSentProposal).toBe(0);
+    const lastValue = async (user: string) =>
+      (await db.getCrmBoard(user, tenant)).columns
+        .flatMap((column) => column.items)
+        .find((item) => item.contactId === contact)?.lastQuoteCents;
+    expect(await lastValue('crm-owner')).toBeNull();
     await admin.query(
       "UPDATE quote_versions SET send_state='SENT' WHERE tenant_id=$1 AND quote_request_id=$2",
       [tenant, request],
     );
     await admin.query(
-      `INSERT INTO quote_versions(tenant_id,quote_request_id,version,value_type,amount_cents,approved_by_auth_subject,send_state) VALUES($1,$2,2,'FINAL',55000,'crm-owner','SENT')`,
+      `INSERT INTO quote_versions(tenant_id,quote_request_id,version,value_type,amount_cents,approved_by_auth_subject,send_state) VALUES($1,$2,2,'FINAL',61000,'crm-owner','SENT')`,
       [tenant, request],
     );
-    expect((await db.getCrmBoard('crm-owner', tenant, pipeline)).summary.withSentProposal).toBe(1);
-    expect(
-      (await db.getCrmBoard('crm-member', tenant, pipeline)).summary.withSentProposal,
-    ).toBeNull();
+    expect(await lastValue('crm-owner')).toBe(61000);
+    expect(await lastValue('crm-member')).toBeNull();
   });
   it('skips corrupt or outdated work without blocking the recovery batch', async () => {
     const jobId = 'c3000000-0000-4000-8000-000000000012';
@@ -503,131 +523,21 @@ suite('CRM tenant boundaries and persistent actions', () => {
       ).rows[0].n,
     ).toBe(0);
   });
-  it('initializes a ready board once without replacing custom pipelines', async () => {
-    const denied = await app.inject({
-      method: 'POST',
-      url: '/api/crm/initialize',
-      headers: headers('crm-member'),
-    });
-    expect(denied.statusCode).toBe(403);
-    const preserved = await app.inject({
-      method: 'POST',
-      url: '/api/crm/initialize',
-      headers: headers(),
-    });
-    expect(preserved.json().configuration.pipelines[0].id).toBe(pipeline);
-    const results = await Promise.all(
-      [0, 1].map(() =>
-        app.inject({ method: 'POST', url: '/api/crm/initialize', headers: headers('crm-other') }),
-      ),
-    );
-    for (const response of results) {
-      expect(response.statusCode, response.body).toBe(200);
-      expect(response.json().configuration.revision).toBe(1);
-      expect(response.json().configuration.pipelines[0].stages).toHaveLength(5);
-      expect(response.json().configuration.automation.stages).toBe(true);
-      expect(response.json().configuration.automation.assignment).toBe(false);
+  it('no longer serves the opportunity, demo and client routes', async () => {
+    for (const [method, url] of [
+      ['POST', '/api/crm/initialize'],
+      ['POST', '/api/crm/demo-cards'],
+      ['DELETE', '/api/crm/demo-cards'],
+      ['PUT', '/api/crm/demo-cards/' + stage],
+      ['PUT', '/api/crm/opportunities/' + stage],
+      ['GET', '/api/crm/contacts/' + contact + '/history'],
+      ['GET', '/api/opportunities'],
+      ['GET', '/api/clients'],
+      ['POST', '/api/clients/' + contact + '/opportunities'],
+      ['POST', '/api/opportunities/' + stage + '/lost'],
+    ] as const) {
+      const response = await app.inject({ method, url, headers: headers(), payload: {} });
+      expect(response.statusCode, method + ' ' + url).toBe(404);
     }
-  });
-  it('isolates persistent demo cards from customers, AI jobs, messages and business metrics', async () => {
-    const snapshot = async () =>
-      (
-        await admin.query(
-          `SELECT (SELECT count(*)::int FROM contacts) AS contacts,(SELECT count(*)::int FROM conversations) AS conversations,(SELECT count(*)::int FROM messages) AS messages,(SELECT count(*)::int FROM conversation_jobs) AS jobs`,
-        )
-      ).rows[0];
-    const before = await snapshot();
-    const summaries = (await db.getCrmBoard('crm-other', other, null)).summary;
-    const config = (await db.getCrm('crm-other', other)).configuration;
-    const selectedPipeline = {
-      ...config.pipelines[0]!,
-      id: 'c3000000-0000-4000-8000-000000000030',
-      name: 'Segundo funil',
-      stages: config.pipelines[0]!.stages.map((s, i) => ({
-        ...s,
-        id: `c3000000-0000-4000-8000-${String(31 + i).padStart(12, '0')}`,
-      })),
-    };
-    await db.saveCrmConfiguration('crm-other', other, {
-      ...config,
-      pipelines: [...config.pipelines, selectedPipeline],
-    });
-    const demoInput = { pipelineId: selectedPipeline.id };
-    for (let i = 0; i < 2; i++)
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/api/crm/demo-cards',
-            headers: headers('crm-other'),
-            payload: demoInput,
-          })
-        ).statusCode,
-      ).toBe(200);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/crm/demo-cards',
-          headers: headers('crm-member'),
-          payload: demoInput,
-        })
-      ).statusCode,
-    ).toBe(403);
-    const board = await db.getCrmBoard('crm-other', other, null);
-    expect(board.demoItems).toHaveLength(5);
-    expect(board.demoItems.every((c) => c.pipelineId === selectedPipeline.id)).toBe(true);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/crm/demo-cards',
-          headers: headers('crm-other'),
-          payload: { pipelineId: config.pipelines[0]!.id },
-        })
-      ).statusCode,
-    ).toBe(409);
-    expect(board.demoCount).toBe(5);
-    const filtered = await db.getCrmBoard('crm-other', other, null, null, { q: 'does-not-exist' });
-    expect(filtered.demoItems).toEqual([]);
-    expect(filtered.demoCount).toBe(5);
-    expect(board.summary).toEqual(summaries);
-    expect((await db.getCrmBoard('crm-owner', tenant, null)).demoItems).toEqual([]);
-    const card = board.demoItems[0];
-    const target = selectedPipeline.stages[2]!;
-    const payload = {
-      revision: card.revision,
-      pipelineId: selectedPipeline.id,
-      stageId: target.id,
-    };
-    const path = '/api/crm/demo-cards/' + card.id;
-    expect(
-      (await app.inject({ method: 'PUT', url: path, headers: headers(), payload })).statusCode,
-    ).toBe(400);
-    expect(
-      (await app.inject({ method: 'PUT', url: path, headers: headers('crm-member'), payload }))
-        .statusCode,
-    ).toBe(403);
-    expect(
-      (await app.inject({ method: 'PUT', url: path, headers: headers('crm-other'), payload }))
-        .statusCode,
-    ).toBe(200);
-    expect(
-      (await app.inject({ method: 'PUT', url: path, headers: headers('crm-other'), payload }))
-        .statusCode,
-    ).toBe(409);
-    const refreshed = await db.getCrmBoard('crm-other', other, null);
-    expect(refreshed.demoItems.find((c) => c.id === card.id).stageId).toBe(target.id);
-    expect(await snapshot()).toEqual(before);
-    expect(
-      (
-        await app.inject({
-          method: 'DELETE',
-          url: '/api/crm/demo-cards',
-          headers: headers('crm-other'),
-        })
-      ).statusCode,
-    ).toBe(200);
-    expect((await db.getCrmBoard('crm-other', other, null)).demoItems).toEqual([]);
   });
 });
