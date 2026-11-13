@@ -1,4 +1,4 @@
-import { recordHumanHandoffAction, takeoverHandoff } from './handoff.js';
+import { restartHandoffWindow, takeoverHandoff } from './handoff.js';
 import { closeActionablePendencies } from './notifications.js';
 import type { ActorScope } from './principal.js';
 import { isOwner, type TenantTransaction } from './tenant-transaction.js';
@@ -352,9 +352,9 @@ export function createOpportunityStore(transactions: TenantTransaction) {
            ${opportunityJoins}`,
           [tenantId, row.conversation_id, contactId, interest],
         );
-        // A nova necessidade é uma ação humana: a IA volta só pela regra do
-        // Handoff, 15 minutos depois da última ação que resolveu a Pendência.
-        await recordHumanHandoffAction(client, {
+        // A nova necessidade é uma ação humana. Em Handoff, a IA volta só pela
+        // regra dos 15 minutos; com a IA no controle, nada muda.
+        await restartHandoffWindow(client, {
           tenantId,
           conversationId: row.conversation_id,
         });
