@@ -154,9 +154,11 @@ def seed():
     release = release_path()
     if release.exists() or release.is_symlink():
         raise RuntimeError('RELEASE_EXISTS')
+    import pwd
+    ubuntu = pwd.getpwnam('ubuntu')
     release.mkdir(mode=0o755)
-    os.chown(release, 1000, 1000)
-    os.chown(WORK, 1000, 1000)
+    os.chown(release, ubuntu.pw_uid, ubuntu.pw_gid)
+    os.chown(WORK, ubuntu.pw_uid, ubuntu.pw_gid)
     WORK.chmod(0o700)
     print(json.dumps({'status': 'seeded', 'release': str(release)}))
 
