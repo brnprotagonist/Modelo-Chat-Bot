@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -15,12 +14,14 @@ import { buildApp as buildProductionApp } from '../src/app.js';
 import { buildContextPack } from '../src/sales/context.js';
 import {
   acceptSalesDecision,
+  contactStageForDecision,
   customerRecentlyRequestedPix,
+  HANDOFF_CUSTOMER_NOTICE,
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { MetaSendError } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -237,10 +238,27 @@ describe('sales decision guardrails', () => {
       guardrailContext,
     );
 
-    expect(decision.reply_parts).toEqual([
-      'Vou chamar o responsável pra continuar com você por aqui.',
-    ]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
   });
+
+  it.each(['GAP', 'CONFLICT'] as const)(
+    'replaces a blocking knowledge %s handoff with the same team-notified notice',
+    (knowledgeStatus) => {
+      const decision = validateSalesDecision(
+        {
+          ...validDecision,
+          knowledge_sources_used: ['playbook:1.0'],
+          reply_parts: ['Preciso confirmar essa informação com o responsável.'],
+          knowledge_status: knowledgeStatus,
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Conhecimento bloqueante.' },
+        },
+        guardrailContext,
+      );
+
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    },
+  );
 
   it('repairs common style jargon deterministically without a second model call', async () => {
     let calls = 0;
@@ -415,30 +433,31 @@ function payload(from: string, messages: Array<{ id: string; body: string; times
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
+const { postWebhook } = webhookHelpers(appSecret);
 
-async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/webhooks/meta/whatsapp',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-    payload: body,
-  });
-}
+const waitFor = createWaitFor(5_000);
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+async function contactStageFor(whatsappUserId: string) {
+  const pool = new Pool({ connectionString: databaseUrl! });
+  try {
+    const result = await pool.query<{ stage: string; control_state: string }>(
+      `SELECT contacts.stage, conversations.control_state
+       FROM contacts
+       JOIN conversations
+         ON conversations.tenant_id = contacts.tenant_id
+        AND conversations.contact_id = contacts.id
+       WHERE contacts.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+      [tenantId, whatsappUserId],
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    await pool.end();
   }
 }
 
 async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
   await waitFor(() => sends.length === 1);
-  expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+  expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
   const pool = new Pool({ connectionString: databaseUrl! });
   try {
     await waitFor(async () => {
@@ -468,9 +487,9 @@ async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: st
          AND conversation_jobs.latest_external_message_id = $2`,
       [tenantId, externalMessageId],
     );
-    // A human request is queued; only an operator can activate manual control.
+    // A Pendência de Handoff está aberta: a IA já respondeu e agora fica em silêncio.
     expect(result.rows).toEqual([
-      { control_state: 'AI_ACTIVE', result: null, human_pending: true },
+      { control_state: 'HUMAN_ACTIVE', result: null, human_pending: true },
     ]);
   } finally {
     await pool.end();
@@ -577,11 +596,11 @@ describeWithDatabase('sales worker tracer', () => {
       );
       expect(contacts.items[0].tags).toContain(tag);
       expect(contacts.items[0].fields[field]).toBe('sofá');
-      const board = await database.getCrmBoard('auth-daniel', tenantId, config.pipelines[0]!.id);
-      const card = board.items.find((c) => c.contactId === contacts.items[0].id)!;
-      expect(card.stageId).toBe(config.pipelines[0]!.stages[1]!.id);
-      expect(card.manualStage).toBe(false);
-      expect(card.result).toBeNull();
+      const board = await database.getCrmBoard('auth-daniel', tenantId);
+      const card = board.columns
+        .flatMap((column) => column.items)
+        .find((c) => c.contactId === contacts.items[0].id)!;
+      expect(card.tags).toContain(tag);
       expect((await database.getCrm('auth-daniel', tenantId)).pendingAutomation).toBe(0);
       expect(calls).toBe(1);
       expect(sends).toBe(1);
@@ -782,7 +801,7 @@ describeWithDatabase('sales worker tracer', () => {
           attempts.push(body);
           if (body === 'Segunda bolha' && !failedSecondPart) {
             failedSecondPart = true;
-            throw new MetaSendError('temporary Meta failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary Meta failure' };
           }
           return {
             messageId: `wamid.outbound.ticket49.resume.${body === 'Primeira bolha' ? '1' : '2'}`,
@@ -851,6 +870,76 @@ describeWithDatabase('sales worker tracer', () => {
     await app.close();
   });
 
+  it('discards the AI reply after a permanent Meta failure without resending it', async () => {
+    const from = '5513991414141';
+    let sendCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => validDecision,
+        sendWhatsAppText: async () => {
+          sendCalls += 1;
+          return { failure: 'permanent', reason: 'Meta rejected message with HTTP 400' };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.ticket49.permanent', body: 'Quero saber como funciona' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation = generation AND processing_generation IS NULL AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.permanent'`,
+        [tenantId],
+      );
+      return result.rows[0]?.settled === true;
+    });
+    const job = await pool.query<{
+      send_state: string;
+      last_error: string | null;
+      conversation_id: string;
+    }>(
+      `SELECT send_state, last_error, conversation_id
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.permanent'`,
+      [tenantId],
+    );
+    expect(job.rows[0]).toMatchObject({
+      send_state: 'NONE',
+      last_error: 'Meta rejected message with HTTP 400',
+    });
+    expect(sendCalls).toBe(1);
+
+    const outbound = await pool.query(
+      `SELECT 1 FROM messages
+       WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'`,
+      [tenantId, job.rows[0]!.conversation_id],
+    );
+    expect(outbound.rowCount).toBe(0);
+    const pendency = await pool.query<{ reason_code: string }>(
+      `SELECT reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, job.rows[0]!.conversation_id],
+    );
+    expect(pendency.rows.map((row) => row.reason_code)).toContain('SALES_DECISION_REJECTED');
+    await pool.end();
+    await app.close();
+  });
+
   it('stops after an uncertain second reply part instead of risking a duplicate resend', async () => {
     const from = '5513991313131';
     const decision: SalesTurnDecision = {
@@ -870,7 +959,7 @@ describeWithDatabase('sales worker tracer', () => {
         sendWhatsAppText: async ({ body }) => {
           attempts.push(body);
           if (body === 'Segunda parte com resultado incerto') {
-            throw new MetaSendError('Meta send outcome is uncertain', 'uncertain');
+            return { failure: 'uncertain', reason: 'Meta send outcome is uncertain' };
           }
           return { messageId: 'wamid.outbound.ticket49.uncertain.1' };
         },
@@ -915,60 +1004,6 @@ describeWithDatabase('sales worker tracer', () => {
     );
     expect(outbound.rows).toEqual([{ text_body: 'Primeira parte confirmada' }]);
     await pool.end();
-    await app.close();
-  });
-
-  it('does not call the model for a contact outside the controlled test allowlist', async () => {
-    let decideCalls = 0;
-    let sendCalls = 0;
-    const allowed = '5513991010101';
-    const blocked = '5513992020202';
-    const app = await buildApp({
-      databaseUrl: databaseUrl!,
-      neonAuthBaseUrl: 'http://127.0.0.1:1',
-      authCookieSecret: cookieSecret,
-      webOrigin: 'http://127.0.0.1:5173',
-      metaAppSecret: appSecret,
-      metaWebhookVerifyToken: verifyToken,
-      salesAllowedWhatsappUserIds: new Set([allowed]),
-      salesAdapters: {
-        decide: async () => {
-          decideCalls += 1;
-          return validDecision;
-        },
-        sendWhatsAppText: async () => {
-          sendCalls += 1;
-          return { messageId: 'should-not-send-outside-allowlist' };
-        },
-      },
-    });
-
-    expect(
-      (await postWebhook(app, payload(blocked, [{ id: 'wamid.ticket49.blocked', body: 'Oi' }])))
-        .statusCode,
-    ).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 1_800));
-    expect(decideCalls).toBe(0);
-    expect(sendCalls).toBe(0);
-
-    const pool = new Pool({ connectionString: databaseUrl! });
-    const result = await pool.query<{
-      generation: string;
-      processed_generation: string;
-      last_error: string | null;
-    }>(
-      `SELECT generation, processed_generation, last_error
-       FROM conversation_jobs
-       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.blocked'`,
-      [tenantId],
-    );
-    await pool.end();
-    expect(result.rows[0]).toEqual(
-      expect.objectContaining({
-        generation: result.rows[0]!.processed_generation,
-        last_error: 'Contact is outside the controlled test allowlist',
-      }),
-    );
     await app.close();
   });
 
@@ -1074,34 +1109,6 @@ describeWithDatabase('sales worker tracer', () => {
     await pool.end();
   });
 
-  it('does not send when the model provider errors', async () => {
-    const sends: string[] = [];
-    const app = await buildApp({
-      databaseUrl: databaseUrl!,
-      neonAuthBaseUrl: 'http://127.0.0.1:1',
-      authCookieSecret: cookieSecret,
-      webOrigin: 'http://127.0.0.1:5173',
-      metaAppSecret: appSecret,
-      metaWebhookVerifyToken: verifyToken,
-      salesAdapters: {
-        decide: async () => {
-          throw new Error('provider unavailable');
-        },
-        sendWhatsAppText: async ({ body: reply }) => {
-          sends.push(reply);
-          return { messageId: 'should-not-send-provider-error' };
-        },
-      },
-    });
-    const body = payload('5513994444444', [
-      { id: 'wamid.ticket49.provider-error', body: 'Oi, vocês reformam sofá?' },
-    ]);
-    expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(sends).toHaveLength(0);
-    await app.close();
-  });
-
   it('uses one model call then sends a deterministic handoff when commercial validation rejects the reply', async () => {
     const sends: string[] = [];
     let decideCalls = 0;
@@ -1127,7 +1134,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
     expect(decideCalls).toBe(1);
-    expect(sends).toEqual(['Vou chamar o responsável pra continuar com você por aqui.']);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
     await app.close();
   });
 
@@ -1901,7 +1908,7 @@ describeWithDatabase('guided first contact entry flow', () => {
           attempts.push(body);
           if (body === entryFlow.messages[1]!.body && failSecondOnce) {
             failSecondOnce = false;
-            throw new MetaSendError('temporary entry failure', 'retryable');
+            return { failure: 'retryable', reason: 'temporary entry failure' };
           }
           const suffix = body === entryFlow.messages[0]!.body ? '1' : '2';
           return { messageId: `wamid.entry.retry.out.${suffix}` };
@@ -1973,6 +1980,219 @@ describeWithDatabase('guided first contact entry flow', () => {
       entryFlow.messages[2]!.body,
     ]);
     await pool.end();
+    await app.close();
+  });
+});
+
+describeWithDatabase('contact stage worker', () => {
+  beforeEach(clearPendingSalesJobs);
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    await bootstrapRobinsonOwner(databaseUrl, {
+      authSubject: 'auth-daniel',
+      email: 'daniel@example.test',
+      displayName: 'Daniel Prado',
+    });
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: await readFile(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+      sourceRefs: [playbookPath, catalogPath],
+      publishedBy: 'test-operator',
+    });
+  });
+
+  it('RR-028 move a Etapa entre as permitidas e nunca para Comprou', async () => {
+    const from = '5513996060631';
+    const sends: string[] = [];
+    const stages = ['Aguardando orçamento', 'Orçamento enviado'] as const;
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          commercial_stage: 'CLOSING',
+          contact_stage: stages[decideCalls++] ?? 'Comprovante enviado',
+        }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.stage.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.stage.in.1', body: 'Quanto custa reformar meu sofá?' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Aguardando orçamento',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.stage.in.2', body: 'Pode seguir com o orçamento' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Orçamento enviado',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(() =>
+      validateSalesDecision(
+        { ...validDecision, contact_stage: 'Comprou' as never },
+        guardrailContext,
+      ),
+    ).toThrow();
+    expect(contactStageForDecision({ ...validDecision, commercial_stage: 'WON' })).toBeNull();
+    expect(
+      contactStageForDecision({
+        ...validDecision,
+        commercial_stage: 'LOST',
+      }),
+    ).toBe('Sem interesse');
+
+    await app.close();
+  });
+
+  it('RR-029 marca Sem interesse e volta para Em atendimento quando o cliente retorna', async () => {
+    const from = '5513996060632';
+    const sends: string[] = [];
+    const stages = ['Sem interesse', 'Em atendimento'] as const;
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({
+          ...validDecision,
+          contact_stage: stages[decideCalls++] ?? 'Em atendimento',
+        }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.refusal.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.refusal.in.1', body: 'Achei caro, não quero mais' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Sem interesse',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.refusal.in.2', body: 'Pensando melhor, quero fechar' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Em atendimento',
+      control_state: 'AI_ACTIVE',
+    });
+
+    await app.close();
+  });
+
+  it('RR-030 atende de novo um contato em Comprou que envia nova mensagem', async () => {
+    const from = '5513996060633';
+    const sends: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => ({ ...validDecision, contact_stage: 'Em atendimento' }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.outbound.purchased.${sends.length}` };
+        },
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.purchased.in.1', body: 'Quero reformar meu sofá' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 1);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await pool.query(
+      `UPDATE contacts SET stage = 'Comprou' WHERE tenant_id = $1 AND whatsapp_user_id = $2`,
+      [tenantId, from],
+    );
+    await pool.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL
+       WHERE tenant_id = $1
+         AND contact_id = (SELECT id FROM contacts WHERE tenant_id = $1 AND whatsapp_user_id = $2)`,
+      [tenantId, from],
+    );
+    await pool.end();
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Comprou',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.purchased.in.2', body: 'Agora quero reformar as cadeiras' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 2);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Em atendimento',
+      control_state: 'AI_ACTIVE',
+    });
+
     await app.close();
   });
 });

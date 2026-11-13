@@ -1,5 +1,6 @@
-import { Pool, type PoolClient } from 'pg';
-import { setPlatformPrincipal, setTenantPrincipal, type ActorScope } from './principal.js';
+import type { Pool, PoolClient } from 'pg';
+import type { ActorScope } from './principal.js';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export type InvitationRole = 'OWNER' | 'MEMBER';
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED';
@@ -36,21 +37,6 @@ type InvitationRow = {
 
 type InspectedInvitationRow = InvitationRow & { tenant_name: string };
 
-async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 function mapInvitation(row: InvitationRow): ManagedInvitation {
   return {
     id: row.id,
@@ -66,16 +52,7 @@ function mapInvitation(row: InvitationRow): ManagedInvitation {
 }
 
 async function authorizeManager(client: PoolClient, manager: InvitationManager): Promise<boolean> {
-  if (manager.scope === 'PLATFORM') {
-    await setPlatformPrincipal(client, manager.authSubject);
-    const platform = await client.query<{ allowed: boolean }>(
-      `SELECT app_is_platform_admin() AS allowed`,
-    );
-    return platform.rows[0]?.allowed === true;
-  }
-
-  await setTenantPrincipal(client, manager.authSubject, manager.tenantId, manager.scope);
-  if (manager.scope === 'PLATFORM_SUPPORT') {
+  if (manager.scope === 'PLATFORM' || manager.scope === 'PLATFORM_SUPPORT') {
     const platform = await client.query<{ allowed: boolean }>(
       `SELECT app_is_platform_admin() AS allowed`,
     );
@@ -102,6 +79,19 @@ async function authorizeManager(client: PoolClient, manager: InvitationManager):
 }
 
 export function createInvitationStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
+  function asManager<T>(manager: InvitationManager, fn: (client: PoolClient) => Promise<T>) {
+    if (manager.scope === 'PLATFORM') {
+      return transactions.asPulsoOperator(manager.authSubject, fn);
+    }
+    if (manager.scope === 'PLATFORM_SUPPORT') {
+      return transactions.asPulsoSupport(manager.authSubject, manager.tenantId, fn);
+    }
+    return transactions.asTenantActor(
+      { authSubject: manager.authSubject, tenantId: manager.tenantId, scope: 'TENANT' },
+      fn,
+    );
+  }
   return {
     async createInvitation(
       manager: InvitationManager,
@@ -114,7 +104,7 @@ export function createInvitationStore(pool: Pool) {
         expiresAt: Date;
       },
     ): Promise<ManagedInvitation | null> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return null;
         const inserted = await client.query<InvitationRow>(
           `INSERT INTO tenant_invitations (
@@ -142,7 +132,7 @@ export function createInvitationStore(pool: Pool) {
       manager: InvitationManager,
       invitationId: string,
     ): Promise<ManagedInvitation | null> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return null;
         const result = await client.query<InvitationRow>(
           `SELECT id, tenant_id, email, invitee_name, role, permissions,
@@ -161,7 +151,7 @@ export function createInvitationStore(pool: Pool) {
       tokenSha256: string,
       expiresAt: Date,
     ): Promise<ManagedInvitation | null> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return null;
         const updated = await client.query<InvitationRow>(
           `UPDATE tenant_invitations
@@ -181,7 +171,7 @@ export function createInvitationStore(pool: Pool) {
       invitationId: string,
       status: 'SENT' | 'FAILED',
     ): Promise<boolean> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return false;
         const updated = await client.query(
           `UPDATE tenant_invitations
@@ -195,7 +185,7 @@ export function createInvitationStore(pool: Pool) {
     },
 
     async revokeInvitation(manager: InvitationManager, invitationId: string): Promise<boolean> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return false;
         const updated = await client.query(
           `UPDATE tenant_invitations
@@ -208,7 +198,7 @@ export function createInvitationStore(pool: Pool) {
     },
 
     async listPendingTenantInvitations(manager: InvitationManager): Promise<ManagedInvitation[]> {
-      return transaction(pool, async (client) => {
+      return asManager(manager, async (client) => {
         if (!(await authorizeManager(client, manager))) return [];
         const result = await client.query<InvitationRow>(
           `SELECT id, tenant_id, email, invitee_name, role, permissions,
@@ -223,8 +213,7 @@ export function createInvitationStore(pool: Pool) {
     },
 
     async inspectInvitation(tokenSha256: string): Promise<InspectedInvitation | null> {
-      return transaction(pool, async (client) => {
-        await client.query(`SELECT set_config('app.invite_token_sha256', $1, true)`, [tokenSha256]);
+      return transactions.asInvitationToken(tokenSha256, async (client) => {
         const result = await client.query<InspectedInvitationRow>(
           `SELECT tenant_invitations.id, tenant_invitations.tenant_id, tenant_invitations.email,
                   tenant_invitations.invitee_name, tenant_invitations.role,
@@ -256,13 +245,8 @@ export function createInvitationStore(pool: Pool) {
             | 'membership_conflict';
         }
     > {
-      return transaction(pool, async (client) => {
+      return transactions.asInvitationAcceptance(tokenSha256, identity, async (client) => {
         const normalizedEmail = identity.email.trim().toLowerCase();
-        await client.query(`SELECT set_config('app.invite_token_sha256', $1, true)`, [tokenSha256]);
-        await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [
-          identity.authSubject,
-        ]);
-        await client.query(`SELECT set_config('app.auth_email', $1, true)`, [normalizedEmail]);
 
         const result = await client.query<InvitationRow>(
           `SELECT id, tenant_id, email, invitee_name, role, permissions,

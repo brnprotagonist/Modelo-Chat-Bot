@@ -1,0 +1,264 @@
+import { Pool, type PoolClient } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from '../src/index.js';
+import { createPlatformStore } from '../src/platform.js';
+import { createTenantTransaction, type TenantTransaction } from '../src/tenant-transaction.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+
+const suspendedTenantId = 'a9a9a9a9-a9a9-49a9-89a9-a9a9a9a9a9a1';
+const otherTargetId = 'a9a9a9a9-a9a9-49a9-89a9-a9a9a9a9a9a2';
+const platformAdminSubject = 'auth-platform-admin';
+const ownerSubject = 'auth-status-owner';
+const memberSubject = 'auth-status-member';
+const nonAdminSubject = 'auth-status-non-admin';
+
+describeWithDatabase('platform tenant operational status audit', () => {
+  let admin: Pool;
+  let rlsPool: Pool;
+  let tenantTransaction: TenantTransaction;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    admin = new Pool({ connectionString: databaseUrl });
+    await admin.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES
+         ($1, 'platform@example.test', 'Pulso Platform'),
+         ($2, 'status-owner@example.test', 'Dono Status'),
+         ($3, 'status-member@example.test', 'Integrante Status'),
+         ($4, 'status-non-admin@example.test', 'Sem Autoridade')
+       ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
+      [platformAdminSubject, ownerSubject, memberSubject, nonAdminSubject],
+    );
+    await admin.query(
+      `INSERT INTO tenants (id, slug, name, operational_status)
+       VALUES ($1, 'tenant-status-suspensao-a9a9', 'Tenant Suspensão', 'ACTIVE')
+       ON CONFLICT (id) DO UPDATE SET operational_status = 'ACTIVE'`,
+      [suspendedTenantId],
+    );
+    await admin.query(`DELETE FROM memberships WHERE auth_subject IN ($1, $2)`, [
+      ownerSubject,
+      memberSubject,
+    ]);
+    await admin.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+       VALUES ($1, $2, 'OWNER'), ($1, $3, 'MEMBER')
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+      [suspendedTenantId, ownerSubject, memberSubject],
+    );
+    await admin.query(`DELETE FROM audit_events WHERE tenant_id = $1`, [suspendedTenantId]);
+    await admin.query(`DELETE FROM platform_admins WHERE auth_subject = 'auth-status-platform'`);
+    await admin.query(
+      `INSERT INTO platform_admins (auth_subject, is_active)
+       VALUES ($1, true)
+       ON CONFLICT (auth_subject) DO UPDATE SET is_active = true`,
+      [platformAdminSubject],
+    );
+
+    await admin.query(`DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_status_rls_test') THEN
+          CREATE ROLE pulso_status_rls_test LOGIN PASSWORD 'tenant-status-test' NOBYPASSRLS;
+        END IF;
+      END
+    $$`);
+    await admin.query(`GRANT USAGE ON SCHEMA public TO pulso_status_rls_test`);
+    await admin.query(
+      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_status_rls_test`,
+    );
+    await admin.query(
+      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_status_rls_test`,
+    );
+
+    const url = new URL(databaseUrl);
+    url.username = 'pulso_status_rls_test';
+    url.password = 'tenant-status-test';
+    rlsPool = new Pool({ connectionString: url.toString() });
+    tenantTransaction = createTenantTransaction(rlsPool);
+  });
+
+  afterAll(async () => {
+    if (rlsPool) await rlsPool.end();
+    if (admin) await admin.end();
+  });
+
+  function insertTenantStatusAudit(
+    client: PoolClient,
+    input: {
+      tenantId: string;
+      actorAuthSubject: string;
+      action: 'TENANT_SUSPENDED' | 'TENANT_REACTIVATED';
+      targetId?: string;
+    },
+  ) {
+    return client.query(
+      `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+       VALUES ($1, $2, $3, 'TENANT', $4)`,
+      [input.tenantId, input.actorAuthSubject, input.action, input.targetId ?? input.tenantId],
+    );
+  }
+
+  it('suspends and reactivates under the restricted runtime role with audit rows', async () => {
+    const platform = createPlatformStore(rlsPool);
+
+    await expect(
+      platform.setTenantOperationalStatus(platformAdminSubject, suspendedTenantId, 'SUSPENDED'),
+    ).resolves.toBe(true);
+
+    const suspended = await admin.query<{
+      operational_status: string;
+      action: string;
+      actor_auth_subject: string;
+      actor_scope: string;
+      target_type: string;
+      target_id: string;
+    }>(
+      `SELECT tenants.operational_status,
+              audit_events.action,
+              audit_events.actor_auth_subject,
+              audit_events.actor_scope,
+              audit_events.target_type,
+              audit_events.target_id
+       FROM tenants
+       JOIN audit_events ON audit_events.tenant_id = tenants.id
+       WHERE tenants.id = $1 AND audit_events.action = 'TENANT_SUSPENDED'
+       ORDER BY audit_events.created_at DESC
+       LIMIT 1`,
+      [suspendedTenantId],
+    );
+    expect(suspended.rows[0]).toMatchObject({
+      operational_status: 'SUSPENDED',
+      action: 'TENANT_SUSPENDED',
+      actor_auth_subject: platformAdminSubject,
+      actor_scope: 'PLATFORM',
+      target_type: 'TENANT',
+      target_id: suspendedTenantId,
+    });
+
+    await expect(
+      platform.setTenantOperationalStatus(platformAdminSubject, suspendedTenantId, 'ACTIVE'),
+    ).resolves.toBe(true);
+
+    const reactivated = await admin.query<{ operational_status: string; action: string }>(
+      `SELECT tenants.operational_status, audit_events.action
+       FROM tenants
+       JOIN audit_events ON audit_events.tenant_id = tenants.id
+       WHERE tenants.id = $1 AND audit_events.action = 'TENANT_REACTIVATED'
+       ORDER BY audit_events.created_at DESC
+       LIMIT 1`,
+      [suspendedTenantId],
+    );
+    expect(reactivated.rows[0]).toMatchObject({
+      operational_status: 'ACTIVE',
+      action: 'TENANT_REACTIVATED',
+    });
+
+    const counts = await admin.query<{ action: string; total: string }>(
+      `SELECT action, count(*)::text AS total
+       FROM audit_events
+       WHERE tenant_id = $1 AND action IN ('TENANT_SUSPENDED', 'TENANT_REACTIVATED')
+       GROUP BY action`,
+      [suspendedTenantId],
+    );
+    expect(counts.rows).toEqual(
+      expect.arrayContaining([
+        { action: 'TENANT_SUSPENDED', total: '1' },
+        { action: 'TENANT_REACTIVATED', total: '1' },
+      ]),
+    );
+
+    // Repeating the current status stays idempotent and writes no extra audit row.
+    await expect(
+      platform.setTenantOperationalStatus(platformAdminSubject, suspendedTenantId, 'ACTIVE'),
+    ).resolves.toBe(true);
+    const afterRepeat = await admin.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM audit_events
+       WHERE tenant_id = $1 AND action IN ('TENANT_SUSPENDED', 'TENANT_REACTIVATED')`,
+      [suspendedTenantId],
+    );
+    expect(afterRepeat.rows[0]?.total).toBe('2');
+  });
+
+  it('rejects tenant status audit rows from principals that cannot suspend', async () => {
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          insertTenantStatusAudit(client, {
+            tenantId: suspendedTenantId,
+            actorAuthSubject: ownerSubject,
+            action: 'TENANT_SUSPENDED',
+          }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: memberSubject, tenantId: suspendedTenantId },
+        (client) =>
+          insertTenantStatusAudit(client, {
+            tenantId: suspendedTenantId,
+            actorAuthSubject: memberSubject,
+            action: 'TENANT_REACTIVATED',
+          }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      tenantTransaction.asPulsoOperator(nonAdminSubject, (client) =>
+        insertTenantStatusAudit(client, {
+          tenantId: suspendedTenantId,
+          actorAuthSubject: nonAdminSubject,
+          action: 'TENANT_SUSPENDED',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Platform support acts inside the tenant but cannot suspend it.
+    await expect(
+      tenantTransaction.asPulsoSupport(platformAdminSubject, suspendedTenantId, (client) =>
+        insertTenantStatusAudit(client, {
+          tenantId: suspendedTenantId,
+          actorAuthSubject: platformAdminSubject,
+          action: 'TENANT_SUSPENDED',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // The platform catalog principal may write only the tenant lifecycle rows,
+    // for the tenant it targets and with the acting platform admin as actor.
+    await expect(
+      tenantTransaction.asPulsoOperator(platformAdminSubject, (client) =>
+        client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, 'QUOTE_APPROVED', 'QUOTE_REQUEST', $1)`,
+          [suspendedTenantId, platformAdminSubject],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      tenantTransaction.asPulsoOperator(platformAdminSubject, (client) =>
+        insertTenantStatusAudit(client, {
+          tenantId: suspendedTenantId,
+          actorAuthSubject: platformAdminSubject,
+          action: 'TENANT_SUSPENDED',
+          targetId: otherTargetId,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      tenantTransaction.asPulsoOperator(platformAdminSubject, (client) =>
+        insertTenantStatusAudit(client, {
+          tenantId: suspendedTenantId,
+          actorAuthSubject: ownerSubject,
+          action: 'TENANT_REACTIVATED',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+});

@@ -350,8 +350,11 @@ export const runtimeEvalProbeGroups = {
     ],
   },
   'commercial-state': {
-    purpose: 'Opportunity/client state transitions without reusing stale commercial state',
-    commands: [{ project: 'api', files: ['tests/opportunities-clients-lost.test.ts'] }],
+    purpose: 'Contact Etapa transitions: only Confirmar pagamento reaches Comprou',
+    commands: [
+      { project: 'api', files: ['tests/payment-card.test.ts'] },
+      { project: 'database', files: ['tests/contact-stage.test.ts'] },
+    ],
   },
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
@@ -383,6 +386,9 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-025': ['conversation-style', 'sales-context', 'handoff'],
   'RR-026': ['conversation-style', 'sales-context', 'memory'],
   'RR-027': ['conversation-style', 'sales-context'],
+  'RR-028': ['sales-context'],
+  'RR-029': ['sales-context'],
+  'RR-030': ['sales-context'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {
@@ -396,6 +402,7 @@ export const coreEvalProbeGroups: Record<string, readonly string[]> = {
   risk: ['authorization', 'quote-lifecycle', 'payment-lifecycle'],
   handoff: ['handoff'],
   security: ['tenant-isolation', 'privacy'],
+  etapa: ['sales-context'],
 };
 
 export function resolveEvalDatabaseUrl(

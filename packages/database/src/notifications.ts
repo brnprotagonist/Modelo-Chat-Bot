@@ -1,4 +1,6 @@
 import { Pool, type PoolClient } from 'pg';
+import { HANDOFF_REMINDER_INTERVAL_MS, recordHumanHandoffAction } from './handoff.js';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export type ActionablePendencyKind =
   'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION' | 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
@@ -33,19 +35,7 @@ async function withNotificationWorker<T>(
   pool: Pool,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  return createTenantTransaction(pool).asWorker('notifications', null, fn);
 }
 
 export async function ensureActionablePendency(
@@ -85,14 +75,15 @@ export async function closeActionablePendencies(
     reasonCodes?: string[];
   },
 ): Promise<void> {
-  await client.query(
+  const closed = await client.query<{ conversation_id: string | null }>(
     `UPDATE actionable_pendencies
      SET status = $2, closed_at = now(), next_notification_at = now(), updated_at = now()
      WHERE tenant_id = $1 AND status = 'OPEN'
        AND ($3::text IS NULL OR kind = $3)
        AND ($4::uuid IS NULL OR target_id = $4)
        AND ($5::uuid IS NULL OR conversation_id = $5)
-       AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))`,
+       AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))
+     RETURNING conversation_id`,
     [
       input.tenantId,
       input.status,
@@ -102,6 +93,17 @@ export async function closeActionablePendencies(
       input.reasonCodes ?? null,
     ],
   );
+  // A ação humana que resolveu a Pendência mantém a conversa em silêncio por
+  // 15 minutos. `REPLACED` é troca automática de escopo, não ação humana.
+  if (input.status === 'REPLACED') return;
+  const conversationIds = new Set(
+    closed.rows
+      .map((row) => row.conversation_id)
+      .filter((value): value is string => value !== null),
+  );
+  for (const conversationId of conversationIds) {
+    await recordHumanHandoffAction(client, { tenantId: input.tenantId, conversationId });
+  }
 }
 
 export function createNotificationStore(pool: Pool) {
@@ -167,15 +169,14 @@ export function createNotificationStore(pool: Pool) {
         const advanced = await client.query<{ notification_sequence: number }>(
           `UPDATE actionable_pendencies
            SET notification_sequence = notification_sequence + 1,
-               next_notification_at = CASE notification_sequence
-                 WHEN 0 THEN opened_at + interval '3 minutes'
-                 WHEN 1 THEN opened_at + interval '10 minutes'
-                 ELSE GREATEST(next_notification_at, now()) + interval '30 minutes'
+               next_notification_at = CASE
+                 WHEN notification_sequence = 0 THEN now() + ($3 * interval '1 millisecond')
+                 ELSE GREATEST(next_notification_at, now()) + ($3 * interval '1 millisecond')
                END,
                updated_at = now()
            WHERE tenant_id = $1 AND id = $2 AND status = 'OPEN'
            RETURNING notification_sequence`,
-          [pending.tenant_id, pending.id],
+          [pending.tenant_id, pending.id, HANDOFF_REMINDER_INTERVAL_MS],
         );
         const attemptNumber = advanced.rows[0]?.notification_sequence;
         if (!attemptNumber) return [];

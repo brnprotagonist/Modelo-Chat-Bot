@@ -22,7 +22,7 @@ import {
   sessionExpiredEvent,
   setSupportTenantId,
 } from './api.js';
-import { startAutoRefresh } from './auto-refresh.js';
+import { usePanelResource } from './panel-resource.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 const SettingsPage = lazy(() =>
@@ -51,13 +51,11 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page = 'hoje' | 'conversas' | 'clientes' | 'metricas' | 'configuracoes' | 'assistente' | 'crm';
+type Page = 'hoje' | 'conversas' | 'configuracoes' | 'assistente' | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
   id: string;
-  result: 'WON' | 'LOST' | null;
-  commercialStage: string;
   temperature: Temperature;
   signals: string[];
   classificationReason: string;
@@ -73,7 +71,12 @@ type Conversation = {
   id: string;
   controlState: ControlState;
   humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
+  contact: {
+    name: string | null;
+    whatsappUserId: string;
+    relationship: 'LEAD' | 'CUSTOMER';
+    stage?: string;
+  };
   lastMessage: { id: string; type: string; body: string | null; sentAt: string } | null;
   opportunity: OpportunitySummary | null;
 };
@@ -149,64 +152,12 @@ type ActionCenter = {
   };
 };
 
-type ClientHistoryItem = {
-  id: string;
-  name: string | null;
-  whatsappUserId: string;
-  relationship: 'LEAD' | 'CUSTOMER';
-  tags: string[];
-  conversationId: string | null;
-  opportunities: Array<{
-    id: string;
-    conversationId: string;
-    commercialStage: string;
-    temperature: Temperature;
-    result: 'WON' | 'LOST' | null;
-    interest: string | null;
-    nextBestAction: string | null;
-    lastApprovedValueCents: number | null;
-    lostReason: string | null;
-    lostNote: string | null;
-    createdAt: string;
-    closedAt: string | null;
-  }>;
-};
-
 type SettingsSummary = {
   whatsapp: { connected: boolean; integrationCount: number };
 };
 
-type MetricPeriod = 'this-month' | 'previous-month';
-
-type PilotMetrics = {
-  period: { from: string; to: string };
-  customersServed: number;
-  wonCount: number;
-  confirmedValueCents: number;
-  quotesAwaitingApproval: number;
-  quoteToWonRate: { won: number; quotesPresented: number; rate: number | null };
-  quoteReadyCount: number;
-  medianTimeToQuoteReadySeconds: number | null;
-  pendingPayments: { count: number; amountCents: number };
-  humanHandoffs: number;
-  hotLeadsWithoutNextStep: number;
-  lostReasons: Array<{ reason: string; count: number }>;
-};
-
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const shortTime = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
-
-const lostReasonLabels: Record<string, string> = {
-  PRICE: 'Preço',
-  TIMING_POSTPONED: 'Timing / adiamento',
-  COMPETITOR: 'Concorrente',
-  TRUST: 'Confiança',
-  FINANCIAL_CONSTRAINT: 'Restrição financeira',
-  NO_FIT: 'Sem fit',
-  NO_RESPONSE: 'Sem resposta',
-  OTHER: 'Outro',
-};
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(path, init);
@@ -235,47 +186,12 @@ const loadActionCenter = (signal?: AbortSignal) =>
   getJson<ActionCenter>('/api/action-center', 'Não foi possível carregar as pendências.', {
     signal,
   });
-const loadClients = (signal?: AbortSignal) =>
-  getJson<ClientHistoryItem[]>(
-    '/api/clients?includeLeads=true',
-    'Não foi possível carregar os clientes.',
-    { signal },
-  );
 const loadSettingsSummary = () =>
   getJson<SettingsSummary>('/api/settings', 'Não foi possível carregar o status do WhatsApp.');
 const loadConversation = (id: string, signal?: AbortSignal) =>
   getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', {
     signal,
   });
-
-function metricPeriodBounds(period: MetricPeriod) {
-  const now = new Date();
-  const offset = period === 'this-month' ? 0 : -1;
-  return {
-    from: new Date(now.getFullYear(), now.getMonth() + offset, 1),
-    to: new Date(now.getFullYear(), now.getMonth() + offset + 1, 1),
-  };
-}
-
-async function loadMetrics(period: MetricPeriod, signal?: AbortSignal): Promise<PilotMetrics> {
-  const bounds = metricPeriodBounds(period);
-  const query = new URLSearchParams({
-    from: bounds.from.toISOString(),
-    to: bounds.to.toISOString(),
-  });
-  return getJson<PilotMetrics>(`/api/metrics?${query}`, 'Não foi possível carregar as métricas.', {
-    signal,
-  });
-}
-
-function formatDuration(seconds: number | null) {
-  if (seconds === null) return '—';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours}h ${rest}min` : `${hours}h`;
-}
 
 function deliveryStatusLabel(
   status: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
@@ -429,15 +345,7 @@ function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
 
 function pageFromLocation(): Page {
   const value = window.location.hash.slice(1);
-  const pages: Page[] = [
-    'hoje',
-    'conversas',
-    'clientes',
-    'metricas',
-    'configuracoes',
-    'assistente',
-    'crm',
-  ];
+  const pages: Page[] = ['hoje', 'conversas', 'configuracoes', 'assistente', 'crm'];
   return pages.includes(value as Page) ? (value as Page) : 'conversas';
 }
 
@@ -585,24 +493,20 @@ function ConversationList({
 
 function ConversationChat({
   detail,
-  session,
+  tenantId,
   error,
-  onSend,
-  onTakeover,
   view,
   onShowContact,
 }: {
   detail: ConversationDetail | null;
-  session: TenantSessionView;
+  tenantId: string;
   error: string;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
-  onTakeover: () => void;
   view: 'list' | 'chat' | 'context';
   onShowContact: () => void;
 }) {
   const historyRef = useRef<HTMLDivElement>(null);
   const openedConversationIdRef = useRef<string | null>(null);
-  const history = useConversationHistory(detail, session.tenant.id, historyRef);
+  const history = useConversationHistory(detail, tenantId, historyRef);
   const conversationId = detail?.id ?? null;
 
   useLayoutEffect(() => {
@@ -758,36 +662,6 @@ function ConversationChat({
               {error}
             </p>
           ) : null}
-          {detail.controlState === 'HUMAN_ACTIVE' &&
-          detail.humanOwnerAuthSubject === session.user.id ? (
-            <form key={detail.id} className="message-composer" onSubmit={onSend}>
-              <label>
-                <span className="sr-only">Responder como humano</span>
-                <textarea
-                  aria-label="Responder como humano"
-                  name="body"
-                  rows={1}
-                  maxLength={4096}
-                  placeholder="Escreva uma mensagem…"
-                  required
-                />
-              </label>
-              <button type="submit">Enviar</button>
-            </form>
-          ) : (
-            <div className="composer-locked">
-              {detail.controlState === 'AI_ACTIVE' ? (
-                <>
-                  <span>Assuma a conversa para responder.</span>
-                  <button type="button" onClick={onTakeover}>
-                    Assumir conversa
-                  </button>
-                </>
-              ) : (
-                <span>Esta conversa está com outro atendente.</span>
-              )}
-            </div>
-          )}
         </>
       )}
     </section>
@@ -797,14 +671,10 @@ function ConversationChat({
 function CommercialContext({
   conversation,
   detail,
-  session,
-  onControl,
   onClose,
 }: {
   conversation: Conversation | null;
   detail: ConversationDetail | null;
-  session: TenantSessionView;
-  onControl: (action: 'takeover' | 'return-to-ai') => void;
   onClose: () => void;
 }) {
   const opportunity = conversation?.opportunity ?? null;
@@ -872,8 +742,8 @@ function CommercialContext({
                 <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
               </div>
               <div>
-                <dt>Etapa comercial</dt>
-                <dd>{opportunity?.commercialStage ?? 'Sem negociação ativa'}</dd>
+                <dt>Etapa</dt>
+                <dd>{conversation?.contact.stage ?? 'Novo'}</dd>
               </div>
               <div>
                 <dt>Estado da conversa</dt>
@@ -881,21 +751,6 @@ function CommercialContext({
               </div>
             </dl>
           </details>
-          {controlState === 'HUMAN_ACTIVE' ? (
-            <div className="context-actions">
-              {detail?.humanOwnerAuthSubject === session.user.id ? (
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => onControl('return-to-ai')}
-                >
-                  Devolver para IA
-                </button>
-              ) : (
-                <span className="muted-text">Em atendimento por outra pessoa.</span>
-              )}
-            </div>
-          ) : null}
         </>
       )}
     </aside>
@@ -906,23 +761,19 @@ function ConversationWorkspace({
   conversations,
   selectedId,
   detail,
-  session,
+  tenantId,
   pendingConversationIds,
   error,
   onOpen,
-  onControl,
-  onSend,
   initialMobileView = 'list',
 }: {
   conversations: Conversation[];
   selectedId: string | null;
   detail: ConversationDetail | null;
-  session: TenantSessionView;
+  tenantId: string;
   pendingConversationIds: Set<string>;
   error: string;
   onOpen: (id: string) => void;
-  onControl: (action: 'takeover' | 'return-to-ai') => void;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
   initialMobileView?: 'list' | 'chat';
 }) {
   const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
@@ -974,10 +825,8 @@ function ConversationWorkspace({
         <ConversationChat
           key={getSessionGeneration() + ':' + selectedId}
           detail={detail?.id === selectedId ? detail : null}
-          session={session}
+          tenantId={tenantId}
           error={error}
-          onSend={onSend}
-          onTakeover={() => onControl('takeover')}
           view={mobileView}
           onShowContact={() => {
             setContactOpen(true);
@@ -992,8 +841,6 @@ function ConversationWorkspace({
         <CommercialContext
           conversation={selected}
           detail={detail}
-          session={session}
-          onControl={onControl}
           onClose={() => {
             setContactOpen(false);
             setMobileView('chat');
@@ -1229,7 +1076,7 @@ function TodayPage({
                   type="button"
                   onClick={() => openFirst(quote.conversationId)}
                 >
-                  Assumir conversa
+                  Abrir conversa
                 </button>
               </div>
             </>
@@ -1301,7 +1148,7 @@ function TodayPage({
                   type="button"
                   onClick={() => openFirst(payment.conversationId)}
                 >
-                  Assumir conversa
+                  Abrir conversa
                 </button>
               </div>
             </>
@@ -1314,527 +1161,10 @@ function TodayPage({
   );
 }
 
-function ClientsPage({
-  clients,
-  isOwner,
-  crmEnabled,
-  onOpenConversation,
-  onRefresh,
-}: {
-  clients: ClientHistoryItem[];
-  isOwner: boolean;
-  crmEnabled: boolean;
-  onOpenConversation: (conversationId: string) => void;
-  onRefresh: () => Promise<void>;
-}) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<ClientHistoryItem | null>(null);
-  const [historyVersion, setHistoryVersion] = useState(0);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState('');
-  const selectedClientIdRef = useRef(selectedId);
-  selectedClientIdRef.current = selectedId;
-  const [query, setQuery] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const search = query.trim().toLowerCase();
-  const phone = /^[+\d().\s-]+$/.test(search) ? search.replace(/\D/g, '') : '';
-  const visible = clients.filter(
-    (client) =>
-      [client.name ?? '', client.whatsappUserId, ...client.tags].some((value) =>
-        value.toLowerCase().includes(search),
-      ) ||
-      (phone && client.whatsappUserId.includes(phone)),
-  );
-  const selected = crmEnabled
-    ? selectedDetail?.id === selectedId
-      ? selectedDetail
-      : null
-    : (clients.find((client) => client.id === selectedId) ?? null);
-
-  useEffect(() => {
-    setSelectedDetail((previous) => (previous?.id === selectedId ? previous : null));
-    setHistoryError('');
-    if (!crmEnabled || !selectedId) {
-      setHistoryLoading(false);
-      return;
-    }
-    const contactId = selectedId;
-    const controller = new AbortController();
-    let running = false;
-    const refresh = async () => {
-      if (running || controller.signal.aborted || document.visibilityState !== 'visible') return;
-      running = true;
-      setHistoryLoading(true);
-      setHistoryError('');
-      try {
-        const item = await getJson<ClientHistoryItem>(
-          '/api/clients/' + encodeURIComponent(contactId),
-          'Não foi possível carregar o histórico.',
-          { signal: controller.signal },
-        );
-        if (!controller.signal.aborted) setSelectedDetail(item);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          const status = (error as { status?: number } | null)?.status;
-          if (status === 401 || status === 403 || status === 404) setSelectedDetail(null);
-          setHistoryError('Não foi possível carregar o histórico. Tente novamente.');
-        }
-      } finally {
-        running = false;
-        if (!controller.signal.aborted) setHistoryLoading(false);
-      }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      if (document.visibilityState !== 'visible') return;
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [crmEnabled, selectedId, historyVersion]);
-
-  const [saving, setSaving] = useState(false);
-
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selected || saving) return;
-    const data = new FormData(event.currentTarget);
-    const name = String(data.get('name') ?? '').trim() || null;
-    const tags = String(data.get('tags') ?? '')
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-    if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-      setFeedback('Use até 20 etiquetas, com até 40 caracteres cada.');
-      return;
-    }
-    setFeedback('');
-    setSaving(true);
-    try {
-      const response = await apiFetch(`/api/clients/${selected.id}`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, tags }),
-      });
-      if (!response.ok) throw new Error('profile_save_failed');
-      await onRefresh().then(
-        () => setFeedback('Ficha atualizada.'),
-        () => setFeedback('Ficha salva. Atualize a página para ver os dados.'),
-      );
-    } catch {
-      setFeedback('Não foi possível salvar a ficha. Tente novamente.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function createOpportunity(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selected) return;
-    const selectedClientId = selected.id;
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const interest = String(form.get('interest') ?? '').trim();
-    if (!interest) return;
-    setFeedback('');
-    try {
-      const response = await apiFetch(`/api/clients/${selectedClientId}/opportunities`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ interest }),
-      });
-      if (selectedClientIdRef.current !== selectedClientId) return;
-      if (!response.ok) {
-        setFeedback(
-          response.status === 409
-            ? 'Este cliente já possui uma oportunidade ativa.'
-            : 'Não foi possível iniciar a nova oportunidade.',
-        );
-        return;
-      }
-      formElement.reset();
-      setFeedback('Nova oportunidade criada sem reutilizar preço anterior.');
-      if (crmEnabled) {
-        setHistoryVersion((version) => version + 1);
-      } else {
-        await onRefresh().catch(() => {
-          setFeedback('Oportunidade criada, mas o painel não conseguiu atualizar tudo.');
-        });
-      }
-    } catch {
-      if (selectedClientIdRef.current === selectedClientId)
-        setFeedback('Não foi possível conectar para criar a nova oportunidade.');
-    }
-  }
-
-  const historyPanel = (
-    <section
-      className="client-history"
-      role="region"
-      aria-label="Histórico do cliente"
-      aria-busy={crmEnabled && historyLoading}
-    >
-      {crmEnabled && feedback && <p role="status">{feedback}</p>}
-      {crmEnabled && historyError && selected && (
-        <p role="alert">{historyError} Os dados anteriores continuam visíveis.</p>
-      )}
-      {crmEnabled && historyError && !selected ? (
-        <div>
-          <p role="alert">{historyError}</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setHistoryVersion((version) => version + 1)}
-          >
-            Recarregar histórico
-          </button>
-        </div>
-      ) : crmEnabled && selectedId && !selected ? (
-        <p role="status">Carregando histórico…</p>
-      ) : !selected ? (
-        <p className="empty-state compact-empty">Selecione um cliente para ver o histórico.</p>
-      ) : (
-        <>
-          {!crmEnabled && (
-            <div className="client-history-heading">
-              <div className="contact-heading">
-                <span className="avatar large">
-                  {contactLabel(selected).slice(0, 1).toUpperCase()}
-                </span>
-                <div>
-                  <h3>{contactLabel(selected)}</h3>
-                  <span>{selected.whatsappUserId}</span>
-                </div>
-              </div>
-              <span className="status-chip info">
-                {selected.relationship === 'CUSTOMER' ? 'Cliente' : 'Contato'}
-              </span>
-            </div>
-          )}
-          {selected.conversationId ? (
-            <button
-              className="secondary"
-              type="button"
-              onClick={() => selected.conversationId && onOpenConversation(selected.conversationId)}
-            >
-              Abrir conversa do contato
-            </button>
-          ) : null}
-          {isOwner && !crmEnabled ? (
-            <form key={selected.id} className="new-opportunity-form" onSubmit={saveProfile}>
-              <label>
-                Nome
-                <input name="name" maxLength={120} defaultValue={selected.name ?? ''} />
-              </label>
-              <label>
-                Etiquetas (separe por vírgulas)
-                <input name="tags" defaultValue={selected.tags.join(', ')} />
-              </label>
-              <button type="submit" disabled={saving}>
-                Salvar ficha
-              </button>
-            </form>
-          ) : (
-            !crmEnabled && (
-              <p>{selected.tags.length ? selected.tags.join(', ') : 'Sem etiquetas'}</p>
-            )
-          )}
-          <div className="client-history-heading">
-            <h3>Histórico comercial</h3>
-            {crmEnabled && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={historyLoading}
-                onClick={() => setHistoryVersion((version) => version + 1)}
-              >
-                Recarregar histórico
-              </button>
-            )}
-          </div>
-          <div className="history-list">
-            {selected.opportunities.length === 0 ? (
-              <p className="empty-state compact-empty">Nenhuma oportunidade registrada.</p>
-            ) : (
-              selected.opportunities.map((opportunity) => (
-                <article className="history-item" key={opportunity.id}>
-                  <div>
-                    <strong>{opportunity.interest ?? 'Necessidade comercial'}</strong>
-                    <span className={`temperature-badge ${opportunity.temperature.toLowerCase()}`}>
-                      {opportunity.result ?? opportunity.temperature}
-                    </span>
-                  </div>
-                  <dl className="compact-data">
-                    <div>
-                      <dt>Estágio</dt>
-                      <dd>{opportunity.commercialStage}</dd>
-                    </div>
-                    <div>
-                      <dt>Valor histórico</dt>
-                      <dd>
-                        {opportunity.lastApprovedValueCents === null
-                          ? 'Sem preço aprovado'
-                          : money.format(opportunity.lastApprovedValueCents / 100)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Resultado</dt>
-                      <dd>{opportunity.result ?? 'Em aberto'}</dd>
-                    </div>
-                  </dl>
-                  {opportunity.result === null && opportunity.nextBestAction && (
-                    <p>
-                      <strong>Próxima ação:</strong> {opportunity.nextBestAction}
-                    </p>
-                  )}
-                  <button
-                    className="secondary"
-                    type="button"
-                    onClick={() => onOpenConversation(opportunity.conversationId)}
-                  >
-                    Abrir conversa
-                  </button>
-                </article>
-              ))
-            )}
-          </div>
-          {isOwner && selected.relationship === 'CUSTOMER' && selected.conversationId ? (
-            <form
-              key={selected.id}
-              className="new-opportunity-form"
-              onSubmit={(event) => void createOpportunity(event)}
-            >
-              <div>
-                <span className="eyebrow">Nova oportunidade</span>
-                <h3>Registrar nova necessidade</h3>
-              </div>
-              <label>
-                Nova necessidade comercial
-                <textarea
-                  aria-label="Nova necessidade comercial"
-                  name="interest"
-                  rows={2}
-                  maxLength={500}
-                  placeholder="Ex.: reformar duas cadeiras"
-                  required
-                />
-              </label>
-              <button type="submit">Criar oportunidade</button>
-            </form>
-          ) : null}
-        </>
-      )}
-    </section>
-  );
-
-  if (crmEnabled)
-    return (
-      <CrmPage
-        mode="contacts"
-        onOpenConversation={onOpenConversation}
-        onSelectContact={(id) => {
-          setSelectedId(id);
-          setHistoryVersion((version) => version + 1);
-          setFeedback('');
-        }}
-        contactHistory={historyPanel}
-      />
-    );
-
-  return (
-    <section className="standard-page clients-page">
-      <div className="page-title-row">
-        <div>
-          <span className="eyebrow">Histórico comercial</span>
-          <h2>Contatos</h2>
-        </div>
-        <label className="client-search">
-          <span className="sr-only">Buscar contatos</span>
-          <input
-            aria-label="Buscar contatos"
-            type="search"
-            placeholder="Nome, telefone ou etiqueta"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      </div>
-      {feedback ? (
-        <p className="page-feedback" role="status">
-          {feedback}
-        </p>
-      ) : null}
-      <div className="clients-workspace">
-        <section className="clients-list" aria-label="Lista de clientes">
-          {visible.length === 0 ? (
-            <p className="empty-state compact-empty">Nenhum cliente encontrado.</p>
-          ) : (
-            visible.map((client) => (
-              <button
-                className={`client-card ${selectedId === client.id ? 'selected' : ''}`}
-                data-testid="client-card"
-                key={client.id}
-                type="button"
-                aria-pressed={selectedId === client.id}
-                onClick={() => {
-                  setSelectedId(client.id);
-                  setFeedback('');
-                }}
-              >
-                <span className="avatar">{contactLabel(client).slice(0, 1).toUpperCase()}</span>
-                <span>
-                  <strong>{contactLabel(client)}</strong>
-                  <small>
-                    {client.opportunities.length}{' '}
-                    {client.opportunities.length === 1 ? 'oportunidade' : 'oportunidades'}
-                  </small>
-                </span>
-              </button>
-            ))
-          )}
-        </section>
-        {historyPanel}
-      </div>
-    </section>
-  );
-}
-
-function MetricsPage({
-  metricPeriod,
-  setMetricPeriod,
-  metrics,
-  metricsError,
-}: {
-  metricPeriod: MetricPeriod;
-  setMetricPeriod: (period: MetricPeriod) => void;
-  metrics: PilotMetrics | null;
-  metricsError: string;
-}) {
-  return (
-    <section className="metrics-page" aria-label="Métricas do piloto">
-      <div className="page-title-row">
-        <div>
-          <h2>Relatórios</h2>
-        </div>
-        <label className="period-field">
-          Período
-          <select
-            aria-label="Período das métricas"
-            value={metricPeriod}
-            onChange={(event) => setMetricPeriod(event.target.value as MetricPeriod)}
-          >
-            <option value="this-month">Este mês</option>
-            <option value="previous-month">Mês anterior</option>
-          </select>
-        </label>
-      </div>
-      {metricsError ? (
-        <p className="error page-feedback" role="alert">
-          {metricsError}
-        </p>
-      ) : null}
-      {!metrics ? (
-        <p className="empty-state">Carregando métricas…</p>
-      ) : (
-        <>
-          <div className="metric-main-grid">
-            <article className="metric-card">
-              <span>Clientes atendidos no mês</span>
-              <strong>{metrics.customersServed}</strong>
-            </article>
-            <article className="metric-card">
-              <span>Fecharam com a gente</span>
-              <strong>{metrics.wonCount}</strong>
-            </article>
-            <article className="metric-card">
-              <span>Valor confirmado</span>
-              <strong>{money.format(metrics.confirmedValueCents / 100)}</strong>
-            </article>
-            <article className="metric-card">
-              <span>Orçamentos aguardando aprovação</span>
-              <strong>{metrics.quotesAwaitingApproval}</strong>
-            </article>
-          </div>
-          <div className="metric-secondary-grid">
-            <article className="metric-card">
-              <span>Taxa orçamento → venda</span>
-              <strong>
-                {metrics.quoteToWonRate.rate === null
-                  ? '—'
-                  : percent.format(metrics.quoteToWonRate.rate)}
-              </strong>
-              <small>
-                {metrics.quoteToWonRate.won} vendas / {metrics.quoteToWonRate.quotesPresented}{' '}
-                apresentados
-              </small>
-            </article>
-            <article className="metric-card">
-              <span>Pedidos prontos para orçamento</span>
-              <strong>{metrics.quoteReadyCount}</strong>
-              <small>necessidades prontas para orçamento</small>
-            </article>
-            <article className="metric-card">
-              <span>Tempo até o pedido ficar pronto</span>
-              <strong>{formatDuration(metrics.medianTimeToQuoteReadySeconds)}</strong>
-            </article>
-            <article className="metric-card">
-              <span>Pagamentos pendentes</span>
-              <strong>{metrics.pendingPayments.count}</strong>
-              <small>
-                {money.format(metrics.pendingPayments.amountCents / 100)} aguardando verificação
-              </small>
-            </article>
-            <article className="metric-card">
-              <span>Atendimentos transferidos</span>
-              <strong>{metrics.humanHandoffs}</strong>
-            </article>
-            {metrics.hotLeadsWithoutNextStep > 0 ? (
-              <article className="metric-card">
-                <span>Leads quentes sem próximo passo</span>
-                <strong>{metrics.hotLeadsWithoutNextStep}</strong>
-              </article>
-            ) : null}
-          </div>
-          <section className="loss-card" aria-labelledby="loss-title">
-            <div>
-              <span className="eyebrow">Perdas reais</span>
-              <h2 id="loss-title">Principais motivos de perda</h2>
-            </div>
-            {metrics.lostReasons.length === 0 ? (
-              <p className="empty-state compact-empty">
-                Nenhuma oportunidade perdida neste período.
-              </p>
-            ) : (
-              <ul>
-                {metrics.lostReasons.map((item) => (
-                  <li key={item.reason}>
-                    <span>{lostReasonLabels[item.reason] ?? item.reason}</span>
-                    <strong>{item.count}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </>
-      )}
-    </section>
-  );
-}
-
 const navigation: Array<{ page: Page; label: string }> = [
   { page: 'conversas', label: 'Atendimento' },
-  { page: 'clientes', label: 'Contatos' },
   { page: 'crm', label: 'CRM' },
   { page: 'assistente', label: 'Assistente' },
-  { page: 'metricas', label: 'Relatórios' },
 ];
 
 function consumeInviteTokenFromLocation() {
@@ -1897,7 +1227,6 @@ export function App() {
   }, []);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
-  const [clients, setClients] = useState<ClientHistoryItem[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
@@ -1909,15 +1238,6 @@ export function App() {
   const supportTransitionRef = useRef(false);
   const [supportTransitioning, setSupportTransitioning] = useState(false);
   const [supportError, setSupportError] = useState('');
-  const humanMessageAttemptRef = useRef<{
-    conversationId: string;
-    body: string;
-    key: string;
-  } | null>(null);
-  const [metricPeriod, setMetricPeriod] = useState<MetricPeriod>('this-month');
-  const metricPeriodRef = useRef<MetricPeriod>('this-month');
-  const [metrics, setMetrics] = useState<PilotMetrics | null>(null);
-  const [metricsError, setMetricsError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
 
@@ -1932,17 +1252,10 @@ export function App() {
     setSelectedId(id);
   }, []);
 
-  const selectMetricPeriod = useCallback((period: MetricPeriod) => {
-    metricPeriodRef.current = period;
-    setMetricPeriod(period);
-  }, []);
-
   const clearPanelData = useCallback(() => {
     selectedIdRef.current = null;
-    humanMessageAttemptRef.current = null;
     setConversations([]);
     setActionCenter(null);
-    setClients([]);
     setSettingsSummary(null);
     setPanelLoading(true);
     setPanelError('');
@@ -1950,8 +1263,6 @@ export function App() {
     setSelectedId(null);
     setDetail(null);
     setConversationError('');
-    setMetrics(null);
-    setMetricsError('');
   }, []);
 
   useEffect(() => {
@@ -2036,30 +1347,15 @@ export function App() {
     };
   }, [session, clearPanelData, commitSession]);
 
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      session.tenant.operationalStatus === 'SUSPENDED'
-    )
-      return;
-    const contextKey = sessionContextKey(session);
-    let disposed = false;
-    const refresh = async () => {
-      try {
-        const value = await loadSettingsSummary();
-        if (!disposed && sessionContextRef.current === contextKey) setSettingsSummary(value);
-      } catch {
-        // An unavailable connection status must not block the active workspace.
-      }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    return () => {
-      disposed = true;
-      autoRefresh.stop();
-    };
-  }, [session]);
+  usePanelResource<SettingsSummary>({
+    key: () =>
+      session && session.scope !== 'PLATFORM' && session.tenant.operationalStatus !== 'SUSPENDED'
+        ? sessionContextRef.current
+        : null,
+    load: () => loadSettingsSummary(),
+    onData: setSettingsSummary,
+    classifyError: () => null,
+  });
 
   useEffect(() => {
     if (
@@ -2069,200 +1365,84 @@ export function App() {
     )
       return;
     setPanelError('');
-    if (
-      (page !== 'hoje' && page !== 'conversas' && page !== 'clientes') ||
-      (page === 'clientes' && session.crmEnabled)
-    ) {
-      setPanelLoading(false);
-      return;
-    }
-    setPanelLoading(true);
-    const contextKey = sessionContextKey(session);
-    const controller = new AbortController();
-    const isCurrent = () => !controller.signal.aborted && sessionContextRef.current === contextKey;
-    let running = false;
-    let pending = false;
-    const refresh = async (force = false) => {
-      if (!isCurrent()) return;
-      if (running) {
-        pending = true;
-        return;
-      }
-      if (!force && document.visibilityState !== 'visible') return;
-      running = true;
-      let failed = false;
-      const onFailure = () => {
-        if (isCurrent()) failed = true;
-      };
-      const tasks: Promise<void>[] = [];
-      if (page === 'hoje' || page === 'conversas') {
-        tasks.push(
-          loadConversations(controller.signal)
-            .then((items) => {
-              if (!isCurrent()) return;
-              setConversations(items);
-              setSelectedId((current) => {
-                const next = current ?? items[0]?.id ?? null;
-                selectedIdRef.current = next;
-                return next;
-              });
-            })
-            .catch(onFailure)
-            .finally(() => {
-              if (isCurrent() && page === 'conversas') setPanelLoading(false);
-            }),
-          loadActionCenter(controller.signal)
-            .then((value) => {
-              if (isCurrent()) setActionCenter(value);
-            })
-            .catch(onFailure),
-        );
-      } else {
-        tasks.push(
-          loadClients(controller.signal)
-            .then((items) => {
-              if (isCurrent()) setClients(items);
-            })
-            .catch(onFailure),
-        );
-      }
-      try {
-        await Promise.all(tasks);
-        if (isCurrent())
-          setPanelError(failed ? 'Não foi possível atualizar os dados. Tente novamente.' : '');
-      } finally {
-        if (isCurrent()) setPanelLoading(false);
-        running = false;
-        if (pending && isCurrent()) {
-          pending = false;
-          void refresh();
-        }
-      }
-    };
-    void refresh(true);
-    const autoRefresh = startAutoRefresh(() => refresh());
-    const wake = () => {
-      if (document.visibilityState !== 'visible' || !isCurrent()) return;
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
   }, [session, page]);
 
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
-      !selectedId
-    ) {
-      setDetail(null);
-      return;
-    }
-    if (page !== 'hoje' && page !== 'conversas') return;
-    const contextKey = sessionContextKey(session);
-    const conversationId = selectedId;
-    const isCurrentConversation = () =>
-      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
-    const controller = new AbortController();
-    let lastSuccessfulRefreshAt: number | null = null;
-    const refresh = async () => {
+  const collectionsResource = usePanelResource<void>({
+    key: () => {
       if (
-        document.visibilityState !== 'visible' ||
-        controller.signal.aborted ||
-        !isCurrentConversation()
+        !session ||
+        session.scope === 'PLATFORM' ||
+        session.tenant.operationalStatus === 'SUSPENDED'
       )
-        return;
-      try {
-        const conversation = await loadConversation(conversationId, controller.signal);
-        if (controller.signal.aborted || !isCurrentConversation()) return;
-        setDetail(conversation);
-        setConversationError('');
-        lastSuccessfulRefreshAt = Date.now();
-      } catch (cause) {
-        if (controller.signal.aborted || !isCurrentConversation()) return;
-        const status =
-          cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
-        if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
-          setDetail(null);
-          setConversationError('Acesso à conversa indisponível. Atualize o painel.');
-        } else {
-          setConversationError(
-            `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastSuccessfulRefreshAt)}.`,
-          );
-        }
+        return null;
+      if (page !== 'hoje' && page !== 'conversas') return null;
+      return `${sessionContextRef.current}:${page}`;
+    },
+    load: async (signal) => {
+      const contextKey = sessionContextRef.current;
+      const isCurrent = () => !signal.aborted && sessionContextRef.current === contextKey;
+      const tasks: Promise<void>[] = [];
+      tasks.push(
+        loadConversations(signal).then((items) => {
+          if (!isCurrent()) return;
+          setConversations(items);
+          setSelectedId((current) => {
+            const next = current ?? items[0]?.id ?? null;
+            selectedIdRef.current = next;
+            return next;
+          });
+        }),
+        loadActionCenter(signal).then((value) => {
+          if (isCurrent()) setActionCenter(value);
+        }),
+      );
+      const results = await Promise.allSettled(tasks);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    },
+    classifyError: () => ({
+      message: 'Não foi possível atualizar os dados. Tente novamente.',
+    }),
+    onError: (message) => setPanelError(message ?? ''),
+    onLoading: setPanelLoading,
+  });
+
+  const lastConversationRefreshAt = useRef<number | null>(null);
+  usePanelResource<ConversationDetail>({
+    key: () => {
+      if (
+        !session ||
+        session.scope === 'PLATFORM' ||
+        (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
+        !selectedIdRef.current
+      )
+        return null;
+      if (page !== 'hoje' && page !== 'conversas') return null;
+      return `${sessionContextRef.current}:${selectedIdRef.current}`;
+    },
+    load: (signal) => loadConversation(selectedIdRef.current ?? '', signal),
+    classifyError: (cause) => {
+      const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : null;
+      if (typeof status === 'number' && [401, 403, 404, 423].includes(status)) {
+        return { message: 'Acesso à conversa indisponível. Atualize o painel.', clear: true };
       }
-    };
-    void refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      autoRefresh.restart();
-      void refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [session, selectedId, page]);
+      return {
+        message: `Conversa desatualizada. Última atualização: ${formatFreshnessTime(lastConversationRefreshAt.current)}.`,
+      };
+    },
+    onData: (conversation) => {
+      lastConversationRefreshAt.current = Date.now();
+      setDetail(conversation);
+    },
+    onError: (message) => setConversationError(message ?? ''),
+    onClear: () => setDetail(null),
+  });
 
   useEffect(() => {
     if (page === 'conversas' && conversationEntryView === 'chat') {
       setConversationEntryView('list');
     }
   }, [page, conversationEntryView]);
-
-  useEffect(() => {
-    if (
-      !session ||
-      session.scope === 'PLATFORM' ||
-      (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') ||
-      page !== 'metricas'
-    )
-      return;
-    const contextKey = sessionContextKey(session);
-    const period = metricPeriod;
-    const isCurrentMetrics = () =>
-      sessionContextRef.current === contextKey && period === metricPeriodRef.current;
-    const controller = new AbortController();
-    const refresh = () => {
-      if (
-        document.visibilityState !== 'visible' ||
-        controller.signal.aborted ||
-        !isCurrentMetrics()
-      )
-        return;
-      void loadMetrics(period, controller.signal)
-        .then((result) => {
-          if (controller.signal.aborted || !isCurrentMetrics()) return;
-          setMetrics(result);
-          setMetricsError('');
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && isCurrentMetrics())
-            setMetricsError('Não foi possível carregar as métricas.');
-        });
-    };
-    setMetrics(null);
-    refresh();
-    const autoRefresh = startAutoRefresh(refresh);
-    const wake = () => {
-      autoRefresh.restart();
-      refresh();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      controller.abort();
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [session, page, metricPeriod]);
 
   async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2455,124 +1635,7 @@ export function App() {
   }
 
   async function refreshCollections() {
-    const contextKey = sessionContextRef.current;
-    if (page === 'hoje' || page === 'conversas') {
-      const [items, center] = await Promise.all([loadConversations(), loadActionCenter()]);
-      if (sessionContextRef.current !== contextKey) return;
-      setConversations(items);
-      setActionCenter(center);
-    } else if (
-      page === 'clientes' &&
-      session &&
-      session.scope !== 'PLATFORM' &&
-      !session.crmEnabled
-    ) {
-      const items = await loadClients();
-      if (sessionContextRef.current === contextKey) setClients(items);
-    }
-  }
-
-  async function controlConversation(action: 'takeover' | 'return-to-ai') {
-    if (!detail) return;
-    const conversationId = detail.id;
-    const contextKey = sessionContextRef.current;
-    const isCurrentConversation = () =>
-      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
-    setConversationError('');
-    try {
-      const response = await apiFetch(`/api/conversations/${conversationId}/${action}`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!isCurrentConversation()) return;
-      if (!response.ok) {
-        setConversationError(
-          response.status === 409
-            ? 'A conversa mudou de estado. Atualize e tente de novo.'
-            : 'Você não pode fazer essa ação agora.',
-        );
-        return;
-      }
-      try {
-        const conversation = await loadConversation(conversationId);
-        if (isCurrentConversation()) setDetail(conversation);
-      } catch {
-        if (isCurrentConversation()) {
-          setConversationError('A ação foi aplicada, mas não foi possível atualizar a conversa.');
-        }
-      }
-      await refreshCollections().catch(() => {
-        if (isCurrentConversation()) {
-          setConversationError('A ação foi aplicada, mas o painel não conseguiu atualizar tudo.');
-        }
-      });
-    } catch {
-      if (isCurrentConversation()) {
-        setConversationError(
-          'Não foi possível concluir a ação. Verifique sua conexão e tente novamente.',
-        );
-      }
-    }
-  }
-
-  async function sendHumanMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!detail) return;
-    const conversationId = detail.id;
-    const contextKey = sessionContextRef.current;
-    const isCurrentConversation = () =>
-      sessionContextRef.current === contextKey && selectedIdRef.current === conversationId;
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const body = String(form.get('body') ?? '').trim();
-    if (!body) return;
-    setConversationError('');
-    const previous = humanMessageAttemptRef.current;
-    const attempt =
-      previous && previous.conversationId === conversationId && previous.body === body
-        ? previous
-        : { conversationId, body, key: crypto.randomUUID() };
-    humanMessageAttemptRef.current = attempt;
-    try {
-      const response = await apiFetch(`/api/conversations/${conversationId}/messages`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body, idempotencyKey: attempt.key }),
-      });
-      if (!response.ok) {
-        const result = (await response.json().catch(() => null)) as { error?: string } | null;
-        if (isCurrentConversation()) {
-          setConversationError(
-            result?.error === 'message_send_uncertain'
-              ? 'O envio ficou incerto. A Pulso bloqueou uma nova tentativa para evitar mensagem duplicada. Confira a conversa antes de agir.'
-              : 'A mensagem não foi enviada. Você pode tentar novamente.',
-          );
-        }
-        return;
-      }
-      if (humanMessageAttemptRef.current === attempt) humanMessageAttemptRef.current = null;
-      if (isCurrentConversation()) formElement.reset();
-      try {
-        const conversation = await loadConversation(conversationId);
-        if (isCurrentConversation()) setDetail(conversation);
-      } catch {
-        if (isCurrentConversation()) {
-          setConversationError('Mensagem enviada, mas não foi possível atualizar a conversa.');
-        }
-      }
-      await refreshCollections().catch(() => {
-        if (isCurrentConversation()) {
-          setConversationError('Mensagem enviada, mas o painel não conseguiu atualizar tudo.');
-        }
-      });
-    } catch {
-      if (isCurrentConversation()) {
-        setConversationError(
-          'O resultado do envio ficou incerto. Confira a conversa antes de tentar novamente.',
-        );
-      }
-    }
+    if (!(await collectionsResource.reload())) throw new Error('panel_refresh_failed');
   }
 
   if (inviteToken) {
@@ -2892,34 +1955,13 @@ export function App() {
                 conversations={conversations}
                 selectedId={selectedId}
                 detail={detail}
-                session={session}
+                tenantId={session.tenant.id}
                 initialMobileView={conversationEntryView}
                 pendingConversationIds={pendingConversationIds}
                 error={conversationError}
                 onOpen={openConversation}
-                onControl={controlConversation}
-                onSend={sendHumanMessage}
               />
             </section>
-          ) : page === 'clientes' ? (
-            <ClientsPage
-              key={sessionContextKey(session)}
-              clients={clients}
-              crmEnabled={Boolean(session.crmEnabled)}
-              isOwner={session.tenant.role !== 'MEMBER'}
-              onOpenConversation={(conversationId) => {
-                void openConversation(conversationId);
-                setPage('conversas');
-              }}
-              onRefresh={refreshCollections}
-            />
-          ) : page === 'metricas' ? (
-            <MetricsPage
-              metricPeriod={metricPeriod}
-              setMetricPeriod={selectMetricPeriod}
-              metrics={metrics}
-              metricsError={metricsError}
-            />
           ) : page === 'crm' && session.crmEnabled ? (
             <section className="standard-page">
               <CrmPage
@@ -2957,26 +1999,18 @@ export function App() {
         >
           Atendimento
         </button>
-        <button
-          className={page === 'clientes' ? 'active' : ''}
-          type="button"
-          onClick={() => {
-            setPage('clientes');
-            setMobileMenuOpen(false);
-          }}
-        >
-          Contatos
-        </button>
-        <button
-          className={page === (session.crmEnabled ? 'crm' : 'clientes') ? 'active' : ''}
-          type="button"
-          onClick={() => {
-            setPage(session.crmEnabled ? 'crm' : 'clientes');
-            setMobileMenuOpen(false);
-          }}
-        >
-          {session.crmEnabled ? 'CRM' : 'Contatos'}
-        </button>
+        {session.crmEnabled ? (
+          <button
+            className={page === 'crm' ? 'active' : ''}
+            type="button"
+            onClick={() => {
+              setPage('crm');
+              setMobileMenuOpen(false);
+            }}
+          >
+            CRM
+          </button>
+        ) : null}
         <button
           className={mobileMenuOpen ? 'active' : ''}
           type="button"
@@ -2998,30 +2032,20 @@ export function App() {
               type="button"
               autoFocus
               onClick={() => {
-                setPage('clientes');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Contatos
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setPage('metricas');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Relatórios
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setPage('assistente');
                 setMobileMenuOpen(false);
               }}
             >
               Assistente
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPage('configuracoes');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Configurações
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar

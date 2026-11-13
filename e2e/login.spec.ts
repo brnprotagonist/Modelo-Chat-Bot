@@ -123,7 +123,7 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
   await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
 
-test('Daniel assumes, replies, and returns a conversation to AI', async ({
+test('Daniel opens a conversation and sees only the message history', async ({
   page,
   request,
 }, testInfo) => {
@@ -179,92 +179,20 @@ test('Daniel assumes, replies, and returns a conversation to AI', async ({
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
   const chat = page.getByLabel('Conversa aberta');
   await expect(chat).toContainText(contactName);
-  await expect(chat).toContainText('Assuma a conversa para responder.');
-
-  const takeover = chat.getByRole('button', { name: 'Assumir conversa' });
-  const takeoverBox = await takeover.boundingBox();
-  expect(takeoverBox).not.toBeNull();
-  expect(takeoverBox!.height).toBeGreaterThanOrEqual(44);
-
-  await page.getByRole('button', { name: 'Ver contato' }).click();
-  await expect(
-    page.getByLabel('Contexto comercial').getByRole('button', { name: 'Assumir conversa' }),
-  ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Voltar para conversa' }).click();
-  await takeover.click();
-
-  const composer = page.locator('form.message-composer');
-  const textarea = page.getByLabel('Responder como humano');
-  const send = page.getByRole('button', { name: 'Enviar', exact: true });
-  for (const control of [textarea, send]) {
-    const box = await control.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
-  }
-  await expect(composer).toBeVisible();
-
-  await textarea.fill('Oi, aqui é o Daniel. Como posso te ajudar?');
-  await send.click();
-  await expect(
-    page.getByLabel('Conversa aberta').getByText('Oi, aqui é o Daniel. Como posso te ajudar?'),
-  ).toBeVisible();
+  await expect(chat).toContainText('Quero falar com uma pessoa');
+  await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
+  await expect(page.getByLabel('Responder como humano')).toHaveCount(0);
+  await expect(chat.getByRole('textbox')).toHaveCount(0);
+  await expect(chat.getByRole('button', { name: /Enviar|Responder/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Ver contato' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
-  await page.getByRole('button', { name: 'Devolver para IA' }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');
+  await expect(page.getByRole('button', { name: 'Devolver para IA' })).toHaveCount(0);
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
-});
-
-test('Métricas shows only the real selected-period baseline on desktop and mobile', async ({
-  page,
-}) => {
-  await signIn(page);
-  await page.getByRole('link', { name: 'Relatórios' }).click();
-  await expect(page.getByRole('heading', { name: 'Relatórios' })).toBeVisible();
-  await page.getByLabel('Período das métricas').selectOption('previous-month');
-
-  const metric = (label: string) => page.locator('.metric-card').filter({ hasText: label });
-  await expect(metric('Clientes atendidos no mês').getByText('4', { exact: true })).toBeVisible();
-  await expect(metric('Fecharam com a gente').getByText('1', { exact: true })).toBeVisible();
-  await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
-  await expect(metric('Taxa orçamento → venda').getByText('50%', { exact: true })).toBeVisible();
-  await expect(
-    metric('Pedidos prontos para orçamento').getByText('3', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    metric('Tempo até o pedido ficar pronto').getByText('20 min', { exact: true }),
-  ).toBeVisible();
-  await expect(metric('Pagamentos pendentes')).toContainText(/R\$\s*800,00/);
-  await expect(metric('Atendimentos transferidos').getByText('1', { exact: true })).toBeVisible();
-  await expect(
-    metric('Leads quentes sem próximo passo').getByText('1', { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
-  await expect(page.getByText('Preço', { exact: true })).toBeVisible();
-  await expect(
-    page.getByText('Sem comparação histórica: o primeiro período real do piloto forma o baseline.'),
-  ).toHaveCount(0);
-
-  for (const width of [320, 360, 390, 430]) {
-    await page.setViewportSize({ width, height: 844 });
-    const period = page.getByLabel('Período das métricas');
-    await expect(period).toBeVisible();
-    const periodBox = await period.boundingBox();
-    expect(periodBox).not.toBeNull();
-    expect(periodBox!.height).toBeGreaterThanOrEqual(44);
-    await expect(metric('Valor confirmado')).toContainText(/R\$\s*1\.200,00/);
-    await expect(page.getByRole('heading', { name: 'Principais motivos de perda' })).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      ),
-    ).toBe(false);
-  }
 });
 
 test('Configurações invites a member with explicit permissions and keeps OWNER protected', async ({
@@ -309,13 +237,9 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Atendimento' }).click();
-  await page
-    .locator('.conversation-filters')
-    .getByRole('button', { name: 'IA', exact: true })
-    .click();
   await page.locator('.conversation-card').first().click();
-  await page.getByRole('button', { name: 'Assumir conversa' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('Atendimento humano');
+  await expect(page.getByLabel('Conversa aberta')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
 
   const paymentStatus = await page.evaluate(async () => {
     const response = await fetch(

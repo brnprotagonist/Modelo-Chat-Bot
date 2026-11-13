@@ -6,7 +6,7 @@ import { assertRuntimeDatabaseRole } from './runtime-role.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { Pool, type PoolClient } from 'pg';
+import { Pool } from 'pg';
 export {
   crmConfigurationSchema,
   emptyCrmConfiguration,
@@ -15,17 +15,36 @@ export {
   planCrmAutomation,
 } from './crm-policy.js';
 export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy.js';
-import { createOpportunityStore } from './opportunities.js';
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
-import { setTenantPrincipal, type ActorScope } from './principal.js';
+import type { ActorScope } from './principal.js';
+import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
 export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
+import { createContactStageStore } from './contact-stage.js';
+import { createPaymentCardStore } from './payment-card.js';
+export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+import {
+  HANDOFF_RESUME_DELAY_MS,
+  markConversationAiActive,
+  OPEN_HANDOFF_PENDENCY_SQL,
+  recordHumanHandoffAction,
+  syncHandoffFromOpenPendencies as synchronizeHandoff,
+  takeoverHandoff,
+} from './handoff.js';
+export {
+  CONTACT_STAGES,
+  ContactStageNotFoundError,
+  ContactStagePermissionError,
+  ContactStageValidationError,
+  isContactStage,
+} from './contact-stage.js';
+export type { ContactStage } from './contact-stage.js';
 export type {
   CompanyCatalogEntry,
   CompanyConfiguration,
@@ -33,6 +52,8 @@ export type {
   AssistantDraft,
   PublishedAssistantProfile,
 } from './assistant.js';
+export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
+export type { HandoffTarget } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,
@@ -93,7 +114,12 @@ export type ConversationListItem = {
   id: string;
   controlState: ConversationControlState;
   humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string; relationship: 'LEAD' | 'CUSTOMER' };
+  contact: {
+    name: string | null;
+    whatsappUserId: string;
+    relationship: 'LEAD' | 'CUSTOMER';
+    stage: string;
+  };
   lastMessage: {
     id: string;
     type: string;
@@ -182,151 +208,116 @@ export type HumanAttentionItem = {
   openedAt: Date;
 };
 
-async function withPrincipal<T>(
-  pool: Pool,
-  authSubject: string,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.auth_subject', $1, true)`, [authSubject]);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-async function withTenantPrincipal<T>(
-  pool: Pool,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await setTenantPrincipal(client, authSubject, tenantId, scope);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export function createDatabase(connectionString: string) {
   const pool = new Pool({ connectionString });
+  const tenantTransaction = createTenantTransaction(pool);
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
-  const opportunities = createOpportunityStore(pool);
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
-  const metrics = createMetricsStore(pool);
+  const metrics = createMetricsStore(tenantTransaction);
   const settings = createSettingsStore(pool);
-  const assistant = createAssistantStore(pool);
-  const crm = createCrmStore(pool);
-  const configurator = createConfiguratorStore(pool);
-  const aiUsage = createAiUsageStore(pool);
+  const assistant = createAssistantStore(tenantTransaction);
+  const crm = createCrmStore(tenantTransaction);
+  const contactStage = createContactStageStore(tenantTransaction);
+  const paymentCard = createPaymentCardStore(tenantTransaction);
+  const configurator = createConfiguratorStore(tenantTransaction);
+  const aiUsage = createAiUsageStore(tenantTransaction);
 
-  async function hasPlatformSupportAuthority(
-    client: PoolClient,
-    scope: ActorScope,
-  ): Promise<boolean> {
-    if (scope !== 'PLATFORM_SUPPORT') return false;
-    const result = await client.query<{ allowed: boolean }>(
-      `SELECT app_is_platform_admin() AS allowed`,
-    );
-    return result.rows[0]?.allowed === true;
-  }
-
-  async function hasTakeoverPermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'ASSUMIR_CHAT' AND is_active
+  /**
+   * Devolve à IA as conversas em Handoff já resolvidas.
+   *
+   * Só volta quando não resta Pendência acionável aberta e passaram
+   * `inactivityMs` desde a última ação humana. A mensagem do cliente recebida
+   * durante o silêncio entra na fila junto com a volta.
+   */
+  async function resumeResolvedHandoffs(
+    inactivityMs = HANDOFF_RESUME_DELAY_MS,
+    limit = 100,
+  ): Promise<number> {
+    return tenantTransaction.asWorker('lifecycle', null, async (client) => {
+      const candidates = await client.query<{
+        id: string;
+        tenant_id: string;
+        phone_number_id: string | null;
+        latest_external_message_id: string | null;
+      }>(
+        `SELECT conversations.id, conversations.tenant_id, conversations.phone_number_id,
+                latest_inbound.external_message_id AS latest_external_message_id
+         FROM conversations
+         LEFT JOIN LATERAL (
+           SELECT messages.external_message_id
+           FROM messages
+           WHERE messages.tenant_id = conversations.tenant_id
+             AND messages.conversation_id = conversations.id
+             AND messages.direction = 'INBOUND'
+             AND messages.received_at > conversations.control_updated_at
+           ORDER BY messages.received_at DESC
+           LIMIT 1
+         ) AS latest_inbound ON true
+         WHERE conversations.control_state = 'HUMAN_ACTIVE'
+           AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
+           AND NOT EXISTS (
+             SELECT 1 FROM actionable_pendencies
+             WHERE actionable_pendencies.tenant_id = conversations.tenant_id
+               AND actionable_pendencies.conversation_id = conversations.id
+               AND ${OPEN_HANDOFF_PENDENCY_SQL}
            )
-         )`,
-      [tenantId, authSubject],
-    );
-    return allowed.rowCount === 1;
-  }
-
-  async function hasQuotePermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    mode: 'view' | 'approve',
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const permissions =
-      mode === 'approve'
-        ? ['APROVAR_REJEITAR_ORCAMENTOS']
-        : ['VISUALIZAR_ORCAMENTOS', 'APROVAR_REJEITAR_ORCAMENTOS'];
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = ANY($3::text[]) AND is_active
+           AND NOT EXISTS (
+             SELECT 1 FROM human_message_attempts
+             WHERE human_message_attempts.tenant_id = conversations.tenant_id
+               AND human_message_attempts.conversation_id = conversations.id
+               AND human_message_attempts.status IN ('SENDING', 'UNCERTAIN')
            )
-         )`,
-      [tenantId, authSubject, permissions],
-    );
-    return allowed.rowCount === 1;
-  }
-
-  async function hasPaymentPermission(
-    client: PoolClient,
-    authSubject: string,
-    tenantId: string,
-    scope: ActorScope = 'TENANT',
-  ): Promise<boolean> {
-    if (await hasPlatformSupportAuthority(client, scope)) return true;
-    const allowed = await client.query(
-      `SELECT 1
-       FROM memberships
-       WHERE tenant_id = $1 AND auth_subject = $2 AND is_active
-         AND (
-           role = 'OWNER'
-           OR EXISTS (
-             SELECT 1 FROM membership_permissions
-             WHERE tenant_id = $1 AND auth_subject = $2 AND permission = 'APROVAR_PAGAMENTOS' AND is_active
+           AND NOT EXISTS (
+             SELECT 1
+             FROM quote_requests
+             JOIN quote_versions
+               ON quote_versions.tenant_id = quote_requests.tenant_id
+              AND quote_versions.quote_request_id = quote_requests.id
+             WHERE quote_requests.tenant_id = conversations.tenant_id
+               AND quote_requests.conversation_id = conversations.id
+               AND quote_versions.send_state = 'SENDING'
            )
-         )`,
-      [tenantId, authSubject],
-    );
-    return allowed.rowCount === 1;
+         ORDER BY conversations.control_updated_at
+         LIMIT $2
+         FOR UPDATE OF conversations SKIP LOCKED`,
+        [inactivityMs, limit],
+      );
+
+      for (const row of candidates.rows) {
+        const returned = await markConversationAiActive(client, {
+          tenantId: row.tenant_id,
+          conversationId: row.id,
+        });
+        if (!returned) continue;
+
+        if (row.phone_number_id && row.latest_external_message_id) {
+          await enqueueConversationJob(client, {
+            tenantId: row.tenant_id,
+            conversationId: row.id,
+            phoneNumberId: row.phone_number_id,
+            latestExternalMessageId: row.latest_external_message_id,
+          });
+          await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
+        }
+
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id
+           ) VALUES ($1, NULL, 'CONVERSATION_AUTO_RETURNED_TO_AI', 'CONVERSATION', $2)`,
+          [row.tenant_id, row.id],
+        );
+      }
+
+      return candidates.rowCount ?? 0;
+    });
   }
 
   async function listVisibleTenants(authSubject: string): Promise<TenantMembership[]> {
-    return withPrincipal(pool, authSubject, async (client) => {
+    return tenantTransaction.asIdentity(authSubject, async (client) => {
       const result = await client.query<TenantMembership>(
         `SELECT tenants.id, tenants.slug, tenants.name, memberships.role,
                 tenants.operational_status AS "operationalStatus"
@@ -360,19 +351,13 @@ export function createDatabase(connectionString: string) {
     },
     async ingestWhatsAppMessages(phoneNumberId: string, messages: IncomingWhatsAppMessage[]) {
       if (messages.length === 0) return true;
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+      return tenantTransaction.asWebhookPhoneNumber(phoneNumberId, async (client) => {
         const integration = await client.query<{ tenant_id: string }>(
           'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
           [phoneNumberId],
         );
         const tenantId = integration.rows[0]?.tenant_id;
-        if (!tenantId) {
-          await client.query('ROLLBACK');
-          return false;
-        }
+        if (!tenantId) return false;
         await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
@@ -448,9 +433,22 @@ export function createDatabase(connectionString: string) {
               ],
             );
           }
+          let handoffActive = conversation.rows[0]!.control_state !== 'AI_ACTIVE';
+          if (salesReady) {
+            // Uma Pendência acionável aberta coloca a conversa em Handoff antes
+            // de qualquer novo job: a IA não responde enquanto ninguém age.
+            // O módulo grava sob o worker `sales`, o único com UPDATE na conversa.
+            await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+            handoffActive =
+              (await synchronizeHandoff(client, {
+                tenantId,
+                conversationId: conversation.rows[0]!.id,
+              })) || handoffActive;
+            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+          }
           if (
             salesReady &&
-            conversation.rows[0]!.control_state === 'AI_ACTIVE' &&
+            !handoffActive &&
             insertedMessage.rowCount === 1 &&
             (message.messageType === 'text' ||
               message.media !== null ||
@@ -466,14 +464,8 @@ export function createDatabase(connectionString: string) {
           }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
-        await client.query('COMMIT');
         return true;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
     async recordWhatsAppDeliveryStatuses(statuses: WhatsAppDeliveryStatusInput[]) {
       if (statuses.length === 0) return true;
@@ -485,25 +477,21 @@ export function createDatabase(connectionString: string) {
       }
 
       for (const [phoneNumberId, items] of byPhone) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-          const integration = await client.query<{ tenant_id: string }>(
-            `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
-            [phoneNumberId],
-          );
-          const tenantId = integration.rows[0]?.tenant_id;
-          if (!tenantId) {
-            await client.query('ROLLBACK');
-            return false;
-          }
-          await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const handled = await tenantTransaction.asWebhookPhoneNumber(
+          phoneNumberId,
+          async (client) => {
+            const integration = await client.query<{ tenant_id: string }>(
+              `SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1`,
+              [phoneNumberId],
+            );
+            const tenantId = integration.rows[0]?.tenant_id;
+            if (!tenantId) return false;
+            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+            await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
 
-          for (const status of items) {
-            const updated = await client.query<{ id: string; conversation_id: string }>(
-              `UPDATE messages
+            for (const status of items) {
+              const updated = await client.query<{ id: string; conversation_id: string }>(
+                `UPDATE messages
                SET delivery_status = $3, delivery_status_at = $4, delivery_error_codes = $5
                WHERE tenant_id = $1
                  AND external_message_id = $2
@@ -531,58 +519,55 @@ export function createDatabase(connectionString: string) {
                    END
                  )
                RETURNING id, conversation_id`,
-              [
-                tenantId,
-                status.externalMessageId,
-                status.status,
-                status.occurredAt,
-                status.errorCodes,
-              ],
-            );
-            const message = updated.rows[0];
-            if (!message || status.status !== 'FAILED') continue;
+                [
+                  tenantId,
+                  status.externalMessageId,
+                  status.status,
+                  status.occurredAt,
+                  status.errorCodes,
+                ],
+              );
+              const message = updated.rows[0];
+              if (!message || status.status !== 'FAILED') continue;
 
-            const failedQuote = await client.query<{ quote_request_id: string }>(
-              `UPDATE quote_versions
+              const failedQuote = await client.query<{ quote_request_id: string }>(
+                `UPDATE quote_versions
                SET send_state = 'UNCERTAIN', presented_at = NULL, expires_at = NULL
                WHERE tenant_id = $1
                  AND external_message_id = $2
                  AND send_state = 'SENT'
                RETURNING quote_request_id`,
-              [tenantId, status.externalMessageId],
-            );
-            const quoteRequestId = failedQuote.rows[0]?.quote_request_id;
-            if (quoteRequestId) {
-              await client.query(
-                `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
-                 WHERE tenant_id = $1 AND id = $2 AND status = 'SENT'`,
-                [tenantId, quoteRequestId],
+                [tenantId, status.externalMessageId],
               );
+              const quoteRequestId = failedQuote.rows[0]?.quote_request_id;
+              if (quoteRequestId) {
+                await client.query(
+                  `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'SENT'`,
+                  [tenantId, quoteRequestId],
+                );
+              }
+
+              await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+              await ensureActionablePendency(client, {
+                tenantId,
+                kind: 'CRITICAL_BLOCK',
+                dedupeKey: `whatsapp-delivery:${status.externalMessageId}`,
+                targetType: 'MESSAGE',
+                targetId: message.id,
+                conversationId: message.conversation_id,
+                requiredPermission: 'ASSUMIR_CHAT',
+                reasonCode: status.errorCodes.includes(131047)
+                  ? 'WHATSAPP_WINDOW_CLOSED'
+                  : 'WHATSAPP_DELIVERY_FAILED',
+              });
+              await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
             }
 
-            await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-            await ensureActionablePendency(client, {
-              tenantId,
-              kind: 'CRITICAL_BLOCK',
-              dedupeKey: `whatsapp-delivery:${status.externalMessageId}`,
-              targetType: 'MESSAGE',
-              targetId: message.id,
-              conversationId: message.conversation_id,
-              requiredPermission: 'ASSUMIR_CHAT',
-              reasonCode: status.errorCodes.includes(131047)
-                ? 'WHATSAPP_WINDOW_CLOSED'
-                : 'WHATSAPP_DELIVERY_FAILED',
-            });
-            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          }
-
-          await client.query('COMMIT');
-        } catch (error) {
-          await client.query('ROLLBACK');
-          throw error;
-        } finally {
-          client.release();
-        }
+            return true;
+          },
+        );
+        if (!handled) return false;
       }
       return true;
     },
@@ -591,7 +576,7 @@ export function createDatabase(connectionString: string) {
       tenantId: string,
       scope: ActorScope = 'TENANT',
     ): Promise<ConversationListItem[]> {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const result = await client.query<{
           id: string;
           control_state: ConversationControlState;
@@ -599,6 +584,7 @@ export function createDatabase(connectionString: string) {
           display_name: string | null;
           whatsapp_user_id: string;
           relationship: 'LEAD' | 'CUSTOMER';
+          stage: string;
           last_message_id: string | null;
           message_type: string | null;
           text_body: string | null;
@@ -619,6 +605,7 @@ export function createDatabase(connectionString: string) {
              contacts.display_name,
              contacts.whatsapp_user_id,
              contacts.relationship,
+             contacts.stage,
              latest.id AS last_message_id,
              latest.message_type,
              latest.text_body,
@@ -663,6 +650,7 @@ export function createDatabase(connectionString: string) {
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,
             relationship: row.relationship,
+            stage: row.stage,
           },
           lastMessage:
             row.last_message_id && row.message_type && row.sent_at
@@ -696,7 +684,7 @@ export function createDatabase(connectionString: string) {
       });
     },
     async listActionCenter(authSubject: string, tenantId: string, scope: ActorScope = 'TENANT') {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         // `NONE` means the engine did not propose another structured action for this hot lead.
         const result = await client.query<{
           opportunity_id: string;
@@ -736,7 +724,12 @@ export function createDatabase(connectionString: string) {
         }));
 
         let quoteItems: QuoteRequestView[] = [];
-        if (await hasQuotePermission(client, authSubject, tenantId, 'view', scope)) {
+        if (
+          await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ])
+        ) {
           const quotes = await client.query<{
             id: string;
             status: QuoteRequestView['status'];
@@ -771,7 +764,7 @@ export function createDatabase(connectionString: string) {
         }
         let paymentItems: PaymentVerificationView[] = [];
         let confirmedValueCents = 0;
-        if (await hasPaymentPermission(client, authSubject, tenantId, scope)) {
+        if (await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS')) {
           const payments = await client.query<{
             id: string;
             status: PaymentVerificationView['status'];
@@ -886,8 +879,13 @@ export function createDatabase(connectionString: string) {
       requestId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasQuotePermission(client, authSubject, tenantId, 'view', scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, [
+            'VISUALIZAR_ORCAMENTOS',
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ]))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -966,8 +964,14 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasQuotePermission(client, authSubject, tenantId, 'approve', scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(
+            client,
+            { authSubject, tenantId, scope },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        ) {
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
@@ -1016,7 +1020,7 @@ export function createDatabase(connectionString: string) {
           });
           return { status: 'stale' as const };
         }
-        if (row.control_state !== 'AI_ACTIVE' || !row.phone_number_id) {
+        if (!row.phone_number_id) {
           return { status: 'conflict' as const };
         }
         const versionNumber = await client.query<{ next_version: number }>(
@@ -1078,7 +1082,7 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const prepared = await client.query<{ conversation_id: string }>(
           `SELECT quote_requests.conversation_id
            FROM quote_requests
@@ -1115,13 +1119,26 @@ export function createDatabase(connectionString: string) {
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, requestId],
         );
+        // O envio move a Etapa do contato. A autorização do ator foi conferida
+        // em prepareQuoteApproval; a RLS de contatos só permite mudar a Etapa
+        // pelo worker, então o UPDATE usa o principal de worker e volta ao ator.
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
         await client.query(
-          `UPDATE conversations
-           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, row.conversation_id],
+          `UPDATE contacts
+           SET stage = 'Orçamento enviado', updated_at = now()
+           WHERE tenant_id = $1
+             AND id = (
+               SELECT contact_id FROM quote_requests WHERE tenant_id = $1 AND id = $2
+             )`,
+          [tenantId, requestId],
         );
+        await client.query(`SELECT set_config('app.worker', '', true)`);
+        // O orçamento é uma ação humana que resolveu a Pendência; a IA volta
+        // 15 minutos depois desta ação.
+        await recordHumanHandoffAction(client, {
+          tenantId,
+          conversationId: row.conversation_id,
+        });
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -1138,7 +1155,7 @@ export function createDatabase(connectionString: string) {
       version: number,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const updated = await client.query<{ conversation_id: string }>(
           `UPDATE quote_versions AS versions
            SET send_state = 'UNCERTAIN'
@@ -1176,8 +1193,10 @@ export function createDatabase(connectionString: string) {
       verificationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasPaymentPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const result = await client.query<{
@@ -1261,8 +1280,10 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasPaymentPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS'))
+        ) {
           return { status: 'forbidden' as const };
         }
         const verification = await client.query<{
@@ -1361,23 +1382,20 @@ export function createDatabase(connectionString: string) {
           [tenantId, row.opportunity_id, authSubject],
         );
         await client.query(
-          `UPDATE contacts SET relationship = 'CUSTOMER', updated_at = now()
+          `UPDATE contacts SET relationship = 'CUSTOMER', stage = 'Comprou', updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.contact_id],
         );
-        const canOwnConversation = await hasTakeoverPermission(
+        const canOwnConversation = await hasPermission(
           client,
-          authSubject,
+          { authSubject, tenantId, scope },
+          'ASSUMIR_CHAT',
+        );
+        await recordHumanHandoffAction(client, {
           tenantId,
-          scope,
-        );
-        await client.query(
-          `UPDATE conversations
-           SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, row.conversation_id, canOwnConversation ? authSubject : null],
-        );
+          conversationId: row.conversation_id,
+          ownerAuthSubject: canOwnConversation ? authSubject : null,
+        });
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, generation),
@@ -1422,7 +1440,7 @@ export function createDatabase(connectionString: string) {
       conversationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const conversation = await client.query<{
           id: string;
           control_state: ConversationControlState;
@@ -1461,7 +1479,7 @@ export function createDatabase(connectionString: string) {
       before: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const visible = await client.query(
           'SELECT 1 FROM conversations WHERE tenant_id=$1 AND id=$2',
           [tenantId, conversationId],
@@ -1477,7 +1495,7 @@ export function createDatabase(connectionString: string) {
       mediaId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const result = await client.query<{
           id: string;
           kind: MediaContextItem['kind'];
@@ -1518,8 +1536,8 @@ export function createDatabase(connectionString: string) {
       correlationId: string | null = null,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
           return { status: 'forbidden' as const };
         }
 
@@ -1540,12 +1558,11 @@ export function createDatabase(connectionString: string) {
             return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
           }
           if (row.human_owner_auth_subject === null) {
-            await client.query(
-              `UPDATE conversations
-               SET human_owner_auth_subject = $3, control_updated_at = now(), updated_at = now()
-               WHERE tenant_id = $1 AND id = $2`,
-              [tenantId, conversationId, authSubject],
-            );
+            await takeoverHandoff(client, {
+              tenantId,
+              conversationId,
+              ownerAuthSubject: authSubject,
+            });
             await client.query(
               `INSERT INTO audit_events (
                  tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -1581,13 +1598,11 @@ export function createDatabase(connectionString: string) {
         );
         if (sending.rowCount) return { status: 'conflict' as const };
 
-        await client.query(
-          `UPDATE conversations
-           SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, conversationId, authSubject],
-        );
+        await takeoverHandoff(client, {
+          tenantId,
+          conversationId,
+          ownerAuthSubject: authSubject,
+        });
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, generation),
@@ -1611,169 +1626,16 @@ export function createDatabase(connectionString: string) {
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
       });
     },
-    async returnConversationToAI(
-      authSubject: string,
-      tenantId: string,
-      conversationId: string,
-      correlationId: string | null = null,
-      scope: ActorScope = 'TENANT',
-    ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
-          return { status: 'forbidden' as const };
-        }
-        const conversation = await client.query<{
-          control_state: ConversationControlState;
-          active_opportunity_id: string | null;
-          latest_closed_result: 'WON' | 'LOST' | null;
-        }>(
-          `SELECT conversations.control_state,
-                  active.id AS active_opportunity_id,
-                  latest_closed.result AS latest_closed_result
-           FROM conversations
-           LEFT JOIN LATERAL (
-             SELECT id FROM opportunities
-             WHERE opportunities.tenant_id = conversations.tenant_id
-               AND opportunities.conversation_id = conversations.id
-               AND opportunities.result IS NULL
-             LIMIT 1
-           ) AS active ON true
-           LEFT JOIN LATERAL (
-             SELECT result FROM opportunities
-             WHERE opportunities.tenant_id = conversations.tenant_id
-               AND opportunities.conversation_id = conversations.id
-               AND opportunities.result IS NOT NULL
-             ORDER BY opportunities.updated_at DESC
-             LIMIT 1
-           ) AS latest_closed ON true
-           WHERE conversations.tenant_id = $1 AND conversations.id = $2
-           FOR UPDATE OF conversations`,
-          [tenantId, conversationId],
-        );
-        const row = conversation.rows[0];
-        if (!row) return { status: 'not_found' as const };
-        if (!row.active_opportunity_id && row.latest_closed_result === 'WON') {
-          return { status: 'closed_won' as const };
-        }
-        if (!row.active_opportunity_id && row.latest_closed_result === 'LOST') {
-          return { status: 'closed_lost' as const };
-        }
-        await client.query(
-          `UPDATE conversations
-           SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
-               control_updated_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, conversationId],
-        );
-        await client.query(
-          `INSERT INTO audit_events (
-             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
-           ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
-          [tenantId, authSubject, conversationId, correlationId],
-        );
-        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
-      });
+    async resumeResolvedHandoffs(limit = 100) {
+      return resumeResolvedHandoffs(HANDOFF_RESUME_DELAY_MS, limit);
     },
-    async autoReturnInactiveHumanConversations(inactivityMs = 15 * 60 * 1_000, limit = 100) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
-        const candidates = await client.query<{
-          id: string;
-          tenant_id: string;
-          phone_number_id: string | null;
-          latest_external_message_id: string | null;
-        }>(
-          `SELECT conversations.id, conversations.tenant_id, conversations.phone_number_id,
-                  latest_inbound.external_message_id AS latest_external_message_id
-           FROM conversations
-           LEFT JOIN LATERAL (
-             SELECT messages.external_message_id
-             FROM messages
-             WHERE messages.tenant_id = conversations.tenant_id
-               AND messages.conversation_id = conversations.id
-               AND messages.direction = 'INBOUND'
-               AND messages.received_at > conversations.control_updated_at
-             ORDER BY messages.received_at DESC
-             LIMIT 1
-           ) AS latest_inbound ON true
-           WHERE conversations.control_state = 'HUMAN_ACTIVE'
-             AND conversations.human_owner_auth_subject IS NOT NULL
-             AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
-             AND NOT EXISTS (
-               SELECT 1 FROM human_message_attempts
-               WHERE human_message_attempts.tenant_id = conversations.tenant_id
-                 AND human_message_attempts.conversation_id = conversations.id
-                 AND human_message_attempts.status IN ('SENDING', 'UNCERTAIN')
-             )
-             AND NOT EXISTS (
-               SELECT 1
-               FROM quote_requests
-               JOIN quote_versions
-                 ON quote_versions.tenant_id = quote_requests.tenant_id
-                AND quote_versions.quote_request_id = quote_requests.id
-               WHERE quote_requests.tenant_id = conversations.tenant_id
-                 AND quote_requests.conversation_id = conversations.id
-                 AND quote_versions.send_state = 'SENDING'
-             )
-             AND (
-               EXISTS (
-                 SELECT 1 FROM opportunities
-                 WHERE opportunities.tenant_id = conversations.tenant_id
-                   AND opportunities.conversation_id = conversations.id
-                   AND opportunities.result IS NULL
-               )
-               OR NOT EXISTS (
-                 SELECT 1 FROM opportunities
-                 WHERE opportunities.tenant_id = conversations.tenant_id
-                   AND opportunities.conversation_id = conversations.id
-                   AND opportunities.result IS NOT NULL
-               )
-             )
-           ORDER BY conversations.control_updated_at
-           LIMIT $2
-           FOR UPDATE OF conversations SKIP LOCKED`,
-          [inactivityMs, limit],
-        );
-
-        for (const row of candidates.rows) {
-          const returned = await client.query(
-            `UPDATE conversations
-             SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
-                 control_updated_at = now(), updated_at = now()
-             WHERE tenant_id = $1 AND id = $2 AND control_state = 'HUMAN_ACTIVE'`,
-            [row.tenant_id, row.id],
-          );
-          if (returned.rowCount !== 1) continue;
-
-          if (row.phone_number_id && row.latest_external_message_id) {
-            await enqueueConversationJob(client, {
-              tenantId: row.tenant_id,
-              conversationId: row.id,
-              phoneNumberId: row.phone_number_id,
-              latestExternalMessageId: row.latest_external_message_id,
-            });
-            await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
-          }
-
-          await client.query(
-            `INSERT INTO audit_events (
-               tenant_id, actor_auth_subject, action, target_type, target_id
-             ) VALUES ($1, NULL, 'CONVERSATION_AUTO_RETURNED_TO_AI', 'CONVERSATION', $2)`,
-            [row.tenant_id, row.id],
-          );
-        }
-
-        await client.query('COMMIT');
-        return candidates.rowCount ?? 0;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+    /** Fecha o silêncio quando uma Pendência acionável está aberta. */
+    async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        synchronizeHandoff(client, { tenantId, conversationId }),
+      );
     },
+
     async prepareHumanMessage(
       authSubject: string,
       tenantId: string,
@@ -1783,8 +1645,8 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       const bodySha256 = createHash('sha256').update(body).digest('hex');
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
-        if (!(await hasTakeoverPermission(client, authSubject, tenantId, scope))) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
           return { status: 'forbidden' as const };
         }
         const conversation = await client.query<{
@@ -1873,7 +1735,7 @@ export function createDatabase(connectionString: string) {
       error: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         await client.query(
           `UPDATE human_message_attempts
            SET status = 'FAILED', error = $5, updated_at = now()
@@ -1891,7 +1753,7 @@ export function createDatabase(connectionString: string) {
       error: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         await client.query(
           `UPDATE human_message_attempts
            SET status = 'UNCERTAIN', error = $5, updated_at = now()
@@ -1911,7 +1773,7 @@ export function createDatabase(connectionString: string) {
       scope: ActorScope = 'TENANT',
     ) {
       const bodySha256 = createHash('sha256').update(body).digest('hex');
-      return withTenantPrincipal(pool, authSubject, tenantId, scope, async (client) => {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const completed = await client.query(
           `UPDATE human_message_attempts
            SET status = 'SENT', external_message_id = $5, error = NULL, updated_at = now()
@@ -1948,12 +1810,13 @@ export function createDatabase(connectionString: string) {
     ...sales,
     ...notifications,
     ...media,
-    ...opportunities,
     ...privacy,
     ...metrics,
     ...settings,
     ...assistant,
     ...crm,
+    ...contactStage,
+    ...paymentCard,
     ...configurator,
     ...aiUsage,
     async close() {
@@ -1966,33 +1829,28 @@ const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 
 export async function migrate(connectionString: string): Promise<void> {
   const pool = new Pool({ connectionString });
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('pulso_schema_migrations'))");
-    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
-      version text PRIMARY KEY,
-      applied_at timestamptz NOT NULL DEFAULT now()
-    )`);
-    const migrationFiles = (await readdir(migrationsDir))
-      .filter((name) => name.endsWith('.sql'))
-      .sort();
-    for (const filename of migrationFiles) {
-      const version = filename.replace(/\.sql$/, '');
-      const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
-        version,
-      ]);
-      if (applied.rowCount === 0) {
-        await client.query(await readFile(`${migrationsDir}/${filename}`, 'utf8'));
-        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
+    await createTenantTransaction(pool).asDatabaseSetup(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('pulso_schema_migrations'))");
+      await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+        version text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      const migrationFiles = (await readdir(migrationsDir))
+        .filter((name) => name.endsWith('.sql'))
+        .sort();
+      for (const filename of migrationFiles) {
+        const version = filename.replace(/\.sql$/, '');
+        const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [
+          version,
+        ]);
+        if (applied.rowCount === 0) {
+          await client.query(await readFile(`${migrationsDir}/${filename}`, 'utf8'));
+          await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
+        }
       }
-    }
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+    });
   } finally {
-    client.release();
     await pool.end();
   }
 }
@@ -2028,6 +1886,7 @@ export type {
   PlaybookEntryFlow,
   PlaybookEntryMessage,
   SalesContextData,
+  SalesJobSettlement,
 } from './sales.js';
 
 export type { NotificationDispatch } from './notifications.js';
@@ -2057,10 +1916,3 @@ export type {
   PrivacyRequestType,
   PrivacyResolutionInput,
 } from './privacy.js';
-
-export type {
-  ClientHistoryItem,
-  LostReason,
-  OpportunityBoardItem,
-  OpportunityResultFilter,
-} from './opportunities.js';

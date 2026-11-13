@@ -1,12 +1,17 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -83,18 +88,7 @@ function payload(id: string, from: string, body: string, timestamp: string) {
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
-
-async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/webhooks/meta/whatsapp',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-    payload: body,
-  });
-}
+const { postWebhook } = webhookHelpers(appSecret);
 
 type TestApp = Awaited<ReturnType<typeof buildApp>>;
 
@@ -129,13 +123,7 @@ function authenticatedSession(subject: string) {
   };
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 8_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(8_000);
 
 type NotificationSend = {
   recipientAuthSubject: string;
@@ -289,6 +277,27 @@ describeWithDatabase('actionable alert tracer', () => {
     await app.close();
   });
 
+  async function resolveOpenHandoff(conversationId: string) {
+    // Simula a ação humana que resolve a Pendência e a janela de 15 minutos.
+    await pool.query(
+      `UPDATE actionable_pendencies
+       SET status = 'RESOLVED', closed_at = now(), next_notification_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    await pool.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.resumeResolvedHandoffs();
+    } finally {
+      await database.close();
+    }
+  }
+
   it('keeps a failed external alert observable while the payment stays canonical in Hoje', async () => {
     const attempts: NotificationSend[] = [];
     let turn = 0;
@@ -359,6 +368,13 @@ describeWithDatabase('actionable alert tracer', () => {
         })
       ).statusCode,
     ).toBe(201);
+    // O orçamento enviado reinicia os 15 minutos de silêncio; o teste avança a
+    // janela para que o comprovante seja processado.
+    const approvedQuote = await pool.query<{ conversation_id: string }>(
+      `SELECT conversation_id FROM quote_requests WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, quoteId],
+    );
+    await resolveOpenHandoff(approvedQuote.rows[0]!.conversation_id);
     expect(
       (
         await postWebhook(
@@ -506,11 +522,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    const takeover = await owner.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${critical!.conversationId}/takeover`,
-    });
-    expect(takeover.statusCode).toBe(200);
+    await assumeConversation(critical!.conversationId!);
     await app.close();
   });
 
@@ -572,14 +584,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    expect(
-      (
-        await owner.inject(app, {
-          method: 'POST',
-          url: `/api/conversations/${humanItem!.conversationId}/takeover`,
-        })
-      ).statusCode,
-    ).toBe(200);
+    await assumeConversation(humanItem!.conversationId);
     const before = notifications.filter((item) => item.pendencyId === humanItem!.id).length;
     await forcePendencyDue(humanItem!.id);
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -634,11 +639,7 @@ describeWithDatabase('actionable alert tracer', () => {
         .sort(),
     ).toEqual(['auth-notify-chat', 'auth-notify-owner']);
 
-    const criticalTakeover = await owner.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${criticalConversationId}/takeover`,
-    });
-    expect(criticalTakeover.statusCode).toBe(200);
+    await assumeConversation(criticalConversationId);
     const criticalBefore = notifications.filter(
       (item) => item.pendencyId === criticalItem!.id,
     ).length;
@@ -649,6 +650,17 @@ describeWithDatabase('actionable alert tracer', () => {
     );
     await app.close();
   }, 15_000);
+
+  async function assumeConversation(conversationId: string) {
+    const database = createDatabase(databaseUrl!);
+    try {
+      await expect(
+        database.takeoverConversation('auth-notify-owner', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
+    } finally {
+      await database.close();
+    }
+  }
 
   async function forceNotificationDue(targetId: string) {
     const client = await pool.connect();

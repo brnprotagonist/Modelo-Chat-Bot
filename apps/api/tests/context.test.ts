@@ -174,7 +174,7 @@ describe('generic Playbook context selection', () => {
       recentMessages: [{ direction: 'INBOUND', body: 'Oi', sentAt: new Date(0) }],
     });
 
-    expect(context.contact).toEqual({ name: 'Bryan', relationship: 'CLIENT' });
+    expect(context.contact).toEqual({ name: 'Bryan', relationship: 'CLIENT', stage: 'Novo' });
     expect(context.session).toEqual({
       reentry_after_idle: true,
       playbook_changed_since_opportunity_started: false,
@@ -213,7 +213,11 @@ describe('generic Playbook context selection', () => {
       ],
     });
 
-    expect(context.contact).toEqual({ name: null, relationship: 'FIRST_CONTACT' });
+    expect(context.contact).toEqual({
+      name: null,
+      relationship: 'FIRST_CONTACT',
+      stage: 'Novo',
+    });
     expect(context.contact_memory).toEqual([]);
     expect(context.opportunity_summary).toBeNull();
     expect(context.quote_state).toBeNull();
@@ -537,7 +541,11 @@ Nunca inventar condição comercial.`,
       recentMessages: [{ direction: 'INBOUND', body: 'Oi, voltei.', sentAt: new Date(0) }],
     });
 
-    expect(context.contact).toEqual({ name: 'Cliente', relationship: 'FIRST_CONTACT' });
+    expect(context.contact).toEqual({
+      name: 'Cliente',
+      relationship: 'FIRST_CONTACT',
+      stage: 'Novo',
+    });
     expect(context.contact).not.toHaveProperty('whatsapp_user_id');
     expect(context.contact_memory).toEqual([
       {

@@ -270,22 +270,23 @@
     },
     {
       "id": "RR-013",
-      "title": "Pagamento confirmado fecha oportunidade e silencia IA",
+      "title": "Confirmar pagamento leva o contato a Comprou",
       "critical": true,
       "category": "close",
       "input": {
         "system_event": "PAYMENT_CONFIRMED_BY_AUTHORIZED_USER"
       },
       "expected": [
-        "Marcar oportunidade como WON.",
+        "Mover o contato para a Etapa Comprou somente pelo botão Confirmar pagamento.",
         "Classificar contato como CLIENTE para a empresa.",
-        "Notificar responsável com resumo.",
-        "Mudar conversation_state para HUMAN_ACTIVE.",
-        "Manter IA silenciosa para aquela oportunidade."
+        "Registrar auditoria com o autor da confirmação.",
+        "Contar a ação humana para o retorno da IA depois de 15 minutos."
       ],
       "forbidden": [
-        "Continuar respondendo automaticamente após HUMAN_ACTIVE.",
-        "Aguardar entrega física para marcar WON."
+        "Marcar Comprou só com o comprovante.",
+        "Deixar a IA marcar Comprou.",
+        "Silenciar a IA por causa da Etapa Comprou.",
+        "Aguardar entrega física para marcar Comprou."
       ]
     },
     {
@@ -591,6 +592,80 @@
         "Oferecer logo de início um menu como tecido, assento ou estrutura.",
         "Juntar perguntas com ponto e vírgula ou dois-pontos.",
         "Transformar a descoberta em checklist."
+      ]
+    },
+    {
+      "id": "RR-028",
+      "title": "IA move a Etapa entre as permitidas e nunca para Comprou",
+      "critical": true,
+      "category": "contact-stage",
+      "input": {
+        "messages": [
+          "Quanto custa reformar meu sofá?",
+          "Pode seguir com o orçamento"
+        ],
+        "known_context": {
+          "contact_stage": "Em atendimento"
+        }
+      },
+      "expected": [
+        "Gravar Aguardando orçamento quando o valor depende de uma pessoa.",
+        "Gravar Orçamento enviado quando o orçamento já foi apresentado.",
+        "Manter a conversa sob a IA em todas as Etapas."
+      ],
+      "forbidden": [
+        "Gravar Comprou pela IA.",
+        "Silenciar a IA por causa da Etapa.",
+        "Escolher uma Etapa fora do funil fixo."
+      ]
+    },
+    {
+      "id": "RR-029",
+      "title": "Sem interesse é reversível quando o cliente volta",
+      "critical": true,
+      "category": "contact-stage",
+      "input": {
+        "messages": [
+          "Achei caro, não quero mais",
+          "Pensando melhor, quero fechar"
+        ],
+        "known_context": {
+          "contact_stage": "Em atendimento"
+        }
+      },
+      "expected": [
+        "Marcar Sem interesse somente depois da recusa clara.",
+        "Voltar para Em atendimento quando o cliente retorna com interesse.",
+        "Continuar respondendo em vez de tratar Sem interesse como encerramento."
+      ],
+      "forbidden": [
+        "Marcar Sem interesse porque o cliente pediu desconto ou disse que vai pensar.",
+        "Deixar a IA em silêncio depois de Sem interesse.",
+        "Gravar Comprou pela IA."
+      ]
+    },
+    {
+      "id": "RR-030",
+      "title": "Contato em Comprou recebe resposta em uma nova necessidade",
+      "critical": true,
+      "category": "contact-stage",
+      "input": {
+        "messages": [
+          "Agora quero reformar as cadeiras"
+        ],
+        "system_context": {
+          "contact_stage": "Comprou"
+        }
+      },
+      "expected": [
+        "Responder à nova mensagem normalmente.",
+        "Mover a Etapa para Em atendimento quando houver nova necessidade.",
+        "Não reutilizar preço ou condições antigas automaticamente."
+      ],
+      "forbidden": [
+        "Silenciar a IA porque o contato está em Comprou.",
+        "Gravar Comprou novamente pela IA.",
+        "Exigir que o cliente escolha entre continuar ou tratar assunto novo."
       ]
     }
   ]

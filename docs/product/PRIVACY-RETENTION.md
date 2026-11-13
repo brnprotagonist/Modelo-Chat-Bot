@@ -18,7 +18,7 @@ O bot pode persistir, quando necessário para atendimento e venda:
 - dados necessários para recomendar ou orçar;
 - região/endereço quando necessário;
 - orçamento e condições comerciais;
-- estado da oportunidade;
+- Etapa do contato;
 - fatos comerciais úteis fornecidos pelo cliente.
 
 Não entram na memória comercial por padrão:
@@ -52,8 +52,8 @@ O sistema não presume que "consentimento" seja a base legal universal para todo
 ### Grupo A: conteúdo bruto
 
 ```text
-fotos, áudios e documentos brutos: 30 dias após o encerramento da oportunidade
-mensagens e transcrições: 90 dias após o encerramento da oportunidade
+fotos, áudios e documentos brutos: 30 dias após o contato chegar a `Comprou` ou `Sem interesse`
+mensagens e transcrições: 90 dias após o contato chegar a `Comprou` ou `Sem interesse`
 ```
 
 Antes da exclusão, somente fatos com finalidade comercial aprovada podem permanecer no Resumo Comercial Vivo.
@@ -67,10 +67,10 @@ Antes da exclusão, somente fatos com finalidade comercial aprovada podem perman
 Inclui somente informação útil, como:
 
 - relação do contato com a empresa;
-- resumo de oportunidades anteriores;
+- resumo de atendimentos anteriores;
 - preferências comerciais relevantes;
 - serviço/produto de interesse;
-- último resultado `WON/LOST`;
+- última Etapa registrada;
 - motivo de perda conhecido;
 - fatos necessários para próximo atendimento.
 
@@ -86,15 +86,15 @@ registro de incidente de segurança: prazo regulatório aplicável
 
 No desenho aprovado em 22/08/2026, a referência regulatória pesquisada para registros de incidentes com dados pessoais é de pelo menos cinco anos. Esse prazo se aplica ao registro do incidente, não à retenção geral de chats ou mídias.
 
-## Cliente `WON`
+## Cliente
 
-Depois de `WON`, o sistema não precisa manter toda a conversa bruta para reconhecer o cliente no futuro.
+Depois de *Comprou*, o sistema não precisa manter toda a conversa bruta para reconhecer o cliente no futuro.
 
 Pode permanecer, dentro da retenção aprovada:
 
 - relação `CUSTOMER`;
 - Resumo Comercial Vivo;
-- oportunidade ganha em forma estruturada;
+- venda concluída em forma estruturada;
 - informações comerciais necessárias;
 - data da última atividade.
 

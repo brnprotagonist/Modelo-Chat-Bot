@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
+import type { ContactStage } from './contact-stage.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
+import { createTenantTransaction } from './tenant-transaction.js';
 
 export const BURST_WINDOW_MS = 1_200;
 const CLAIM_LEASE_SECONDS = 120;
@@ -50,9 +52,11 @@ export type ClaimedSalesJob = {
 export type SalesContextData = {
   tenant: { id: string; name: string; slug?: string };
   contact: {
+    id: string;
     name: string | null;
     whatsappUserId: string;
     relationship: 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
+    stage: ContactStage;
   };
   profile?: {
     name: string;
@@ -234,22 +238,6 @@ export function quoteScopeFingerprint(summary: OpportunitySummary): string {
     .digest('hex');
 }
 
-async function withWorker<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.worker', 'sales', true)`);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export async function enqueueConversationJob(
   client: PoolClient,
   input: {
@@ -300,10 +288,199 @@ async function releaseSupersededSalesClaim(
   );
 }
 
+/**
+ * Desfecho de liquidação de um job de vendas reivindicado.
+ *
+ * O worker devolve um destes desfechos por ramo e uma única função grava o
+ * resultado. `delivered`, `send_settled` e `superseded` não chegam aqui: o
+ * envio já liquidou o job pelo módulo de envio de saída e uma geração
+ * superada já liberou a reivindicação.
+ */
+export type SalesJobSettlement =
+  | { outcome: 'without_send'; reason: string }
+  | { outcome: 'retry'; reason: string }
+  | { outcome: 'discard'; reason: string }
+  | { outcome: 'ai_limit' }
+  | { outcome: 'send_uncertain'; reason: string };
+
 export function createSalesStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
+
+  /**
+   * Uma única implementação de liquidação para os cinco desfechos.
+   *
+   * O worker chama apenas `settleSalesJob`; o módulo de envio de saída (#323)
+   * mantém os nomes `discardSalesGeneration`, `retrySalesGeneration` e
+   * `markSalesSendUncertain`, que delegam para esta mesma liquidação.
+   */
+  async function settleSalesJob(
+    job: ClaimedSalesJob,
+    settlement: SalesJobSettlement,
+  ): Promise<void> {
+    switch (settlement.outcome) {
+      case 'without_send':
+        await finishSalesGenerationWithoutSend(job, settlement.reason);
+        return;
+      case 'retry':
+        await retrySalesGeneration(job, settlement.reason);
+        return;
+      case 'discard':
+        await discardSalesGeneration(job, settlement.reason);
+        return;
+      case 'ai_limit':
+        await pauseSalesGenerationForAiLimit(job);
+        return;
+      case 'send_uncertain':
+        await markSalesSendUncertain(job, settlement.reason);
+        return;
+    }
+  }
+
+  async function pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+      const paused = await client.query<{ generation: string }>(
+        `UPDATE conversation_jobs
+          SET processed_generation=GREATEST(processed_generation,$2),
+              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
+              last_error='AI consultation limit reached',updated_at=now()
+          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
+            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
+          RETURNING generation`,
+        [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
+      );
+      if (Number(paused.rows[0]?.generation) !== job.generation) return;
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'ai-usage:' + job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'AI_USAGE_LIMIT',
+      });
+    });
+  }
+
+  async function finishSalesGenerationWithoutSend(
+    job: ClaimedSalesJob,
+    reason: string,
+  ): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'NONE',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
+      );
+    });
+  }
+
+  async function discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'NONE',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_DECISION_REJECTED',
+      });
+    });
+  }
+
+  async function retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET retry_count = retry_count + 1,
+             processed_generation = CASE
+               WHEN retry_count + 1 >= $5 THEN GREATEST(processed_generation, $2)
+               ELSE processed_generation
+             END,
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
+             available_at = CASE
+               WHEN retry_count + 1 >= $5 THEN available_at
+               ELSE GREATEST(available_at, now() + interval '30 seconds')
+             END,
+             last_error = CASE
+               WHEN retry_count + 1 >= $5 THEN LEFT('Retry limit reached: ' || $3, 2000)
+               ELSE $3
+             END,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_RETRY_BLOCKED',
+      });
+    });
+  }
+
+  async function markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query(
+        `UPDATE conversation_jobs
+         SET processed_generation = GREATEST(processed_generation, $2),
+             processing_generation = NULL,
+             claim_token = NULL,
+             lease_until = NULL,
+             send_state = 'UNCERTAIN',
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
+        [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
+      );
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'SALES_SEND_UNCERTAIN',
+      });
+    });
+  }
+
   return {
     async nextSalesWakeAt(): Promise<Date | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query<{ wake_at: Date | null }>(
           `SELECT MIN(GREATEST(jobs.available_at,
                     CASE WHEN jobs.processing_generation IS NOT NULL
@@ -319,7 +496,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async claimSalesJob(): Promise<ClaimedSalesJob | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query<{
           id: string;
           tenant_id: string;
@@ -377,7 +554,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async renewSalesLease(job: ClaimedSalesJob): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
            SET lease_until = now() + ($4 * interval '1 second'), updated_at = now()
@@ -389,7 +566,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const target = await client.query<{
           text_body: string | null;
@@ -491,7 +668,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const header = await client.query<{
           tenant_name: string;
@@ -512,6 +689,7 @@ export function createSalesStore(pool: Pool) {
           opportunity_summary: OpportunitySummary | null;
           opportunity_id: string | null;
           contact_id: string;
+          contact_stage: ContactStage;
           commercial_stage: string | null;
           temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
           signals: string[] | null;
@@ -525,6 +703,7 @@ export function createSalesStore(pool: Pool) {
                   tenants.slug AS tenant_slug,
                   contacts.display_name,
                   contacts.whatsapp_user_id,
+                  contacts.stage AS contact_stage,
                   playbook_versions.version,
                   playbook_versions.content_markdown,
                   playbook_versions.source_refs,
@@ -716,6 +895,7 @@ export function createSalesStore(pool: Pool) {
           catalog: row.published_catalog ?? null,
           profile: row.published_profile ?? null,
           contact: {
+            id: row.contact_id,
             name: row.display_name,
             whatsappUserId: row.whatsapp_user_id,
             relationship: row.has_won_opportunity
@@ -723,6 +903,7 @@ export function createSalesStore(pool: Pool) {
               : row.has_opportunity_history
                 ? 'KNOWN_CONTACT'
                 : 'FIRST_CONTACT',
+            stage: row.contact_stage,
           },
           playbook: {
             version: row.version,
@@ -787,7 +968,7 @@ export function createSalesStore(pool: Pool) {
       job: ClaimedSalesJob,
       input: OpportunityQualificationInput,
     ): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const existing = await client.query<{
           id: string;
@@ -899,7 +1080,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const opportunity = await client.query<{
           contact_id: string;
@@ -1029,7 +1210,7 @@ export function createSalesStore(pool: Pool) {
       decision: unknown,
       crmEnabled = false,
     ): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
           `UPDATE conversation_jobs
            SET decision = $3::jsonb,
@@ -1074,52 +1255,14 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
-        const paused = await client.query<{ generation: string }>(
-          `UPDATE conversation_jobs
-          SET processed_generation=GREATEST(processed_generation,$2),
-              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
-              last_error='AI consultation limit reached',updated_at=now()
-          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
-            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
-          RETURNING generation`,
-          [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
-        );
-        if (Number(paused.rows[0]?.generation) !== job.generation) return;
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: 'ai-usage:' + job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'AI_USAGE_LIMIT',
-        });
-      });
-    },
-
-    async finishSalesGenerationWithoutSend(job: ClaimedSalesJob, reason: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'NONE',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, reason.slice(0, 2_000), job.claimToken],
-        );
-      });
-    },
+    settleSalesJob,
+    // O módulo de envio de saída (#323) liquida desfechos de envio com estes nomes.
+    discardSalesGeneration,
+    retrySalesGeneration,
+    markSalesSendUncertain,
 
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
-      return withWorker(pool, async (client) => {
+      return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
           `SELECT operational_status FROM tenants WHERE id = $1`,
@@ -1178,7 +1321,7 @@ export function createSalesStore(pool: Pool) {
       messageType: 'text' | 'interactive' = 'text',
       markEntryFlowSent = false,
     ): Promise<void> {
-      await withWorker(pool, async (client) => {
+      await transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         await client.query(
           `INSERT INTO messages (
@@ -1231,101 +1374,6 @@ export function createSalesStore(pool: Pool) {
         }
       });
     },
-
-    async discardSalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'NONE',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_DECISION_REJECTED',
-        });
-      });
-    },
-
-    async retrySalesGeneration(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET retry_count = retry_count + 1,
-               processed_generation = CASE
-                 WHEN retry_count + 1 >= $5 THEN GREATEST(processed_generation, $2)
-                 ELSE processed_generation
-               END,
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = CASE WHEN decision_generation = $2 THEN 'NONE' ELSE send_state END,
-               available_at = CASE
-                 WHEN retry_count + 1 >= $5 THEN available_at
-                 ELSE GREATEST(available_at, now() + interval '30 seconds')
-               END,
-               last_error = CASE
-                 WHEN retry_count + 1 >= $5 THEN LEFT('Retry limit reached: ' || $3, 2000)
-                 ELSE $3
-               END,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken, MAX_SALES_RETRY_COUNT],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_RETRY_BLOCKED',
-        });
-      });
-    },
-
-    async markSalesSendUncertain(job: ClaimedSalesJob, error: string): Promise<void> {
-      await withWorker(pool, async (client) => {
-        await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, $2),
-               processing_generation = NULL,
-               claim_token = NULL,
-               lease_until = NULL,
-               send_state = 'UNCERTAIN',
-               last_error = $3,
-               updated_at = now()
-           WHERE id = $1 AND processing_generation = $2 AND claim_token = $4`,
-          [job.id, job.generation, error.slice(0, 2_000), job.claimToken],
-        );
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'CRITICAL_BLOCK',
-          dedupeKey: job.conversationId,
-          targetType: 'CONVERSATION',
-          targetId: job.conversationId,
-          conversationId: job.conversationId,
-          requiredPermission: 'ASSUMIR_CHAT',
-          reasonCode: 'SALES_SEND_UNCERTAIN',
-        });
-      });
-    },
   };
 }
 
@@ -1338,63 +1386,57 @@ export async function publishPlaybookVersion(
   const entryFlow = validatedEntryFlow(input.entryFlow);
   const serializedEntryFlow = entryFlow === null ? null : JSON.stringify(entryFlow);
   const pool = new Pool({ connectionString });
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.operator', 'pulso', true)`);
-    const existing = await client.query<{
-      id: string;
-      content_sha256: string;
-      source_refs: string[];
-      entry_flow: PlaybookEntryFlow | null;
-    }>(
-      `SELECT id, content_sha256, source_refs, entry_flow
+    return await createTenantTransaction(pool).asLegacyPulsoOperator(null, async (client) => {
+      const existing = await client.query<{
+        id: string;
+        content_sha256: string;
+        source_refs: string[];
+        entry_flow: PlaybookEntryFlow | null;
+      }>(
+        `SELECT id, content_sha256, source_refs, entry_flow
        FROM playbook_versions
        WHERE tenant_id = $1 AND version = $2`,
-      [input.tenantId, input.version],
-    );
+        [input.tenantId, input.version],
+      );
 
-    let playbookId = existing.rows[0]?.id;
-    if (playbookId) {
-      const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
-      const sameEntryFlow =
-        JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
-      if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
-        throw new Error(`Playbook ${input.version} is already published and immutable`);
-      }
-    } else {
-      const inserted = await client.query<{ id: string }>(
-        `INSERT INTO playbook_versions (
+      let playbookId = existing.rows[0]?.id;
+      if (playbookId) {
+        const sameSources = JSON.stringify(existing.rows[0]!.source_refs) === sourceRefs;
+        const sameEntryFlow =
+          JSON.stringify(existing.rows[0]!.entry_flow ?? null) === JSON.stringify(entryFlow);
+        if (existing.rows[0]!.content_sha256 !== contentSha256 || !sameSources || !sameEntryFlow) {
+          throw new Error(`Playbook ${input.version} is already published and immutable`);
+        }
+      } else {
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO playbook_versions (
            tenant_id, version, content_markdown, content_sha256, source_refs, published_by, entry_flow
          ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)
          RETURNING id`,
-        [
-          input.tenantId,
-          input.version,
-          input.contentMarkdown,
-          contentSha256,
-          sourceRefs,
-          input.publishedBy,
-          serializedEntryFlow,
-        ],
-      );
-      playbookId = inserted.rows[0]!.id;
-    }
+          [
+            input.tenantId,
+            input.version,
+            input.contentMarkdown,
+            contentSha256,
+            sourceRefs,
+            input.publishedBy,
+            serializedEntryFlow,
+          ],
+        );
+        playbookId = inserted.rows[0]!.id;
+      }
 
-    await client.query(
-      `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
+      await client.query(
+        `INSERT INTO active_playbooks (tenant_id, playbook_version_id)
        VALUES ($1, $2)
        ON CONFLICT (tenant_id) DO UPDATE
        SET playbook_version_id = EXCLUDED.playbook_version_id, activated_at = now()`,
-      [input.tenantId, playbookId],
-    );
-    await client.query('COMMIT');
-    return playbookId;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+        [input.tenantId, playbookId],
+      );
+      return playbookId;
+    });
   } finally {
-    client.release();
     await pool.end();
   }
 }

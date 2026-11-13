@@ -1,6 +1,8 @@
-import { Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { takeoverHandoff } from './handoff.js';
 import { closeActionablePendencies } from './notifications.js';
-import { setTenantPrincipal, type ActorScope } from './principal.js';
+import type { ActorScope } from './principal.js';
+import { createTenantTransaction, isOwner } from './tenant-transaction.js';
 
 export type PrivacyRequestType = 'ACCESS' | 'CORRECTION' | 'DELETION';
 export type PrivacyRequestStatus = 'PENDING' | 'RESOLVED';
@@ -20,50 +22,6 @@ type PrivacyRequestRow = {
   resolved_by_auth_subject: string | null;
   resolution_summary: string | null;
 };
-
-async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-async function setPrincipal(
-  client: PoolClient,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-) {
-  await setTenantPrincipal(client, authSubject, tenantId, scope);
-}
-
-async function isOwner(
-  client: PoolClient,
-  authSubject: string,
-  tenantId: string,
-  scope: ActorScope,
-) {
-  if (scope === 'PLATFORM_SUPPORT') {
-    const platform = await client.query<{ allowed: boolean }>(
-      `SELECT app_is_platform_admin() AS allowed`,
-    );
-    return platform.rows[0]?.allowed === true;
-  }
-  const result = await client.query(
-    `SELECT 1 FROM memberships
-     WHERE tenant_id = $1 AND auth_subject = $2 AND role = 'OWNER' AND is_active`,
-    [tenantId, authSubject],
-  );
-  return result.rowCount === 1;
-}
 
 function mapRequest(row: PrivacyRequestRow) {
   return {
@@ -102,9 +60,10 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
     tags: string[];
     whatsapp_user_id: string;
     relationship: 'LEAD' | 'CUSTOMER';
+    stage: string;
     anonymized_at: Date | null;
   }>(
-    `SELECT id, display_name, tags, whatsapp_user_id, relationship, anonymized_at
+    `SELECT id, display_name, tags, whatsapp_user_id, relationship, stage, anonymized_at
      FROM contacts WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],
   );
@@ -223,6 +182,7 @@ async function gatherContactData(client: PoolClient, tenantId: string, contactId
       crmProfile: crmProfile.rows[0] ?? { tags: [], fields: {} },
       whatsappUserId: row.whatsapp_user_id,
       relationship: row.relationship,
+      stage: row.stage,
       anonymizedAt: row.anonymized_at,
     },
     conversations: conversations.rows.map((item) => ({
@@ -374,13 +334,9 @@ async function stopPendingCommercialWork(
     [tenantId, conversationIds],
   );
   await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
-  await client.query(
-    `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
-         control_updated_at = now(), updated_at = now()
-     WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
-    [tenantId, conversationIds],
-  );
+  for (const conversationId of conversationIds) {
+    await takeoverHandoff(client, { tenantId, conversationId, ownerAuthSubject: null });
+  }
   await client.query(
     `UPDATE quote_requests
      SET status = 'CANCELLED', updated_at = now()
@@ -457,6 +413,7 @@ async function anonymizeContactIdentity(client: PoolClient, tenantId: string, co
      SET whatsapp_user_id = 'anonymized:' || id::text,
          display_name = NULL,
          tags = '{}',
+         stage = 'Novo',
          anonymized_at = COALESCE(anonymized_at, now())
      WHERE tenant_id = $1 AND id = $2`,
     [tenantId, contactId],
@@ -500,13 +457,6 @@ async function scrubRawConversationContent(
        AND conversations.contact_id = $2`,
     [tenantId, contactId],
   );
-}
-
-async function withLifecycle<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  return transaction(pool, async (client) => {
-    await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);
-    return fn(client);
-  });
 }
 
 async function expireMessageContent(client: PoolClient, limit: number) {
@@ -644,9 +594,10 @@ async function expireCriticalAudit(client: PoolClient, limit: number) {
 }
 
 export function createPrivacyStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
   return {
     async runDataLifecycle(limit = 200) {
-      return withLifecycle(pool, async (client) => {
+      return transactions.asWorker('lifecycle', null, async (client) => {
         await client.query(
           `UPDATE assistant_configurator_sessions SET session=NULL,revision=revision+1
           WHERE tenant_id IN (SELECT tenant_id FROM assistant_configurator_sessions
@@ -669,10 +620,9 @@ export function createPrivacyStore(pool: Pool) {
       correlationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
-          return { status: 'forbidden' as const };
+      const actor = { authSubject, tenantId, scope };
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return { status: 'forbidden' as const };
         const contact = await client.query(
           `SELECT 1 FROM contacts WHERE tenant_id = $1 AND id = $2`,
           [tenantId, contactId],
@@ -702,10 +652,9 @@ export function createPrivacyStore(pool: Pool) {
       requestId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
-          return { status: 'forbidden' as const };
+      const actor = { authSubject, tenantId, scope };
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId);
         if (!request) return { status: 'not_found' as const };
         const data = await gatherContactData(client, tenantId, request.contact_id);
@@ -722,10 +671,9 @@ export function createPrivacyStore(pool: Pool) {
       correlationId: string,
       scope: ActorScope = 'TENANT',
     ) {
-      return transaction(pool, async (client) => {
-        await setPrincipal(client, authSubject, tenantId, scope);
-        if (!(await isOwner(client, authSubject, tenantId, scope)))
-          return { status: 'forbidden' as const };
+      const actor = { authSubject, tenantId, scope };
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return { status: 'forbidden' as const };
         const request = await readRequest(client, tenantId, requestId, true);
         if (!request) return { status: 'not_found' as const };
         if (request.status === 'RESOLVED') {

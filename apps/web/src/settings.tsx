@@ -1,7 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
-import { startAutoRefresh } from './auto-refresh.js';
+import { usePanelResource } from './panel-resource.js';
 
 type TeamPermission =
   | 'ASSUMIR_CHAT'
@@ -46,10 +46,12 @@ type PendingInvitation = {
 type SettingsView = {
   canManageTeam: boolean;
   canManagePaymentMethods: boolean;
+  canEditPaymentNotIdentifiedText: boolean;
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
   whatsapp: { connected: boolean; integrationCount: number };
   paymentMethods: PaymentMethod[];
+  paymentNotIdentifiedText: string;
   retention: {
     rawMediaDaysAfterOpportunityClose: number;
     messagesDaysAfterOpportunityClose: number;
@@ -85,8 +87,8 @@ const pixKeyTypeLabels: Record<PixKeyType, string> = {
   RANDOM: 'Chave aleatória',
 };
 
-async function loadSettings(): Promise<SettingsView> {
-  const response = await apiFetch('/api/settings');
+async function loadSettings(signal?: AbortSignal): Promise<SettingsView> {
+  const response = await apiFetch('/api/settings', signal ? { signal } : {});
   if (!response.ok) throw new Error('settings_failed');
   return response.json() as Promise<SettingsView>;
 }
@@ -97,31 +99,13 @@ export function SettingsPage(props: { tenantId: string }) {
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
 
-  async function refresh() {
-    try {
-      setSettings(await loadSettings());
-      setError('');
-    } catch {
-      setError('Não foi possível carregar as configurações.');
-    }
-  }
-
-  useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refresh();
-    };
-    poll();
-    const autoRefresh = startAutoRefresh(poll);
-    const wake = () => {
-      autoRefresh.restart();
-      poll();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      autoRefresh.stop();
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, []);
+  const settingsResource = usePanelResource<SettingsView>({
+    key: () => `settings:${props.tenantId}`,
+    load: (signal) => loadSettings(signal),
+    classifyError: () => ({ message: 'Não foi possível carregar as configurações.' }),
+    onData: setSettings,
+    onError: (message) => setError(message ?? ''),
+  });
 
   async function persistPaymentMethods(methods: PaymentMethod[], successMessage: string) {
     setError('');
@@ -154,7 +138,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return false;
       }
       setNotice(successMessage);
-      await refresh();
+      await settingsResource.reload();
       return true;
     } catch {
       setError('Não foi possível salvar as chaves de pagamento. Verifique sua conexão.');
@@ -208,6 +192,33 @@ export function SettingsPage(props: { tenantId: string }) {
     await persistPaymentMethods(remaining, 'Chave PIX removida.');
   }
 
+  async function savePaymentNotIdentifiedText(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = String(new FormData(event.currentTarget).get('message') ?? '').trim();
+    if (!message) return;
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/settings/payment-not-identified-text', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      if (!response.ok) {
+        setError(
+          response.status === 403
+            ? 'Seu acesso não permite alterar o texto de pagamento.'
+            : 'Não foi possível salvar o texto.',
+        );
+        return;
+      }
+      setNotice('Texto de Pagamento não identificado salvo.');
+      await settingsResource.reload();
+    } catch {
+      setError('Não foi possível salvar o texto. Verifique sua conexão.');
+    }
+  }
+
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -241,7 +252,7 @@ export function SettingsPage(props: { tenantId: string }) {
       } else {
         setNotice('Convite enviado.');
       }
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível gerar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -266,7 +277,7 @@ export function SettingsPage(props: { tenantId: string }) {
         setManualInviteUrl('');
         setNotice(`Convite para ${invitation.email} reenviado.`);
       }
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível renovar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -285,7 +296,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Convite para ${invitation.email} revogado.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível revogar o convite. Verifique sua conexão e tente novamente.');
     }
@@ -311,7 +322,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Permissões de ${member.displayName ?? member.email} atualizadas.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível salvar as permissões. Verifique sua conexão e tente novamente.');
     }
@@ -330,7 +341,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice(`Acesso de ${member.displayName ?? member.email} revogado.`);
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível revogar o acesso. Verifique sua conexão e tente novamente.');
     }
@@ -349,7 +360,7 @@ export function SettingsPage(props: { tenantId: string }) {
         return;
       }
       setNotice('Solicitação de alteração enviada.');
-      await refresh();
+      await settingsResource.reload();
     } catch {
       setError('Não foi possível registrar o pedido. Verifique sua conexão e tente novamente.');
     }
@@ -511,6 +522,36 @@ export function SettingsPage(props: { tenantId: string }) {
             )}
           </section>
 
+          <section className="settings-card" aria-labelledby="payment-text-title">
+            <div className="settings-section-heading">
+              <div>
+                <span className="eyebrow">Pagamento</span>
+                <h2 id="payment-text-title">Texto de Pagamento não identificado</h2>
+                <p>
+                  Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
+                  comprovante não foi identificado.
+                </p>
+              </div>
+            </div>
+            {settings.canEditPaymentNotIdentifiedText ? (
+              <form className="team-invite-form" onSubmit={savePaymentNotIdentifiedText}>
+                <label>
+                  Mensagem padrão
+                  <textarea
+                    name="message"
+                    rows={3}
+                    maxLength={2_000}
+                    defaultValue={settings.paymentNotIdentifiedText}
+                    required
+                  />
+                </label>
+                <button type="submit">Salvar texto</button>
+              </form>
+            ) : (
+              <p>{settings.paymentNotIdentifiedText}</p>
+            )}
+          </section>
+
           <section className="settings-card retention-settings" aria-labelledby="retention-title">
             <div>
               <span className="eyebrow">Privacidade</span>
@@ -521,14 +562,14 @@ export function SettingsPage(props: { tenantId: string }) {
                 <dt>Mídia bruta</dt>
                 <dd>
                   {settings.retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da
-                  oportunidade
+                  negociação
                 </dd>
               </div>
               <div>
                 <dt>Mensagens e transcrições</dt>
                 <dd>
                   {settings.retention.messagesDaysAfterOpportunityClose} dias após o encerramento da
-                  oportunidade
+                  negociação
                 </dd>
               </div>
               <div>

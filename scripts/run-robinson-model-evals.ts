@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { conversationStyleWarnings, loadClientEvalSuite } from '../apps/api/src/evals.js';
 import { loadRobinsonPlaybookSnapshot } from '../apps/api/src/pilot-playbook.js';
-import { buildContextPack } from '../apps/api/src/sales/context.js';
 import { acceptSalesDecision } from '../apps/api/src/sales/decision.js';
 import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
 import {
@@ -12,6 +11,7 @@ import {
   salesInstructions,
   type SalesModelUsage,
 } from '../apps/api/src/sales/openai.js';
+import { buildSalesRoundContext } from '../apps/api/src/sales/round.js';
 import type { ClientEvalScenario } from '../apps/api/src/evals.js';
 import type { SalesTurnDecision } from '../apps/api/src/sales/contracts.js';
 
@@ -326,23 +326,29 @@ for (const scenario of suite.scenarios.filter(
     liveScenarioIds.has(item.id) &&
     (configuredScenarioIds === null || configuredScenarioIds.has(item.id)),
 )) {
-  const context = buildContextPack({
-    tenant: { id: 'robinson-live-model-eval', name: suite.client },
-    contact: {
-      name: scenario.id === 'RR-026' ? 'Bryan' : 'Cliente de teste',
-      relationship: scenario.id === 'RR-026' ? 'CLIENT' : 'FIRST_CONTACT',
+  const context = await buildSalesRoundContext(
+    {
+      tenant: { id: 'robinson-live-model-eval', name: suite.client },
+      contact: {
+        name: scenario.id === 'RR-026' ? 'Bryan' : 'Cliente de teste',
+        relationship: scenario.id === 'RR-026' ? 'CLIENT' : 'FIRST_CONTACT',
+      },
+      playbook: {
+        version: snapshot.version,
+        contentMarkdown: snapshot.contentMarkdown,
+        sourceRefs: snapshot.sourceRefs,
+      },
+      opportunitySummary: opportunitySummaryFor(scenario.id),
+      reentryAfterIdle: scenario.id === 'RR-026',
+      recentMessages: scenario.input.messages!.map((body, index) => ({
+        direction: 'INBOUND' as const,
+        body,
+        sentAt: new Date(Date.parse('2026-09-22T16:00:00-03:00') + index * 1_000),
+      })),
     },
-    playbookVersion: snapshot.version,
-    playbookMarkdown: snapshot.contentMarkdown,
-    approvedSources: snapshot.sourceRefs,
-    opportunitySummary: opportunitySummaryFor(scenario.id),
-    reentryAfterIdle: scenario.id === 'RR-026',
-    recentMessages: scenario.input.messages!.map((body, index) => ({
-      direction: 'INBOUND' as const,
-      body,
-      sentAt: new Date(Date.parse('2026-09-22T16:00:00-03:00') + index * 1_000),
-    })),
-  });
+    // The eval replays the Playbook snapshot only; no tenant catalog is published for it.
+    { catalog: { kind: 'none' } },
+  );
 
   const startedAt = performance.now();
   try {

@@ -1,13 +1,18 @@
-import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
+import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
@@ -120,18 +125,7 @@ function imagePayload(id: string, from: string, timestamp: string) {
   });
 }
 
-function signature(body: string) {
-  return `sha256=${createHmac('sha256', appSecret).update(body).digest('hex')}`;
-}
-
-async function postWebhook(app: Awaited<ReturnType<typeof buildApp>>, body: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/webhooks/meta/whatsapp',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
-    payload: body,
-  });
-}
+const { postWebhook } = webhookHelpers(appSecret);
 
 type TestApp = Awaited<ReturnType<typeof buildApp>>;
 
@@ -166,13 +160,7 @@ function authenticatedSession(subject: string) {
   };
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 7_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await predicate())) {
-    if (Date.now() >= deadline) throw new Error('condition was not reached before timeout');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const waitFor = createWaitFor(7_000);
 
 describeWithDatabase('payment verification tracer', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
@@ -305,6 +293,19 @@ describeWithDatabase('payment verification tracer', () => {
       },
     });
     expect(approval.statusCode).toBe(201);
+    // O orçamento enviado é ação humana que resolve a Pendência: a IA fica em
+    // silêncio por 15 minutos. O teste avança a janela para exercitar a volta.
+    await pool.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const database = createDatabase(databaseUrl!);
+    try {
+      await database.resumeResolvedHandoffs();
+    } finally {
+      await database.close();
+    }
     return { daniel, conversationId };
   }
 
@@ -330,6 +331,15 @@ describeWithDatabase('payment verification tracer', () => {
               candidate.contact.whatsappUserId === from,
           ) ?? null;
       return payment !== null;
+    });
+    // A Pendência nasce antes do fim do job; o Handoff só silencia depois que a
+    // resposta da IA sai e o worker sincroniza o control_state.
+    await waitFor(async () => {
+      const state = await pool.query<{ control_state: string }>(
+        `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, payment!.conversationId],
+      );
+      return state.rows[0]?.control_state === 'HUMAN_ACTIVE';
     });
     return { daniel, payment: payment! };
   }
@@ -418,7 +428,7 @@ describeWithDatabase('payment verification tracer', () => {
       );
     expect(conversation).toEqual(
       expect.objectContaining({
-        controlState: 'AI_ACTIVE',
+        controlState: 'HUMAN_ACTIVE',
         contact: expect.objectContaining({ relationship: 'LEAD' }),
         opportunity: expect.objectContaining({ result: null }),
       }),
@@ -497,7 +507,7 @@ describeWithDatabase('payment verification tracer', () => {
         );
       expect(conversation).toEqual(
         expect.objectContaining({
-          controlState: 'AI_ACTIVE',
+          controlState: 'HUMAN_ACTIVE',
           contact: expect.objectContaining({ relationship: 'LEAD' }),
           opportunity: expect.objectContaining({ result: null }),
         }),
@@ -506,7 +516,7 @@ describeWithDatabase('payment verification tracer', () => {
     },
   );
 
-  it('confirms payment exactly once, closes WON, converts the contact, updates revenue and permanently silences AI', async () => {
+  it('confirms payment exactly once, converts the contact, updates revenue and starts the 15-minute human window', async () => {
     const app = await buildPaymentApp();
     const from = '5513995300004';
     const { daniel, payment } = await createPendingPayment(app, from, 4);
@@ -585,12 +595,6 @@ describeWithDatabase('payment verification tracer', () => {
         .json()
         .paymentsAwaitingVerification.items.some((item: { id: string }) => item.id === payment.id),
     ).toBe(false);
-
-    const returnToAi = await daniel.inject(app, {
-      method: 'POST',
-      url: `/api/conversations/${payment.conversationId}/return-to-ai`,
-    });
-    expect(returnToAi.statusCode).toBe(409);
 
     const audit = await pool.query<{ action: string }>(
       `SELECT action FROM audit_events

@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
-import { salesTurnDecisionSchema } from './contracts.js';
+import { AI_CONTACT_STAGES, salesTurnDecisionSchema } from './contracts.js';
 
 export type SalesModelUsage = {
   inputTokens: number | null;
@@ -27,7 +27,8 @@ Mostre valor antes de investigar. Leia todo o histórico recebido: uma resposta 
 session.reentry_after_idle significa apenas que a sessão técnica anterior ficou inativa. Se a nova mensagem já trouxer intenção, responda direto ao pedido. Se for vaga, use contact.relationship e opportunity_summary para retomar com naturalidade, sem perguntar genericamente se é continuação ou assunto novo.
 Se session.playbook_changed_since_opportunity_started for true, trate identidade, escopo, produto/serviço, regras e próxima ação do Playbook atual como autoridade. Histórico anterior pode fornecer fatos do cliente, mas nunca deve fazer você continuar automaticamente um produto, empresa ou objetivo incompatível com o Playbook atual.
 Quando perguntarem se a empresa consegue fazer algo, responda primeiro sim, não ou depende e explique brevemente como funcionaria naquele cenário usando somente o Playbook ativo. Não transforme pré-venda em onboarding e não cite o Playbook ao cliente sem necessidade.
-Nunca exponha nomes de campos internos da SalesTurnDecision, como intent, commercial_stage, temperature, classification_reason, next_best_action, proposed_action ou knowledge_status.
+contact.stage é a Etapa atual do contato. Preencha contact_stage com a Etapa resultante deste turno: Em atendimento na conversa ativa sem orçamento em jogo, Aguardando orçamento quando o cliente pediu um valor que depende de pessoa, Orçamento enviado quando o orçamento já foi apresentado, Aguardando pagamento quando o cliente aceitou, Comprovante enviado quando há comprovante a verificar, Sem interesse somente após recusa clara e Novo apenas sem atendimento. Nunca use Comprou: pagamento confirmado só existe pelo botão Confirmar pagamento. Nenhuma Etapa silencia a IA; se um contato em Comprou ou Sem interesse voltar com interesse, use Em atendimento.
+Nunca exponha nomes de campos internos da SalesTurnDecision, como intent, commercial_stage, contact_stage, temperature, classification_reason, next_best_action, proposed_action ou knowledge_status.
 Cada parte deve ter uma ideia principal. Quando houver uma reação e depois uma pergunta, prefira duas partes em vez de um parágrafo longo.
 Não repita a mensagem do cliente só para mostrar que entendeu. Não comece automaticamente com Entendi, Perfeito, Claro ou Certo.
 Use português brasileiro natural e simples. Pode usar a gente, pra, tá e dá pra quando combinar com o Playbook e com a conversa.
@@ -50,6 +51,9 @@ export function salesDecisionSchemaForContext(
     ...string[],
   ];
   return salesTurnDecisionSchema.extend({
+    // O structured output da OpenAI exige todo campo como obrigatório; a
+    // decisão persistida continua aceitando o campo ausente por compatibilidade.
+    contact_stage: z.enum(AI_CONTACT_STAGES),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
   });
 }
