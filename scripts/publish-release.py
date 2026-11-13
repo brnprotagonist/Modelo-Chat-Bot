@@ -447,9 +447,8 @@ def cutover(commit):
         raise RuntimeError('ALREADY_CURRENT')
     if (ROOT / 'ops-tools').resolve() != previous:
         raise RuntimeError('OPS_TOOLS_DIVERGED')
-    lock = open('/run/lock/pulso-ops.lock', 'a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    run(['systemctl', 'start', 'pulso-backup.service'], ROOT, ROOT_ENV, timeout=900)
+    # The backup unit takes /run/lock/pulso-ops.lock itself: run it before this script holds the lock.
+    run(['systemctl', 'start', 'pulso-backup.service'], ROOT, ROOT_ENV, timeout=1500)
     backup = json.loads(Path('/var/lib/pulso-backup/status.json').read_text())
     import datetime
     last = datetime.datetime.fromisoformat(backup['lastSuccessAt'].replace('Z', '+00:00')).timestamp()
@@ -457,6 +456,8 @@ def cutover(commit):
         raise RuntimeError('FRESH_BACKUP_REQUIRED')
     if any(database_state().values()):
         raise RuntimeError('OUTBOUND_NOT_DRAINED')
+    lock = open('/run/lock/pulso-ops.lock', 'a')
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     stopped = migrated = linked = False
     start = time.time()
     try:
