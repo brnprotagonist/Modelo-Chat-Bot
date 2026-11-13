@@ -8,6 +8,8 @@ const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantId = '88888888-8888-4888-8888-888888888881';
 const contactId = '88888888-0000-4000-8000-000000000001';
 const conversationId = '88888888-0000-4000-8000-000000000011';
+const aiContactId = '88888888-0000-4000-8000-000000000002';
+const aiConversationId = '88888888-0000-4000-8000-000000000012';
 const phoneNumberId = 'phone-opportunity-handoff';
 const ownerAuthSubject = 'auth-opportunity-handoff-owner';
 
@@ -60,6 +62,23 @@ describeWithDatabase('nova oportunidade depois de um Handoff resolvido', () => {
            control_updated_at = now() - interval '16 minutes'`,
       [conversationId, tenantId, contactId, phoneNumberId],
     );
+    await admin.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, relationship)
+       VALUES ($1, $2, '551198886666', 'Cliente atendido pela IA', 'CUSTOMER')
+       ON CONFLICT (id) DO NOTHING`,
+      [aiContactId, tenantId],
+    );
+    await admin.query(
+      `INSERT INTO conversations (
+         id, tenant_id, contact_id, phone_number_id, control_state, control_updated_at
+       ) VALUES ($1, $2, $3, $4, 'AI_ACTIVE', now() - interval '1 hour')
+       ON CONFLICT (id) DO UPDATE
+       SET phone_number_id = EXCLUDED.phone_number_id,
+           control_state = 'AI_ACTIVE',
+           human_owner_auth_subject = NULL,
+           control_updated_at = now() - interval '1 hour'`,
+      [aiConversationId, tenantId, aiContactId, phoneNumberId],
+    );
     await admin.query('DELETE FROM conversation_jobs WHERE tenant_id = $1', [tenantId]);
     await admin.query('DELETE FROM messages WHERE tenant_id = $1', [tenantId]);
     await admin.query('DELETE FROM opportunities WHERE tenant_id = $1', [tenantId]);
@@ -83,10 +102,10 @@ describeWithDatabase('nova oportunidade depois de um Handoff resolvido', () => {
     if (admin) await admin.end();
   });
 
-  async function controlState(): Promise<string | undefined> {
+  async function controlState(id = conversationId): Promise<string | undefined> {
     const result = await admin.query<{ control_state: string }>(
       'SELECT control_state FROM conversations WHERE id = $1',
-      [conversationId],
+      [id],
     );
     return result.rows[0]?.control_state;
   }
@@ -142,5 +161,24 @@ describeWithDatabase('nova oportunidade depois de um Handoff resolvido', () => {
     await database.resumeResolvedHandoffs();
     expect(await controlState()).toBe('AI_ACTIVE');
     expect(await queuedMessage()).toBe('wamid.opportunity-handoff.1');
+  });
+
+  it('mantém a IA respondendo quando a oportunidade nasce numa conversa com a IA', async () => {
+    const created = await database.createOpportunityForClient(
+      ownerAuthSubject,
+      tenantId,
+      aiContactId,
+      'orçamento de sofá',
+    );
+    expect(created).toMatchObject({ status: 'ok' });
+
+    // Sem Pendência de Handoff aberta, nenhuma ação do painel silencia a IA.
+    expect(await controlState(aiConversationId)).toBe('AI_ACTIVE');
+    const untouched = await admin.query<{ stale: boolean }>(
+      `SELECT control_updated_at < now() - interval '30 minutes' AS stale
+       FROM conversations WHERE id = $1`,
+      [aiConversationId],
+    );
+    expect(untouched.rows[0]?.stale).toBe(true);
   });
 });

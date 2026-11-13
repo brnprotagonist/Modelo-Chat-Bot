@@ -172,17 +172,20 @@ describeWithDatabase('handoff silencioso', () => {
       await waitFor(() => sends.length === 1);
       expect(sends[0]).toBe(HANDOFF_CUSTOMER_NOTICE);
 
-      const conversation = await pool.query<{
-        id: string;
-        control_state: string;
-      }>(
-        `SELECT conversations.id, conversations.control_state
-         FROM conversations
-         JOIN contacts ON contacts.tenant_id = conversations.tenant_id
-                     AND contacts.id = conversations.contact_id
-         WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
-        [tenantId, contactPhone],
+      // O aviso sai antes de a conversa entrar em Handoff: espere o silêncio.
+      const readConversation = () =>
+        pool.query<{ id: string; control_state: string }>(
+          `SELECT conversations.id, conversations.control_state
+           FROM conversations
+           JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                       AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+          [tenantId, contactPhone],
+        );
+      await waitFor(
+        async () => (await readConversation()).rows[0]?.control_state === 'HUMAN_ACTIVE',
       );
+      const conversation = await readConversation();
       const conversationId = conversation.rows[0]!.id;
       expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
 
@@ -326,14 +329,21 @@ describeWithDatabase('handoff silencioso', () => {
         expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
         expect(decideCalls).toBe(1);
 
-        const conversation = await pool.query<{ id: string; control_state: string }>(
-          `SELECT conversations.id, conversations.control_state
-           FROM conversations
-           JOIN contacts ON contacts.tenant_id = conversations.tenant_id
-                       AND contacts.id = conversations.contact_id
-           WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
-          [tenantId, from],
+        // O aviso sai antes de a conversa entrar em Handoff (worker.ts,
+        // processSalesJob): espere o silêncio em vez de lê-lo uma vez só.
+        const readConversation = () =>
+          pool.query<{ id: string; control_state: string }>(
+            `SELECT conversations.id, conversations.control_state
+             FROM conversations
+             JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+                         AND contacts.id = conversations.contact_id
+             WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
+            [tenantId, from],
+          );
+        await waitFor(
+          async () => (await readConversation()).rows[0]?.control_state === 'HUMAN_ACTIVE',
         );
+        const conversation = await readConversation();
         const conversationId = conversation.rows[0]!.id;
         expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
         const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(

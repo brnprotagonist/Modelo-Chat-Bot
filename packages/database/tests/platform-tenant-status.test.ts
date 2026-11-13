@@ -217,6 +217,17 @@ describeWithDatabase('platform tenant operational status audit', () => {
       ),
     ).rejects.toMatchObject({ code: '42501' });
 
+    // Platform support acts inside the tenant but cannot suspend it.
+    await expect(
+      tenantTransaction.asPulsoSupport(platformAdminSubject, suspendedTenantId, (client) =>
+        insertTenantStatusAudit(client, {
+          tenantId: suspendedTenantId,
+          actorAuthSubject: platformAdminSubject,
+          action: 'TENANT_SUSPENDED',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
     // The platform catalog principal may write only the tenant lifecycle rows,
     // for the tenant it targets and with the acting platform admin as actor.
     await expect(
