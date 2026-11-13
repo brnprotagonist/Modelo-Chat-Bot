@@ -27,3 +27,12 @@ ALTER POLICY audit_events_member_insert ON audit_events
         AND memberships.is_active
     )
   );
+
+-- O suporte da plataforma age dentro do tenant, mas não suspende nem reativa:
+-- ele também não grava essas linhas.
+ALTER POLICY audit_events_platform_support_insert ON audit_events
+  WITH CHECK (
+    actor_auth_subject = current_setting('app.auth_subject', true)
+    AND action NOT IN ('TENANT_SUSPENDED', 'TENANT_REACTIVATED')
+    AND app_platform_supports_tenant(tenant_id)
+  );
