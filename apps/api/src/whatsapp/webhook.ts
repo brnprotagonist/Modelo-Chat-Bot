@@ -106,10 +106,7 @@ function isHistoryMessage(message: {
 const historyThreadSchema = z
   .object({
     id: z.string().optional(),
-    context: z
-      .object({ wa_id: z.string().optional() })
-      .passthrough()
-      .optional(),
+    context: z.object({ wa_id: z.string().optional() }).passthrough().optional(),
   })
   .passthrough();
 

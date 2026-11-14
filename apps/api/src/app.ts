@@ -45,10 +45,7 @@ import {
   type NotificationExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
-import {
-  createWhatsAppReplyButtonsSender,
-  createWhatsAppTextSender,
-} from './sales/meta.js';
+import { createWhatsAppReplyButtonsSender, createWhatsAppTextSender } from './sales/meta.js';
 import { startSalesWorker } from './sales/worker.js';
 const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
@@ -81,9 +78,7 @@ export type BuildAppOptions = {
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
-  createNotificationAdapter?: (
-    resolver: WhatsAppTransportResolver,
-  ) => NotificationExternalAdapter;
+  createNotificationAdapter?: (resolver: WhatsAppTransportResolver) => NotificationExternalAdapter;
   createMediaAdapters?: (resolver: WhatsAppTransportResolver) => MediaExternalAdapters;
   whatsappChannel?: {
     metaAccessToken: string;
@@ -386,19 +381,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         if (phoneNumberIds.length === 0) return reply.code(401).send('Invalid signature');
         for (const phoneNumberId of phoneNumberIds) {
           const channel = await database.getWhatsAppChannelByPhoneNumber(phoneNumberId);
-          if (
-            !channel ||
-            channel.provider !== 'kapso' ||
-            !channel.webhookSecretCiphertext
-          ) {
+          if (!channel || channel.provider !== 'kapso' || !channel.webhookSecretCiphertext) {
             return reply.code(401).send('Invalid signature');
           }
           let webhookSecret: string;
           try {
-            webhookSecret = decryptKapsoSecret(
-              channel.webhookSecretCiphertext,
-              kapsoEncryptionKey,
-            );
+            webhookSecret = decryptKapsoSecret(channel.webhookSecretCiphertext, kapsoEncryptionKey);
           } catch {
             return reply.code(401).send('Invalid signature');
           }

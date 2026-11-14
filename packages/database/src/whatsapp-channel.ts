@@ -68,16 +68,16 @@ export function createWhatsAppChannelStore(pool: Pool) {
   }
 
   return {
-    async getWhatsAppChannelByPhoneNumber(
-      phoneNumberId: string,
-    ): Promise<WhatsAppChannel | null> {
+    async getWhatsAppChannelByPhoneNumber(phoneNumberId: string): Promise<WhatsAppChannel | null> {
       return readByPhoneNumber(phoneNumberId);
     },
 
     /** N�mero principal da empresa, usado por notifica��es externas. */
     async getWhatsAppChannelForTenant(tenantId: string): Promise<WhatsAppChannel | null> {
       return transactions.asWorker('notifications', tenantId, async (client) => {
-        const integration = await client.query<Omit<WhatsAppChannelRow, 'kapso_api_key_ciphertext'>>(
+        const integration = await client.query<
+          Omit<WhatsAppChannelRow, 'kapso_api_key_ciphertext'>
+        >(
           `SELECT phone_number_id, tenant_id, provider, webhook_secret_ciphertext
            FROM whatsapp_integrations
            WHERE tenant_id = $1

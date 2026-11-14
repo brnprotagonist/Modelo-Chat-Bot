@@ -288,10 +288,9 @@ describeWithDatabase('Kapso channel webhook and history import', () => {
       [tenantKapso],
     );
     expect(messages.rowCount).toBe(0);
-    const jobs = await pool.query(
-      `SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`,
-      [tenantKapso],
-    );
+    const jobs = await pool.query(`SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`, [
+      tenantKapso,
+    ]);
     expect(jobs.rowCount).toBe(0);
   });
 

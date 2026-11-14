@@ -75,9 +75,7 @@ describe('per-tenant WhatsApp transport', () => {
     });
 
     expect(result).toEqual({ messageId: 'wamid.kapso.send' });
-    expect(calls[0]!.url).toBe(
-      'https://api.kapso.ai/meta/whatsapp/v24.0/phone-kapso/messages',
-    );
+    expect(calls[0]!.url).toBe('https://api.kapso.ai/meta/whatsapp/v24.0/phone-kapso/messages');
     expect(calls[0]!.init?.headers).toMatchObject({ 'X-API-Key': kapsoKey });
     expect(calls[0]!.init?.headers).not.toMatchObject({
       authorization: expect.any(String),
@@ -127,9 +125,7 @@ describe('per-tenant WhatsApp transport', () => {
       attemptNumber: 1,
     });
 
-    expect(calls[0]!.url).toBe(
-      'https://api.kapso.ai/meta/whatsapp/v24.0/phone-kapso/messages',
-    );
+    expect(calls[0]!.url).toBe('https://api.kapso.ai/meta/whatsapp/v24.0/phone-kapso/messages');
     expect(calls[0]!.init?.headers).toMatchObject({ 'X-API-Key': kapsoKey });
     vi.unstubAllGlobals();
   });

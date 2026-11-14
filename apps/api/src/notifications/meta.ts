@@ -1,8 +1,5 @@
 import type { NotificationExternalAdapter } from './worker.js';
-import {
-  createMetaWhatsAppTemplateSender,
-  createWhatsAppTemplateSender,
-} from '../sales/meta.js';
+import { createMetaWhatsAppTemplateSender, createWhatsAppTemplateSender } from '../sales/meta.js';
 import type { WhatsAppTransportLookup } from '../whatsapp/transport.js';
 
 export function createMetaNotificationAdapter(input: {
