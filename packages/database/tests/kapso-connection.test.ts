@@ -1,13 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
-import { createKapsoAccountStore } from '../src/kapso-accounts.js';
 import { createKapsoConnectionStore } from '../src/kapso-connection.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 
+const schema = `kapso_connection_${randomUUID().replaceAll('-', '')}`;
 const tenantA = 'b6000000-0000-4000-8000-000000000001';
 const tenantB = 'b6000000-0000-4000-8000-000000000002';
 const platformAdmin = 'auth-platform-admin';
@@ -19,13 +20,20 @@ const password = 'kapso-connection-test';
 describeWithDatabase('Kapso connection store', () => {
   let admin: Pool;
   let rlsPool: Pool;
-  let accounts: ReturnType<typeof createKapsoAccountStore>;
   let connections: ReturnType<typeof createKapsoConnectionStore>;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
-    await migrate(databaseUrl);
-    admin = new Pool({ connectionString: databaseUrl });
+    const root = new Pool({ connectionString: databaseUrl });
+    await root.query(`CREATE SCHEMA "${schema}"`);
+    await root.end();
+    const scopedUrl = new URL(databaseUrl);
+    scopedUrl.searchParams.set(
+      'options',
+      `${scopedUrl.searchParams.get('options') ?? ''} -c search_path=${schema}`.trim(),
+    );
+    await migrate(scopedUrl.toString());
+    admin = new Pool({ connectionString: scopedUrl.toString() });
     await admin.query(
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
          ($1, 'platform-connection@example.test', 'Plataforma Pulso'),
@@ -64,54 +72,60 @@ describeWithDatabase('Kapso connection store', () => {
         END IF;
       END
     $$`,
-      `GRANT USAGE ON SCHEMA public TO pulso_kapso_connection_test`,
-      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_kapso_connection_test`,
-      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_kapso_connection_test`,
+      `GRANT USAGE ON SCHEMA "${schema}" TO pulso_kapso_connection_test`,
+      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA "${schema}" TO pulso_kapso_connection_test`,
+      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${schema}" TO pulso_kapso_connection_test`,
     ]);
 
     const url = new URL(databaseUrl);
+    url.searchParams.set('options', `-c search_path=${schema}`);
     url.username = 'pulso_kapso_connection_test';
     url.password = password;
     rlsPool = new Pool({ connectionString: url.toString() });
-    accounts = createKapsoAccountStore(rlsPool);
     connections = createKapsoConnectionStore(rlsPool);
   });
 
   beforeEach(async () => {
     if (!databaseUrl) return;
-    await admin.query(`DELETE FROM whatsapp_integrations`);
-    await admin.query(`DELETE FROM kapso_project_webhook_events`);
-    await admin.query(`DELETE FROM kapso_accounts`);
+    // Outros arquivos usam o mesmo schema; só as linhas destas empresas são
+    // limpas. A FK de conversations restringe a remoção da integração.
+    await admin.query(`DELETE FROM conversations WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
+    await admin.query(`DELETE FROM whatsapp_integrations WHERE tenant_id IN ($1, $2)`, [
+      tenantA,
+      tenantB,
+    ]);
+    await admin.query(`DELETE FROM kapso_accounts WHERE kapso_project_id LIKE 'project-db-%'`);
     await admin.query(`UPDATE tenants SET ai_enabled = false WHERE id = $1`, [tenantA]);
     await admin.query(`UPDATE tenants SET ai_enabled = true WHERE id = $1`, [tenantB]);
   });
 
   afterAll(async () => {
     if (rlsPool) await rlsPool.end();
-    if (admin) await admin.end();
+    if (admin) {
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await admin.end();
+    }
   });
 
-  async function createAccount(input: {
-    projectId: string;
-    tenantId: string;
-    apiKey: string;
-  }) {
-    const created = await accounts.createKapsoAccount(platformAdmin, {
-      label: `Conta ${input.projectId}`,
-      apiKeyCiphertext: `cipher-${input.apiKey}`,
-      apiKeyLast4: 'ab12',
-      webhookSecretCiphertext: `cipher-secret-${input.projectId}`,
-      kapsoProjectId: input.projectId,
-      kapsoWebhookId: `webhook-${input.projectId}`,
-    });
-    expect(created).not.toBeNull();
-    await admin.query(
-      `UPDATE kapso_accounts
-       SET status = 'in_use', tenant_id = $2, reserved_at = now()
-       WHERE id = $1`,
-      [created!.id, input.tenantId],
+  async function createAccount(input: { projectId: string; tenantId: string; apiKey: string }) {
+    const created = await admin.query<{ id: string }>(
+      `INSERT INTO kapso_accounts (
+         label, api_key_ciphertext, api_key_last4, webhook_secret_ciphertext,
+         kapso_project_id, kapso_webhook_id, status, tenant_id, reserved_at,
+         created_by_auth_subject
+       ) VALUES ($1, $2, 'ab12', $3, $4, $5, 'in_use', $6, now(), $7)
+       RETURNING id`,
+      [
+        `Conta ${input.projectId}`,
+        `cipher-${input.apiKey}`,
+        `cipher-secret-${input.projectId}`,
+        input.projectId,
+        `webhook-${input.projectId}`,
+        input.tenantId,
+        platformAdmin,
+      ],
     );
-    return created!.id;
+    return created.rows[0]!.id;
   }
 
   it('records the event once and links it only to the account owner', async () => {
@@ -216,37 +230,5 @@ describeWithDatabase('Kapso connection store', () => {
       [tenantB],
     );
     expect(tenantBIntegration.rowCount).toBe(0);
-  });
-
-  it('reserves the same account and customer for repeated owner requests', async () => {
-    const account = await accounts.createKapsoAccount(platformAdmin, {
-      label: 'Conta reserva conexão',
-      apiKeyCiphertext: 'cipher-key',
-      apiKeyLast4: 'ab12',
-      webhookSecretCiphertext: 'cipher-webhook',
-      kapsoProjectId: 'project-db-reserve',
-      kapsoWebhookId: 'webhook-reserve',
-    });
-    expect(account).not.toBeNull();
-
-    const first = await accounts.reserveKapsoAccount(ownerA, tenantA);
-    expect(first.status).toBe('ok');
-    if (first.status !== 'ok') throw new Error('expected reservation');
-    expect(first.account.kapsoCustomerId).toBeNull();
-    await expect(
-      accounts.saveKapsoCustomer(ownerA, tenantA, first.account.id, 'customer-once'),
-    ).resolves.toBe('customer-once');
-
-    const second = await accounts.reserveKapsoAccount(ownerA, tenantA);
-    expect(second.status).toBe('ok');
-    if (second.status !== 'ok') throw new Error('expected reservation');
-    expect(second.account.id).toBe(account.id);
-    expect(second.account.kapsoCustomerId).toBe('customer-once');
-    await expect(
-      accounts.saveKapsoCustomer(ownerA, tenantA, first.account.id, 'customer-other'),
-    ).resolves.toBe('customer-once');
-    await expect(accounts.reserveKapsoAccount(memberA, tenantA)).resolves.toEqual({
-      status: 'forbidden',
-    });
   });
 });

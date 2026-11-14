@@ -246,7 +246,8 @@ export function createKapsoClient(
       return { id: body.data.id };
     },
 
-    async createProjectWebhook(apiKey, input) {      const response = await request(apiKey, '/whatsapp/webhooks', {
+    async createProjectWebhook(apiKey, input) {
+      const response = await request(apiKey, '/whatsapp/webhooks', {
         method: 'POST',
         body: JSON.stringify({
           whatsapp_webhook: {

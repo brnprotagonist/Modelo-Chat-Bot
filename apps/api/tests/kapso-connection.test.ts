@@ -11,11 +11,7 @@ import type {
   KapsoProjectWebhookInput,
   KapsoSetupLinkInput,
 } from '../src/kapso/client.js';
-import {
-  decryptSecret,
-  encryptSecret,
-  parseEncryptionKey,
-} from '../src/kapso/crypto.js';
+import { decryptSecret, encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import { PULSO_THEME_CONFIG } from '../src/onboarding/connection.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -24,7 +20,6 @@ const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'c5000000-0000-4000-8000-000000000001';
 const tenantB = 'c5000000-0000-4000-8000-000000000002';
 const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
-const ownerBCookie = fakeNeonSessionCookie('auth-platform-owner-b');
 const memberCookie = fakeNeonSessionCookie('auth-member-ticket50');
 const keyEncryptionKey = randomBytes(32).toString('base64');
 const encryptionKey = parseEncryptionKey(keyEncryptionKey);
@@ -83,7 +78,9 @@ class FakeKapsoClient implements KapsoClient {
   }
 
   async getPhoneNumber(apiKey: string, phoneNumberId: string) {
-    return this.numbers.get(apiKey)?.find((number) => number.phoneNumberId === phoneNumberId) ?? null;
+    return (
+      this.numbers.get(apiKey)?.find((number) => number.phoneNumberId === phoneNumberId) ?? null
+    );
   }
 
   async createCustomer(apiKey: string, input: KapsoCustomerInput) {
@@ -250,8 +247,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       headers: {
         'content-type': 'application/json',
         'x-webhook-signature':
-          input.signature ??
-          createHmac('sha256', input.secret).update(input.body).digest('hex'),
+          input.signature ?? createHmac('sha256', input.secret).update(input.body).digest('hex'),
         'x-webhook-event': input.event ?? 'whatsapp.phone_number.created',
         'x-idempotency-key': input.idempotencyKey ?? 'event-1',
       },
@@ -291,10 +287,9 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       status: string;
       tenant_id: string;
       kapso_customer_id: string;
-    }>(
-      `SELECT status, tenant_id, kapso_customer_id FROM kapso_accounts WHERE id = $1`,
-      [accountId],
-    );
+    }>(`SELECT status, tenant_id, kapso_customer_id FROM kapso_accounts WHERE id = $1`, [
+      accountId,
+    ]);
     expect(stored.rows[0]).toEqual({
       status: 'in_use',
       tenant_id: tenantA,
@@ -318,9 +313,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     expect(noSubscription.statusCode).toBe(402);
     expect(noSubscription.json()).toEqual({ error: 'subscription_required' });
     expect(kapso.customers).toHaveLength(0);
-    const available = await pool.query<{ status: string }>(
-      `SELECT status FROM kapso_accounts`,
-    );
+    const available = await pool.query<{ status: string }>(`SELECT status FROM kapso_accounts`);
     expect(available.rows[0]!.status).toBe('available');
 
     await activeSubscription(tenantA);
@@ -418,9 +411,9 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       provider: 'kapso',
       kapso_account_id: accountId,
     });
-    expect(
-      decryptSecret(integration.rows[0]!.webhook_secret_ciphertext, encryptionKey),
-    ).toBe(webhook.input.secret);
+    expect(decryptSecret(integration.rows[0]!.webhook_secret_ciphertext, encryptionKey)).toBe(
+      webhook.input.secret,
+    );
 
     const account = await pool.query<{ phone_number_id: string }>(
       `SELECT phone_number_id FROM kapso_accounts WHERE id = $1`,

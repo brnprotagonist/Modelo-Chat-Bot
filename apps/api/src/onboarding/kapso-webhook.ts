@@ -28,7 +28,10 @@ const envelope = z
     phone_number_id: z.string().min(1).max(64).optional(),
     project: z.object({ id: z.string().min(1).max(120) }).optional(),
     project_id: z.string().min(1).max(120).optional(),
-    customer: z.object({ id: z.string().min(1).max(120) }).passthrough().optional(),
+    customer: z
+      .object({ id: z.string().min(1).max(120) })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 

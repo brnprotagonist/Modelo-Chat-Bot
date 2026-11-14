@@ -22,8 +22,7 @@ CREATE UNIQUE INDEX whatsapp_integrations_kapso_account_idx
 
 ALTER TABLE whatsapp_integrations
   ADD CONSTRAINT whatsapp_integrations_kapso_fields_check CHECK (
-    provider <> 'kapso'
-    OR (kapso_account_id IS NOT NULL AND webhook_secret_ciphertext IS NOT NULL)
+    provider <> 'kapso' OR webhook_secret_ciphertext IS NOT NULL
   );
 
 -- A IA começa desligada em toda empresa nova. Empresas que já existiam
