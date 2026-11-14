@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import {
+  parseAmploPayEnv,
   parseEnv,
   parseConfiguratorEnv,
   parseInviteEmailEnv,
@@ -15,6 +16,8 @@ import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
+import { createAmploPayClient } from './billing/amplopay-client.js';
+import { createResendBillingAlertEmail } from './billing/alert-email.js';
 
 const env = parseEnv();
 const configuratorEnv = env.ASSISTANT_CONFIGURATOR_ENABLED ? parseConfiguratorEnv() : null;
@@ -33,6 +36,7 @@ const configuratorProvider = configuratorEnv
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const kapsoEnv = parseKapsoEnv();
+const amploPayEnv = parseAmploPayEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -93,6 +97,34 @@ const mediaAdapters = providerEnv
       objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
     })
   : null;
+const amploPayClient = amploPayEnv
+  ? createAmploPayClient({
+      baseUrl: amploPayEnv.AMPLOPAY_BASE_URL,
+      publicKey: amploPayEnv.AMPLOPAY_PUBLIC_KEY,
+      secretKey: amploPayEnv.AMPLOPAY_SECRET_KEY,
+      fetch,
+    })
+  : null;
+const billingAlertEmail =
+  amploPayEnv && inviteEmailEnv
+    ? createResendBillingAlertEmail({
+        apiKey: inviteEmailEnv.RESEND_API_KEY,
+        from: inviteEmailEnv.RESEND_FROM,
+      })
+    : null;
+const billingConfig = amploPayEnv
+  ? {
+      planId: amploPayEnv.AMPLOPAY_PLAN_ID,
+      amountCents: amploPayEnv.AMPLOPAY_PLAN_PRICE_CENTS,
+      cardCheckoutEnabled: amploPayEnv.AMPLOPAY_CARD_CHECKOUT_ENABLED,
+      webOrigin: env.WEB_ORIGIN,
+      alertEmail: amploPayEnv.PLATFORM_ALERT_EMAIL,
+      webhookToken: amploPayEnv.AMPLOPAY_WEBHOOK_TOKEN,
+      ...(amploPayEnv.AMPLOPAY_CALLBACK_URL
+        ? { callbackUrl: amploPayEnv.AMPLOPAY_CALLBACK_URL }
+        : {}),
+    }
+  : null;
 
 const app = await buildApp({
   crmEnabled: env.CRM_ENABLED,
@@ -134,6 +166,7 @@ const app = await buildApp({
         kapsoWebhookUrl: kapsoEnv.KAPSO_WEBHOOK_URL,
       }
     : {}),
+  ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
 });
 
 try {

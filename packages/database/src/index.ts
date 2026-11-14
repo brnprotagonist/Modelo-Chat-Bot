@@ -31,6 +31,13 @@ import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
+import { createBillingStore } from './billing.js';
+export type {
+  BillingSubscriptionSummary,
+  SubscriptionMethod,
+  SubscriptionState,
+} from './billing.js';
+export { CANCEL_AFTER_MS, GRACE_PERIOD_MS, mapBillingSubscription } from './billing.js';
 export type {
   CreateKapsoAccountInput,
   KapsoAccountSecret,
@@ -234,6 +241,7 @@ export function createDatabase(connectionString: string) {
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
+  const billing = createBillingStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -342,6 +350,7 @@ export function createDatabase(connectionString: string) {
 
   return {
     ...kapsoAccounts,
+    ...billing,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },

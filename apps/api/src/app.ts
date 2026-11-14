@@ -21,6 +21,17 @@ import { registerPaymentCardRoutes } from './payment-card-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
+import { createKapsoAccountService } from './kapso/accounts.js';
+import { parseEncryptionKey as parseKapsoEncryptionKey } from './kapso/crypto.js';
+import { registerBillingRoutes } from './billing/routes.js';
+import {
+  createBillingService,
+  type BillingAlertEmailSender,
+  type BillingConfig,
+  type KapsoReleaseResult,
+} from './billing/service.js';
+import { startBillingLifecycleWorker } from './billing/worker.js';
+import type { AmploPayClient } from './billing/amplopay-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -67,6 +78,10 @@ export type BuildAppOptions = {
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
+  billingConfig?: BillingConfig;
+  amploPayClient?: AmploPayClient;
+  billingAlertEmail?: BillingAlertEmailSender | null;
+  releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
 };
 
 type TenantRequestActor = {
@@ -115,6 +130,36 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       throw error;
     }
   }
+  const kapsoAccountService =
+    options.kapsoClient && options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
+      ? createKapsoAccountService({
+          database,
+          client: options.kapsoClient,
+          encryptionKey: parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey),
+          webhookUrl: options.kapsoWebhookUrl,
+        })
+      : null;
+  const releaseKapsoAccountForBilling =
+    options.releaseKapsoAccount ??
+    (async (tenantId: string): Promise<KapsoReleaseResult> => {
+      const owner = await database.getBillingTenantOwner(tenantId);
+      if (!owner) return 'not_found';
+      if (!kapsoAccountService) return 'not_configured';
+      return kapsoAccountService.releaseAccountForTenant(owner, tenantId);
+    });
+  const billingService =
+    options.billingConfig && options.amploPayClient
+      ? createBillingService({
+          database,
+          client: options.amploPayClient,
+          config: options.billingConfig,
+          alertEmail: options.billingAlertEmail ?? null,
+          releaseKapsoAccount: releaseKapsoAccountForBilling,
+        })
+      : null;
+  const billingWorker = billingService
+    ? startBillingLifecycleWorker(billingService, app.log)
+    : null;
   registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
   registerAiUsageRoutes(app, database, resolveTenantRequestActor);
   registerAssistantCatalogRoutes(app, database, resolveTenantRequestActor, options);
@@ -409,6 +454,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
   });
 
+  if (billingService && options.billingConfig) {
+    registerBillingRoutes(app, {
+      service: billingService,
+      webhookToken: options.billingConfig.webhookToken,
+      resolveActor: resolveTenantRequestActor,
+    });
+  }
+
   app.get('/api/me', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
@@ -624,6 +677,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await salesWorker?.stop();
     await notificationWorker?.stop();
     await mediaRetentionWorker?.stop();
+    await billingWorker?.stop();
     await dataLifecycleWorker?.stop();
     await database.close();
   });

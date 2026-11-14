@@ -167,6 +167,41 @@ export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
 
+const amploPayEnvSchema = z.object({
+  AMPLOPAY_BASE_URL: z.string().url().default('https://app.amplopay.com/api/v1'),
+  AMPLOPAY_PUBLIC_KEY: z.string().min(1),
+  AMPLOPAY_SECRET_KEY: z.string().min(1),
+  AMPLOPAY_WEBHOOK_TOKEN: z.string().min(8),
+  AMPLOPAY_PLAN_ID: z.string().trim().min(1).max(120),
+  AMPLOPAY_PLAN_PRICE_CENTS: z.coerce.number().int().positive(),
+  AMPLOPAY_CARD_CHECKOUT_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  AMPLOPAY_CALLBACK_URL: z.string().url().optional(),
+  PLATFORM_ALERT_EMAIL: z.string().trim().email(),
+});
+export type AmploPayEnv = z.infer<typeof amploPayEnvSchema>;
+
+export function parseAmploPayEnv(input: NodeJS.ProcessEnv = process.env): AmploPayEnv | null {
+  const configured = [
+    input.AMPLOPAY_PUBLIC_KEY,
+    input.AMPLOPAY_SECRET_KEY,
+    input.AMPLOPAY_WEBHOOK_TOKEN,
+    input.AMPLOPAY_PLAN_ID,
+    input.AMPLOPAY_PLAN_PRICE_CENTS,
+    input.PLATFORM_ALERT_EMAIL,
+  ].some((value) => value !== undefined && value.trim() !== '');
+  if (!configured) return null;
+  const callbackUrl = input.AMPLOPAY_CALLBACK_URL?.trim();
+  return amploPayEnvSchema.parse({
+    ...input,
+    ...(callbackUrl
+      ? { AMPLOPAY_CALLBACK_URL: callbackUrl }
+      : { AMPLOPAY_CALLBACK_URL: undefined }),
+  });
+}
+
 const configuratorEnvSchema = z.object({
   ASSISTANT_CONFIGURATOR_API_KEY: z.string().min(1),
   ASSISTANT_CONFIGURATOR_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
