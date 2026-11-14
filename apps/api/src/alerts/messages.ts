@@ -107,4 +107,3 @@ export function buildAlertEmail(
     text: alert.message,
   };
 }
-

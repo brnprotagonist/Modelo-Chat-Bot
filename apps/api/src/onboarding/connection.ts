@@ -68,8 +68,14 @@ export function createOnboardingService(options: {
   kapsoWebhookUrl: string;
   alerts?: OperationalAlertNotifier | null;
 }) {
-  const { database, client, encryptionKey, panelPublicUrl, kapsoWebhookUrl, alerts = null } =
-    options;
+  const {
+    database,
+    client,
+    encryptionKey,
+    panelPublicUrl,
+    kapsoWebhookUrl,
+    alerts = null,
+  } = options;
   const whatsappWebhookUrl = deriveWhatsAppWebhookUrl(kapsoWebhookUrl);
   const panelOrigin = new URL(panelPublicUrl).origin;
 

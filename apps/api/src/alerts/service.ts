@@ -46,9 +46,7 @@ export function createOperationalAlertsService(options: {
 
   async function deliver(alert: OperationalAlert): Promise<boolean> {
     if (!emailSender) return false;
-    const owner = alert.tenantId
-      ? await database.getTenantOwnerContact(alert.tenantId)
-      : null;
+    const owner = alert.tenantId ? await database.getTenantOwnerContact(alert.tenantId) : null;
     const email = buildAlertEmail(alert, {
       platformAlertEmail,
       ownerEmail: owner?.email ?? null,

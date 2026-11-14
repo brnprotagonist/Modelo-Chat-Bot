@@ -389,7 +389,7 @@ export function createDatabase(connectionString: string) {
     ...kapsoAccounts,
     ...kapsoConnection,
     ...whatsappChannel,
-  ...operationalAlerts,
+    ...operationalAlerts,
     ...appReplyPause,
     ...billing,
     async assertRuntimeRole() {

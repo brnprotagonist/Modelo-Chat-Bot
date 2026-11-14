@@ -204,10 +204,7 @@ export function createOperationalAlertStore(pool: Pool) {
       );
     },
 
-    async resolveConnectionDown(
-      tenantId: string,
-      resolvedAt: Date = new Date(),
-    ): Promise<number> {
+    async resolveConnectionDown(tenantId: string, resolvedAt: Date = new Date()): Promise<number> {
       return transactions.asWorker('alerts', tenantId, async (client) => {
         const result = await client.query(
           `UPDATE operational_alerts SET resolved_at = $2
@@ -233,7 +230,10 @@ export function createOperationalAlertStore(pool: Pool) {
     },
 
     /** Reserva o envio: só uma execução ganha o direito de mandar o e-mail. */
-    async claimAlertEmail(alertId: string, at: Date = new Date()): Promise<OperationalAlert | null> {
+    async claimAlertEmail(
+      alertId: string,
+      at: Date = new Date(),
+    ): Promise<OperationalAlert | null> {
       return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<AlertRow>(
           `UPDATE operational_alerts SET emailed_at = $2
@@ -260,7 +260,11 @@ export function createOperationalAlertStore(pool: Pool) {
       tenantId: string,
     ): Promise<{ email: string; name: string | null; tenantName: string } | null> {
       return transactions.asWorker('alerts', tenantId, async (client) => {
-        const result = await client.query<{ email: string; display_name: string | null; tenant_name: string }>(
+        const result = await client.query<{
+          email: string;
+          display_name: string | null;
+          tenant_name: string;
+        }>(
           `SELECT admin_identities.email, admin_identities.display_name, tenants.name AS tenant_name
            FROM memberships
            JOIN admin_identities ON admin_identities.auth_subject = memberships.auth_subject
@@ -273,7 +277,9 @@ export function createOperationalAlertStore(pool: Pool) {
           [tenantId],
         );
         const row = result.rows[0];
-        return row ? { email: row.email, name: row.display_name, tenantName: row.tenant_name } : null;
+        return row
+          ? { email: row.email, name: row.display_name, tenantName: row.tenant_name }
+          : null;
       });
     },
 
@@ -303,7 +309,11 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
-    async countBotMessages(tenantId: string, phoneNumberId: string, period: string): Promise<number> {
+    async countBotMessages(
+      tenantId: string,
+      phoneNumberId: string,
+      period: string,
+    ): Promise<number> {
       return transactions.asWorker('alerts', tenantId, async (client) => {
         const result = await client.query<{ total: string }>(
           `SELECT count(*)::text AS total

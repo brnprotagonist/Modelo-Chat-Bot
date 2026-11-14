@@ -218,7 +218,12 @@ describeWithDatabase('operational alerts', () => {
        ON CONFLICT (phone_number_id) DO UPDATE SET
          tenant_id = EXCLUDED.tenant_id, kapso_account_id = EXCLUDED.kapso_account_id,
          webhook_secret_ciphertext = EXCLUDED.webhook_secret_ciphertext`,
-      [input.number, input.tenantId, input.accountId, encryptSecret('webhook-secret', encryptionKey)],
+      [
+        input.number,
+        input.tenantId,
+        input.accountId,
+        encryptSecret('webhook-secret', encryptionKey),
+      ],
     );
   }
 
@@ -286,14 +291,19 @@ describeWithDatabase('operational alerts', () => {
   }
 
   it('alerts the owner once on disconnect, with Reconectar, and resolves on reconnect', async () => {
-    await seedChannel({ tenantId: tenantA, number: numberA, accountId: accountA, accountLabel: 'A' });
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'A',
+    });
 
     const first = await sendProjectEvent({
       body: disconnectBody(),
       event: 'whatsapp.phone_number.disconnected',
       idempotencyKey: 'disconnect-1',
     });
-expect(first.statusCode).toBe(200);
+    expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual({ status: 'processed' });
 
     const alert = await admin.query<{
@@ -346,7 +356,12 @@ expect(first.statusCode).toBe(200);
   });
 
   it('alerts 800 bot messages once and only in the same month', async () => {
-    await seedChannel({ tenantId: tenantA, number: numberA, accountId: accountA, accountLabel: 'A' });
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'A',
+    });
     await seedAvailableAccounts(2);
     await seedMessages({
       tenantId: tenantA,
@@ -372,7 +387,12 @@ expect(first.statusCode).toBe(200);
   });
 
   it('alerts 1.600 to the platform and pauses the AI at 2.000 until the next month', async () => {
-    await seedChannel({ tenantId: tenantA, number: numberA, accountId: accountA, accountLabel: 'A' });
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'A',
+    });
     await seedAvailableAccounts(2);
     await seedMessages({
       tenantId: tenantA,
@@ -406,7 +426,8 @@ expect(first.statusCode).toBe(200);
     expect(await database.messageLimitReached(tenantA, '2026-11')).toBe(true);
     expect(await database.messageLimitReached(tenantA, '2026-12')).toBe(false);
     const ownerPauseEmail = emails.find(
-      (email) => email.to === 'owner-a@example.test' && email.subject === 'Atendimento automático pausado',
+      (email) =>
+        email.to === 'owner-a@example.test' && email.subject === 'Atendimento automático pausado',
     );
     expect(ownerPauseEmail?.text).toContain(AI_PAUSED_MESSAGE);
     expect(ownerPauseEmail?.text).not.toContain('Kapso');
@@ -425,7 +446,9 @@ expect(first.statusCode).toBe(200);
       accountId: accountB,
       accountLabel: 'B',
     });
-    await admin.query(`UPDATE kapso_accounts SET status = 'available', tenant_id = NULL, phone_number_id = NULL`);
+    await admin.query(
+      `UPDATE kapso_accounts SET status = 'available', tenant_id = NULL, phone_number_id = NULL`,
+    );
     expect(await alerts.run()).toEqual({ created: 1, emailed: 1 });
     expect(
       (await admin.query(`SELECT kind FROM operational_alerts ORDER BY kind`)).rows.map(
@@ -479,10 +502,3 @@ expect(first.statusCode).toBe(200);
     ]);
   });
 });
-
-
-
-
-
-
-

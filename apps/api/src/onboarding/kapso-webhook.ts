@@ -64,7 +64,6 @@ export function parseKapsoProjectEvent(
     projectId,
     phoneNumberId: parsed.phone_number_id ?? null,
     customerId: parsed.customer?.id ?? null,
-    occurredAt:
-      occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
+    occurredAt: occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
   };
 }
