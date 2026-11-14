@@ -28,6 +28,7 @@ export type KapsoAccountSecret = {
   webhookSecretCiphertext: string;
   kapsoProjectId: string | null;
   kapsoWebhookId: string | null;
+  kapsoCustomerId: string | null;
 };
 
 export type CreateKapsoAccountInput = {
@@ -62,6 +63,7 @@ type KapsoAccountSecretRow = {
   webhook_secret_ciphertext: string;
   kapso_project_id: string | null;
   kapso_webhook_id: string | null;
+  kapso_customer_id: string | null;
 };
 
 const summaryProjection = `
@@ -88,7 +90,8 @@ const secretProjection = `
   kapso_accounts.api_key_last4,
   kapso_accounts.webhook_secret_ciphertext,
   kapso_accounts.kapso_project_id,
-  kapso_accounts.kapso_webhook_id`;
+  kapso_accounts.kapso_webhook_id,
+  kapso_accounts.kapso_customer_id`;
 
 function mapSummary(row: KapsoAccountRow): KapsoAccountSummary {
   return {
@@ -116,6 +119,7 @@ function mapSecret(row: KapsoAccountSecretRow): KapsoAccountSecret {
     webhookSecretCiphertext: row.webhook_secret_ciphertext,
     kapsoProjectId: row.kapso_project_id,
     kapsoWebhookId: row.kapso_webhook_id,
+    kapsoCustomerId: row.kapso_customer_id,
   };
 }
 
@@ -266,6 +270,49 @@ export function createKapsoAccountStore(pool: Pool) {
       });
     },
 
+    /**
+     * Resolve a conta pelo `project.id` do webhook de projeto. Roda antes de
+     * validar a assinatura; devolve o segredo da conta que recebeu o evento.
+     */
+    async getKapsoAccountByProjectId(projectId: string): Promise<KapsoAccountSecret | null> {
+      return transactions.asWorker('onboarding', null, async (client) => {
+        const result = await client.query<KapsoAccountSecretRow>(
+          `SELECT ${secretProjection}
+           FROM kapso_accounts
+           WHERE kapso_project_id = $1
+           LIMIT 1`,
+          [projectId],
+        );
+        return result.rows[0] ? mapSecret(result.rows[0]) : null;
+      });
+    },
+
+    /**
+     * Guarda o cliente Kapso criado para a conta reservada. Chamadas
+     * repetidas mantêm o primeiro cliente; a liberação limpa o vínculo.
+     */
+    async saveKapsoCustomer(
+      authSubject: string,
+      tenantId: string,
+      accountId: string,
+      customerId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<string | null> {
+      const actor = tenantActor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return null;
+        await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        const updated = await client.query<{ kapso_customer_id: string | null }>(
+          `UPDATE kapso_accounts
+           SET kapso_customer_id = COALESCE(kapso_customer_id, $3), updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND status = 'in_use'
+           RETURNING kapso_customer_id`,
+          [accountId, tenantId, customerId],
+        );
+        return updated.rows[0]?.kapso_customer_id ?? null;
+      });
+    },
+
     /** Leitura do vínculo da própria empresa, sem expor segredo. */
     async getTenantKapsoAccount(
       authSubject: string,
@@ -317,7 +364,7 @@ export function createKapsoAccountStore(pool: Pool) {
         const released = await client.query<{ id: string }>(
           `UPDATE kapso_accounts
            SET status = 'available', tenant_id = NULL, phone_number_id = NULL,
-               released_at = now(), updated_at = now()
+               kapso_customer_id = NULL, released_at = now(), updated_at = now()
            WHERE tenant_id = $1
              AND status = 'in_use'
              AND ($2::text IS NULL OR phone_number_id = $2)
@@ -338,7 +385,7 @@ export function createKapsoAccountStore(pool: Pool) {
         const released = await client.query<{ id: string }>(
           `UPDATE kapso_accounts
            SET status = 'available', tenant_id = NULL, phone_number_id = NULL,
-               released_at = now(), updated_at = now()
+               kapso_customer_id = NULL, released_at = now(), updated_at = now()
            WHERE id = $1 AND status = 'in_use'
            RETURNING id`,
           [accountId],

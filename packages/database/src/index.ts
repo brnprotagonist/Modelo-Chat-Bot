@@ -31,6 +31,11 @@ import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
+import { createKapsoConnectionStore } from './kapso-connection.js';
+export type {
+  KapsoPhoneNumberCreatedInput,
+  KapsoPhoneNumberCreatedResult,
+} from './kapso-connection.js';
 import { createBillingStore } from './billing.js';
 export type {
   BillingSubscriptionSummary,
@@ -241,6 +246,7 @@ export function createDatabase(connectionString: string) {
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
+  const kapsoConnection = createKapsoConnectionStore(pool);
   const billing = createBillingStore(pool);
 
   /**
@@ -350,6 +356,7 @@ export function createDatabase(connectionString: string) {
 
   return {
     ...kapsoAccounts,
+    ...kapsoConnection,
     ...billing,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);

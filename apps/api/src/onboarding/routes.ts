@@ -1,0 +1,83 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { createDatabase } from '@pulso/database';
+import { createTenantRoute, TenantRouteError, type TenantActor } from '../tenant-route.js';
+import type { OnboardingService } from './connection.js';
+
+export type OnboardingRouteOptions = {
+  database: ReturnType<typeof createDatabase>;
+  resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>;
+  service: OnboardingService | null;
+  webhookPath: string | null;
+};
+
+const webhookStatus = {
+  processed: 200,
+  duplicate: 200,
+  ignored: 200,
+  not_linked: 200,
+  conflict: 200,
+  invalid_signature: 401,
+  invalid_payload: 400,
+  kapso_error: 502,
+} as const;
+
+export function registerOnboardingRoutes(app: FastifyInstance, options: OnboardingRouteOptions) {
+  const tenantRoute = createTenantRoute({ resolveActor: options.resolveActor });
+
+  app.post(
+    '/api/onboarding/whatsapp/connection',
+    tenantRoute({
+      gate: (actor) =>
+        actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER'
+          ? { status: 403, body: { error: 'owner_required' } }
+          : null,
+      handle: async ({ actor }) => {
+        if (!options.service) throw new TenantRouteError(503, { error: 'kapso_not_configured' });
+        const result = await options.service.startConnection(
+          actor.authSubject,
+          { id: actor.tenant.id, name: actor.tenant.name },
+          actor.scope,
+        );
+        if (result.status === 'subscription_required') {
+          throw new TenantRouteError(402, { error: 'subscription_required' });
+        }
+        if (result.status === 'reserve_empty') {
+          throw new TenantRouteError(503, { error: 'reserve_empty' });
+        }
+        if (result.status === 'forbidden') {
+          throw new TenantRouteError(403, { error: 'owner_required' });
+        }
+        if (result.status === 'kapso_error') {
+          throw new TenantRouteError(502, { error: 'kapso_unavailable' });
+        }
+        // Só o link público; credenciais e identificadores ficam no backend.
+        return { url: result.url };
+      },
+    }),
+  );
+
+  if (!options.webhookPath) return;
+
+  // O corpo bruto é o que a Kapso assina; o parser de buffer fica isolado
+  // neste plugin para não afetar as rotas JSON do painel.
+  app.register(async (routes) => {
+    routes.removeAllContentTypeParsers();
+    routes.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
+      done(null, body),
+    );
+    routes.post(options.webhookPath!, async (request, reply) => {
+      if (!options.service) return reply.code(503).send({ error: 'kapso_not_configured' });
+      const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const signature = request.headers['x-webhook-signature'];
+      const event = request.headers['x-webhook-event'];
+      const idempotencyKey = request.headers['x-idempotency-key'];
+      const result = await options.service.handleProjectWebhook({
+        rawBody,
+        signature: Array.isArray(signature) ? signature[0] : signature,
+        eventHeader: Array.isArray(event) ? event[0] : event,
+        idempotencyKey: Array.isArray(idempotencyKey) ? idempotencyKey[0] : idempotencyKey,
+      });
+      return reply.code(webhookStatus[result.status]).send({ status: result.status });
+    });
+  });
+}

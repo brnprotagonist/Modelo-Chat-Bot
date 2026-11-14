@@ -48,6 +48,22 @@ class FakeKapsoClient implements KapsoClient {
     return { id: `webhook-${this.webhookCalls.length}`, projectId: 'project-kapso-1' };
   }
 
+  async getPhoneNumber(): Promise<KapsoPhoneNumber | null> {
+    throw new Error('not used');
+  }
+
+  async createCustomer(): Promise<{ id: string }> {
+    throw new Error('not used');
+  }
+
+  async createSetupLink(): Promise<{ id: string; url: string }> {
+    throw new Error('not used');
+  }
+
+  async createPhoneNumberWebhook(): Promise<{ id: string }> {
+    throw new Error('not used');
+  }
+
   async deletePhoneNumber(apiKey: string, phoneNumberId: string) {
     this.deleted.push({ apiKey, phoneNumberId });
   }
