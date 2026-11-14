@@ -54,6 +54,8 @@ const fakeUsers: FakeUser[] = [
     name: 'Membro Orçamentos',
   },
   { subject: 'auth-other', email: 'other@example.test', name: 'Outro Usuário' },
+  { subject: 'auth-setup-owner', email: 'setup-owner@example.test', name: 'Dona Cadastro' },
+  { subject: 'auth-setup-member', email: 'setup-member@example.test', name: 'Membro Cadastro' },
   {
     subject: 'auth-notify-owner',
     email: 'notify-owner@example.test',

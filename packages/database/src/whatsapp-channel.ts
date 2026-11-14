@@ -112,6 +112,25 @@ export function createWhatsAppChannelStore(pool: Pool) {
         return result.rows[0]?.ai_enabled === true;
       });
     },
+
+    /** A IA só responde mensagens que chegaram depois de ser ligada. */
+    async conversationHasMessageSinceAiEnabled(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<boolean> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<{ answers: boolean }>(
+          `SELECT t.ai_enabled_at IS NULL OR EXISTS (
+             SELECT 1 FROM messages m
+             WHERE m.tenant_id = t.id AND m.conversation_id = $2
+               AND m.direction = 'INBOUND' AND m.received_at >= t.ai_enabled_at
+           ) AS answers
+           FROM tenants t WHERE t.id = $1`,
+          [tenantId, conversationId],
+        );
+        return result.rows[0]?.answers === true;
+      });
+    },
   };
 }
 

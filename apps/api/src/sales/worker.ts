@@ -246,6 +246,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
+  if (!(await database.conversationHasMessageSinceAiEnabled(job.tenantId, job.conversationId))) {
+    return { outcome: 'without_send', reason: 'Messages arrived before the AI was turned on' };
+  }
+
   // Limite mensal de mensagens da conta: o alerta do mês corrente bloqueia a
   // IA até o mês virar. O worker cria o alerta ao atingir o limite configurado.
   if (await database.messageLimitReached(job.tenantId, operationalPeriod(new Date()))) {

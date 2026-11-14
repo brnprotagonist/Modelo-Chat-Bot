@@ -35,6 +35,7 @@ import {
 import { startOperationalAlertsWorker } from './alerts/worker.js';
 import { registerAlertRoutes } from './alerts/routes.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
+import { registerSetupAssistantRoutes } from './setup-assistant-routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
 import {
   createBillingService,
@@ -593,6 +594,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     client: options.kapsoClient ?? createKapsoClient(),
     ...(options.kapsoKeyEncryptionKey ? { keyEncryptionKey: options.kapsoKeyEncryptionKey } : {}),
     ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
+  });
+
+  registerSetupAssistantRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    authenticate: (request, reply) => getAuthenticatedUser(request, reply, authConfig),
   });
 
   registerAlertRoutes(app, {
