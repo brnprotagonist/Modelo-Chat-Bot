@@ -30,7 +30,7 @@ A sidebar segue exatamente esta ordem:
 3. `CRM`;
 4. `Clientes`;
 5. `Métricas`;
-6. `Configurações`.
+6. `Perfil da empresa`.
 
 No rodapé da sidebar deve existir o card de estado da integração WhatsApp, mostrando:
 
@@ -40,7 +40,7 @@ No rodapé da sidebar deve existir o card de estado da integração WhatsApp, mo
 
 Para a Robinson & Robinson, o número público é `+55 13 99732-4724`.
 
-Não criar item separado `Equipe` no menu. A gestão de equipe fica dentro de `Configurações`, preservando a sidebar da referência.
+Não criar item separado `Equipe` no menu. A gestão de equipe fica dentro de `Perfil da empresa`, na aba Equipe, preservando a sidebar da referência.
 
 ## Cabeçalho
 
@@ -294,19 +294,42 @@ A IA pode marcar *Sem interesse* quando o cliente recusa claramente a compra. El
 
 Não usar *Sem interesse* apenas porque o cliente disse `vou pensar`, ficou alguns dias sem responder, pediu desconto ou deixou um orçamento vencer. Esses casos continuam nas Etapas do funil até a próxima ação do cliente.
 
-## Tela `Configurações`
+## Tela `Perfil da empresa`
 
-Concentra o que não aparece como item separado na sidebar:
+Substitui `Configurações` e concentra o que não aparece como item separado na sidebar. A ordem das abas é fixa:
 
-- equipe e permissões;
-- integração WhatsApp;
-- chaves Pix e chave padrão de recebimento;
-- Playbook publicado e versão;
-- fontes de conhecimento aprovadas;
-- templates de WhatsApp;
-- política de retenção;
-- integrações ativas;
-- perfil/conta quando aplicável.
+1. `Dados`;
+2. `WhatsApp`;
+3. `Produtos e serviços`;
+4. `Meu Assistente`;
+5. `Pagamento`;
+6. `Equipe`;
+7. `Privacidade`;
+8. `Assinatura`.
+
+### Dados
+
+Mostra o nome da empresa, os dados públicos e o proprietário. O tema claro, escuro ou automático também é escolhido aqui.
+
+### WhatsApp
+
+Mostra o estado da conexão, o número comercial e o botão `Reconectar` quando a conexão cai. Os templates aprovados também ficam aqui.
+
+Conectar ou reconectar nunca liga a IA. A empresa usa coexistência pela Kapso, e o cliente nunca vê a palavra "Kapso". A jornada completa está em `COMPANY-ONBOARDING.md`.
+
+### Produtos e serviços
+
+Reúne os produtos e serviços que a empresa vende, com nome, descrição e condições. A IA só cita o que estiver publicado.
+
+Preço, desconto, prazo e disponibilidade continuam vindo só do Playbook ou do catálogo publicado.
+
+### Meu Assistente
+
+O proprietário explica o negócio no passo 1 do Assistente de configuração. O passo 2 testa a configuração no simulador, sem WhatsApp real.
+
+No primeiro piloto, a aba também mostra a versão publicada e a data da publicação. O proprietário pode pedir `Solicitar alteração`, mas não recebe editor de prompt nem botão de publicação.
+
+A solicitação não altera produção automaticamente: a equipe interna da Pulso revisa, prepara e publica uma nova versão validada. Versões publicadas são imutáveis. Rollback, se necessário, é operação interna para uma versão previamente aprovada e não aparece como ação self-service no MVP.
 
 ### Pagamento
 
@@ -315,17 +338,6 @@ O proprietário pode cadastrar até cinco chaves Pix, informar tipo, rótulo e f
 Membros da equipe, inclusive quem possui `APROVAR_PAGAMENTOS`, não podem alterar o destino financeiro. Platform support pode fazê-lo somente dentro do tenant selecionado e auditado. Remover uma chave desativa seu uso; se a chave padrão for removida e houver outra ativa, uma nova padrão deve ser escolhida.
 
 O Playbook continua sendo autoridade para decidir se Pix é aceito, qual valor/sinal pode ser cobrado e em que momento do fluxo. A configuração guarda somente os dados de recebimento atuais.
-
-### Playbook
-
-No primeiro piloto, `Configurações` mostra:
-
-- versão atualmente publicada;
-- data da publicação;
-- fontes aprovadas associadas;
-- ação `Solicitar alteração` disponível ao proprietário.
-
-O proprietário não recebe editor de prompt/Playbook nem botão de publicação. A solicitação não altera produção automaticamente: a equipe interna da Pulso revisa, prepara e publica uma nova versão validada. Versões publicadas são imutáveis. Rollback, se necessário, é operação interna para uma versão previamente aprovada e não aparece como ação self-service no MVP.
 
 ### Equipe
 
@@ -339,6 +351,18 @@ A interface deve respeitar `docs/product/ACCESS-CONTROL.md` e permitir, conforme
 - conceder/revogar `GERENCIAR_EQUIPE`.
 
 Mudanças têm efeito imediato no backend.
+
+### Privacidade
+
+Mostra a política de retenção vigente e o canal para pedidos de privacidade. Segue `docs/product/PRIVACY-NOTICE.md` e `docs/product/PRIVACY-RETENTION.md`.
+
+### Assinatura
+
+Mostra o plano mensal, o estado `ativa`, `pendente`, `pausada` ou `cancelada`, o vencimento e a forma de pagamento. A faixa de atraso aparece aqui.
+
+O Pix usa QR code na página da Pulso. O cartão usa só o checkout hospedado da AmploPay, e o número do cartão nunca passa pelo servidor da Pulso. A liberação do checkout de cartão depende da resposta do suporte da AmploPay (#346).
+
+O botão `Cancelar assinatura` vale até o fim do mês pago. A AmploPay não documenta cancelamento por API; até isso existir, o Brian cancela no painel da AmploPay depois de um alerta.
 
 ## Regras de fidelidade visual
 
@@ -393,7 +417,7 @@ Regras do tema escuro:
 - chat mantém contraste entre mensagens recebidas e enviadas;
 - métricas mantêm exatamente os mesmos cards e gráficos do tema claro.
 
-A preferência pode ser alterada em `Configurações > Geral` e pode ser exposta também no menu de perfil.
+A preferência pode ser alterada em `Perfil da empresa > Dados` e pode ser exposta também no menu de perfil.
 
 ## Fora desta decisão
 
