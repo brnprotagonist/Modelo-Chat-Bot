@@ -143,10 +143,9 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
   }
 
   async function jobCount(conversationId: string) {
-    const result = await admin.query(
-      `SELECT 1 FROM conversation_jobs WHERE conversation_id = $1`,
-      [conversationId],
-    );
+    const result = await admin.query(`SELECT 1 FROM conversation_jobs WHERE conversation_id = $1`, [
+      conversationId,
+    ]);
     return result.rowCount ?? 0;
   }
 
@@ -325,9 +324,7 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
       `UPDATE conversations SET last_app_echo_at = now() - interval '9 minutes' WHERE id = $1`,
       [conversationId],
     );
-    await post(
-      inboundPayload(phoneA, { id: 'wamid.in.restart', from: contact, timestamp: now }),
-    );
+    await post(inboundPayload(phoneA, { id: 'wamid.in.restart', from: contact, timestamp: now }));
     expect(await jobCount(conversationId!)).toBe(0);
   });
 
@@ -339,9 +336,7 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
     );
     const conversationId = await conversationOf(contact);
     const job = await claimJob(conversationId!);
-    await post(
-      echoPayload(phoneA, { id: 'wamid.echo.pending', to: contact, timestamp: now - 30 }),
-    );
+    await post(echoPayload(phoneA, { id: 'wamid.echo.pending', to: contact, timestamp: now - 30 }));
 
     let decideCalls = 0;
     let sendCalls = 0;
@@ -376,18 +371,14 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
       inboundPayload(phoneA, { id: 'wamid.in.api-echo', from: contact, timestamp: now - 60 }),
     );
     const conversationId = await conversationOf(contact);
-    await admin.query(`DELETE FROM conversation_jobs WHERE conversation_id = $1`, [
-      conversationId,
-    ]);
+    await admin.query(`DELETE FROM conversation_jobs WHERE conversation_id = $1`, [conversationId]);
     await admin.query(
       `INSERT INTO messages (
          tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at
        ) VALUES ($1, $2, 'wamid.api.send', 'OUTBOUND', 'text', 'Enviado pela Pulso', now())`,
       [tenantA, conversationId],
     );
-    await post(
-      echoPayload(phoneA, { id: 'wamid.api.send', to: contact, timestamp: now - 20 }),
-    );
+    await post(echoPayload(phoneA, { id: 'wamid.api.send', to: contact, timestamp: now - 20 }));
     expect(await lastAppEchoAt(conversationId!)).toBeNull();
 
     await post(

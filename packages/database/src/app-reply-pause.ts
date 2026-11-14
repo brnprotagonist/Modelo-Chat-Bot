@@ -14,10 +14,7 @@ export type IncomingWhatsAppAppEcho = {
 };
 
 export function appReplyPauseActive(lastAppEchoAt: Date | null, now: Date): boolean {
-  return (
-    lastAppEchoAt !== null &&
-    lastAppEchoAt.getTime() + APP_REPLY_AI_PAUSE_MS > now.getTime()
-  );
+  return lastAppEchoAt !== null && lastAppEchoAt.getTime() + APP_REPLY_AI_PAUSE_MS > now.getTime();
 }
 
 export function createAppReplyPauseStore(pool: Pool) {
@@ -115,10 +112,7 @@ export function createAppReplyPauseStore(pool: Pool) {
       });
     },
 
-    async conversationAppReplyPaused(
-      tenantId: string,
-      conversationId: string,
-    ): Promise<boolean> {
+    async conversationAppReplyPaused(tenantId: string, conversationId: string): Promise<boolean> {
       return transactions.asWorker('sales', tenantId, async (client) => {
         const result = await client.query<{ paused: boolean }>(
           `SELECT COALESCE(

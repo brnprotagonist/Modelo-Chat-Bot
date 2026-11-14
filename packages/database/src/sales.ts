@@ -1,8 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  APP_REPLY_AI_PAUSE_MS,
-  APP_REPLY_PAUSE_REASON,
-} from './app-reply-pause.js';
+import { APP_REPLY_AI_PAUSE_MS, APP_REPLY_PAUSE_REASON } from './app-reply-pause.js';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
