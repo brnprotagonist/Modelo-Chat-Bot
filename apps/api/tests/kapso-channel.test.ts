@@ -317,6 +317,10 @@ describeWithDatabase('Kapso channel webhook and history import', () => {
       `SELECT 1 FROM messages WHERE external_message_id = 'wamid.echo.1'`,
     );
     expect(messages.rowCount).toBe(0);
+    const jobs = await pool.query(`SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`, [
+      tenantMeta,
+    ]);
+    expect(jobs.rowCount).toBe(0);
   });
 
   it('never routes a number to another tenant', async () => {
