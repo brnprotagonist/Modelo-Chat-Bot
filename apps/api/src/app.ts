@@ -155,6 +155,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           config: options.billingConfig,
           alertEmail: options.billingAlertEmail ?? null,
           releaseKapsoAccount: releaseKapsoAccountForBilling,
+          logger: app.log,
         })
       : null;
   const billingWorker = billingService

@@ -224,6 +224,17 @@ describeWithDatabase('billing routes', () => {
     expect(client.checkoutCalls).toHaveLength(0);
   });
 
+  it('rejects the card path when the flag is off before any card data exists', async () => {
+    const cardData = await app.inject({
+      method: 'POST',
+      url: '/api/billing/card-checkout',
+      headers: { cookie: ownerBCookie, 'content-type': 'application/json' },
+      payload: { ...customer, card: { number: '4111111111111111', cvv: '123' } },
+    });
+    expect(cardData.statusCode).toBe(400);
+    expect(cardData.json()).toEqual({ error: 'invalid_billing_customer' });
+  });
+
   it('creates the hosted checkout with Pulso colors when the flag is on', async () => {
     const card = await cardApp.inject({
       method: 'POST',
@@ -479,12 +490,14 @@ describe('AmploPay client', () => {
       AMPLOPAY_PLAN_ID: 'plano-env',
       AMPLOPAY_PLAN_PRICE_CENTS: '12345',
       PLATFORM_ALERT_EMAIL: 'alerta@example.test',
+      AMPLOPAY_CALLBACK_URL: '',
     });
     expect(env).toMatchObject({
       AMPLOPAY_PLAN_ID: 'plano-env',
       AMPLOPAY_PLAN_PRICE_CENTS: 12345,
       AMPLOPAY_CARD_CHECKOUT_ENABLED: false,
     });
+    expect(env?.AMPLOPAY_CALLBACK_URL).toBeUndefined();
     expect(parseAmploPayEnv({})).toBeNull();
   });
 });

@@ -165,14 +165,28 @@ export function createBillingService(options: {
   alertEmail: BillingAlertEmailSender | null;
   releaseKapsoAccount: (tenantId: string) => Promise<KapsoReleaseResult>;
   clock?: () => Date;
+  logger?: { error(bindings: Record<string, unknown>, message?: string): void };
 }) {
   const { database, client, config, alertEmail, releaseKapsoAccount } = options;
   const clock = options.clock ?? (() => new Date());
 
   async function release(tenantId: string): Promise<void> {
-    const result = await releaseKapsoAccount(tenantId);
-    if (result === 'released' || result === 'not_found') {
-      await database.markBillingKapsoReleased(tenantId, clock());
+    try {
+      const result = await releaseKapsoAccount(tenantId);
+      if (result === 'released' || result === 'not_found') {
+        await database.markBillingKapsoReleased(tenantId, clock());
+      }
+    } catch (error) {
+      // A conta continua pendente e o worker de tempo tenta de novo; o
+      // cancelamento da assinatura não depende da liberação da Kapso.
+      options.logger?.error(
+        {
+          event: 'billing_kapso_release_failed',
+          tenantId,
+          reason: error instanceof Error ? error.message : 'unknown error',
+        },
+        'billing kapso release failed',
+      );
     }
   }
 
