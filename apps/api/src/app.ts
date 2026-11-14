@@ -51,6 +51,7 @@ const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
   extractPhoneNumberIds,
+  parseWhatsAppEchoes,
   parseWhatsAppHistoryContacts,
   parseWhatsAppStatuses,
   parseWhatsAppWebhook,
@@ -407,10 +408,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       let batches: ReturnType<typeof parseWhatsAppWebhook>;
       let statuses: ReturnType<typeof parseWhatsAppStatuses>;
       let historyContacts: ReturnType<typeof parseWhatsAppHistoryContacts>;
+      let echoes: ReturnType<typeof parseWhatsAppEchoes>;
       try {
         batches = parseWhatsAppWebhook(rawBody);
         statuses = parseWhatsAppStatuses(rawBody);
         historyContacts = parseWhatsAppHistoryContacts(rawBody);
+        echoes = parseWhatsAppEchoes(rawBody);
       } catch {
         return reply.code(400).send('Invalid payload');
       }
@@ -431,6 +434,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
       for (const [phoneNumberId, contacts] of historyContacts) {
         if (!(await database.ingestWhatsAppHistoryContacts(phoneNumberId, contacts))) {
+          return reply.code(422).send('Unknown phone number integration');
+        }
+      }
+
+      const echoesByPhone = new Map<string, typeof echoes>();
+      for (const echo of echoes) {
+        const items = echoesByPhone.get(echo.phoneNumberId) ?? [];
+        items.push(echo);
+        echoesByPhone.set(echo.phoneNumberId, items);
+      }
+      for (const [phoneNumberId, items] of echoesByPhone) {
+        if (!(await database.ingestWhatsAppAppEchoes(phoneNumberId, items))) {
           return reply.code(422).send('Unknown phone number integration');
         }
       }

@@ -34,6 +34,19 @@ import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppChannelStore } from './whatsapp-channel.js';
 export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
+import {
+  APP_REPLY_AI_PAUSE_MS,
+  APP_REPLY_PAUSE_REASON,
+  appReplyPauseActive,
+  createAppReplyPauseStore,
+  type IncomingWhatsAppAppEcho,
+} from './app-reply-pause.js';
+export {
+  APP_REPLY_AI_PAUSE_MS,
+  APP_REPLY_PAUSE_REASON,
+  appReplyPauseActive,
+  type IncomingWhatsAppAppEcho,
+};
 export type {
   KapsoPhoneNumberCreatedInput,
   KapsoPhoneNumberCreatedResult,
@@ -256,6 +269,7 @@ export function createDatabase(connectionString: string) {
   const kapsoAccounts = createKapsoAccountStore(pool);
   const kapsoConnection = createKapsoConnectionStore(pool);
   const whatsappChannel = createWhatsAppChannelStore(pool);
+  const appReplyPause = createAppReplyPauseStore(pool);
   const billing = createBillingStore(pool);
 
   /**
@@ -367,6 +381,7 @@ export function createDatabase(connectionString: string) {
     ...kapsoAccounts,
     ...kapsoConnection,
     ...whatsappChannel,
+    ...appReplyPause,
     ...billing,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
@@ -421,13 +436,18 @@ export function createDatabase(connectionString: string) {
           const conversation = await client.query<{
             id: string;
             control_state: ConversationControlState;
+            app_reply_paused: boolean;
           }>(
             `INSERT INTO conversations (tenant_id, contact_id, phone_number_id)
              VALUES ($1, $2, $3)
              ON CONFLICT (tenant_id, contact_id) DO UPDATE
              SET phone_number_id = EXCLUDED.phone_number_id, updated_at = now()
-             RETURNING id, control_state`,
-            [tenantId, contactId, phoneNumberId],
+             RETURNING id, control_state,
+               COALESCE(
+                 last_app_echo_at + ($4::double precision * interval '1 millisecond') > now(),
+                 false
+               ) AS app_reply_paused`,
+            [tenantId, contactId, phoneNumberId, APP_REPLY_AI_PAUSE_MS],
           );
           const insertedMessage = await client.query<{ id: string }>(
             `INSERT INTO messages (
@@ -485,6 +505,7 @@ export function createDatabase(connectionString: string) {
           if (
             salesReady &&
             !handoffActive &&
+            !conversation.rows[0]!.app_reply_paused &&
             insertedMessage.rowCount === 1 &&
             (message.messageType === 'text' ||
               message.media !== null ||

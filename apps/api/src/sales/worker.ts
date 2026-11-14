@@ -1,5 +1,6 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import {
+  APP_REPLY_PAUSE_REASON,
   HANDOFF_RESUME_DELAY_MS,
   type ClaimedSalesJob,
   type createDatabase,
@@ -242,6 +243,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       outcome: 'without_send',
       reason: 'Subscription does not allow AI replies',
     };
+  }
+
+  if (await database.conversationAppReplyPaused(job.tenantId, job.conversationId)) {
+    return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
   // The sales round owns the Context Pack assembly and loads the conversation data
