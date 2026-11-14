@@ -55,7 +55,10 @@ describeWithDatabase('billing subscriptions', () => {
     $$`);
     await admin.query(`GRANT USAGE ON SCHEMA public TO pulso_billing_rls_test`);
     await admin.query(
-      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_billing_rls_test`,
+      `GRANT SELECT, INSERT, UPDATE ON
+         billing_subscriptions, billing_webhook_events, memberships, tenants,
+         membership_permissions, tenant_invitations
+       TO pulso_billing_rls_test`,
     );
     await admin.query(
       `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_billing_rls_test`,
