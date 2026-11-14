@@ -19,6 +19,7 @@ import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
 import type { ActorScope } from './principal.js';
+export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
@@ -29,6 +30,13 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+import { createKapsoAccountStore } from './kapso-accounts.js';
+export type {
+  CreateKapsoAccountInput,
+  KapsoAccountSecret,
+  KapsoAccountStatus,
+  KapsoAccountSummary,
+} from './kapso-accounts.js';
 import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
@@ -225,6 +233,7 @@ export function createDatabase(connectionString: string) {
   const paymentCard = createPaymentCardStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
+  const kapsoAccounts = createKapsoAccountStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -332,6 +341,7 @@ export function createDatabase(connectionString: string) {
   }
 
   return {
+    ...kapsoAccounts,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },

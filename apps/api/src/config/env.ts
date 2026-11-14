@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseEncryptionKey } from '../kapso/crypto.js';
 
 const envSchema = z.object({
   CRM_ENABLED: z
@@ -37,6 +38,23 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  KAPSO_KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
+  KAPSO_WEBHOOK_URL: z.string().url().optional(),
+});
+
+const kapsoEnvSchema = z.object({
+  KAPSO_KEY_ENCRYPTION_KEY: z
+    .string()
+    .min(1)
+    .refine((value) => {
+      try {
+        parseEncryptionKey(value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'KAPSO_KEY_ENCRYPTION_KEY must be 32 bytes encoded as base64 or hex'),
+  KAPSO_WEBHOOK_URL: z.string().url(),
 });
 
 const inviteEmailEnvSchema = z.object({
@@ -144,6 +162,7 @@ const salesProviderEnvSchema = z
   });
 
 export type AppEnv = z.infer<typeof envSchema>;
+export type KapsoEnv = z.infer<typeof kapsoEnvSchema>;
 export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
@@ -166,6 +185,16 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
+}
+
+export function parseKapsoEnv(input: NodeJS.ProcessEnv = process.env): KapsoEnv | null {
+  const key = input.KAPSO_KEY_ENCRYPTION_KEY?.trim();
+  const webhookUrl = input.KAPSO_WEBHOOK_URL?.trim();
+  if (!key && !webhookUrl) return null;
+  return kapsoEnvSchema.parse({
+    KAPSO_KEY_ENCRYPTION_KEY: key,
+    KAPSO_WEBHOOK_URL: webhookUrl,
+  });
 }
 
 export function useAgenticSalesRuntime(
