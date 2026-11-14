@@ -118,9 +118,9 @@ export function eventKeyFor(payload: AmploPayWebhook): string {
     payload.subscription?.expiresAt ??
     payload.transaction?.payedAt ??
     '';
-  if (payload.id) return payload.id;
   if (payload.eventId) return payload.eventId;
   if (payload.transaction?.id) return `${payload.event}:${payload.transaction.id}`;
+  if (payload.id) return `${payload.event}:${payload.id}:${periodMarker}`;
   if (subscriptionId) return `${payload.event}:${subscriptionId}:${periodMarker}`;
   const withoutToken = Object.fromEntries(
     Object.entries(payload).filter(([key]) => key !== 'token'),
