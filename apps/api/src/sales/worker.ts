@@ -229,6 +229,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
+  // Portão único da assinatura: empresa sem assinatura não é bloqueada aqui;
+  // pendente responde até o fim da tolerância; pausada e cancelada silenciam.
+  if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
+    return {
+      outcome: 'without_send',
+      reason: 'Subscription does not allow AI replies',
+    };
+  }
+
   // The sales round owns the Context Pack assembly and loads the conversation data
   // once, so the decision and the delivery read the same snapshot.
   const round = createSalesRound(() => database.loadSalesContextData(job), {

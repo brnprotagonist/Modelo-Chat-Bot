@@ -10,7 +10,7 @@ export type TenantActor = {
 
 /** Processo interno autorizado pela RLS, sempre limitado a um Tenant quando informado. */
 export type TenantWorker =
-  'ingest' | 'sales' | 'media' | 'notifications' | 'lifecycle' | 'ai_usage' | 'kapso';
+  'ingest' | 'sales' | 'media' | 'notifications' | 'lifecycle' | 'ai_usage' | 'kapso' | 'billing';
 
 export const MEMBERSHIP_PERMISSIONS = [
   'ASSUMIR_CHAT',
