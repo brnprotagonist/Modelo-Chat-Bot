@@ -1,6 +1,14 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
+import { AssistantCatalog } from './assistant-catalog.js';
+import {
+  CompanyDataTab,
+  type ProfileTabId,
+  ProfileTabList,
+  tabFromLocation,
+  WhatsAppTab,
+} from './company-profile-tabs.js';
 import { usePanelResource } from './panel-resource.js';
 import { SubscriptionPanel } from './subscription-panel.js';
 
@@ -104,6 +112,24 @@ export function SettingsPage(props: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
+  const [tab, setTabState] = useState<ProfileTabId>(tabFromLocation);
+  useEffect(() => {
+    const sync = () => {
+      if (window.location.hash.startsWith('#perfil/')) setTabState(tabFromLocation());
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  const setTab = (next: ProfileTabId) => {
+    setError('');
+    setNotice('');
+    setTabState(next);
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}#perfil/${next}`,
+    );
+  };
 
   const settingsResource = usePanelResource<SettingsView>({
     key: () => `settings:${props.tenantId}`,
@@ -373,7 +399,7 @@ export function SettingsPage(props: {
   }
 
   return (
-    <section className="settings-page" aria-label="Configurações da empresa">
+    <section className="settings-page" aria-label="Perfil da empresa">
       {error ? (
         <p className="error settings-feedback" role="alert">
           {error}
@@ -385,40 +411,33 @@ export function SettingsPage(props: {
         </p>
       ) : null}
 
-      <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
-
-      {props.isOwner ? (
-        <SubscriptionPanel
-          defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
-        />
-      ) : null}
-
-      {!settings ? (
-        <p className="empty-state">Carregando configurações…</p>
-      ) : (
-        <>
-          <section className="settings-card settings-status-grid">
-            <div>
-              <span className="eyebrow">WhatsApp</span>
-              <h2>
-                {settings.whatsapp.integrationCount > 0 ? 'Número cadastrado' : 'Não configurado'}
-              </h2>
-              <p>
-                {settings.whatsapp.integrationCount === 1
-                  ? '1 número comercial configurado.'
-                  : `${settings.whatsapp.integrationCount} números comerciais configurados.`}
-              </p>
-              {settings.whatsapp.integrationCount > 0 ? (
-                <p>A conexão operacional ainda precisa ser verificada.</p>
-              ) : null}
-            </div>
-            <div>
-              <span className="eyebrow">Regras de atendimento</span>
+      <ProfileTabList active={tab} onSelect={setTab} />
+      <div className="profile-tab-panel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
+        {tab === 'dados' ? (
+          <CompanyDataTab />
+        ) : tab === 'whatsapp' ? (
+          <WhatsAppTab />
+        ) : tab === 'produtos' ? (
+          <AssistantCatalog />
+        ) : tab === 'assinatura' ? (
+          props.isOwner ? (
+            <SubscriptionPanel
+              defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
+            />
+          ) : (
+            <p className="empty-state">Somente o proprietário gerencia a assinatura.</p>
+          )
+        ) : !settings ? (
+          <p className="empty-state">Carregando o perfil da empresa…</p>
+        ) : tab === 'assistente' ? (
+          <>
+            <section className="settings-card" aria-labelledby="assistant-tab-title">
+              <span className="eyebrow">Meu Assistente</span>
+              <h2 id="assistant-tab-title">Versão publicada</h2>
               {settings.playbook ? (
                 <>
-                  <h2>{settings.playbook.version}</h2>
                   <p>
-                    Publicado em{' '}
+                    Versão <strong>{settings.playbook.version}</strong>, publicada em{' '}
                     {new Date(settings.playbook.publishedAt).toLocaleDateString('pt-BR')}.
                   </p>
                   <ul className="source-list">
@@ -439,131 +458,145 @@ export function SettingsPage(props: {
                   ) : null}
                 </>
               ) : (
-                <p>Nenhum Regras de atendimento.</p>
+                <p>Nenhuma versão publicada ainda.</p>
               )}
-            </div>
-          </section>
-
-          <section className="settings-card" aria-labelledby="payment-methods-title">
-            <div className="settings-section-heading">
-              <div>
-                <span className="eyebrow">Pagamento</span>
-                <h2 id="payment-methods-title">Chaves Pix</h2>
-                <p>
-                  A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
-                  cobrança via Pix.
-                </p>
+              <a className="profile-assistant-link" href="#assistente">
+                Abrir Meu Assistente
+              </a>
+            </section>
+            <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
+          </>
+        ) : tab === 'pagamento' ? (
+          <>
+            <section className="settings-card" aria-labelledby="payment-methods-title">
+              <div className="settings-section-heading">
+                <div>
+                  <span className="eyebrow">Pagamento</span>
+                  <h2 id="payment-methods-title">Chaves Pix</h2>
+                  <p>
+                    A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
+                    cobrança via Pix.
+                  </p>
+                </div>
               </div>
-            </div>
-            {settings.canManagePaymentMethods ? (
-              <>
-                <form className="team-invite-form" onSubmit={addPaymentMethod}>
+              {settings.canManagePaymentMethods ? (
+                <>
+                  <form className="team-invite-form" onSubmit={addPaymentMethod}>
+                    <label>
+                      Rótulo
+                      <input
+                        name="label"
+                        placeholder="Ex.: Pix principal"
+                        maxLength={80}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Favorecido
+                      <input
+                        name="recipientName"
+                        placeholder="Nome que o cliente verá"
+                        maxLength={160}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Tipo da chave
+                      <select name="pixKeyType" defaultValue="PHONE">
+                        {(Object.keys(pixKeyTypeLabels) as PixKeyType[]).map((type) => (
+                          <option key={type} value={type}>
+                            {pixKeyTypeLabels[type]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Chave PIX
+                      <input name="pixKey" placeholder="Digite a chave" maxLength={320} required />
+                    </label>
+                    {settings.paymentMethods.length > 0 ? (
+                      <label>
+                        <input name="isDefault" type="checkbox" /> Usar como chave padrão
+                      </label>
+                    ) : null}
+                    <button type="submit">Adicionar chave</button>
+                  </form>
+
+                  <div className="team-list">
+                    {settings.paymentMethods.length === 0 ? (
+                      <p className="empty-state compact-empty">
+                        Nenhuma chave PIX cadastrada. A IA não enviará dados de pagamento até uma
+                        chave ser configurada.
+                      </p>
+                    ) : (
+                      settings.paymentMethods.map((method) => (
+                        <article className="team-member" key={method.id}>
+                          <div>
+                            <strong>
+                              {method.label} {method.isDefault ? '• Padrão' : ''}
+                            </strong>
+                            <span>
+                              {pixKeyTypeLabels[method.pixKeyType]}: {method.pixKey}
+                            </span>
+                            <span>Favorecido: {method.recipientName}</span>
+                          </div>
+                          <div className="team-actions">
+                            {!method.isDefault ? (
+                              <button
+                                type="button"
+                                onClick={() => void makeDefaultPaymentMethod(method.id)}
+                              >
+                                Usar como padrão
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => void removePaymentMethod(method.id)}
+                            >
+                              Remover
+                            </button>
+                          </div>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p>Somente o proprietário pode alterar as chaves de pagamento.</p>
+              )}
+            </section>
+
+            <section className="settings-card" aria-labelledby="payment-text-title">
+              <div className="settings-section-heading">
+                <div>
+                  <span className="eyebrow">Pagamento</span>
+                  <h2 id="payment-text-title">Texto de Pagamento não identificado</h2>
+                  <p>
+                    Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
+                    comprovante não foi identificado.
+                  </p>
+                </div>
+              </div>
+              {settings.canEditPaymentNotIdentifiedText ? (
+                <form className="team-invite-form" onSubmit={savePaymentNotIdentifiedText}>
                   <label>
-                    Rótulo
-                    <input name="label" placeholder="Ex.: Pix principal" maxLength={80} required />
-                  </label>
-                  <label>
-                    Favorecido
-                    <input
-                      name="recipientName"
-                      placeholder="Nome que o cliente verá"
-                      maxLength={160}
+                    Mensagem padrão
+                    <textarea
+                      name="message"
+                      rows={3}
+                      maxLength={2_000}
+                      defaultValue={settings.paymentNotIdentifiedText}
                       required
                     />
                   </label>
-                  <label>
-                    Tipo da chave
-                    <select name="pixKeyType" defaultValue="PHONE">
-                      {(Object.keys(pixKeyTypeLabels) as PixKeyType[]).map((type) => (
-                        <option key={type} value={type}>
-                          {pixKeyTypeLabels[type]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Chave PIX
-                    <input name="pixKey" placeholder="Digite a chave" maxLength={320} required />
-                  </label>
-                  {settings.paymentMethods.length > 0 ? (
-                    <label>
-                      <input name="isDefault" type="checkbox" /> Usar como chave padrão
-                    </label>
-                  ) : null}
-                  <button type="submit">Adicionar chave</button>
+                  <button type="submit">Salvar texto</button>
                 </form>
-
-                <div className="team-list">
-                  {settings.paymentMethods.length === 0 ? (
-                    <p className="empty-state compact-empty">
-                      Nenhuma chave PIX cadastrada. A IA não enviará dados de pagamento até uma
-                      chave ser configurada.
-                    </p>
-                  ) : (
-                    settings.paymentMethods.map((method) => (
-                      <article className="team-member" key={method.id}>
-                        <div>
-                          <strong>
-                            {method.label} {method.isDefault ? '• Padrão' : ''}
-                          </strong>
-                          <span>
-                            {pixKeyTypeLabels[method.pixKeyType]}: {method.pixKey}
-                          </span>
-                          <span>Favorecido: {method.recipientName}</span>
-                        </div>
-                        <div className="team-actions">
-                          {!method.isDefault ? (
-                            <button
-                              type="button"
-                              onClick={() => void makeDefaultPaymentMethod(method.id)}
-                            >
-                              Usar como padrão
-                            </button>
-                          ) : null}
-                          <button type="button" onClick={() => void removePaymentMethod(method.id)}>
-                            Remover
-                          </button>
-                        </div>
-                      </article>
-                    ))
-                  )}
-                </div>
-              </>
-            ) : (
-              <p>Somente o proprietário pode alterar as chaves de pagamento.</p>
-            )}
-          </section>
-
-          <section className="settings-card" aria-labelledby="payment-text-title">
-            <div className="settings-section-heading">
-              <div>
-                <span className="eyebrow">Pagamento</span>
-                <h2 id="payment-text-title">Texto de Pagamento não identificado</h2>
-                <p>
-                  Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
-                  comprovante não foi identificado.
-                </p>
-              </div>
-            </div>
-            {settings.canEditPaymentNotIdentifiedText ? (
-              <form className="team-invite-form" onSubmit={savePaymentNotIdentifiedText}>
-                <label>
-                  Mensagem padrão
-                  <textarea
-                    name="message"
-                    rows={3}
-                    maxLength={2_000}
-                    defaultValue={settings.paymentNotIdentifiedText}
-                    required
-                  />
-                </label>
-                <button type="submit">Salvar texto</button>
-              </form>
-            ) : (
-              <p>{settings.paymentNotIdentifiedText}</p>
-            )}
-          </section>
-
+              ) : (
+                <p>{settings.paymentNotIdentifiedText}</p>
+              )}
+            </section>
+          </>
+        ) : tab === 'privacidade' ? (
           <section className="settings-card retention-settings" aria-labelledby="retention-title">
             <div>
               <span className="eyebrow">Privacidade</span>
@@ -601,7 +634,7 @@ export function SettingsPage(props: {
               </div>
             </dl>
           </section>
-
+        ) : (
           <section className="settings-card team-settings" aria-labelledby="team-title">
             <div className="settings-section-heading">
               <div>
@@ -759,8 +792,8 @@ export function SettingsPage(props: {
               </>
             )}
           </section>
-        </>
-      )}
+        )}
+      </div>
     </section>
   );
 }

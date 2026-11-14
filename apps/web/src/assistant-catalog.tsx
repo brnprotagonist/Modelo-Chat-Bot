@@ -201,7 +201,7 @@ export function AssistantCatalog({
       setPublished(data.entries);
       setHistory((old) => [{ version: data.version, entries: data.entries }, ...old]);
       setConfirmed(false);
-      setNotice('Catálogo versão ' + data.version + ' publicado para esta empresa.');
+      setNotice('Versão ' + data.version + ' publicada para esta empresa.');
     } catch {
       if (generation === getSessionGeneration())
         setError('Falha de conexão. Nenhuma publicação confirmada.');
