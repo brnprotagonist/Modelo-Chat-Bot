@@ -131,8 +131,8 @@ describeWithDatabase('lead qualification tracer', () => {
     await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
       VALUES ('auth-other', 'other@example.test', 'Outro Usuário') ON CONFLICT (auth_subject) DO NOTHING`);
     await pool.query(
-      `INSERT INTO tenants (id, slug, name)
-      VALUES ($1, 'outro-tenant', 'Outro Tenant') ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+      VALUES ($1, 'outro-tenant', 'Outro Tenant', true) ON CONFLICT (id) DO NOTHING`,
       [otherTenantId],
     );
     await pool.query(

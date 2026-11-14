@@ -89,9 +89,9 @@ describeWithDatabase('canonical Client Evals through the real Motor runtime', as
     await migrate(databaseUrl!);
     const pool = new Pool({ connectionString: databaseUrl! });
     await pool.query(
-      `INSERT INTO tenants (id, slug, name)
-       VALUES ($1, 'robinson-client-evals', $2)
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'robinson-client-evals', $2, true)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, ai_enabled = true`,
       [tenantId, suite.client],
     );
     await pool.end();

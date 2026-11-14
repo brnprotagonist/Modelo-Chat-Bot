@@ -143,9 +143,9 @@ describeWithDatabase('quote approval tracer', () => {
       ON CONFLICT (auth_subject) DO UPDATE
       SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`);
     await pool.query(
-      `INSERT INTO tenants (id, slug, name)
-       VALUES ($1, 'ticket-52-quotes', 'Tenant Ticket 52 Orçamentos')
-       ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'ticket-52-quotes', 'Tenant Ticket 52 Orçamentos', true)
+       ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name, ai_enabled = true`,
       [tenantId],
     );
     await pool.query(

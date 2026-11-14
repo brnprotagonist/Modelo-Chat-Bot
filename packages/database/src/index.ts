@@ -32,6 +32,8 @@ import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
+import { createWhatsAppChannelStore } from './whatsapp-channel.js';
+export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
 export type {
   KapsoPhoneNumberCreatedInput,
   KapsoPhoneNumberCreatedResult,
@@ -126,6 +128,12 @@ export type IncomingWhatsAppMessage = {
   interaction: { id: string; title: string } | null;
   media: IncomingWhatsAppMedia | null;
   sentAt: Date;
+};
+
+/** Contato vindo da importa��o de hist�rico: sem Conversa, mensagem ou job. */
+export type IncomingWhatsAppContact = {
+  from: string;
+  contactName: string | null;
 };
 
 export type ConversationControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
@@ -247,6 +255,7 @@ export function createDatabase(connectionString: string) {
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
   const kapsoConnection = createKapsoConnectionStore(pool);
+  const whatsappChannel = createWhatsAppChannelStore(pool);
   const billing = createBillingStore(pool);
 
   /**
@@ -357,6 +366,7 @@ export function createDatabase(connectionString: string) {
   return {
     ...kapsoAccounts,
     ...kapsoConnection,
+    ...whatsappChannel,
     ...billing,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
@@ -490,6 +500,40 @@ export function createDatabase(connectionString: string) {
           }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
+        return true;
+      });
+    },
+    /**
+     * Importa��o de hist�rico: a Pulso guarda s� os contatos, conforme a
+     * decis�o do Brian. Corpo de mensagem, Conversa e job nunca s�o criados.
+     */
+    async ingestWhatsAppHistoryContacts(
+      phoneNumberId: string,
+      contacts: IncomingWhatsAppContact[],
+    ) {
+      if (contacts.length === 0) return true;
+      return tenantTransaction.asWebhookPhoneNumber(phoneNumberId, async (client) => {
+        const integration = await client.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
+          [phoneNumberId],
+        );
+        const tenantId = integration.rows[0]?.tenant_id;
+        if (!tenantId) return false;
+        await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const seen = new Set<string>();
+        for (const contact of contacts) {
+          if (!contact.from || seen.has(contact.from)) continue;
+          seen.add(contact.from);
+          await client.query(
+            `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tenant_id, whatsapp_user_id) DO UPDATE
+             SET display_name = CASE WHEN contacts.display_name_edited THEN contacts.display_name
+               ELSE COALESCE(EXCLUDED.display_name, contacts.display_name) END, updated_at = now()`,
+            [tenantId, contact.from, contact.contactName],
+          );
+        }
         return true;
       });
     },
