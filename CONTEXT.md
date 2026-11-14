@@ -12,6 +12,10 @@ Comportamento comercial reutilizável compartilhado por todas as empresas. Não 
 
 Negócio isolado dentro da plataforma. Dados, conhecimento, usuários, contatos e ações de um tenant nunca podem atravessar para outro.
 
+## Perfil da empresa
+
+Área da empresa que substitui Configurações no painel. Reúne os dados da empresa e as abas Dados, WhatsApp, Produtos e serviços, Meu Assistente, Pagamento, Equipe, Privacidade e Assinatura.
+
 ## Proprietário
 
 Pessoa que detém a autoridade principal sobre o tenant. No piloto da Robinson & Robinson, é o usuário administrativo inicial.
@@ -31,6 +35,35 @@ Pessoa da equipe interna da Pulso responsável por operações da plataforma que
 ## Membership
 
 Vínculo entre uma identidade autenticada e um tenant. É por esse vínculo que o sistema resolve papel e permissões válidas.
+
+## Assistente de configuração
+
+Jornada guiada que coloca uma empresa nova em operação. Tem três passos: Explicar o negócio, Testar e Assinar e conectar. Depois do terceiro passo, o dono liga a IA.
+
+Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA.
+
+## Reserva de contas Kapso
+
+Conjunto de contas Kapso criadas pelo `PLATFORM_ADMIN` no painel de administração. Cada conta tem a própria chave de API, cadastrada por ele.
+
+Quando uma empresa conecta o WhatsApp, a Pulso vincula a ela uma conta Disponível. A reserva aceita contas gratuitas e chaves de projetos pagos.
+
+O cliente nunca vê a palavra "Kapso" na interface.
+
+## Conta Kapso
+
+Conta da Kapso que a Pulso usa como ponte de coexistência até a Meta aprovar a Pulso como Tech Provider. Tem dois estados: Disponível, livre na reserva, e Em uso, vinculada a uma empresa.
+
+## Assinatura
+
+Plano mensal único da empresa, cobrado pela AmploPay. Tem quatro estados:
+
+- ativa: o pagamento do ciclo está em dia;
+- pendente: o pagamento do ciclo está em aberto, dentro da tolerância de 5 dias;
+- pausada: o atraso passou de 5 dias, a IA está pausada e o WhatsApp continua conectado;
+- cancelada: o dono pediu o cancelamento, que vale até o fim do mês pago, ou o atraso chegou a 30 dias. A Conta Kapso volta para a reserva.
+
+O preço é configurável e ainda está em aberto.
 
 ## Contato
 
@@ -75,7 +108,7 @@ Canal/histórico de mensagens entre contato e empresa. O estado de controle da c
 
 ## Coexistência
 
-Uso simultâneo do app WhatsApp Business pelo dono e da Cloud API pela Pulso no mesmo número. Permite que uma mensagem do dono pelo app conte como ação humana naquela conversa. Fica em standby até a decisão de ativar.
+Uso simultâneo do app WhatsApp Business pelo dono e da Cloud API pela Pulso no mesmo número. Permite que uma mensagem do dono pelo app conte como ação humana naquela conversa. Entra pela Kapso como ponte até a Meta aprovar a Pulso como Tech Provider. O caminho direto da Meta tem o PR #282 como referência.
 
 ## Sessão de atendimento
 
