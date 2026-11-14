@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { PlatformAlerts } from './platform-alerts.js';
 
 type KapsoAccountStatus = 'available' | 'in_use' | 'disabled';
 
@@ -180,6 +181,8 @@ export function PlatformKapsoAccounts() {
           Disponíveis: {loading ? '…' : availableCount}
         </span>
       </div>
+
+      <PlatformAlerts />
 
       <form
         className="platform-create-form platform-kapso-form"
