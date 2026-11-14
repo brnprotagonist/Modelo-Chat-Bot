@@ -57,7 +57,7 @@ withDatabase('restricted runtime role matches tenant isolation tested by the API
       "INSERT INTO admin_identities(auth_subject,email) VALUES ('auth-team-owner','team-owner@example.test'),('auth-team-cross','team-cross@example.test')",
     );
     await admin.query(
-      "INSERT INTO tenants(id,slug,name) VALUES($1,'runtime-own','Own'),($2,'runtime-other','Other')",
+      "INSERT INTO tenants(id,slug,name,ai_enabled) VALUES($1,'runtime-own','Own',true),($2,'runtime-other','Other',true)",
       [tenant, other],
     );
     await admin.query(

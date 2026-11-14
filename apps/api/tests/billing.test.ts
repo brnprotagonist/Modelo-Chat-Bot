@@ -390,6 +390,7 @@ describe('sales worker billing gate', () => {
     let decideCalls = 0;
     let settled = false;
     const database = {
+      tenantAiEnabled: async () => true,
       subscriptionAllowsAi: async () => false,
       settleSalesJob: async () => {
         settled = true;

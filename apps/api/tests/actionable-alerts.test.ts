@@ -148,8 +148,8 @@ describeWithDatabase('actionable alert tracer', () => {
       ('auth-notify-chat', 'notify-chat@example.test', 'Atendente Chat')
       ON CONFLICT (auth_subject) DO NOTHING`);
     await pool.query(
-      `INSERT INTO tenants (id, slug, name)
-       VALUES ($1, 'ticket-54', 'Tenant Ticket 54')
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'ticket-54', 'Tenant Ticket 54', true)
        ON CONFLICT (id) DO NOTHING`,
       [tenantId],
     );
