@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordHumanHandoffAction } from '../src/handoff.js';
 import { createDatabase, migrate } from '../src/index.js';
 import { createTenantTransaction } from '../src/tenant-transaction.js';
+import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -63,34 +64,18 @@ describeWithDatabase('handoff', () => {
       [conversationA, conversationB, tenantA, tenantB, contactA, contactB],
     );
 
-    await admin.query(`DO $$
+    await runCatalogSetup(admin, [
+      `DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_handoff_rls') THEN
           CREATE ROLE pulso_handoff_rls LOGIN PASSWORD 'pulso-handoff-password' NOBYPASSRLS;
         END IF;
       END
-    $$`);
-    // Outros arquivos de teste criam papéis e concedem privilégios no mesmo
-    // schema em paralelo; um GRANT concorrente pode devolver
-    // "tuple concurrently updated" sem indicar falha real.
-    async function grantWithRetry(sql: string) {
-      for (let attempt = 0; ; attempt += 1) {
-        try {
-          await admin.query(sql);
-          return;
-        } catch (error) {
-          if (attempt >= 5 || !String(error).includes('tuple concurrently updated')) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
-        }
-      }
-    }
-    await grantWithRetry('GRANT USAGE ON SCHEMA public TO pulso_handoff_rls');
-    await grantWithRetry(
+    $$`,
+      'GRANT USAGE ON SCHEMA public TO pulso_handoff_rls',
       'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_handoff_rls',
-    );
-    await grantWithRetry(
       'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_handoff_rls',
-    );
+    ]);
 
     const url = new URL(databaseUrl);
     url.username = 'pulso_handoff_rls';

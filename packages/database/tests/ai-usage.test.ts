@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '../src/index.js';
+import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const withDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -14,15 +15,15 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
   beforeAll(async () => {
     await migrate(databaseUrl!);
     admin = new Pool({ connectionString: databaseUrl });
-    await admin.query(`DO $$ BEGIN
+    await runCatalogSetup(admin, [
+      `DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pulso_ai_usage_test') THEN
         CREATE ROLE pulso_ai_usage_test LOGIN PASSWORD 'disposable-ai-usage-test' NOBYPASSRLS;
       END IF;
-    END $$`);
-    await admin.query('GRANT USAGE ON SCHEMA public TO pulso_ai_usage_test');
-    await admin.query(
+    END $$`,
+      'GRANT USAGE ON SCHEMA public TO pulso_ai_usage_test',
       'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_ai_usage_test',
-    );
+    ]);
     const url = new URL(databaseUrl!);
     url.username = 'pulso_ai_usage_test';
     url.password = 'disposable-ai-usage-test';
