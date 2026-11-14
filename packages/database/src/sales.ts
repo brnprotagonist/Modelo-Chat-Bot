@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { APP_REPLY_AI_PAUSE_MS, APP_REPLY_PAUSE_REASON } from './app-reply-pause.js';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
@@ -1278,12 +1279,31 @@ export function createSalesStore(pool: Pool) {
           );
           return false;
         }
-        const control = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
-          `SELECT control_state FROM conversations
+        const control = await client.query<{
+          control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
+          app_reply_paused: boolean;
+        }>(
+          `SELECT control_state,
+                  COALESCE(
+                    last_app_echo_at + ($3::double precision * interval '1 millisecond') > now(),
+                    false
+                  ) AS app_reply_paused
+           FROM conversations
            WHERE tenant_id = $1 AND id = $2
            FOR UPDATE`,
-          [job.tenantId, job.conversationId],
+          [job.tenantId, job.conversationId, APP_REPLY_AI_PAUSE_MS],
         );
+        if (control.rows[0]?.app_reply_paused) {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processed_generation = GREATEST(processed_generation, $2),
+                 processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 last_error = $4, updated_at = now()
+             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+            [job.id, job.generation, job.claimToken, APP_REPLY_PAUSE_REASON],
+          );
+          return false;
+        }
         if (control.rows[0]?.control_state !== 'AI_ACTIVE') {
           await client.query(
             `UPDATE conversation_jobs

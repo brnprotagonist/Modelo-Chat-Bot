@@ -253,6 +253,48 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
   return batches;
 }
 
+export function parseWhatsAppEchoes(rawBody: Buffer) {
+  const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
+  const payload = webhookSchema.parse(parsedJson);
+  const echoes: Array<{
+    phoneNumberId: string;
+    externalMessageId: string;
+    to: string;
+    messageType: string;
+    textBody: string | null;
+    sentAt: Date;
+  }> = [];
+  const echoSchema = z.object({
+    id: z.string().min(1),
+    to: z.string().regex(/^\+?\d{5,20}$/),
+    timestamp: z.string().regex(/^\d+$/),
+    type: z.string().min(1),
+    text: z.object({ body: z.string() }).optional(),
+  });
+
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
+      if (change.field !== 'smb_message_echoes') continue;
+      const messageEchoes = z.array(echoSchema).safeParse(change.value.message_echoes);
+      if (!messageEchoes.success) throw new Error('Invalid WhatsApp message echo');
+      for (const echo of messageEchoes.data) {
+        const sentAt = new Date(Number(echo.timestamp) * 1000);
+        if (Number.isNaN(sentAt.getTime())) throw new Error('Invalid WhatsApp echo timestamp');
+        echoes.push({
+          phoneNumberId: change.value.metadata.phone_number_id,
+          externalMessageId: echo.id,
+          to: echo.to.replace(/^\+/, ''),
+          messageType: echo.type,
+          textBody: echo.text?.body ?? null,
+          sentAt,
+        });
+      }
+    }
+  }
+
+  return echoes;
+}
+
 export function parseWhatsAppStatuses(rawBody: Buffer) {
   const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
   const payload = webhookSchema.parse(parsedJson);

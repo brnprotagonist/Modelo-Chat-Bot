@@ -29,8 +29,8 @@ function fakePool(state: JobState): Pool {
       if (sql.includes('SELECT operational_status FROM tenants')) {
         return result([{ operational_status: 'ACTIVE' }]);
       }
-      if (sql.includes('SELECT control_state FROM conversations')) {
-        return result([{ control_state: 'AI_ACTIVE' }]);
+      if (sql.includes('SELECT control_state') && sql.includes('app_reply_paused')) {
+        return result([{ control_state: 'AI_ACTIVE', app_reply_paused: false }]);
       }
       if (sql.includes('SET decision = $3::jsonb')) {
         const generation = Number(params[1]);

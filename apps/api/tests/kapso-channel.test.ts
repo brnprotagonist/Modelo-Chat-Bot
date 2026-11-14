@@ -294,7 +294,7 @@ describeWithDatabase('Kapso channel webhook and history import', () => {
     expect(jobs.rowCount).toBe(0);
   });
 
-  it('does not treat a WhatsApp Business app echo as a customer message', async () => {
+  it('stores a Business app echo as a human outbound message without creating a job', async () => {
     const body = echoPayload(metaPhone);
     const response = await app.inject({
       method: 'POST',
@@ -306,17 +306,19 @@ describeWithDatabase('Kapso channel webhook and history import', () => {
       payload: body,
     });
     expect(response.statusCode).toBe(200);
-    const conversations = await pool.query(
-      `SELECT 1 FROM conversations WHERE tenant_id = $1 AND contact_id IN (
-         SELECT id FROM contacts WHERE tenant_id = $1 AND whatsapp_user_id = '5513990000099'
-       )`,
+    const conversations = await pool.query<{ last_app_echo_at: Date | null }>(
+      `SELECT conversations.last_app_echo_at FROM conversations
+       JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+         AND contacts.id = conversations.contact_id
+       WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = '5513990000099'`,
       [tenantMeta],
     );
-    expect(conversations.rowCount).toBe(0);
-    const messages = await pool.query(
-      `SELECT 1 FROM messages WHERE external_message_id = 'wamid.echo.1'`,
+    expect(conversations.rowCount).toBe(1);
+    expect(conversations.rows[0]!.last_app_echo_at).not.toBeNull();
+    const messages = await pool.query<{ direction: string }>(
+      `SELECT direction FROM messages WHERE external_message_id = 'wamid.echo.1'`,
     );
-    expect(messages.rowCount).toBe(0);
+    expect(messages.rows).toEqual([{ direction: 'OUTBOUND' }]);
     const jobs = await pool.query(`SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`, [
       tenantMeta,
     ]);
