@@ -18,12 +18,44 @@ export type KapsoProjectWebhookInput = {
   events: string[];
 };
 
+export type KapsoSetupLinkInput = {
+  allowedConnectionTypes: Array<'coexistence' | 'dedicated'>;
+  successRedirectUrl: string;
+  failureRedirectUrl: string;
+  language: 'en' | 'es' | 'pt' | 'hi' | 'id' | 'ar';
+  themeConfig: Record<string, string>;
+  metaBillingMode: 'customer_managed' | 'partner_managed';
+};
+
+export type KapsoCustomerInput = {
+  name: string;
+  externalCustomerId: string | null;
+};
+
+export type KapsoPhoneNumberWebhookInput = {
+  url: string;
+  secret: string;
+  kind: 'meta';
+};
+
 export type KapsoClient = {
   listPhoneNumbers(apiKey: string): Promise<KapsoPhoneNumber[]>;
+  getPhoneNumber(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneNumber | null>;
+  createCustomer(apiKey: string, input: KapsoCustomerInput): Promise<{ id: string }>;
+  createSetupLink(
+    apiKey: string,
+    customerId: string,
+    input: KapsoSetupLinkInput,
+  ): Promise<{ id: string; url: string }>;
   createProjectWebhook(
     apiKey: string,
     input: KapsoProjectWebhookInput,
   ): Promise<KapsoProjectWebhook>;
+  createPhoneNumberWebhook(
+    apiKey: string,
+    phoneNumberId: string,
+    input: KapsoPhoneNumberWebhookInput,
+  ): Promise<{ id: string }>;
   deletePhoneNumber(apiKey: string, phoneNumberId: string): Promise<void>;
 };
 
@@ -56,6 +88,22 @@ type RawPhoneNumberPage = {
 
 type RawWebhookResponse = {
   data?: { id?: string; project_id?: string };
+};
+
+type RawCustomerResponse = {
+  data?: { id?: string };
+};
+
+type RawSetupLinkResponse = {
+  data?: { id?: string; url?: string };
+};
+
+type RawPhoneNumberResponse = {
+  data?: RawPhoneNumber;
+};
+
+type RawPhoneNumberWebhookResponse = {
+  data?: { id?: string };
 };
 
 /**
@@ -123,6 +171,79 @@ export function createKapsoClient(
         if (page >= totalPages) break;
       }
       return numbers;
+    },
+
+    async getPhoneNumber(apiKey, phoneNumberId) {
+      try {
+        const response = await request(
+          apiKey,
+          `/whatsapp/phone_numbers/${encodeURIComponent(phoneNumberId)}`,
+        );
+        const body = (await response.json()) as RawPhoneNumberResponse;
+        return body.data ? mapPhoneNumber(body.data) : null;
+      } catch (error) {
+        if (error instanceof KapsoApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+
+    async createCustomer(apiKey, input) {
+      const response = await request(apiKey, '/customers', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer: {
+            name: input.name,
+            external_customer_id: input.externalCustomerId,
+          },
+        }),
+      });
+      const body = (await response.json()) as RawCustomerResponse;
+      if (!body.data?.id) throw new KapsoApiError(502, 'Kapso did not return a customer id');
+      return { id: body.data.id };
+    },
+
+    async createSetupLink(apiKey, customerId, input) {
+      const response = await request(
+        apiKey,
+        `/customers/${encodeURIComponent(customerId)}/setup_links`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            setup_link: {
+              allowed_connection_types: input.allowedConnectionTypes,
+              success_redirect_url: input.successRedirectUrl,
+              failure_redirect_url: input.failureRedirectUrl,
+              language: input.language,
+              theme_config: input.themeConfig,
+              meta_billing_mode: input.metaBillingMode,
+            },
+          }),
+        },
+      );
+      const body = (await response.json()) as RawSetupLinkResponse;
+      if (!body.data?.url) throw new KapsoApiError(502, 'Kapso did not return a setup link');
+      return { id: body.data.id ?? '', url: body.data.url };
+    },
+
+    async createPhoneNumberWebhook(apiKey, phoneNumberId, input) {
+      const response = await request(
+        apiKey,
+        `/whatsapp/phone_numbers/${encodeURIComponent(phoneNumberId)}/webhooks`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            whatsapp_webhook: {
+              kind: input.kind,
+              url: input.url,
+              secret_key: input.secret,
+              active: true,
+            },
+          }),
+        },
+      );
+      const body = (await response.json()) as RawPhoneNumberWebhookResponse;
+      if (!body.data?.id) throw new KapsoApiError(502, 'Kapso did not return a webhook id');
+      return { id: body.data.id };
     },
 
     async createProjectWebhook(apiKey, input) {

@@ -148,6 +148,7 @@ const app = await buildApp({
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
   logger: true,
   dataLifecycleWorker: true,
+  ...(env.PANEL_PUBLIC_URL ? { panelPublicUrl: env.PANEL_PUBLIC_URL } : {}),
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(providerEnv?.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON
     ? {

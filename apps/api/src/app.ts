@@ -23,6 +23,8 @@ import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
 import { parseEncryptionKey as parseKapsoEncryptionKey } from './kapso/crypto.js';
+import { createOnboardingService } from './onboarding/connection.js';
+import { registerOnboardingRoutes } from './onboarding/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
 import {
   createBillingService,
@@ -78,6 +80,7 @@ export type BuildAppOptions = {
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
+  panelPublicUrl?: string;
   billingConfig?: BillingConfig;
   amploPayClient?: AmploPayClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
@@ -453,6 +456,24 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     client: options.kapsoClient ?? createKapsoClient(),
     ...(options.kapsoKeyEncryptionKey ? { keyEncryptionKey: options.kapsoKeyEncryptionKey } : {}),
     ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
+  });
+
+  const onboardingKapsoClient = options.kapsoClient ?? createKapsoClient();
+  const kapsoOnboardingService =
+    options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
+      ? createOnboardingService({
+          database,
+          client: onboardingKapsoClient,
+          encryptionKey: parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey),
+          panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
+          kapsoWebhookUrl: options.kapsoWebhookUrl,
+        })
+      : null;
+  registerOnboardingRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    service: kapsoOnboardingService,
+    webhookPath: options.kapsoWebhookUrl ? new URL(options.kapsoWebhookUrl).pathname : null,
   });
 
   if (billingService && options.billingConfig) {
