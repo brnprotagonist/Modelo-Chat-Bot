@@ -115,6 +115,7 @@ export type BuildAppOptions = {
     platformAlertEmail: string | null;
     monthlyMessageLimit: number;
     emailSender?: OperationalAlertEmailSender | null;
+    autoStart?: boolean;
   };
 };
 
@@ -219,9 +220,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         logger: app.log,
       })
     : null;
-  const operationalAlertsWorker = operationalAlertsService
-    ? startOperationalAlertsWorker(operationalAlertsService, app.log)
-    : null;
+  const operationalAlertsWorker =
+    operationalAlertsService && options.operationalAlerts?.autoStart !== false
+      ? startOperationalAlertsWorker(operationalAlertsService, app.log)
+      : null;
   registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
   registerAiUsageRoutes(app, database, resolveTenantRequestActor);
   registerAssistantCatalogRoutes(app, database, resolveTenantRequestActor, options);

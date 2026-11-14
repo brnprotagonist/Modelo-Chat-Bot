@@ -195,7 +195,8 @@ export function createOnboardingService(options: {
       }
 
       if (parsed.event !== 'whatsapp.phone_number.created') return { status: 'ignored' };
-      if (!account.tenantId) return { status: 'not_linked' };      if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
+      if (!account.tenantId) return { status: 'not_linked' };
+      if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
       const owner = await database.getWhatsAppIntegrationOwner(parsed.phoneNumberId);
       if (owner && owner !== account.tenantId) return { status: 'conflict' };
       if (await database.hasKapsoProjectWebhookEvent(account.id, parsed.eventKey)) {
