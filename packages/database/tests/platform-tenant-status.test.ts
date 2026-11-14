@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
 import { createPlatformStore } from '../src/platform.js';
 import { createTenantTransaction, type TenantTransaction } from '../src/tenant-transaction.js';
+import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -58,20 +59,18 @@ describeWithDatabase('platform tenant operational status audit', () => {
       [platformAdminSubject],
     );
 
-    await admin.query(`DO $$
+    await runCatalogSetup(admin, [
+      `DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_status_rls_test') THEN
           CREATE ROLE pulso_status_rls_test LOGIN PASSWORD 'tenant-status-test' NOBYPASSRLS;
         END IF;
       END
-    $$`);
-    await admin.query(`GRANT USAGE ON SCHEMA public TO pulso_status_rls_test`);
-    await admin.query(
+    $$`,
+      `GRANT USAGE ON SCHEMA public TO pulso_status_rls_test`,
       `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_status_rls_test`,
-    );
-    await admin.query(
       `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_status_rls_test`,
-    );
+    ]);
 
     const url = new URL(databaseUrl);
     url.username = 'pulso_status_rls_test';
