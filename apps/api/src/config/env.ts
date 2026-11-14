@@ -40,6 +40,11 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
   KAPSO_KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
   KAPSO_WEBHOOK_URL: z.string().url().optional(),
+  KAPSO_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().positive().default(2000),
+  PLATFORM_ALERT_EMAIL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().email().optional(),
+  ),
   PANEL_PUBLIC_URL: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.string().url().optional(),

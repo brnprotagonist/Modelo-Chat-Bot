@@ -28,6 +28,12 @@ import {
 } from './kapso/crypto.js';
 import { validKapsoSignature } from './onboarding/kapso-webhook.js';
 import { createOnboardingService } from './onboarding/connection.js';
+import {
+  createOperationalAlertsService,
+  type OperationalAlertEmailSender,
+} from './alerts/service.js';
+import { startOperationalAlertsWorker } from './alerts/worker.js';
+import { registerAlertRoutes } from './alerts/routes.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
 import {
@@ -104,6 +110,12 @@ export type BuildAppOptions = {
   amploPayClient?: AmploPayClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
+  operationalAlerts?: {
+    panelPublicUrl: string;
+    platformAlertEmail: string | null;
+    monthlyMessageLimit: number;
+    emailSender?: OperationalAlertEmailSender | null;
+  };
 };
 
 type TenantRequestActor = {
@@ -196,6 +208,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       : null;
   const billingWorker = billingService
     ? startBillingLifecycleWorker(billingService, app.log)
+    : null;
+  const operationalAlertsService = options.operationalAlerts
+    ? createOperationalAlertsService({
+        database,
+        panelPublicUrl: options.operationalAlerts.panelPublicUrl,
+        platformAlertEmail: options.operationalAlerts.platformAlertEmail,
+        monthlyMessageLimit: options.operationalAlerts.monthlyMessageLimit,
+        emailSender: options.operationalAlerts.emailSender ?? null,
+        logger: app.log,
+      })
+    : null;
+  const operationalAlertsWorker = operationalAlertsService
+    ? startOperationalAlertsWorker(operationalAlertsService, app.log)
     : null;
   registerCrmRoutes(app, database, resolveTenantRequestActor, options.crmEnabled ?? false);
   registerAiUsageRoutes(app, database, resolveTenantRequestActor);
@@ -568,6 +593,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
   });
 
+  registerAlertRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    requirePlatformAdmin,
+  });
+
   const onboardingKapsoClient = options.kapsoClient ?? createKapsoClient();
   const kapsoOnboardingService =
     options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
@@ -577,6 +608,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           encryptionKey: parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey),
           panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
           kapsoWebhookUrl: options.kapsoWebhookUrl,
+          alerts: operationalAlertsService,
         })
       : null;
   registerOnboardingRoutes(app, {
@@ -810,6 +842,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await notificationWorker?.stop();
     await mediaRetentionWorker?.stop();
     await billingWorker?.stop();
+    await operationalAlertsWorker?.stop();
     await dataLifecycleWorker?.stop();
     await database.close();
   });

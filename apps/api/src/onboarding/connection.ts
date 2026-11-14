@@ -1,6 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import type { createDatabase } from '@pulso/database';
-import type { ActorScope } from '@pulso/database';
+import type { ActorScope, OperationalAlert } from '@pulso/database';
+import { CONNECTION_DOWN_MESSAGE, connectionDownActionUrl } from '../alerts/messages.js';
+import { operationalPeriod } from '../alerts/period.js';
 import { KapsoApiError, type KapsoClient } from '../kapso/client.js';
 import { decryptSecret, encryptSecret } from '../kapso/crypto.js';
 import { parseKapsoProjectEvent, validKapsoSignature } from './kapso-webhook.js';
@@ -52,14 +54,22 @@ export type KapsoProjectWebhookResult =
 
 export type OnboardingService = ReturnType<typeof createOnboardingService>;
 
+export const DISCONNECTED_EVENT = 'whatsapp.phone_number.disconnected';
+
+export type OperationalAlertNotifier = {
+  notifyAlert(alert: OperationalAlert): Promise<boolean>;
+};
+
 export function createOnboardingService(options: {
   database: Database;
   client: KapsoClient;
   encryptionKey: Buffer;
   panelPublicUrl: string;
   kapsoWebhookUrl: string;
+  alerts?: OperationalAlertNotifier | null;
 }) {
-  const { database, client, encryptionKey, panelPublicUrl, kapsoWebhookUrl } = options;
+  const { database, client, encryptionKey, panelPublicUrl, kapsoWebhookUrl, alerts = null } =
+    options;
   const whatsappWebhookUrl = deriveWhatsAppWebhookUrl(kapsoWebhookUrl);
   const panelOrigin = new URL(panelPublicUrl).origin;
 
@@ -151,9 +161,41 @@ export function createOnboardingService(options: {
       if (!validKapsoSignature(input.rawBody, input.signature, webhookSecret)) {
         return { status: 'invalid_signature' };
       }
+      // Conexão caída: mesma assinatura e idempotência do `created`. O alerta
+      // nasce na mesma transação do vínculo e o e-mail sai uma única vez.
+      if (parsed.event === DISCONNECTED_EVENT) {
+        if (!account.tenantId) return { status: 'not_linked' };
+        if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
+        const owner = await database.getWhatsAppIntegrationOwner(parsed.phoneNumberId);
+        if (owner && owner !== account.tenantId) return { status: 'conflict' };
+        const occurredAt = parsed.occurredAt ?? new Date();
+        const recorded = await database.recordPhoneNumberDisconnected({
+          accountId: account.id,
+          tenantId: account.tenantId,
+          phoneNumberId: parsed.phoneNumberId,
+          eventKey: parsed.eventKey,
+          eventType: parsed.event,
+          occurredAt,
+          alert: {
+            kind: 'connection_down',
+            period: operationalPeriod(occurredAt),
+            occurrence: createHash('sha256').update(parsed.eventKey).digest('hex').slice(0, 40),
+            message: CONNECTION_DOWN_MESSAGE,
+            actionUrl: connectionDownActionUrl(panelPublicUrl),
+            createdAt: occurredAt,
+          },
+        });
+        if (recorded.status === 'duplicate') return { status: 'duplicate' };
+        if (recorded.status === 'not_linked') return { status: 'not_linked' };
+        if (recorded.alert && alerts) {
+          // Falha de e-mail não derruba o webhook: a varredura tenta de novo.
+          await alerts.notifyAlert(recorded.alert).catch(() => false);
+        }
+        return { status: 'processed' };
+      }
+
       if (parsed.event !== 'whatsapp.phone_number.created') return { status: 'ignored' };
-      if (!account.tenantId) return { status: 'not_linked' };
-      if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
+      if (!account.tenantId) return { status: 'not_linked' };      if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
       const owner = await database.getWhatsAppIntegrationOwner(parsed.phoneNumberId);
       if (owner && owner !== account.tenantId) return { status: 'conflict' };
       if (await database.hasKapsoProjectWebhookEvent(account.id, parsed.eventKey)) {

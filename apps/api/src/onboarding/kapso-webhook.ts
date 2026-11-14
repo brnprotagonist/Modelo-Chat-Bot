@@ -41,6 +41,7 @@ export type KapsoProjectEvent = {
   projectId: string;
   phoneNumberId: string | null;
   customerId: string | null;
+  occurredAt: Date | null;
 };
 
 /**
@@ -56,11 +57,14 @@ export function parseKapsoProjectEvent(
   if (!projectId) throw new Error('missing_kapso_project');
   const event = headers.event ?? parsed.event;
   if (!event) throw new Error('missing_kapso_event');
+  const occurredAt = parsed.occurred_at ? new Date(parsed.occurred_at) : null;
   return {
     event,
     eventKey: headers.idempotencyKey ?? parsed.id ?? fallbackEventKey(rawBody),
     projectId,
     phoneNumberId: parsed.phone_number_id ?? null,
     customerId: parsed.customer?.id ?? null,
+    occurredAt:
+      occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
   };
 }
