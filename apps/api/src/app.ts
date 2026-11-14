@@ -19,6 +19,8 @@ import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { registerKapsoAccountRoutes } from './kapso/routes.js';
+import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import {
@@ -62,6 +64,9 @@ export type BuildAppOptions = {
   assistantSimulationDecider?: SimulationDecider;
   assistantConfiguratorEnabled?: boolean;
   assistantConfiguratorProvider?: ConfiguratorProvider;
+  kapsoClient?: KapsoClient;
+  kapsoKeyEncryptionKey?: string;
+  kapsoWebhookUrl?: string;
 };
 
 type TenantRequestActor = {
@@ -395,6 +400,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     return user;
   }
+
+  registerKapsoAccountRoutes(app, {
+    database,
+    requirePlatformAdmin,
+    client: options.kapsoClient ?? createKapsoClient(),
+    ...(options.kapsoKeyEncryptionKey ? { keyEncryptionKey: options.kapsoKeyEncryptionKey } : {}),
+    ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
+  });
 
   app.get('/api/me', async (request, reply) => {
     const user = await getAuthenticatedUser(request, reply, authConfig);

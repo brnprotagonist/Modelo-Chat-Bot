@@ -3,6 +3,7 @@ import {
   parseEnv,
   parseConfiguratorEnv,
   parseInviteEmailEnv,
+  parseKapsoEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
   useAgenticSalesRuntime,
@@ -31,6 +32,7 @@ const configuratorProvider = configuratorEnv
   : null;
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
+const kapsoEnv = parseKapsoEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -126,6 +128,12 @@ const app = await buildApp({
   ...(mediaAdapters ? { mediaAdapters } : {}),
   ...(notificationAdapter ? { notificationAdapter } : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
+  ...(kapsoEnv
+    ? {
+        kapsoKeyEncryptionKey: kapsoEnv.KAPSO_KEY_ENCRYPTION_KEY,
+        kapsoWebhookUrl: kapsoEnv.KAPSO_WEBHOOK_URL,
+      }
+    : {}),
 });
 
 try {
