@@ -2407,6 +2407,38 @@ select {
   padding: clamp(24px, 5vw, 54px) clamp(16px, 4vw, 36px) 56px;
 }
 
+.platform-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 22px;
+}
+
+.platform-tabs button {
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted-strong);
+}
+
+.platform-tabs button[aria-current='page'] {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--border));
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 750;
+}
+
+.platform-kapso-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+
+.platform-hint {
+  margin: -6px 0 18px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .platform-title-row {
   display: flex;
   align-items: flex-end;
@@ -2596,6 +2628,11 @@ select {
   .platform-title-row button,
   .platform-tenant-actions button,
   .platform-create-form button {
+    min-height: 44px;
+  }
+
+  .platform-tabs button {
+    flex: 1 1 auto;
     min-height: 44px;
   }
 
