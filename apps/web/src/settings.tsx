@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { SubscriptionPanel } from './subscription-panel.js';
 
 type TeamPermission =
   | 'ASSUMIR_CHAT'
@@ -93,7 +94,12 @@ async function loadSettings(signal?: AbortSignal): Promise<SettingsView> {
   return response.json() as Promise<SettingsView>;
 }
 
-export function SettingsPage(props: { tenantId: string }) {
+export function SettingsPage(props: {
+  tenantId: string;
+  isOwner: boolean;
+  ownerName: string | null;
+  ownerEmail: string;
+}) {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -380,6 +386,12 @@ export function SettingsPage(props: { tenantId: string }) {
       ) : null}
 
       <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
+
+      {props.isOwner ? (
+        <SubscriptionPanel
+          defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
+        />
+      ) : null}
 
       {!settings ? (
         <p className="empty-state">Carregando configurações…</p>

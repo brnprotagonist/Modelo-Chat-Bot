@@ -23,6 +23,7 @@ import {
   setSupportTenantId,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
 const SettingsPage = lazy(() =>
@@ -1835,6 +1836,7 @@ export function App() {
       </aside>
 
       <main className="app-main" id={page}>
+        {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
         {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
@@ -1983,7 +1985,13 @@ export function App() {
                   <h2>Configurações</h2>
                 </div>
               </div>
-              <SettingsPage key={getSessionGeneration()} tenantId={session.tenant.id} />
+              <SettingsPage
+                key={getSessionGeneration()}
+                tenantId={session.tenant.id}
+                isOwner={session.tenant.role === 'OWNER'}
+                ownerName={session.user.name}
+                ownerEmail={session.user.email}
+              />
             </section>
           )}
         </Suspense>
