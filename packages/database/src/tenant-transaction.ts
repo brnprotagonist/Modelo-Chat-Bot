@@ -18,7 +18,8 @@ export type TenantWorker =
   | 'ai_usage'
   | 'kapso'
   | 'onboarding'
-  | 'billing';
+  | 'billing'
+  | 'alerts';
 
 export const MEMBERSHIP_PERMISSIONS = [
   'ASSUMIR_CHAT',

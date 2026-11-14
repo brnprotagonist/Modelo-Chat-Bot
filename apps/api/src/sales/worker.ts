@@ -7,6 +7,7 @@ import {
   type SalesJobSettlement,
 } from '@pulso/database';
 import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
+import { operationalPeriod } from '../alerts/period.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
@@ -242,6 +243,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     return {
       outcome: 'without_send',
       reason: 'Subscription does not allow AI replies',
+    };
+  }
+
+  // Limite mensal de mensagens da conta: o alerta do mês corrente bloqueia a
+  // IA até o mês virar. O worker cria o alerta ao atingir o limite configurado.
+  if (await database.messageLimitReached(job.tenantId, operationalPeriod(new Date()))) {
+    return {
+      outcome: 'without_send',
+      reason: 'Monthly message limit reached for this WhatsApp account',
     };
   }
 

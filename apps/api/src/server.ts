@@ -18,6 +18,7 @@ import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 import { createAmploPayClient } from './billing/amplopay-client.js';
 import { createResendBillingAlertEmail } from './billing/alert-email.js';
+import { createResendOperationalAlertEmail } from './alerts/email.js';
 import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
 
 const env = parseEnv();
@@ -132,6 +133,19 @@ const billingConfig = amploPayEnv
         : {}),
     }
   : null;
+const operationalAlertEmail =
+  inviteEmailEnv && (amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
+    ? createResendOperationalAlertEmail({
+        apiKey: inviteEmailEnv.RESEND_API_KEY,
+        from: inviteEmailEnv.RESEND_FROM,
+      })
+    : null;
+const operationalAlerts = {
+  panelPublicUrl: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
+  platformAlertEmail: amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
+  monthlyMessageLimit: env.KAPSO_MONTHLY_MESSAGE_LIMIT,
+  ...(operationalAlertEmail ? { emailSender: operationalAlertEmail } : {}),
+};
 
 const app = await buildApp({
   crmEnabled: env.CRM_ENABLED,
@@ -184,6 +198,7 @@ const app = await buildApp({
       }
     : {}),
   ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
+  operationalAlerts,
 });
 
 try {

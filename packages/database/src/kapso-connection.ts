@@ -100,7 +100,8 @@ export function createKapsoConnectionStore(pool: Pool) {
              provider = 'kapso',
              kapso_account_id = EXCLUDED.kapso_account_id,
              webhook_secret_ciphertext = EXCLUDED.webhook_secret_ciphertext,
-             connected_at = now()
+             connected_at = now(),
+             disconnected_at = NULL
            WHERE whatsapp_integrations.tenant_id = EXCLUDED.tenant_id
            RETURNING tenant_id`,
           [
@@ -113,6 +114,13 @@ export function createKapsoConnectionStore(pool: Pool) {
           ],
         );
         if (integration.rowCount === 0) return { status: 'conflict' as const };
+
+        // Reconectar encerra o alerta de conexão caída da empresa.
+        await client.query(
+          `UPDATE operational_alerts SET resolved_at = now()
+           WHERE tenant_id = $1 AND kind = 'connection_down' AND resolved_at IS NULL`,
+          [tenantId],
+        );
 
         // A liberação da conta desconecta o número pela API da Kapso.
         await client.query(

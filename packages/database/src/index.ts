@@ -34,6 +34,13 @@ import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppChannelStore } from './whatsapp-channel.js';
 export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
+import { createOperationalAlertStore } from './operational-alerts.js';
+export type {
+  AlertChannel,
+  NewOperationalAlert,
+  OperationalAlert,
+  OperationalAlertKind,
+} from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
   APP_REPLY_PAUSE_REASON,
@@ -269,6 +276,7 @@ export function createDatabase(connectionString: string) {
   const kapsoAccounts = createKapsoAccountStore(pool);
   const kapsoConnection = createKapsoConnectionStore(pool);
   const whatsappChannel = createWhatsAppChannelStore(pool);
+  const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
   const billing = createBillingStore(pool);
 
@@ -381,6 +389,7 @@ export function createDatabase(connectionString: string) {
     ...kapsoAccounts,
     ...kapsoConnection,
     ...whatsappChannel,
+    ...operationalAlerts,
     ...appReplyPause,
     ...billing,
     async assertRuntimeRole() {
