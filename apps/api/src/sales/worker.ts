@@ -231,6 +231,12 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
 
   // Portão único da assinatura: empresa sem assinatura não é bloqueada aqui;
   // pendente responde até o fim da tolerância; pausada e cancelada silenciam.
+  // Conectar o WhatsApp nunca liga a IA: al�m da assinatura, a empresa precisa
+  // ter `ai_enabled` verdadeiro.
+  if (!(await database.tenantAiEnabled(job.tenantId))) {
+    return { outcome: 'without_send', reason: 'AI is disabled for this tenant' };
+  }
+
   if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
     return {
       outcome: 'without_send',

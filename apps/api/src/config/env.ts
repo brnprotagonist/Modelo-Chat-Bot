@@ -59,6 +59,7 @@ const kapsoEnvSchema = z.object({
       }
     }, 'KAPSO_KEY_ENCRYPTION_KEY must be 32 bytes encoded as base64 or hex'),
   KAPSO_WEBHOOK_URL: z.string().url(),
+  KAPSO_PROXY_BASE_URL: z.string().url().default('https://api.kapso.ai/meta/whatsapp/v24.0'),
 });
 
 const inviteEmailEnvSchema = z.object({
@@ -233,6 +234,7 @@ export function parseKapsoEnv(input: NodeJS.ProcessEnv = process.env): KapsoEnv 
   return kapsoEnvSchema.parse({
     KAPSO_KEY_ENCRYPTION_KEY: key,
     KAPSO_WEBHOOK_URL: webhookUrl,
+    KAPSO_PROXY_BASE_URL: input.KAPSO_PROXY_BASE_URL?.trim() || undefined,
   });
 }
 

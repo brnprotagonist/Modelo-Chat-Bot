@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import type { WhatsAppSendResult } from './contracts.js';
+import {
+  META_GRAPH_BASE_URL,
+  type WhatsAppTransport,
+  type WhatsAppTransportLookup,
+} from '../whatsapp/transport.js';
 
 const META_SEND_TIMEOUT_MS = 15_000;
 
@@ -21,19 +26,28 @@ type MetaMessageSender = (
   payload: Record<string, unknown>,
 ) => Promise<{ messageId: string }>;
 
+type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
 function createMetaMessageSender(input: {
-  accessToken: string;
-  graphApiVersion: string;
+  resolveTransport: WhatsAppTransportLookup;
+  fetch?: FetchLike;
 }): MetaMessageSender {
   return async (phoneNumberId, payload) => {
+    let transport: WhatsAppTransport;
+    try {
+      transport = await input.resolveTransport(phoneNumberId);
+    } catch {
+      throw new MetaSendError('WhatsApp channel could not be resolved', 'retryable');
+    }
+
     let response: Response;
     try {
-      response = await fetch(
-        `https://graph.facebook.com/${input.graphApiVersion}/${encodeURIComponent(phoneNumberId)}/messages`,
+      response = await (input.fetch ?? fetch)(
+        `${transport.baseUrl}/${encodeURIComponent(phoneNumberId)}/messages`,
         {
           method: 'POST',
           headers: {
-            authorization: `Bearer ${input.accessToken}`,
+            ...transport.headers,
             'content-type': 'application/json',
           },
           signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
@@ -70,7 +84,10 @@ function createMetaMessageSender(input: {
   };
 }
 
-function createMetaResultSender(input: { accessToken: string; graphApiVersion: string }) {
+function createMetaResultSender(input: {
+  resolveTransport: WhatsAppTransportLookup;
+  fetch?: FetchLike;
+}) {
   const send = createMetaMessageSender(input);
   return async (
     phoneNumberId: string,
@@ -90,7 +107,21 @@ function createMetaResultSender(input: { accessToken: string; graphApiVersion: s
   };
 }
 
-export function createMetaWhatsAppSender(input: { accessToken: string; graphApiVersion: string }) {
+function constantTransport(input: {
+  accessToken: string;
+  graphApiVersion: string;
+}): WhatsAppTransportLookup {
+  return async () => ({
+    provider: 'meta',
+    baseUrl: `${META_GRAPH_BASE_URL}/${input.graphApiVersion}`,
+    headers: { authorization: `Bearer ${input.accessToken}` },
+  });
+}
+
+export function createWhatsAppTextSender(input: {
+  resolveTransport: WhatsAppTransportLookup;
+  fetch?: FetchLike;
+}) {
   const send = createMetaResultSender(input);
   return ({ phoneNumberId, to, body }: { phoneNumberId: string; to: string; body: string }) =>
     send(phoneNumberId, {
@@ -100,9 +131,9 @@ export function createMetaWhatsAppSender(input: { accessToken: string; graphApiV
     });
 }
 
-export function createMetaWhatsAppReplyButtonsSender(input: {
-  accessToken: string;
-  graphApiVersion: string;
+export function createWhatsAppReplyButtonsSender(input: {
+  resolveTransport: WhatsAppTransportLookup;
+  fetch?: FetchLike;
 }) {
   const send = createMetaResultSender(input);
   return ({
@@ -132,9 +163,9 @@ export function createMetaWhatsAppReplyButtonsSender(input: {
     });
 }
 
-export function createMetaWhatsAppTemplateSender(input: {
-  accessToken: string;
-  graphApiVersion: string;
+export function createWhatsAppTemplateSender(input: {
+  resolveTransport: WhatsAppTransportLookup;
+  fetch?: FetchLike;
 }) {
   const send = createMetaMessageSender(input);
   return ({
@@ -156,4 +187,37 @@ export function createMetaWhatsAppTemplateSender(input: {
         language: { code: languageCode },
       },
     });
+}
+
+export function createMetaWhatsAppSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+  fetch?: FetchLike;
+}) {
+  return createWhatsAppTextSender({
+    resolveTransport: constantTransport(input),
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
+}
+
+export function createMetaWhatsAppReplyButtonsSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+  fetch?: FetchLike;
+}) {
+  return createWhatsAppReplyButtonsSender({
+    resolveTransport: constantTransport(input),
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
+}
+
+export function createMetaWhatsAppTemplateSender(input: {
+  accessToken: string;
+  graphApiVersion: string;
+  fetch?: FetchLike;
+}) {
+  return createWhatsAppTemplateSender({
+    resolveTransport: constantTransport(input),
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
 }

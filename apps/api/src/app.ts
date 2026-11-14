@@ -22,7 +22,11 @@ import { registerSettingsRoutes } from './settings-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
-import { parseEncryptionKey as parseKapsoEncryptionKey } from './kapso/crypto.js';
+import {
+  decryptSecret as decryptKapsoSecret,
+  parseEncryptionKey as parseKapsoEncryptionKey,
+} from './kapso/crypto.js';
+import { validKapsoSignature } from './onboarding/kapso-webhook.js';
 import { createOnboardingService } from './onboarding/connection.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
@@ -41,14 +45,24 @@ import {
   type NotificationExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
+import {
+  createWhatsAppReplyButtonsSender,
+  createWhatsAppTextSender,
+} from './sales/meta.js';
 import { startSalesWorker } from './sales/worker.js';
 const BURST_WINDOW_MS = 1_200; // Must track the sales database debounce window.
 import { startDataLifecycleWorker } from './privacy/worker.js';
 import {
+  extractPhoneNumberIds,
+  parseWhatsAppHistoryContacts,
   parseWhatsAppStatuses,
   parseWhatsAppWebhook,
   validMetaSignature,
 } from './whatsapp/webhook.js';
+import {
+  createWhatsAppTransportResolver,
+  type WhatsAppTransportResolver,
+} from './whatsapp/transport.js';
 
 export type BuildAppOptions = {
   crmEnabled?: boolean;
@@ -67,6 +81,15 @@ export type BuildAppOptions = {
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
   mediaAdapters?: MediaExternalAdapters;
+  createNotificationAdapter?: (
+    resolver: WhatsAppTransportResolver,
+  ) => NotificationExternalAdapter;
+  createMediaAdapters?: (resolver: WhatsAppTransportResolver) => MediaExternalAdapters;
+  whatsappChannel?: {
+    metaAccessToken: string;
+    graphApiVersion: string;
+    kapsoProxyBaseUrl?: string;
+  };
   invitationEmailAdapter?: InvitationEmailAdapter;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
@@ -133,12 +156,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       throw error;
     }
   }
+  const kapsoEncryptionKey = options.kapsoKeyEncryptionKey
+    ? parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey)
+    : null;
+  const whatsappTransportResolver = options.whatsappChannel
+    ? createWhatsAppTransportResolver({
+        database,
+        encryptionKey: kapsoEncryptionKey,
+        metaAccessToken: options.whatsappChannel.metaAccessToken,
+        graphApiVersion: options.whatsappChannel.graphApiVersion,
+        ...(options.whatsappChannel.kapsoProxyBaseUrl
+          ? { kapsoProxyBaseUrl: options.whatsappChannel.kapsoProxyBaseUrl }
+          : {}),
+      })
+    : null;
   const kapsoAccountService =
     options.kapsoClient && options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
       ? createKapsoAccountService({
           database,
           client: options.kapsoClient,
-          encryptionKey: parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey),
+          encryptionKey: kapsoEncryptionKey!,
           webhookUrl: options.kapsoWebhookUrl,
         })
       : null;
@@ -179,14 +216,38 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     cookieSecret: options.authCookieSecret,
     sameSite: authCookieSameSite,
   };
-  const notificationWorker = options.notificationAdapter
-    ? startNotificationWorker(database, options.notificationAdapter)
+  const notificationWorkerAdapter =
+    options.notificationAdapter ??
+    (whatsappTransportResolver && options.createNotificationAdapter
+      ? options.createNotificationAdapter(whatsappTransportResolver)
+      : null);
+  const mediaWorkerAdapters =
+    options.mediaAdapters ??
+    (whatsappTransportResolver && options.createMediaAdapters
+      ? options.createMediaAdapters(whatsappTransportResolver)
+      : null);
+  const salesAdapters =
+    options.salesAdapters && whatsappTransportResolver
+      ? {
+          ...options.salesAdapters,
+          sendWhatsAppText: createWhatsAppTextSender({
+            resolveTransport: (phoneNumberId) =>
+              whatsappTransportResolver.forPhoneNumber(phoneNumberId),
+          }),
+          sendWhatsAppReplyButtons: createWhatsAppReplyButtonsSender({
+            resolveTransport: (phoneNumberId) =>
+              whatsappTransportResolver.forPhoneNumber(phoneNumberId),
+          }),
+        }
+      : options.salesAdapters;
+  const notificationWorker = notificationWorkerAdapter
+    ? startNotificationWorker(database, notificationWorkerAdapter)
     : null;
-  const salesWorker = options.salesAdapters
+  const salesWorker = salesAdapters
     ? startSalesWorker(
         database,
-        options.salesAdapters,
-        options.mediaAdapters,
+        salesAdapters,
+        mediaWorkerAdapters ?? undefined,
         options.salesAllowedWhatsappUserIds,
         options.salesFirstContactSince,
         app.log,
@@ -195,17 +256,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.crmEnabled,
       )
     : null;
-  const mediaRetentionWorker = options.mediaAdapters
-    ? startMediaRetentionWorker(database, options.mediaAdapters)
+  const mediaRetentionWorker = mediaWorkerAdapters
+    ? startMediaRetentionWorker(database, mediaWorkerAdapters)
     : null;
   const dataLifecycleWorker = options.dataLifecycleWorker
     ? startDataLifecycleWorker(database)
     : null;
-  const whatsappSender = options.whatsappSender ?? options.salesAdapters?.sendWhatsAppText;
+  const whatsappSender = options.whatsappSender ?? salesAdapters?.sendWhatsAppText;
   registerConversationRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
-    mediaAdapters: options.mediaAdapters,
+    mediaAdapters: mediaWorkerAdapters ?? undefined,
   });
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
@@ -306,11 +367,49 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     metaRoutes.post('/webhooks/meta/whatsapp', async (request, reply) => {
       const rawBody = request.body as Buffer;
-      const signature = request.headers['x-hub-signature-256'];
-      if (
+      const metaSignature = request.headers['x-hub-signature-256'];
+      const kapsoSignatureHeader = request.headers['x-webhook-signature'];
+      const kapsoSignature = Array.isArray(kapsoSignatureHeader)
+        ? kapsoSignatureHeader[0]
+        : kapsoSignatureHeader;
+
+      if (kapsoSignature !== undefined) {
+        // A Kapso assina o corpo bruto com o segredo do n�mero. Antes de
+        // qualquer efeito, cada n�mero citado precisa ser uma integra��o Kapso.
+        if (!kapsoEncryptionKey) return reply.code(401).send('Invalid signature');
+        let phoneNumberIds: string[];
+        try {
+          phoneNumberIds = extractPhoneNumberIds(rawBody);
+        } catch {
+          return reply.code(400).send('Invalid payload');
+        }
+        if (phoneNumberIds.length === 0) return reply.code(401).send('Invalid signature');
+        for (const phoneNumberId of phoneNumberIds) {
+          const channel = await database.getWhatsAppChannelByPhoneNumber(phoneNumberId);
+          if (
+            !channel ||
+            channel.provider !== 'kapso' ||
+            !channel.webhookSecretCiphertext
+          ) {
+            return reply.code(401).send('Invalid signature');
+          }
+          let webhookSecret: string;
+          try {
+            webhookSecret = decryptKapsoSecret(
+              channel.webhookSecretCiphertext,
+              kapsoEncryptionKey,
+            );
+          } catch {
+            return reply.code(401).send('Invalid signature');
+          }
+          if (!validKapsoSignature(rawBody, kapsoSignature, webhookSecret)) {
+            return reply.code(401).send('Invalid signature');
+          }
+        }
+      } else if (
         !validMetaSignature(
           rawBody,
-          Array.isArray(signature) ? signature[0] : signature,
+          Array.isArray(metaSignature) ? metaSignature[0] : metaSignature,
           options.metaAppSecret,
         )
       ) {
@@ -319,9 +418,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
       let batches: ReturnType<typeof parseWhatsAppWebhook>;
       let statuses: ReturnType<typeof parseWhatsAppStatuses>;
+      let historyContacts: ReturnType<typeof parseWhatsAppHistoryContacts>;
       try {
         batches = parseWhatsAppWebhook(rawBody);
         statuses = parseWhatsAppStatuses(rawBody);
+        historyContacts = parseWhatsAppHistoryContacts(rawBody);
       } catch {
         return reply.code(400).send('Invalid payload');
       }
@@ -338,6 +439,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (!(await database.recordWhatsAppDeliveryStatuses(statuses))) {
         return reply.code(422).send('Unknown phone number integration');
+      }
+
+      for (const [phoneNumberId, contacts] of historyContacts) {
+        if (!(await database.ingestWhatsAppHistoryContacts(phoneNumberId, contacts))) {
+          return reply.code(422).send('Unknown phone number integration');
+        }
       }
 
       for (const [phoneNumberId, messages] of batches) {

@@ -18,6 +18,7 @@ import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
 import { createAmploPayClient } from './billing/amplopay-client.js';
 import { createResendBillingAlertEmail } from './billing/alert-email.js';
+import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
 
 const env = parseEnv();
 const configuratorEnv = env.ASSISTANT_CONFIGURATOR_ENABLED ? parseConfiguratorEnv() : null;
@@ -73,29 +74,35 @@ const salesAdapters = providerEnv
   : null;
 const notificationAdapter =
   providerEnv && notificationEnv
-    ? createMetaNotificationAdapter({
-        accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
-        graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
-        phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
-        templateName: notificationEnv.META_NOTIFICATION_TEMPLATE_NAME,
-        templateLanguage: notificationEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
-        recipients: notificationEnv.META_NOTIFICATION_RECIPIENTS_JSON,
-      })
+    ? (resolveTransport: WhatsAppTransportResolver) =>
+        createMetaNotificationAdapter({
+          accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+          graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+          phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
+          templateName: notificationEnv.META_NOTIFICATION_TEMPLATE_NAME,
+          templateLanguage: notificationEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
+          recipients: notificationEnv.META_NOTIFICATION_RECIPIENTS_JSON,
+          resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
+          resolveTenantPhoneNumberId: async (tenantId) =>
+            (await resolveTransport.forTenant(tenantId))?.phoneNumberId ?? null,
+        })
     : null;
 const mediaAdapters = providerEnv
-  ? createProductionMediaAdapters({
-      metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
-      metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
-      aiGatewayApiKey: providerEnv.AI_GATEWAY_API_KEY,
-      aiGatewayBaseUrl: providerEnv.AI_GATEWAY_BASE_URL,
-      aiGatewayModel: providerEnv.AI_GATEWAY_MODEL,
-      transcriptionModel: providerEnv.AI_GATEWAY_TRANSCRIPTION_MODEL,
-      objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
-      objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
-      objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
-      objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
-      objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
-    })
+  ? (resolveTransport: WhatsAppTransportResolver) =>
+      createProductionMediaAdapters({
+        metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+        metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+        aiGatewayApiKey: providerEnv.AI_GATEWAY_API_KEY,
+        aiGatewayBaseUrl: providerEnv.AI_GATEWAY_BASE_URL,
+        aiGatewayModel: providerEnv.AI_GATEWAY_MODEL,
+        transcriptionModel: providerEnv.AI_GATEWAY_TRANSCRIPTION_MODEL,
+        objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
+        objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
+        objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
+        objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
+        objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
+        resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
+      })
   : null;
 const amploPayClient = amploPayEnv
   ? createAmploPayClient({
@@ -158,8 +165,17 @@ const app = await buildApp({
   ...(providerEnv?.SALES_TEST_FIRST_CONTACT_SINCE
     ? { salesFirstContactSince: providerEnv.SALES_TEST_FIRST_CONTACT_SINCE }
     : {}),
-  ...(mediaAdapters ? { mediaAdapters } : {}),
-  ...(notificationAdapter ? { notificationAdapter } : {}),
+  ...(mediaAdapters ? { createMediaAdapters: mediaAdapters } : {}),
+  ...(notificationAdapter ? { createNotificationAdapter: notificationAdapter } : {}),
+  ...(providerEnv
+    ? {
+        whatsappChannel: {
+          metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+          graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+          ...(kapsoEnv ? { kapsoProxyBaseUrl: kapsoEnv.KAPSO_PROXY_BASE_URL } : {}),
+        },
+      }
+    : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
   ...(kapsoEnv
     ? {

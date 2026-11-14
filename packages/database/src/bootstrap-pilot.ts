@@ -28,10 +28,10 @@ export async function bootstrapRobinsonOwner(
         [owner.authSubject, owner.email, owner.displayName],
       );
       await client.query(
-        `INSERT INTO tenants (id, slug, name)
-         VALUES ($1, 'robinson-robinson', 'Robinson & Robinson Tapeçaria')
+        `INSERT INTO tenants (id, slug, name, ai_enabled)
+         VALUES ($1, 'robinson-robinson', 'Robinson & Robinson Tapeçaria', true)
          ON CONFLICT (id) DO UPDATE
-         SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+         SET slug = EXCLUDED.slug, name = EXCLUDED.name, ai_enabled = true`,
         [ROBINSON_ROBINSON_TENANT_ID],
       );
       await client.query(

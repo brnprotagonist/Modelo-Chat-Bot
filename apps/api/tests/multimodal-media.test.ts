@@ -261,9 +261,9 @@ describeWithDatabase('multimodal media tracer', () => {
       ('auth-media-other', 'media-other@example.test', 'Owner Outro Media')
       ON CONFLICT (auth_subject) DO NOTHING`);
     await pool.query(
-      `INSERT INTO tenants (id, slug, name) VALUES
-       ($1, 'ticket-55', 'Tenant Ticket 55'),
-       ($2, 'ticket-55-other', 'Outro Tenant Ticket 55')
+      `INSERT INTO tenants (id, slug, name, ai_enabled) VALUES
+       ($1, 'ticket-55', 'Tenant Ticket 55', true),
+       ($2, 'ticket-55-other', 'Outro Tenant Ticket 55', true)
        ON CONFLICT (id) DO NOTHING`,
       [tenantId, otherTenantId],
     );
