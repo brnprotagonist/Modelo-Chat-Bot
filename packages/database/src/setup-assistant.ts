@@ -1,0 +1,200 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { GRACE_PERIOD_MS, type SubscriptionState } from './billing.js';
+import type { ActorScope } from './principal.js';
+import { createTenantTransaction, isOwner } from './tenant-transaction.js';
+
+export type SetupStep = 'explain' | 'test' | 'subscribe_connect' | 'enable_ai' | 'done';
+
+export type SetupFacts = {
+  assistantPublished: boolean;
+  simulatorTested: boolean;
+  subscriptionActive: boolean;
+  subscriptionAllowsAi: boolean;
+  whatsappConnected: boolean;
+  aiEnabled: boolean;
+};
+
+export type SetupProgress = {
+  /** Empresa criada pelo cadastro público; só ela abre o Assistente de configuração. */
+  selfService: boolean;
+  step: SetupStep;
+  facts: SetupFacts;
+};
+
+export type EnableAiRefusal =
+  | 'assistant_not_published'
+  | 'assistant_not_tested'
+  | 'subscription_required'
+  | 'whatsapp_not_connected';
+
+export function setupStepFromFacts(facts: SetupFacts): SetupStep {
+  if (facts.aiEnabled) return 'done';
+  if (!facts.assistantPublished) return 'explain';
+  if (!facts.simulatorTested) return 'test';
+  if (!facts.whatsappConnected || !facts.subscriptionAllowsAi) return 'subscribe_connect';
+  return 'enable_ai';
+}
+
+export function enableAiRefusal(facts: SetupFacts): EnableAiRefusal | null {
+  if (!facts.assistantPublished) return 'assistant_not_published';
+  if (!facts.simulatorTested) return 'assistant_not_tested';
+  if (!facts.subscriptionAllowsAi) return 'subscription_required';
+  if (!facts.whatsappConnected) return 'whatsapp_not_connected';
+  return null;
+}
+
+function companySlug(name: string) {
+  const base =
+    name
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'empresa';
+  return `${base}-${randomBytes(4).toString('hex')}`;
+}
+
+async function readProgress(
+  client: PoolClient,
+  tenantId: string,
+  now: Date,
+): Promise<SetupProgress | null> {
+  const result = await client.query<{
+    ai_enabled: boolean;
+    self_service: boolean;
+    published: boolean;
+    tested: boolean;
+    connected: boolean;
+    subscription_status: SubscriptionState | null;
+    current_period_end: Date | null;
+  }>(
+    `SELECT t.ai_enabled,
+            t.created_by_auth_subject IS NOT NULL AS self_service,
+            EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id) AS published,
+            EXISTS (
+              SELECT 1 FROM assistant_simulation_usage s
+              WHERE s.tenant_id = t.id AND s.first_success_at IS NOT NULL
+            ) AS tested,
+            EXISTS (SELECT 1 FROM whatsapp_integrations w WHERE w.tenant_id = t.id) AS connected,
+            b.status AS subscription_status,
+            b.current_period_end
+     FROM tenants t
+     LEFT JOIN billing_subscriptions b ON b.tenant_id = t.id
+     WHERE t.id = $1`,
+    [tenantId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const status = row.subscription_status;
+  const facts: SetupFacts = {
+    assistantPublished: row.published,
+    simulatorTested: row.tested,
+    subscriptionActive: status === 'active',
+    subscriptionAllowsAi:
+      (status === 'active' || status === 'pending') &&
+      row.current_period_end !== null &&
+      now.getTime() < row.current_period_end.getTime() + GRACE_PERIOD_MS,
+    whatsappConnected: row.connected,
+    aiEnabled: row.ai_enabled,
+  };
+  return { selfService: row.self_service, step: setupStepFromFacts(facts), facts };
+}
+
+export function createSetupAssistantStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
+
+  return {
+    /**
+     * Cria a empresa do cadastro público e torna a identidade seu OWNER.
+     * Repetir devolve a empresa que a identidade já tem; nunca cria outra.
+     */
+    async createCompanyForIdentity(
+      authSubject: string,
+      name: string,
+    ): Promise<{ status: 'created' | 'existing'; tenantId: string } | { status: 'conflict' }> {
+      return transactions.asIdentity(authSubject, async (client) => {
+        await client.query(`SELECT set_config('app.company_signup', 'true', true)`);
+        await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+          `company-signup:${authSubject}`,
+        ]);
+        const membership = await client.query<{ tenant_id: string }>(
+          `SELECT tenant_id FROM memberships WHERE auth_subject = $1 AND is_active`,
+          [authSubject],
+        );
+        if (membership.rows[0]) {
+          return { status: 'existing' as const, tenantId: membership.rows[0].tenant_id };
+        }
+        const created = await client.query(
+          `SELECT 1 FROM tenants WHERE created_by_auth_subject = $1`,
+          [authSubject],
+        );
+        if (created.rowCount) return { status: 'conflict' as const };
+
+        const tenantId = randomUUID();
+        await client.query(
+          `INSERT INTO tenants (id, slug, name, operational_status, created_by_auth_subject)
+           VALUES ($1, $2, $3, 'ACTIVE', $4)`,
+          [tenantId, companySlug(name), name, authSubject],
+        );
+        await client.query(
+          `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+           VALUES ($1, $2, 'OWNER', true)`,
+          [tenantId, authSubject],
+        );
+        return { status: 'created' as const, tenantId };
+      });
+    },
+
+    async getSetupProgress(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
+    ): Promise<{ status: 'ok'; progress: SetupProgress } | { status: 'forbidden' }> {
+      const actor = { authSubject, tenantId, scope };
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return { status: 'forbidden' as const };
+        const progress = await readProgress(client, tenantId, now);
+        if (!progress) return { status: 'forbidden' as const };
+        return { status: 'ok' as const, progress };
+      });
+    },
+
+    /**
+     * Liga a IA da empresa. A hora fica gravada: o worker só responde
+     * mensagens que chegaram depois dela.
+     */
+    async enableTenantAi(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
+    ): Promise<
+      | { status: 'enabled' | 'already_enabled' }
+      | { status: 'forbidden' }
+      | { status: 'refused'; reason: EnableAiRefusal }
+    > {
+      const actor = { authSubject, tenantId, scope };
+      return transactions.asTenantActor(actor, async (client) => {
+        if (scope !== 'TENANT' || !(await isOwner(client, actor))) {
+          return { status: 'forbidden' as const };
+        }
+        const progress = await readProgress(client, tenantId, now);
+        if (!progress) return { status: 'forbidden' as const };
+        if (progress.facts.aiEnabled) return { status: 'already_enabled' as const };
+        const reason = enableAiRefusal(progress.facts);
+        if (reason) return { status: 'refused' as const, reason };
+        const updated = await client.query(
+          `UPDATE tenants SET ai_enabled = true, ai_enabled_at = now()
+           WHERE id = $1 AND NOT ai_enabled`,
+          [tenantId],
+        );
+        return { status: updated.rowCount ? ('enabled' as const) : ('already_enabled' as const) };
+      });
+    },
+  };
+}
+
+export type SetupAssistantStore = ReturnType<typeof createSetupAssistantStore>;

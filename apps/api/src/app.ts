@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
-import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import { getAuthenticatedIdentity, getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
@@ -35,6 +35,7 @@ import {
 import { startOperationalAlertsWorker } from './alerts/worker.js';
 import { registerAlertRoutes } from './alerts/routes.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
+import { registerSetupAssistantRoutes } from './setup-assistant-routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
 import {
   createBillingService,
@@ -593,6 +594,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     client: options.kapsoClient ?? createKapsoClient(),
     ...(options.kapsoKeyEncryptionKey ? { keyEncryptionKey: options.kapsoKeyEncryptionKey } : {}),
     ...(options.kapsoWebhookUrl ? { webhookUrl: options.kapsoWebhookUrl } : {}),
+  });
+
+  registerSetupAssistantRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    authenticate: (request, reply) => getAuthenticatedIdentity(request, reply, authConfig),
   });
 
   registerAlertRoutes(app, {
