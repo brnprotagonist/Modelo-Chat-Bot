@@ -13,6 +13,7 @@ const sessionSchema = z.object({
     id: z.string().min(1),
     name: z.string().nullable().optional(),
     email: z.string().email(),
+    emailVerified: z.boolean().optional(),
   }),
   session: z.object({ id: z.string().min(1) }).passthrough(),
 });
@@ -87,6 +88,17 @@ export async function getAuthenticatedUser(
   reply: FastifyReply,
   config: NeonAuthConfig,
 ): Promise<{ id: string; name: string | null; email: string } | null> {
+  const identity = await getAuthenticatedIdentity(request, reply, config);
+  if (!identity) return null;
+  return { id: identity.id, name: identity.name, email: identity.email };
+}
+
+/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
+export async function getAuthenticatedIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  config: NeonAuthConfig,
+): Promise<{ id: string; name: string | null; email: string; emailVerified: boolean } | null> {
   const response = await handleAuthProxyRequest({
     request: toFetchRequest(request, undefined, 'GET'),
     path: 'get-session',
@@ -103,5 +115,6 @@ export async function getAuthenticatedUser(
     id: parsed.data.user.id,
     name: parsed.data.user.name ?? null,
     email: parsed.data.user.email,
+    emailVerified: parsed.data.user.emailVerified === true,
   };
 }

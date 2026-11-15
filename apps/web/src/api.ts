@@ -71,6 +71,49 @@ export async function apiFetch(
   return response;
 }
 
+export type SetupStep = 'explain' | 'test' | 'subscribe_connect' | 'enable_ai' | 'done';
+
+export type SetupProgress = {
+  selfService: boolean;
+  step: SetupStep;
+  facts: {
+    assistantPublished: boolean;
+    simulatorTested: boolean;
+    subscriptionActive: boolean;
+    subscriptionAllowsAi: boolean;
+    whatsappConnected: boolean;
+    aiEnabled: boolean;
+  };
+};
+
+export async function readApiError(response: Response): Promise<string | null> {
+  const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+  return typeof body?.error === 'string' ? body.error : null;
+}
+
+export async function loadSetupProgress(): Promise<SetupProgress | null> {
+  const response = await apiFetch('/api/setup-assistant');
+  if (!response.ok) return null;
+  return (await response.json()) as SetupProgress;
+}
+
+export type ConnectionStart =
+  | { status: 'redirect'; url: string }
+  | { status: 'reserve_empty' | 'subscription_required' | 'failed' };
+
+export async function startWhatsAppConnection(): Promise<ConnectionStart> {
+  const response = await apiFetch('/api/onboarding/whatsapp/connection', { method: 'POST' });
+  if (response.ok) {
+    const body = (await response.json()) as { url?: unknown };
+    return typeof body.url === 'string'
+      ? { status: 'redirect', url: body.url }
+      : { status: 'failed' };
+  }
+  const error = await readApiError(response);
+  if (error === 'reserve_empty' || error === 'subscription_required') return { status: error };
+  return { status: 'failed' };
+}
+
 export async function fetchProtectedMedia(path: string, signal?: AbortSignal) {
   const response = await apiFetch(path, signal ? { signal } : {});
   if (!response.ok) throw new Error('media_fetch_failed');

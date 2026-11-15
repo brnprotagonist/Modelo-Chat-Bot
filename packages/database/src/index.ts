@@ -59,6 +59,8 @@ export type {
   KapsoPhoneNumberCreatedResult,
 } from './kapso-connection.js';
 import { createBillingStore } from './billing.js';
+import { createSetupAssistantStore } from './setup-assistant.js';
+export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
 export type {
   BillingSubscriptionSummary,
   SubscriptionMethod,
@@ -279,6 +281,7 @@ export function createDatabase(connectionString: string) {
   const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
   const billing = createBillingStore(pool);
+  const setupAssistant = createSetupAssistantStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -392,6 +395,7 @@ export function createDatabase(connectionString: string) {
     ...operationalAlerts,
     ...appReplyPause,
     ...billing,
+    ...setupAssistant,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },
