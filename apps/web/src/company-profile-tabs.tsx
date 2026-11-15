@@ -22,7 +22,10 @@ export const profileTabs = [
 export type ProfileTabId = (typeof profileTabs)[number]['id'];
 
 export function tabFromLocation(): ProfileTabId {
-  const value = window.location.hash.slice(1).split('/')[1];
+  const fromHash = window.location.hash.slice(1).split('/')[1];
+  const fromQuery = new URLSearchParams(window.location.search).get('aba');
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const value = fromHash || fromQuery || (path === '/conectar' ? 'whatsapp' : undefined);
   return profileTabs.find((tab) => tab.id === value)?.id ?? 'dados';
 }
 

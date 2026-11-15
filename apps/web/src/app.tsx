@@ -355,7 +355,12 @@ function pageFromLocation(): Page {
   }
   const value = window.location.hash.slice(1).split('/')[0];
   const pages: Page[] = ['hoje', 'conversas', 'perfil', 'assistente', 'crm'];
-  return pages.includes(value as Page) ? (value as Page) : 'conversas';
+  if (pages.includes(value as Page)) return value as Page;
+  // Os alertas do painel apontam para /perfil e /conectar; os dois abrem o
+  // Perfil da empresa e /conectar cai direto na aba WhatsApp.
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/perfil' || path === '/conectar') return 'perfil';
+  return 'conversas';
 }
 
 function navTo(

@@ -277,3 +277,32 @@ test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page })
     await expect(page.getByText('Somente o proprietário gerencia a assinatura.')).toBeVisible();
   });
 });
+
+test('the alert links /perfil and /conectar open the profile and its WhatsApp tab', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page);
+
+  await page.goto('/perfil');
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Dados', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  await page.goto('/perfil?aba=pagamento');
+  await expect(page.getByRole('tab', { name: 'Pagamento', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  await page.goto('/conectar');
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
