@@ -9,7 +9,7 @@ export type SetupAssistantRouteOptions = {
   authenticate: (
     request: FastifyRequest,
     reply: FastifyReply,
-  ) => Promise<{ id: string; name: string | null; email: string } | null>;
+  ) => Promise<{ id: string; name: string | null; email: string; emailVerified: boolean } | null>;
 };
 
 const companySchema = z.object({ name: z.string().trim().min(2).max(160) }).strict();
@@ -32,6 +32,7 @@ export function registerSetupAssistantRoutes(
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
     const parsed = companySchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_company' });
+    if (!user.emailVerified) return reply.code(403).send({ error: 'email_not_verified' });
     if (await database.isPlatformAdmin(user.id)) {
       return reply.code(409).send({ error: 'company_not_allowed' });
     }

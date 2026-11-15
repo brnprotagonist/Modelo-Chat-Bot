@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
-import { getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import { getAuthenticatedIdentity, getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
@@ -599,7 +599,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerSetupAssistantRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
-    authenticate: (request, reply) => getAuthenticatedUser(request, reply, authConfig),
+    authenticate: (request, reply) => getAuthenticatedIdentity(request, reply, authConfig),
   });
 
   registerAlertRoutes(app, {

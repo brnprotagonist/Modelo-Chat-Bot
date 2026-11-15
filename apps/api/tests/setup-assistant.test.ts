@@ -97,6 +97,16 @@ describeWithDatabase('public signup and setup assistant', () => {
     expect(before.statusCode).toBe(403);
     expect(before.json()).toEqual({ error: 'no_membership' });
 
+    const unverified = await createCompany(fakeNeonSessionCookie('auth-setup-unverified'), {
+      name: 'Padaria Sem Confirmar',
+    });
+    expect(unverified.statusCode).toBe(403);
+    expect(unverified.json()).toEqual({ error: 'email_not_verified' });
+    const unverifiedCompanies = await pool.query(
+      `SELECT 1 FROM tenants WHERE created_by_auth_subject = 'auth-setup-unverified'`,
+    );
+    expect(unverifiedCompanies.rowCount).toBe(0);
+
     expect((await createCompany(ownerCookie, { name: 'P' })).statusCode).toBe(400);
     expect(
       (await createCompany(ownerCookie, { name: 'Padaria Aurora', role: 'OWNER' })).statusCode,

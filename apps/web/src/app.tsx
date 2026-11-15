@@ -25,6 +25,8 @@ import {
 import { usePanelResource } from './panel-resource.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
+import { accountNeedsCompany, SignupPage, type SignupStep } from './signup.js';
+import { SetupAssistant } from './setup-assistant.js';
 import { PlatformPage } from './platform.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -1242,6 +1244,12 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
 
+  const [signupStep, setSignupStep] = useState<SignupStep | null>(() =>
+    window.location.pathname === '/cadastro' ? 'account' : null,
+  );
+  const [setupDoneFor, setSetupDoneFor] = useState<string | null>(null);
+  const finishSetup = useCallback(() => setSetupDoneFor(sessionContextRef.current), []);
+
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
     sessionContextRef.current = sessionContextKey(nextSession);
@@ -1314,7 +1322,10 @@ export function App() {
 
   useEffect(() => {
     loadSession()
-      .then(commitSession)
+      .then(async (nextSession) => {
+        commitSession(nextSession);
+        if (!nextSession && (await accountNeedsCompany())) setSignupStep('company');
+      })
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
   }, [commitSession]);
@@ -1529,6 +1540,10 @@ export function App() {
       }
       const nextSession = await loadSession();
       if (!nextSession) {
+        if (await accountNeedsCompany()) {
+          setSignupStep('company');
+          return;
+        }
         setError(
           'Login realizado, mas a sessão não foi mantida. Atualize a página e tente novamente.',
         );
@@ -1662,6 +1677,27 @@ export function App() {
       </main>
     );
 
+  if (!session && signupStep) {
+    const leaveSignup = () => {
+      if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
+      setError('');
+      setSignupStep(null);
+    };
+    return (
+      <SignupPage
+        key={signupStep}
+        initialStep={signupStep}
+        onBackToLogin={leaveSignup}
+        onCompanyCreated={async () => {
+          const nextSession = await loadSession();
+          if (!nextSession) throw new Error('company_session_missing');
+          commitSession(nextSession);
+          leaveSignup();
+        }}
+      />
+    );
+  }
+
   if (!session) {
     return (
       <main className="login-page">
@@ -1766,6 +1802,17 @@ export function App() {
                 >
                   Esqueci ou quero definir minha senha
                 </button>
+                <button
+                  className="auth-link"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setAuthNotice('');
+                    setSignupStep('account');
+                  }}
+                >
+                  Criar conta
+                </button>
               </form>
             </>
           )}
@@ -1791,6 +1838,16 @@ export function App() {
           </p>
         </section>
       </main>
+    );
+  }
+
+  if (
+    session.scope === 'TENANT' &&
+    session.tenant.role === 'OWNER' &&
+    setupDoneFor !== sessionContextKey(session)
+  ) {
+    return (
+      <SetupAssistant tenantName={session.tenant.name} owner={session.user} onDone={finishSetup} />
     );
   }
 
