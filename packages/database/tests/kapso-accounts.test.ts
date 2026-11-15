@@ -189,6 +189,13 @@ describeWithDatabase('Kapso account reserve', () => {
     await admin.query(`UPDATE kapso_accounts SET phone_number_id = 'phone-kapso-1' WHERE id = $1`, [
       account.id,
     ]);
+    await admin.query(
+      `INSERT INTO whatsapp_integrations (
+         phone_number_id, tenant_id, provider, kapso_account_id,
+         webhook_secret_ciphertext, connected_at
+       ) VALUES ('phone-kapso-1', $1, 'kapso', $2, 'cipher-number-secret', now())`,
+      [tenantA, account.id],
+    );
 
     const read = await store.readKapsoAccountForTenant(ownerA, tenantA);
     expect(read).toMatchObject({ id: account.id, phoneNumberId: 'phone-kapso-1' });
@@ -206,11 +213,21 @@ describeWithDatabase('Kapso account reserve', () => {
       tenant_id: null,
       phone_number_id: null,
     });
+    const integration = await admin.query<{
+      kapso_account_id: string | null;
+      disconnected_at: Date | null;
+    }>(
+      `SELECT kapso_account_id, disconnected_at FROM whatsapp_integrations
+       WHERE phone_number_id = 'phone-kapso-1'`,
+    );
+    expect(integration.rows[0]!.kapso_account_id).toBeNull();
+    expect(integration.rows[0]!.disconnected_at).not.toBeNull();
 
     const reservedAgain = await store.reserveKapsoAccount(ownerB, tenantB);
     expect(reservedAgain.status).toBe('ok');
     if (reservedAgain.status === 'ok') expect(reservedAgain.account.id).toBe(account.id);
     await expect(store.releaseKapsoAccount(platformAdmin, account.id)).resolves.toBe('released');
+    await admin.query(`DELETE FROM whatsapp_integrations WHERE phone_number_id = 'phone-kapso-1'`);
     await admin.query(`DELETE FROM kapso_accounts WHERE id = $1`, [account.id]);
   });
 

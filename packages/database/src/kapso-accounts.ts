@@ -371,7 +371,15 @@ export function createKapsoAccountStore(pool: Pool) {
            RETURNING id`,
           [tenantId, phoneNumberId],
         );
-        if (released.rowCount === 1) return 'released' as const;
+        if (released.rowCount === 1) {
+          await client.query(
+            `UPDATE whatsapp_integrations
+             SET kapso_account_id = NULL, disconnected_at = now()
+             WHERE tenant_id = $1 AND kapso_account_id = $2`,
+            [tenantId, released.rows[0]!.id],
+          );
+          return 'released' as const;
+        }
         const current = await readTenantSecret(client, tenantId, false);
         return current ? ('conflict' as const) : ('not_found' as const);
       });
@@ -382,19 +390,31 @@ export function createKapsoAccountStore(pool: Pool) {
       accountId: string,
     ): Promise<'released' | 'not_found' | 'conflict'> {
       const result = await asPlatformAdmin(authSubject, async (client) => {
-        const released = await client.query<{ id: string }>(
+        const current = await client.query<{
+          tenant_id: string | null;
+          status: KapsoAccountStatus;
+        }>(`SELECT tenant_id, status FROM kapso_accounts WHERE id = $1 FOR UPDATE`, [accountId]);
+        const account = current.rows[0];
+        if (!account) return 'not_found' as const;
+        if (account.status !== 'in_use' || account.tenant_id === null) {
+          return 'conflict' as const;
+        }
+        await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [account.tenant_id]);
+        await client.query(
           `UPDATE kapso_accounts
            SET status = 'available', tenant_id = NULL, phone_number_id = NULL,
                kapso_customer_id = NULL, released_at = now(), updated_at = now()
-           WHERE id = $1 AND status = 'in_use'
-           RETURNING id`,
+           WHERE id = $1 AND status = 'in_use'`,
           [accountId],
         );
-        if (released.rowCount === 1) return 'released' as const;
-        const exists = await client.query(`SELECT 1 FROM kapso_accounts WHERE id = $1`, [
-          accountId,
-        ]);
-        return exists.rowCount === 1 ? ('conflict' as const) : ('not_found' as const);
+        await client.query(
+          `UPDATE whatsapp_integrations
+           SET kapso_account_id = NULL, disconnected_at = now()
+           WHERE tenant_id = $1 AND kapso_account_id = $2`,
+          [account.tenant_id, accountId],
+        );
+        return 'released' as const;
       });
       return result ?? 'not_found';
     },
