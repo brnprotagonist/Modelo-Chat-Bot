@@ -146,8 +146,9 @@ function runProject(project: RuntimeEvalProject, files: readonly string[]): Proj
   }
   const parsed = parseProjectResults(project, files, child.stdout ?? '', child.stderr ?? '');
   if (child.status !== 0 && [...parsed.files.values()].every((result) => result.passed)) {
+    const detail = (child.stderr ?? '').trim();
     const reason = sanitizeEvalReason(
-      `Vitest ${project} exited with status ${child.status ?? 'unknown'}: ${child.stderr || 'see reporter output'}`,
+      `Vitest ${project} exited with status ${child.status ?? 'unknown'} while every reported file passed (reporter success=${parsed.success ?? 'unknown'})${detail ? `: ${detail}` : ': vitest reported an unhandled error after the tests passed'}`,
     );
     for (const file of files) parsed.files.set(resultKey(project, file), { passed: false, reason });
   }
