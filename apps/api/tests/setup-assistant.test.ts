@@ -247,6 +247,13 @@ describeWithDatabase('public signup and setup assistant', () => {
     expect(again.rows[0]!.ai_enabled_at).toEqual(stamp.rows[0]!.ai_enabled_at);
     expect((await progress()).step).toBe('done');
 
+    expect(
+      await database.conversationHasMessageSinceAiEnabled(
+        tenantId,
+        conversationId,
+        'wamid.setup.before',
+      ),
+    ).toBe(false);
     expect(await database.conversationHasMessageSinceAiEnabled(tenantId, conversationId)).toBe(
       false,
     );
@@ -294,6 +301,20 @@ describeWithDatabase('public signup and setup assistant', () => {
        ) VALUES ($1, $2, 'wamid.setup.after', 'INBOUND', 'text', 'Ainda tem?', now())`,
       [tenantId, conversationId],
     );
+    expect(
+      await database.conversationHasMessageSinceAiEnabled(
+        tenantId,
+        conversationId,
+        'wamid.setup.after',
+      ),
+    ).toBe(true);
+    expect(
+      await database.conversationHasMessageSinceAiEnabled(
+        tenantId,
+        conversationId,
+        'wamid.setup.before',
+      ),
+    ).toBe(false);
     expect(await database.conversationHasMessageSinceAiEnabled(tenantId, conversationId)).toBe(
       true,
     );

@@ -246,7 +246,13 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  if (!(await database.conversationHasMessageSinceAiEnabled(job.tenantId, job.conversationId))) {
+  if (
+    !(await database.conversationHasMessageSinceAiEnabled(
+      job.tenantId,
+      job.conversationId,
+      job.latestExternalMessageId,
+    ))
+  ) {
     return { outcome: 'without_send', reason: 'Messages arrived before the AI was turned on' };
   }
 
