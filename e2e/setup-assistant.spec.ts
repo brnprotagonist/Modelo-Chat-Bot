@@ -5,12 +5,13 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 
 test.use({ viewport: { width: 360, height: 740 } });
 
-const email = 'dona-cadastro-e2e@example.test';
 const password = 'segredo-cadastro';
 const companyName = 'Padaria Cadastro E2E';
 const connectionRoute = '**/api/onboarding/whatsapp/connection';
 
 let pool: Pool;
+/** O cadastro público é de uso único no servidor de autenticação do teste. */
+let accountEmail = '';
 
 async function removeSignupCompanies() {
   const own = `(SELECT id FROM tenants WHERE created_by_auth_subject LIKE 'auth-signup-%')`;
@@ -45,11 +46,12 @@ async function expectNoVendorName(page: Page) {
 }
 
 test('a new customer goes from public signup to the AI turned on', async ({ page, context }) => {
+  accountEmail = `dona-cadastro-${Date.now()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
   await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Cadastro');
-  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('E-mail').fill(accountEmail);
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Criar conta' }).click();
 
@@ -97,7 +99,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
 
   await context.clearCookies();
   await page.goto('/');
-  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('E-mail').fill(accountEmail);
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(currentStage(page)).toHaveText('2 Testar');
@@ -146,7 +148,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
 
   connectionAnswer = {
     status: 200,
-    body: { url: 'http://localhost:5173/conectar/retorno?status=failure' },
+    body: { url: '/conectar/retorno?status=failure' },
   };
   await connect.click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure$/);
@@ -161,7 +163,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   );
   connectionAnswer = {
     status: 200,
-    body: { url: 'http://localhost:5173/conectar/retorno?status=success' },
+    body: { url: '/conectar/retorno?status=success' },
   };
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
@@ -171,7 +173,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
 
   await page.getByRole('button', { name: 'Continuar' }).click();
   await expect(currentStage(page)).toHaveText('Ligar a IA');
-  await expect(page).toHaveURL('http://localhost:5173/');
+  await expect(page).toHaveURL(/\/$/);
   await page.getByRole('button', { name: 'Ligar a IA' }).click();
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
   await expect(page.locator('.shell')).toBeVisible();
@@ -185,8 +187,9 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
 });
 
 test('a return that says success is not trusted until the backend confirms', async ({ page }) => {
+  test.skip(accountEmail === '', 'requires the account created by the previous test');
   await page.goto('/');
-  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('E-mail').fill(accountEmail);
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.shell')).toBeVisible();
