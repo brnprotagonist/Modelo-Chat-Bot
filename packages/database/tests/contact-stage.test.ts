@@ -32,6 +32,25 @@ async function applyMigrationFile(client: PoolClient, filename: string) {
   await client.query(await readFile(join(migrationsDir, filename), 'utf8'));
 }
 
+// pool.end() resolves once the client starts closing its socket, so the server
+// can still list the connection for a moment. DROP DATABASE ... WITH (FORCE)
+// would then terminate it, and pg reports that FATAL as an uncaught error in
+// the worker after the tests already passed.
+async function dropScratchDatabase(admin: Pool, name: string) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const result = await admin.query<{ open: number }>(
+      `SELECT count(*)::int AS open FROM pg_stat_activity WHERE datname = $1`,
+      [name],
+    );
+    if ((result.rows[0]?.open ?? 0) === 0) {
+      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+}
+
 /**
  * Applies the schema before the Etapa migration, seeds the legacy shape and
  * then runs the versioned migration exactly as release:migrate-and-check does.
@@ -65,7 +84,7 @@ async function withLegacyDatabase(
       await scratch.end();
     }
   } finally {
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await dropScratchDatabase(admin, name);
     await admin.end();
   }
 }
