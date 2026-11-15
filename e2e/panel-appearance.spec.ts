@@ -223,14 +223,14 @@ test('clean header has company settings icon and no redundant status text', asyn
   await expect(
     page
       .getByRole('navigation', { name: 'Navegação principal' })
-      .getByRole('link', { name: 'Configurações', exact: true }),
+      .getByRole('link', { name: 'Perfil da empresa', exact: true }),
   ).toHaveCount(0);
   const settings = page
     .locator('.company-heading')
-    .getByRole('button', { name: 'Configurações da empresa', exact: true });
+    .getByRole('button', { name: 'Perfil da empresa', exact: true });
   await expect(settings).toBeVisible();
   await settings.click();
-  await expect(page.getByRole('region', { name: 'Configurações da empresa' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Perfil da empresa' })).toBeVisible();
 });
 
 test('CRM navigation does not reload unrelated panel collections', async ({ page }) => {
@@ -286,9 +286,7 @@ test('settings remains reachable from the real assistant studio', async ({ page 
   await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   await expect(page.locator('.assistant-studio')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Configurações da empresa', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 });
 
 test('returning to an expired session in CRM signs out without unrelated collection requests', async ({
@@ -346,7 +344,7 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     .click();
   await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
     'Assistente',
-    'Configurações',
+    'Perfil da empresa',
     'Fechar',
   ]);
 });

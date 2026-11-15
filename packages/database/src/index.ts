@@ -58,6 +58,13 @@ export type {
   KapsoPhoneNumberCreatedInput,
   KapsoPhoneNumberCreatedResult,
 } from './kapso-connection.js';
+import { createCompanyProfileStore } from './company-profile.js';
+export type {
+  BusinessHoursDay,
+  CompanyProfileInput,
+  CompanyProfileView,
+  WhatsAppConnectionStatus,
+} from './company-profile.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
 export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
@@ -282,6 +289,7 @@ export function createDatabase(connectionString: string) {
   const appReplyPause = createAppReplyPauseStore(pool);
   const billing = createBillingStore(pool);
   const setupAssistant = createSetupAssistantStore(pool);
+  const companyProfile = createCompanyProfileStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -396,6 +404,7 @@ export function createDatabase(connectionString: string) {
     ...appReplyPause,
     ...billing,
     ...setupAssistant,
+    ...companyProfile,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },

@@ -129,8 +129,9 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Assinatura', exact: true }).click();
 }
 
 async function fillCustomer(page: Page) {
@@ -233,7 +234,7 @@ test('card checkout disabled shows Cartão em breve and never renders card field
   const unavailable = panel.getByRole('button', { name: 'Cartão em breve' });
   await expect(unavailable).toBeVisible();
   await expect(unavailable).toBeDisabled();
-  expect(page.url()).toContain('#configuracoes');
+  expect(page.url()).toContain('#perfil');
   await expect(panel.locator('input[autocomplete="cc-number"]')).toHaveCount(0);
   await expect(panel.getByLabel(/número do cartão/i)).toHaveCount(0);
   // Only the billing customer is sent; the panel has no card field to leak.

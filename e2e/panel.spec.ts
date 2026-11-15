@@ -315,10 +315,10 @@ test('CRM contacts preserve the edited contact after reload', async ({ page }) =
 test('company settings icon stays actionable by touch at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  const settings = page.getByRole('button', { name: 'Configurações da empresa', exact: true });
+  const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
   await expectTouchTarget(settings);
   await settings.click();
-  await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
   await expectNoGlobalOverflow(page);
 });
 
@@ -372,7 +372,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
-  await expect(more.getByRole('button')).toHaveText(['Assistente', 'Configurações', 'Fechar']);
+  await expect(more.getByRole('button')).toHaveText(['Assistente', 'Perfil da empresa', 'Fechar']);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('button', { name: 'Atendimento' }).click();
@@ -422,10 +422,10 @@ for (const width of [320, 360, 390, 430]) {
       .click();
     await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
     await expectNoGlobalOverflow(page);
-    const settings = page.getByRole('button', { name: 'Configurações da empresa', exact: true });
+    const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
     await expectTouchTarget(settings);
     await settings.click();
-    await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
     await expectNoGlobalOverflow(page);
   });
 }

@@ -19,6 +19,7 @@ import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { registerCompanyProfileRoutes } from './company-profile-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -303,6 +304,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
   registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService);
+  registerCompanyProfileRoutes(app, database, resolveTenantRequestActor);
   registerAssistantSettingsRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
