@@ -363,7 +363,7 @@ export function createBillingService(options: {
         periodEnd: effect.periodEnd,
         now,
       });
-      if (result.status === 'processed' && effect.targetStatus === 'canceled') {
+      if (result.status === 'processed' && result.subscriptionStatus === 'canceled') {
         await release(result.tenantId);
       }
       return result.status === 'processed'

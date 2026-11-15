@@ -266,6 +266,100 @@ describeWithDatabase('billing subscriptions', () => {
     await expect(store.listBillingSubscriptionsPendingKapsoRelease()).resolves.toContain(tenantA);
   });
 
+  it('honors the paid period of a canceled webhook before ending access', async () => {
+    await createPix('cancel-webhook');
+    const start = new Date('2026-11-14T12:00:00.000Z');
+    const periodEnd = new Date('2026-12-14T12:00:00.000Z');
+    await store.applyBillingWebhookEvent({
+      eventKey: 'started-cancel-webhook',
+      eventType: 'SUBSCRIPTION_STARTED',
+      providerSubscriptionId: 'sub-cancel-webhook',
+      providerCustomerId: null,
+      providerIdentifier: null,
+      targetStatus: 'active',
+      periodEnd,
+      now: start,
+    });
+
+    const cancelDuringPeriod = {
+      eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook',
+      eventType: 'SUBSCRIPTION_CANCELED',
+      providerSubscriptionId: 'sub-cancel-webhook',
+      providerCustomerId: null,
+      providerIdentifier: null,
+      targetStatus: 'canceled' as const,
+      periodEnd: null,
+      now: new Date('2026-11-20T12:00:00.000Z'),
+    };
+    await expect(store.applyBillingWebhookEvent(cancelDuringPeriod)).resolves.toMatchObject({
+      status: 'processed',
+      tenantId: tenantA,
+      subscriptionStatus: 'active',
+    });
+    const deferred = await admin.query<{
+      status: string;
+      cancel_at_period_end: boolean;
+      kapso_released_at: Date | null;
+    }>(
+      `SELECT status, cancel_at_period_end, kapso_released_at
+       FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(deferred.rows[0]).toEqual({
+      status: 'active',
+      cancel_at_period_end: true,
+      kapso_released_at: null,
+    });
+    await expect(store.subscriptionAllowsAi(tenantA, cancelDuringPeriod.now)).resolves.toBe(true);
+    await expect(store.listBillingSubscriptionsPendingKapsoRelease()).resolves.not.toContain(
+      tenantA,
+    );
+    await expect(store.applyBillingWebhookEvent(cancelDuringPeriod)).resolves.toEqual({
+      status: 'duplicate',
+    });
+
+    await expect(store.runBillingLifecycle(periodEnd)).resolves.toContainEqual({
+      tenantId: tenantA,
+      from: 'active',
+      to: 'canceled',
+    });
+    await expect(store.listBillingSubscriptionsPendingKapsoRelease()).resolves.toContain(tenantA);
+
+    const pastEnd = new Date('2026-11-01T12:00:00.000Z');
+    await admin.query(
+      `UPDATE billing_subscriptions
+       SET status = 'active', current_period_end = $2, cancel_at_period_end = false,
+           kapso_released_at = NULL
+       WHERE tenant_id = $1`,
+      [tenantA, pastEnd],
+    );
+    await expect(
+      store.applyBillingWebhookEvent({
+        ...cancelDuringPeriod,
+        eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook:past',
+        now: new Date('2026-11-15T12:00:00.000Z'),
+      }),
+    ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'canceled' });
+    const ended = await admin.query<{ status: string; cancel_at_period_end: boolean }>(
+      `SELECT status, cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(ended.rows[0]).toEqual({ status: 'canceled', cancel_at_period_end: false });
+
+    await admin.query(
+      `UPDATE billing_subscriptions
+       SET status = 'pending', current_period_end = NULL, cancel_at_period_end = false
+       WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    await expect(
+      store.applyBillingWebhookEvent({
+        ...cancelDuringPeriod,
+        eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook:no-period',
+      }),
+    ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'canceled' });
+  });
+
   it('does not block a company without a subscription', async () => {
     await expect(store.subscriptionAllowsAi(tenantB, new Date())).resolves.toBe(true);
     await expect(store.getBillingTenantOwner(tenantB)).resolves.toBe(ownerB);

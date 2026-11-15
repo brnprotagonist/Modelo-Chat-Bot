@@ -305,6 +305,7 @@ export function createBillingStore(pool: Pool) {
         );
         if (claimed.rowCount === 0) return { status: 'duplicate' as const };
         if (input.targetStatus === null) return { status: 'ignored' as const };
+        const targetStatus = input.targetStatus;
 
         // A empresa só é resolvida pelos identificadores guardados no
         // cadastro; nada do payload escolhe o tenant.
@@ -322,27 +323,36 @@ export function createBillingStore(pool: Pool) {
         if (!row) return { status: 'not_found' as const };
 
         const periodEnd =
-          input.targetStatus === 'active'
+          targetStatus === 'active'
             ? (input.periodEnd ?? row.current_period_end ?? new Date(input.now.getTime()))
             : row.current_period_end;
+        // O cancelamento pedido pelo dono vale ate o fim do mes pago: antes
+        // disso a assinatura continua ativa e o worker de tempo encerra no
+        // vencimento. Sem periodo pago, encerra na hora.
+        const defersCancellation =
+          targetStatus === 'canceled' &&
+          periodEnd !== null &&
+          periodEnd.getTime() > input.now.getTime();
+        const status = defersCancellation ? row.status : targetStatus;
         await client.query(
           `UPDATE billing_subscriptions
            SET status = $2,
                current_period_end = $3,
-               cancel_at_period_end = CASE WHEN $2 = 'canceled' THEN false
+               cancel_at_period_end = CASE WHEN $5::boolean THEN true
+                 WHEN $2 = 'canceled' THEN false
                  ELSE cancel_at_period_end END,
                pix_code = CASE WHEN $2 = 'pending' THEN pix_code ELSE NULL END,
                pix_image = CASE WHEN $2 = 'pending' THEN pix_image ELSE NULL END,
-               kapso_released_at = CASE WHEN $2 = 'canceled' THEN NULL
+               kapso_released_at = CASE WHEN $2 = 'canceled' AND NOT $5::boolean THEN NULL
                  ELSE kapso_released_at END,
                updated_at = $4
            WHERE tenant_id = $1`,
-          [row.tenant_id, input.targetStatus, periodEnd, input.now],
+          [row.tenant_id, status, periodEnd, input.now, defersCancellation],
         );
         return {
           status: 'processed' as const,
           tenantId: row.tenant_id,
-          subscriptionStatus: input.targetStatus,
+          subscriptionStatus: status,
         };
       });
     },

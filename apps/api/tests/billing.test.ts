@@ -256,6 +256,7 @@ describeWithDatabase('billing routes', () => {
   });
 
   it('validates the webhook token and is idempotent across replays', async () => {
+    const futurePeriodEnd = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
     const paid = {
       event: 'TRANSACTION_PAID',
       token: webhookToken,
@@ -272,7 +273,7 @@ describeWithDatabase('billing routes', () => {
         identifier: 'ignored-if-subscription-id-exists',
         pixInformation: { qrCode: '00020101br.gov.bcb.pix2563pix', endToEndId: 'E123' },
       },
-      subscription: { id: 'sub-api-1', currentPeriodEnd: '2026-12-14T12:00:00.000Z' },
+      subscription: { id: 'sub-api-1', currentPeriodEnd: futurePeriodEnd },
       orderItems: [],
     };
     const invalid = await app.inject({
@@ -342,11 +343,90 @@ describeWithDatabase('billing routes', () => {
       },
     });
     expect(canceled.json()).toEqual({ status: 'processed' });
-    expect(releases).toContain(tenantA);
+    expect(releases).not.toContain(tenantA);
+    const keptUntilPeriodEnd = await pool.query<{
+      status: string;
+      cancel_at_period_end: boolean;
+    }>(`SELECT status, cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`, [
+      tenantA,
+    ]);
+    expect(keptUntilPeriodEnd.rows[0]).toEqual({ status: 'pending', cancel_at_period_end: true });
 
     const secretLeak = logs.join('\n');
     expect(secretLeak).not.toContain(secretKey);
     expect(secretLeak).not.toContain(webhookToken);
+  });
+
+  it('releases the Kapso account only after the paid period on a canceled webhook', async () => {
+    releases.length = 0;
+    await pool.query(
+      `INSERT INTO billing_subscriptions (
+         tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+         external_subscription_id, current_period_end
+       ) VALUES ($1, 'pix', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel-window',
+         'sub-cancel-window', now() + interval '10 days')
+       ON CONFLICT (tenant_id) DO UPDATE SET status = 'active', method = 'pix',
+         external_subscription_id = 'sub-cancel-window', cancel_at_period_end = false,
+         kapso_released_at = NULL, current_period_end = now() + interval '10 days'`,
+      [tenantA],
+    );
+    const cancelPayload = {
+      event: 'SUBSCRIPTION_CANCELED',
+      token: webhookToken,
+      id: 'evt-cancel-window-1',
+      subscription: { id: 'sub-cancel-window' },
+    };
+
+    const duringPeriod = await app.inject({
+      method: 'POST',
+      url: '/webhooks/amplopay',
+      headers: { 'content-type': 'application/json' },
+      payload: cancelPayload,
+    });
+    expect(duringPeriod.json()).toEqual({ status: 'processed' });
+    expect(releases).toEqual([]);
+    const deferred = await pool.query<{ status: string; cancel_at_period_end: boolean }>(
+      `SELECT status, cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(deferred.rows[0]).toEqual({ status: 'active', cancel_at_period_end: true });
+
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/webhooks/amplopay',
+      headers: { 'content-type': 'application/json' },
+      payload: cancelPayload,
+    });
+    expect(replay.json()).toEqual({ status: 'duplicate' });
+    expect(releases).toEqual([]);
+
+    await pool.query(
+      `UPDATE billing_subscriptions SET current_period_end = now() - interval '1 day'
+       WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    const afterPeriod = await app.inject({
+      method: 'POST',
+      url: '/webhooks/amplopay',
+      headers: { 'content-type': 'application/json' },
+      payload: { ...cancelPayload, id: 'evt-cancel-window-2' },
+    });
+    expect(afterPeriod.json()).toEqual({ status: 'processed' });
+    expect(releases).toEqual([tenantA]);
+    const ended = await pool.query<{ status: string }>(
+      `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(ended.rows[0]!.status).toBe('canceled');
+
+    const afterReplay = await app.inject({
+      method: 'POST',
+      url: '/webhooks/amplopay',
+      headers: { 'content-type': 'application/json' },
+      payload: { ...cancelPayload, id: 'evt-cancel-window-2' },
+    });
+    expect(afterReplay.json()).toEqual({ status: 'duplicate' });
+    expect(releases).toEqual([tenantA]);
   });
 
   it('sends the platform cancellation alert exactly once', async () => {
