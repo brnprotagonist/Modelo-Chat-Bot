@@ -81,7 +81,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 function sessionCookie(header: string | string[] | undefined): string {
   const values = (Array.isArray(header) ? header : [header]).filter(Boolean) as string[];
   return values
-    .map((value) => String(value).split(';')[0])
+    .map((value) => String(value).split(';')[0] ?? '')
     .filter((value) => value.includes('session_token='))
     .join('; ');
 }
