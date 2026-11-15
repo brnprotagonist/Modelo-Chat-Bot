@@ -191,7 +191,15 @@ export function createSetupAssistantStore(pool: Pool) {
            WHERE id = $1 AND NOT ai_enabled`,
           [tenantId],
         );
-        return { status: updated.rowCount ? ('enabled' as const) : ('already_enabled' as const) };
+        if (updated.rowCount) return { status: 'enabled' as const };
+        const current = await client.query<{ ai_enabled: boolean }>(
+          `SELECT ai_enabled FROM tenants WHERE id = $1`,
+          [tenantId],
+        );
+        // A RLS de empresa ativa barra o UPDATE de uma empresa suspensa.
+        return current.rows[0]?.ai_enabled
+          ? { status: 'already_enabled' as const }
+          : { status: 'forbidden' as const };
       });
     },
   };
