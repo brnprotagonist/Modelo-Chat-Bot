@@ -14,7 +14,8 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await expect(page.locator('.app-header')).toBeVisible();
 }
 async function openUsage(page: Page) {
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const card = page.getByRole('region', { name: 'Consumo de IA', exact: true });
   await expect(card.getByRole('heading', { name: 'Consumo de IA', exact: true })).toBeVisible();
   await expect(card.getByText('Consultas registradas no mês', { exact: true })).toBeVisible();
@@ -227,7 +228,8 @@ test('a delayed consumption response cannot populate a new company session', asy
     delivered();
   });
   try {
-    await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
     await fetched;
     await page.context().clearCookies();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -253,7 +255,8 @@ test('an unavailable initial reading never invents zero consumption or an unlimi
 }) => {
   await signIn(page);
   await page.route('**/api/settings/ai-usage', (route) => route.fulfill({ status: 503, json: {} }));
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const card = page.getByRole('region', { name: 'Consumo de IA', exact: true });
   await expect(card.getByRole('alert')).toContainText('Não foi possível atualizar');
   await expect(card.getByText('Consultas registradas no mês', { exact: true })).toHaveCount(0);

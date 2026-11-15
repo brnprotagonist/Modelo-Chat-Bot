@@ -1,0 +1,279 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const tenantId = '60606060-6060-4060-8060-606060606060';
+const memberSubject = 'auth-e2e-team-member';
+const tabNames = [
+  'Dados',
+  'WhatsApp',
+  'Produtos e serviços',
+  'Meu Assistente',
+  'Pagamento',
+  'Equipe',
+  'Privacidade',
+  'Assinatura',
+];
+
+async function signIn(page: Page, email = 'daniel-e2e@example.test') {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function openProfile(page: Page) {
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+}
+
+async function openTab(page: Page, name: string) {
+  await page.getByRole('tab', { name, exact: true }).click();
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function asMember(run: () => Promise<void>) {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const previous = await pool.query(
+    'SELECT role,is_active FROM memberships WHERE tenant_id=$1 AND auth_subject=$2',
+    [tenantId, memberSubject],
+  );
+  await pool.query(
+    "INSERT INTO memberships(tenant_id,auth_subject,role,is_active) VALUES ($1,$2,'MEMBER',true) ON CONFLICT(tenant_id,auth_subject) DO UPDATE SET role='MEMBER',is_active=true",
+    [tenantId, memberSubject],
+  );
+  try {
+    await run();
+  } finally {
+    if (previous.rowCount) {
+      await pool.query(
+        'UPDATE memberships SET role=$3,is_active=$4 WHERE tenant_id=$1 AND auth_subject=$2',
+        [tenantId, memberSubject, previous.rows[0].role, previous.rows[0].is_active],
+      );
+    } else {
+      await pool.query('DELETE FROM memberships WHERE tenant_id=$1 AND auth_subject=$2', [
+        tenantId,
+        memberSubject,
+      ]);
+    }
+    await pool.end();
+  }
+}
+
+test('Perfil da empresa replaces Configurações with eight tabs at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page);
+  await page.goto('/#configuracoes');
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  expect(page.url()).toContain('#perfil');
+
+  await expect(page.getByRole('tab')).toHaveText(tabNames);
+  for (const name of tabNames) {
+    await openTab(page, name);
+    await expect(page.getByText('Configurações', { exact: false })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+  }
+
+  await page.getByRole('button', { name: 'Mais', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
+    'Assistente',
+    'Perfil da empresa',
+    'Fechar',
+  ]);
+});
+
+test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const original = await pool.query<{ name: string }>('SELECT name FROM tenants WHERE id=$1', [
+    tenantId,
+  ]);
+  const originalName = original.rows[0]!.name;
+  await pool.query('DELETE FROM tenant_company_profiles WHERE tenant_id=$1', [tenantId]);
+  try {
+    await signIn(page);
+    await openProfile(page);
+    const form = page.locator('form.company-data-form');
+    await expect(form.getByLabel('Nome da empresa')).toHaveValue(originalName);
+    await expect(page.getByText('A IA continua respondendo 24 horas.')).toBeVisible();
+
+    await form.getByLabel('Nome da empresa').fill(`${originalName} Matriz`);
+    await form.getByLabel('Endereço').fill('Rua das Flores, 100 - Santos/SP');
+    await form.getByLabel('Telefone').fill('(13) 3333-4444');
+    await form.getByLabel('Segunda', { exact: true }).check();
+    await form.getByLabel('Segunda abre às').fill('09:00');
+    await form.getByLabel('Segunda fecha às').fill('17:30');
+    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
+
+    await page.reload();
+    await expect(page.locator('.company-heading h1')).toHaveText(`${originalName} Matriz`);
+    await expect(form.getByLabel('Endereço')).toHaveValue('Rua das Flores, 100 - Santos/SP');
+    await expect(form.getByLabel('Telefone')).toHaveValue('(13) 3333-4444');
+    await expect(form.getByLabel('Segunda', { exact: true })).toBeChecked();
+    await expect(form.getByLabel('Segunda abre às')).toHaveValue('09:00');
+    await expect(form.getByLabel('Segunda fecha às')).toHaveValue('17:30');
+    await expect(form.getByLabel('Domingo', { exact: true })).not.toBeChecked();
+
+    await form.getByLabel('Nome da empresa').fill(originalName);
+    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
+    await page.context().clearCookies();
+
+    await asMember(async () => {
+      await signIn(page, 'e2e-team-member@example.test');
+      await openProfile(page);
+      await expect(form.getByLabel('Endereço')).toHaveValue('Rua das Flores, 100 - Santos/SP');
+      await expect(form.getByLabel('Endereço')).toBeDisabled();
+      await expect(form.getByRole('button', { name: 'Salvar dados' })).toHaveCount(0);
+      await expect(
+        form.getByText('Somente o proprietário pode alterar os dados da empresa.'),
+      ).toBeVisible();
+    });
+  } finally {
+    await pool.query('UPDATE tenants SET name=$2 WHERE id=$1', [tenantId, originalName]);
+    await pool.query('DELETE FROM tenant_company_profiles WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
+
+test('WhatsApp shows number and status and Reconectar opens the link in the same tab', async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  await page.route('**/api/company-profile', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Robinson & Robinson Tapeçaria',
+        address: '',
+        phone: '',
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'disconnected', number: '+55 13 99999-0352' },
+      }),
+    }),
+  );
+  const answers: Array<{ status: number; body: Record<string, string> }> = [
+    { status: 402, body: { error: 'subscription_required' } },
+    { status: 503, body: { error: 'reserve_empty' } },
+    { status: 200, body: { url: 'http://localhost:5173/?conexao=e2e#perfil/whatsapp' } },
+  ];
+  await page.route('**/api/onboarding/whatsapp/connection', (route) => {
+    const answer = answers.shift()!;
+    return route.fulfill({
+      status: answer.status,
+      contentType: 'application/json',
+      body: JSON.stringify(answer.body),
+    });
+  });
+
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  const tab = page.getByRole('tabpanel');
+  await expect(tab).toContainText('+55 13 99999-0352');
+  await expect(tab).toContainText('Desconectado');
+  await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
+  await expect(page.getByText(/kapso/i)).toHaveCount(0);
+
+  const reconnect = tab.getByRole('button', { name: 'Reconectar' });
+  await reconnect.click();
+  await expect(tab.getByRole('alert')).toHaveText(
+    'Assine a Pulso na aba Assinatura para conectar o WhatsApp.',
+  );
+  await reconnect.click();
+  await expect(tab.getByRole('alert')).toHaveText(
+    'Estamos preparando sua conexão, avisaremos em breve.',
+  );
+  await reconnect.click();
+  await page.waitForURL(/conexao=e2e/);
+  expect(context.pages()).toHaveLength(1);
+});
+
+test('Produtos e serviços publishes the Meu Assistente list as a new version', async ({ page }) => {
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Produtos e serviços');
+  const catalog = page.locator('.assistant-catalog');
+  await expect(
+    catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
+  ).toBeVisible();
+
+  async function publish(name: string) {
+    await catalog.getByLabel('Nome', { exact: true }).fill(name);
+    await catalog.getByLabel('Preço em reais (deixe vazio se precisar de orçamento)').fill('150');
+    await catalog.getByLabel('Base do preço').selectOption('UNIT');
+    await catalog.getByRole('button', { name: 'Adicionar à prévia do catálogo' }).click();
+    await catalog.getByLabel(/Confirmo os preços e autorizo a publicação/).check();
+    await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
+    const notice = catalog.getByText(/Versão \d+ publicada/);
+    await expect(notice).toBeVisible();
+    return Number(/Versão (\d+) publicada/.exec((await notice.textContent()) ?? '')![1]);
+  }
+
+  const first = await publish(`Limpeza de sofá e2e ${Date.now()}`);
+  const second = await publish(`Limpeza de tapete e2e ${Date.now()}`);
+  expect(second).toBe(first + 1);
+  await expect(catalog).toContainText(`Versão ativa: ${second}`);
+  const history = catalog.getByRole('region', { name: 'Histórico do catálogo' });
+  await expect(history.getByRole('option', { name: new RegExp(`^Versão ${first} `) })).toHaveCount(
+    1,
+  );
+
+  await page.getByRole('button', { name: 'Assistente', exact: true }).first().click();
+  await expect(page.locator('.assistant-catalog').first()).toContainText('Limpeza de tapete e2e');
+});
+
+test('Meu Assistente tab shows the published version, the date and an open button', async ({
+  page,
+}) => {
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Meu Assistente');
+  const tab = page.getByRole('region', { name: 'Versão publicada' });
+  await expect(tab).toContainText(/Versão .+, publicada em \d{2}\/\d{2}\/\d{4}\./);
+  await tab.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  await expect(page).toHaveURL(/#assistente$/);
+});
+
+test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page }) => {
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Pagamento');
+  await expect(page.getByRole('button', { name: 'Adicionar chave' })).toBeVisible();
+  await openTab(page, 'Equipe');
+  await expect(page.getByRole('button', { name: 'Gerar convite' })).toBeVisible();
+  await openTab(page, 'Assinatura');
+  await expect(page.getByRole('region', { name: 'Assinatura' })).toBeVisible();
+  await page.context().clearCookies();
+
+  await asMember(async () => {
+    await signIn(page, 'e2e-team-member@example.test');
+    await openProfile(page);
+    await openTab(page, 'Pagamento');
+    await expect(
+      page.getByText('Somente o proprietário pode alterar as chaves de pagamento.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adicionar chave' })).toHaveCount(0);
+    await openTab(page, 'Equipe');
+    await expect(page.getByText('Você não tem permissão para gerenciar a equipe.')).toBeVisible();
+    await openTab(page, 'Assinatura');
+    await expect(page.getByRole('region', { name: 'Assinatura' })).toHaveCount(0);
+    await expect(page.getByText('Somente o proprietário gerencia a assinatura.')).toBeVisible();
+  });
+});
