@@ -23,6 +23,7 @@ import {
   setSupportTenantId,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
 import { PlatformPage } from './platform.js';
@@ -1837,6 +1838,7 @@ export function App() {
 
       <main className="app-main" id={page}>
         {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
+        {session.scope === 'TENANT' ? <AlertBanners key={session.tenant.id} /> : null}
         {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
