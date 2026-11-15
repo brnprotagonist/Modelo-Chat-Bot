@@ -77,7 +77,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
   await page.setViewportSize({ width: 1536, height: 1024 });
   await signIn(page);
   for (const theme of ['light']) {
-    await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
     await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     const chat = await openConfigurator(page);
     const bodyBackground = await page
@@ -106,7 +106,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       animations: 'disabled',
     });
   }
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await openConfigurator(page);
   await page.setViewportSize({ width: 375, height: 812 });

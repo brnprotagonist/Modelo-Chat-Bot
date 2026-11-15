@@ -55,7 +55,7 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page = 'hoje' | 'conversas' | 'configuracoes' | 'assistente' | 'crm';
+type Page = 'hoje' | 'conversas' | 'perfil' | 'assistente' | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -348,9 +348,21 @@ function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
 }
 
 function pageFromLocation(): Page {
-  const value = window.location.hash.slice(1);
-  const pages: Page[] = ['hoje', 'conversas', 'configuracoes', 'assistente', 'crm'];
-  return pages.includes(value as Page) ? (value as Page) : 'conversas';
+  if (window.location.hash === '#configuracoes') {
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}#perfil`,
+    );
+  }
+  const value = window.location.hash.slice(1).split('/')[0];
+  const pages: Page[] = ['hoje', 'conversas', 'perfil', 'assistente', 'crm'];
+  if (pages.includes(value as Page)) return value as Page;
+  // Os alertas do painel apontam para /perfil e /conectar; os dois abrem o
+  // Perfil da empresa e /conectar cai direto na aba WhatsApp.
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/perfil' || path === '/conectar') return 'perfil';
+  return 'conversas';
 }
 
 function navTo(
@@ -1929,11 +1941,11 @@ export function App() {
             <button
               className="icon-button secondary company-settings"
               type="button"
-              aria-label="Configurações da empresa"
-              title="Configurações"
-              aria-pressed={page === 'configuracoes'}
+              aria-label="Perfil da empresa"
+              title="Perfil da empresa"
+              aria-pressed={page === 'perfil'}
               onClick={() => {
-                setPage('configuracoes');
+                setPage('perfil');
                 setMobileMenuOpen(false);
               }}
             >
@@ -2041,7 +2053,7 @@ export function App() {
             <section className="standard-page">
               <div className="page-title-row">
                 <div>
-                  <h2>Configurações</h2>
+                  <h2>Perfil da empresa</h2>
                 </div>
               </div>
               <SettingsPage
@@ -2108,11 +2120,11 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                setPage('configuracoes');
+                setPage('perfil');
                 setMobileMenuOpen(false);
               }}
             >
-              Configurações
+              Perfil da empresa
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar

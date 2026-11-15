@@ -1,0 +1,121 @@
+.profile-tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border, #d8dee4);
+  scrollbar-width: thin;
+}
+
+.profile-tabs button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.profile-tabs button.active {
+  border-bottom-color: currentColor;
+  font-weight: 700;
+}
+
+.profile-tab-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.company-data-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.company-data-form fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.company-data-form legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.company-data-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.company-data-form input:not([type='checkbox']):not([type='time']) {
+  width: 100%;
+  min-width: 0;
+}
+
+.business-hours {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.business-hours li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.company-data-form .business-hours-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.business-hours-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.business-hours-range input {
+  min-height: 40px;
+}
+
+.whatsapp-status {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.whatsapp-status dt {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.whatsapp-status dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.profile-assistant-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}

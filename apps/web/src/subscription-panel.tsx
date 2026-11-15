@@ -487,7 +487,7 @@ export function SubscriptionBanner() {
             ? `Pagamento pendente: a IA pausa em ${days} ${days === 1 ? 'dia' : 'dias'}`
             : 'Pagamento pendente: a IA pausa hoje'}
       </span>
-      <a href="#configuracoes">Ver assinatura</a>
+      <a href="#perfil/assinatura">Ver assinatura</a>
     </div>
   );
 }
