@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { migrate } from '@pulso/database';
+import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type {
   KapsoClient,
@@ -20,6 +20,7 @@ const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'c5000000-0000-4000-8000-000000000001';
 const tenantB = 'c5000000-0000-4000-8000-000000000002';
 const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
+const ownerBCookie = fakeNeonSessionCookie('auth-platform-owner-b');
 const memberCookie = fakeNeonSessionCookie('auth-member-ticket50');
 const keyEncryptionKey = randomBytes(32).toString('base64');
 const encryptionKey = parseEncryptionKey(keyEncryptionKey);
@@ -167,6 +168,8 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     if (!databaseUrl) return;
     kapso.reset();
     await pool.query(`DELETE FROM kapso_project_webhook_events`);
+    await pool.query(`DELETE FROM conversations WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
+    await pool.query(`DELETE FROM contacts WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
     await pool.query(`DELETE FROM whatsapp_integrations`);
     await pool.query(`DELETE FROM kapso_accounts`);
     await pool.query(`DELETE FROM billing_subscriptions`);
@@ -530,6 +533,116 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       [tenantB],
     );
     expect(tenantBRows.rows[0]!.ai_enabled).toBe(true);
+  });
+
+  it('frees the released account for the next company and keeps the old history', async () => {
+    const database = createDatabase(databaseUrl!);
+    try {
+      const accountId = await createAccount({
+        apiKey: 'api-key-a',
+        projectId: 'project-a',
+        status: 'in_use',
+        tenantId: tenantA,
+      });
+      kapso.seedNumber('api-key-a', numberA);
+      const createdA = await sendProjectEvent({
+        body: JSON.stringify({
+          phone_number_id: numberA.phoneNumberId,
+          project: { id: 'project-a' },
+          customer: { id: 'customer-a' },
+        }),
+        secret: 'project-secret-project-a',
+        idempotencyKey: 'release-created-a',
+      });
+      expect(createdA.json()).toEqual({ status: 'processed' });
+
+      const contactId = 'c5000000-0000-4000-8000-000000000101';
+      const conversationId = 'c5000000-0000-4000-8000-000000000102';
+      await pool.query(
+        `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+         VALUES ($1, $2, '5511900000101', 'Cliente da Empresa A')`,
+        [contactId, tenantA],
+      );
+      await pool.query(
+        `INSERT INTO conversations (id, tenant_id, contact_id) VALUES ($1, $2, $3)`,
+        [conversationId, tenantA, contactId],
+      );
+      await pool.query(
+        `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, sent_at)
+         VALUES ($1, $2, 'release-history-a', 'text', now())`,
+        [tenantA, conversationId],
+      );
+
+      await expect(
+        database.releaseKapsoAccountForTenant(
+          'auth-platform-owner-a',
+          tenantA,
+          numberA.phoneNumberId,
+        ),
+      ).resolves.toBe('released');
+
+      const released = await pool.query<{
+        tenant_id: string;
+        kapso_account_id: string | null;
+        disconnected_at: Date | null;
+      }>(
+        `SELECT tenant_id, kapso_account_id, disconnected_at
+         FROM whatsapp_integrations WHERE phone_number_id = $1`,
+        [numberA.phoneNumberId],
+      );
+      expect(released.rows[0]!.tenant_id).toBe(tenantA);
+      expect(released.rows[0]!.kapso_account_id).toBeNull();
+      expect(released.rows[0]!.disconnected_at).not.toBeNull();
+      const oldChannel = await database.getWhatsAppChannelByPhoneNumber(numberA.phoneNumberId);
+      expect(oldChannel?.kapsoApiKeyCiphertext).toBeNull();
+
+      const history = await pool.query<{
+        contacts: string;
+        conversations: string;
+        messages: string;
+      }>(
+        `SELECT
+           (SELECT count(*)::text FROM contacts WHERE tenant_id = $1) AS contacts,
+           (SELECT count(*)::text FROM conversations WHERE tenant_id = $1) AS conversations,
+           (SELECT count(*)::text FROM messages WHERE tenant_id = $1) AS messages`,
+        [tenantA],
+      );
+      expect(history.rows[0]).toEqual({
+        contacts: '1',
+        conversations: '1',
+        messages: '1',
+      });
+
+      await activeSubscription(tenantB);
+      const connectB = await connect(ownerBCookie);
+      expect(connectB.statusCode).toBe(200);
+      const reservedB = await pool.query<{ status: string; tenant_id: string | null }>(
+        `SELECT status, tenant_id FROM kapso_accounts WHERE id = $1`,
+        [accountId],
+      );
+      expect(reservedB.rows[0]).toEqual({ status: 'in_use', tenant_id: tenantB });
+
+      kapso.seedNumber('api-key-a', numberB);
+      const createdB = await sendProjectEvent({
+        body: JSON.stringify({
+          phone_number_id: numberB.phoneNumberId,
+          project: { id: 'project-a' },
+          customer: { id: 'customer-b' },
+        }),
+        secret: 'project-secret-project-a',
+        idempotencyKey: 'release-created-b',
+      });
+      expect(createdB.statusCode).toBe(200);
+      expect(createdB.json()).toEqual({ status: 'processed' });
+      const integrationB = await pool.query<{ tenant_id: string; kapso_account_id: string }>(
+        `SELECT tenant_id, kapso_account_id
+         FROM whatsapp_integrations WHERE phone_number_id = $1`,
+        [numberB.phoneNumberId],
+      );
+      expect(integrationB.rows[0]).toEqual({ tenant_id: tenantB, kapso_account_id: accountId });
+    } finally {
+      await database.close();
+    }
   });
 
   it('leaves existing Cloud API integrations and existing AI state unchanged', async () => {

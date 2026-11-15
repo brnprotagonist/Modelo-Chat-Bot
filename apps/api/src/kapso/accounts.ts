@@ -48,7 +48,7 @@ export function createKapsoAccountService(options: {
         webhook = await client.createProjectWebhook(input.apiKey, {
           url: webhookUrl,
           secret: webhookSecret,
-          events: ['whatsapp.phone_number.created'],
+          events: ['whatsapp.phone_number.created', 'whatsapp.phone_number.disconnected'],
         });
       } catch (error) {
         if (error instanceof KapsoApiError) return { status: 'kapso_error' };

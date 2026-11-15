@@ -169,7 +169,10 @@ describeWithDatabase('Kapso account administration', () => {
     const webhook = kapso.webhookCalls.at(-1)!;
     expect(webhook.apiKey).toBe('kapso-secret-key-1234');
     expect(webhook.input.url).toBe(webhookUrl);
-    expect(webhook.input.events).toEqual(['whatsapp.phone_number.created']);
+    expect(webhook.input.events).toEqual([
+      'whatsapp.phone_number.created',
+      'whatsapp.phone_number.disconnected',
+    ]);
     expect(webhook.input.secret).toHaveLength(64);
     expect(decryptSecret(stored.webhook_secret_ciphertext, encryptionKey)).toBe(
       webhook.input.secret,
@@ -351,6 +354,13 @@ describeWithDatabase('Kapso account administration', () => {
        WHERE id = $1`,
       [id, tenantA],
     );
+    await pool.query(
+      `INSERT INTO whatsapp_integrations (
+         phone_number_id, tenant_id, provider, kapso_account_id,
+         webhook_secret_ciphertext, connected_at
+       ) VALUES ('phone-release-integration', $1, 'kapso', $2, 'cipher-number-secret', now())`,
+      [tenantA, id],
+    );
 
     const released = await app.inject({
       method: 'POST',
@@ -363,6 +373,16 @@ describeWithDatabase('Kapso account administration', () => {
       apiKey: 'kapso-secret-key-1234',
       phoneNumberId: 'phone-release',
     });
+
+    const integration = await pool.query<{
+      kapso_account_id: string | null;
+      disconnected_at: Date | null;
+    }>(
+      `SELECT kapso_account_id, disconnected_at FROM whatsapp_integrations
+       WHERE phone_number_id = 'phone-release-integration'`,
+    );
+    expect(integration.rows[0]!.kapso_account_id).toBeNull();
+    expect(integration.rows[0]!.disconnected_at).not.toBeNull();
 
     const row = await pool.query<{
       status: string;
@@ -381,6 +401,9 @@ describeWithDatabase('Kapso account administration', () => {
       headers: { cookie: platformCookie },
     });
     expect(again.statusCode).toBe(409);
+    await pool.query(`DELETE FROM whatsapp_integrations WHERE phone_number_id = $1`, [
+      'phone-release-integration',
+    ]);
     await pool.query(`DELETE FROM kapso_accounts WHERE id = $1`, [id]);
   });
 });
