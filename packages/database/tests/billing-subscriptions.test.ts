@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
 import { createBillingStore } from '../src/billing.js';
+import { createSetupAssistantStore } from '../src/setup-assistant.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -9,9 +10,11 @@ const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 
 const tenantA = 'c4100000-0000-4000-8000-000000000001';
 const tenantB = 'c4100000-0000-4000-8000-000000000002';
+const tenantC = 'c4100000-0000-4000-8000-000000000003';
 const ownerA = 'auth-billing-owner-a';
 const memberA = 'auth-billing-member-a';
 const ownerB = 'auth-billing-owner-b';
+const ownerC = 'auth-billing-owner-c';
 const password = 'billing-subscriptions-test';
 
 describeWithDatabase('billing subscriptions', () => {
@@ -27,24 +30,27 @@ describeWithDatabase('billing subscriptions', () => {
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
          ($1, 'billing-owner-a@example.test', 'Dono A'),
          ($2, 'billing-member-a@example.test', 'Integrante A'),
-         ($3, 'billing-owner-b@example.test', 'Dono B')
+         ($3, 'billing-owner-b@example.test', 'Dono B'),
+         ($4, 'billing-owner-c@example.test', 'Dono C')
        ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
-      [ownerA, memberA, ownerB],
+      [ownerA, memberA, ownerB, ownerC],
     );
     await admin.query(
-      `INSERT INTO tenants (id, slug, name) VALUES
-         ($1, 'billing-tenant-a', 'Empresa Cobrança A'),
-         ($2, 'billing-tenant-b', 'Empresa Cobrança B')
+      `INSERT INTO tenants (id, slug, name, created_by_auth_subject) VALUES
+         ($1, 'billing-tenant-a', 'Empresa Cobrança A', NULL),
+         ($2, 'billing-tenant-b', 'Empresa Cobrança B', NULL),
+         ($3, 'billing-tenant-c', 'Empresa Teste Grátis C', $4)
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
-      [tenantA, tenantB],
+      [tenantA, tenantB, tenantC, ownerC],
     );
     await admin.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
          ($1, $2, 'OWNER', true),
          ($1, $3, 'MEMBER', true),
-         ($4, $5, 'OWNER', true)
+         ($4, $5, 'OWNER', true),
+         ($6, $7, 'OWNER', true)
        ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true, role = EXCLUDED.role`,
-      [tenantA, ownerA, memberA, tenantB, ownerB],
+      [tenantA, ownerA, memberA, tenantB, ownerB, tenantC, ownerC],
     );
 
     await runCatalogSetup(admin, [
@@ -72,10 +78,20 @@ describeWithDatabase('billing subscriptions', () => {
   beforeEach(async () => {
     if (!databaseUrl) return;
     await admin.query(`DELETE FROM billing_webhook_events`);
-    await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id IN ($1, $2)`, [
+    await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id IN ($1, $2, $3)`, [
       tenantA,
       tenantB,
+      tenantC,
     ]);
+    await admin.query(
+      `UPDATE tenants SET trial_started_at = NULL, ai_enabled = false, ai_enabled_at = NULL
+       WHERE id = $1`,
+      [tenantC],
+    );
+    await admin.query(`DELETE FROM assistant_profile_active WHERE tenant_id = $1`, [tenantC]);
+    await admin.query(`DELETE FROM assistant_profile_versions WHERE tenant_id = $1`, [tenantC]);
+    await admin.query(`DELETE FROM assistant_simulation_usage WHERE tenant_id = $1`, [tenantC]);
+    await admin.query(`DELETE FROM whatsapp_integrations WHERE tenant_id = $1`, [tenantC]);
   });
 
   afterAll(async () => {
@@ -363,5 +379,87 @@ describeWithDatabase('billing subscriptions', () => {
   it('does not block a company without a subscription', async () => {
     await expect(store.subscriptionAllowsAi(tenantB, new Date())).resolves.toBe(true);
     await expect(store.getBillingTenantOwner(tenantB)).resolves.toBe(ownerB);
+  });
+
+  it('allows the signup company through the 7-day trial and then only with a valid subscription', async () => {
+    const day0 = new Date('2026-11-16T12:00:00.000Z');
+    await expect(store.subscriptionAllowsAi(tenantC, day0)).resolves.toBe(true);
+    await expect(store.getBillingAccess(ownerC, tenantC, 'TENANT', day0)).resolves.toMatchObject({
+      status: 'ok',
+      allowsAi: true,
+      trial: { startedAt: null, endsAt: null, active: false, expired: false },
+    });
+
+    await admin.query(`UPDATE tenants SET trial_started_at = $2 WHERE id = $1`, [tenantC, day0]);
+    const day6 = new Date(day0.getTime() + 6 * 24 * 60 * 60 * 1000);
+    await expect(store.subscriptionAllowsAi(tenantC, day6)).resolves.toBe(true);
+    const during = await store.getBillingAccess(ownerC, tenantC, 'TENANT', day6);
+    expect(during).toMatchObject({ status: 'ok', allowsAi: true, trial: { active: true } });
+    if (during.status === 'ok') {
+      expect(during.trial.endsAt?.toISOString()).toBe('2026-11-23T12:00:00.000Z');
+      expect(during.trial.expired).toBe(false);
+    }
+
+    const day8 = new Date(day0.getTime() + 8 * 24 * 60 * 60 * 1000);
+    await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(false);
+    await expect(store.getBillingAccess(ownerC, tenantC, 'TENANT', day8)).resolves.toMatchObject({
+      status: 'ok',
+      allowsAi: false,
+      trial: { expired: true, active: false },
+    });
+
+    await admin.query(
+      `INSERT INTO billing_subscriptions (
+         tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end
+       ) VALUES ($1, 'pix', 'active', 'plano-mensal', 9700, $2, $3)`,
+      [tenantC, `provider-trial-${tenantC}`, new Date(day8.getTime() + 20 * 24 * 60 * 60 * 1000)],
+    );
+    await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(true);
+  });
+
+  it('records the trial only on the first AI activation and never restarts it', async () => {
+    const setup = createSetupAssistantStore(admin);
+    await admin.query(
+      `INSERT INTO assistant_profile_versions (
+         tenant_id, version, draft_revision, assistant_name, personality, objective_text,
+         published_by_auth_subject
+       ) VALUES ($1, 1, 1, 'Aurora', 'FRIENDLY_CLOSE', 'Vender pães', $2)`,
+      [tenantC, ownerC],
+    );
+    await admin.query(`INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)`, [
+      tenantC,
+    ]);
+    await admin.query(
+      `INSERT INTO assistant_simulation_usage (tenant_id, attempts, last_outcome)
+       VALUES ($1, 1, 'SUCCESS')`,
+      [tenantC],
+    );
+    await admin.query(
+      `INSERT INTO whatsapp_integrations (phone_number_id, tenant_id) VALUES ($1, $2)`,
+      [`trial-phone-${tenantC}`, tenantC],
+    );
+
+    const day0 = new Date('2026-11-16T12:00:00.000Z');
+    await expect(setup.enableTenantAi(ownerC, tenantC, 'TENANT', day0)).resolves.toEqual({
+      status: 'enabled',
+    });
+    const first = await admin.query<{ trial_started_at: Date }>(
+      `SELECT trial_started_at FROM tenants WHERE id = $1`,
+      [tenantC],
+    );
+    expect(first.rows[0]!.trial_started_at.toISOString()).toBe(day0.toISOString());
+
+    await admin.query(`UPDATE tenants SET ai_enabled = false, ai_enabled_at = NULL WHERE id = $1`, [
+      tenantC,
+    ]);
+    const day2 = new Date('2026-11-18T12:00:00.000Z');
+    await expect(setup.enableTenantAi(ownerC, tenantC, 'TENANT', day2)).resolves.toEqual({
+      status: 'enabled',
+    });
+    const again = await admin.query<{ trial_started_at: Date }>(
+      `SELECT trial_started_at FROM tenants WHERE id = $1`,
+      [tenantC],
+    );
+    expect(again.rows[0]!.trial_started_at).toEqual(first.rows[0]!.trial_started_at);
   });
 });

@@ -2,6 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+test.skip(
+  process.env.E2E_BILLING_ENABLED !== '1',
+  'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
+);
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 

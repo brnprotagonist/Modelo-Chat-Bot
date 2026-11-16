@@ -91,9 +91,9 @@ export function createOnboardingService(options: {
       tenant: { id: string; name: string },
       scope: ActorScope = 'TENANT',
     ): Promise<OnboardingConnectionResult> {
-      const subscription = await database.getBillingSubscription(authSubject, tenant.id, scope);
-      if (subscription.status === 'forbidden') return { status: 'forbidden' };
-      if (subscription.subscription?.status !== 'active') {
+      const access = await database.getBillingAccess(authSubject, tenant.id, scope);
+      if (access.status === 'forbidden') return { status: 'forbidden' };
+      if (!access.allowsAi) {
         return { status: 'subscription_required' };
       }
 

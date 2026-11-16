@@ -5,7 +5,7 @@ import { buildApp } from '../src/app.js';
 import type { AmploPayClient, AmploPayCustomer } from '../src/billing/amplopay-client.js';
 import { createAmploPayClient } from '../src/billing/amplopay-client.js';
 import type { BillingAlert } from '../src/billing/service.js';
-import { parseAmploPayEnv } from '../src/config/env.js';
+import { parseAmploPayEnv, parseEnv, requireAmploPayEnv } from '../src/config/env.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -73,6 +73,7 @@ describeWithDatabase('billing routes', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let cardApp: Awaited<ReturnType<typeof buildApp>>;
+  let disabledApp: Awaited<ReturnType<typeof buildApp>>;
   const client = new FakeAmploPayClient();
   let cardProviderIdentifier = '';
   const alerts: BillingAlert[] = [];
@@ -137,12 +138,14 @@ describeWithDatabase('billing routes', () => {
       ...common,
       billingConfig: { ...billingConfig, cardCheckoutEnabled: true },
     });
+    disabledApp = await buildApp({ ...common, billingEnabled: false });
   });
 
   afterAll(async () => {
     if (!databaseUrl) return;
     await app.close();
     await cardApp.close();
+    await disabledApp.close();
     await authServer.close();
     await pool.end();
   });
@@ -199,7 +202,12 @@ describeWithDatabase('billing routes', () => {
       headers: { cookie: ownerBCookie },
     });
     expect(other.statusCode).toBe(200);
-    expect(other.json()).toEqual({ subscription: null, cardCheckoutAvailable: false });
+    expect(other.json()).toEqual({
+      subscription: null,
+      cardCheckoutAvailable: false,
+      billingEnabled: true,
+      trial: { startedAt: null, endsAt: null, active: false, expired: false },
+    });
 
     const own = await app.inject({
       method: 'GET',
@@ -487,6 +495,43 @@ describeWithDatabase('billing routes', () => {
     expect(releases).toEqual([tenantA]);
   });
 
+  it('serves the subscription read with billing disabled and refuses to create charges', async () => {
+    const read = await disabledApp.inject({
+      method: 'GET',
+      url: '/api/billing/subscription',
+      headers: { cookie: ownerCookie },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({
+      billingEnabled: false,
+      cardCheckoutAvailable: false,
+      trial: { startedAt: null, endsAt: null, active: false, expired: false },
+    });
+
+    for (const path of [
+      '/api/billing/pix-subscription',
+      '/api/billing/card-checkout',
+      '/api/billing/cancel',
+    ]) {
+      const response = await disabledApp.inject(
+        path === '/api/billing/cancel'
+          ? {
+              method: 'POST',
+              url: path,
+              headers: { cookie: ownerCookie },
+            }
+          : {
+              method: 'POST',
+              url: path,
+              headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+              payload: customer,
+            },
+      );
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: 'billing_disabled' });
+    }
+  });
+
   it('sends the platform cancellation alert exactly once', async () => {
     await pool.query(
       `INSERT INTO billing_subscriptions (
@@ -671,5 +716,33 @@ describe('AmploPay client', () => {
     });
     expect(env?.AMPLOPAY_CALLBACK_URL).toBeUndefined();
     expect(parseAmploPayEnv({})).toBeNull();
+  });
+
+  it('defaults BILLING_ENABLED off so the API starts without any AmploPay variable', () => {
+    const env = parseEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://localhost/pulso_controlled',
+      NEON_AUTH_BASE_URL: 'https://auth.example.test',
+      NEON_AUTH_COOKIE_SECRET: 'controlled-environment-cookie-secret-32-bytes',
+      WEB_ORIGIN: 'https://panel.example.test',
+      META_APP_SECRET: 'placeholder-not-a-real-secret',
+      META_WEBHOOK_VERIFY_TOKEN: 'placeholder-not-a-real-token',
+    });
+    expect(env.BILLING_ENABLED).toBe(false);
+    expect(
+      parseEnv({
+        BILLING_ENABLED: 'true',
+        DATABASE_URL: 'postgresql://localhost/pulso_controlled',
+        NEON_AUTH_BASE_URL: 'https://auth.example.test',
+        NEON_AUTH_COOKIE_SECRET: 'controlled-environment-cookie-secret-32-bytes',
+        WEB_ORIGIN: 'https://panel.example.test',
+        META_APP_SECRET: 'placeholder-not-a-real-secret',
+        META_WEBHOOK_VERIFY_TOKEN: 'placeholder-not-a-real-token',
+      }).BILLING_ENABLED,
+    ).toBe(true);
+    expect(() => requireAmploPayEnv(true, { BILLING_ENABLED: 'true' })).toThrow(
+      /BILLING_ENABLED=true requires/,
+    );
+    expect(requireAmploPayEnv(false, {})).toBeNull();
   });
 });

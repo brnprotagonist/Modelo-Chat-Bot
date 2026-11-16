@@ -20,7 +20,7 @@ Operador e suporte da Pulso não usam o cadastro self-service.
 3. O Assistente de configuração conduz três passos: Explicar o negócio, Testar e Assinar e conectar.
 4. Depois do terceiro passo, o proprietário liga a IA.
 
-O passo 1 acontece no Meu Assistente. O passo 2 acontece no simulador, não no WhatsApp real. O passo 3 cobra a assinatura e abre a conexão do WhatsApp.
+O passo 1 acontece no Meu Assistente. O passo 2 acontece no simulador, não no WhatsApp real. O passo 3 abre a conexão do WhatsApp. A assinatura só é cobrada depois do teste grátis.
 
 Ao voltar ao painel, o cliente cai no passo em que parou.
 
@@ -37,6 +37,24 @@ Ao voltar ao painel, o cliente cai no passo em que parou.
 Os estados são `ativa`, `pendente`, `pausada` e `cancelada`. A definição de cada um está em `CONTEXT.md`.
 
 O plano é mensal e único, com preço configurável ainda em aberto.
+
+### Teste grátis
+
+A empresa do cadastro público tem 7 dias de teste grátis, contados da primeira vez que liga a IA.
+
+Durante o teste, conectar o WhatsApp e ligar a IA não exigem assinatura.
+
+Desligar e religar a IA não reinicia o teste.
+
+Depois do teste, sem assinatura válida, a IA pausa e o WhatsApp continua conectado. Ligar a IA de novo exige assinatura válida.
+
+Empresa fora do cadastro, como piloto e convite, não tem teste grátis.
+
+O pagamento fica atrás de `BILLING_ENABLED`, desligado por padrão.
+
+Desligado, a API sobe sem variáveis `AMPLOPAY_*`. Criar Pix, criar checkout de cartão e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
+
+Ligado, as variáveis `AMPLOPAY_*` são obrigatórias.
 
 ### Conta Kapso
 
@@ -76,7 +94,7 @@ O cartão é cobrado só no checkout hospedado da AmploPay, com as cores da Puls
 
 A liberação do checkout depende da resposta do suporte da AmploPay (#346). Enquanto ela não chegar, o caminho de cartão fica condicionado à ativação e ao contrato documentado.
 
-Não existe débito. Não existe teste grátis com WhatsApp real: o simulador é o teste.
+Não existe débito. O teste grátis com WhatsApp real vale por 7 dias para a empresa do cadastro público; depois dele, a assinatura libera a IA.
 
 ### Cancelamento
 
