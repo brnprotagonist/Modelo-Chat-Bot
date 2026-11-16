@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { PlatformKapsoAccounts } from './platform-kapso-accounts.js';
 
 type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
 
@@ -35,6 +36,7 @@ export function PlatformPage({
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [view, setView] = useState<'tenants' | 'kapso'>('tenants');
 
   async function refresh() {
     try {
@@ -205,151 +207,174 @@ export function PlatformPage({
       </header>
 
       <section className="platform-content">
-        <div className="platform-title-row">
-          <div>
-            <span className="eyebrow">Pulso</span>
-            <h1>Empresas</h1>
-            <p>Contas de clientes, proprietários e acesso de suporte.</p>
-          </div>
-          <button type="button" onClick={() => setShowCreate((current) => !current)}>
-            {showCreate ? 'Cancelar' : 'Criar empresa'}
+        <nav className="platform-tabs" aria-label="Áreas da administração">
+          <button
+            type="button"
+            aria-current={view === 'tenants' ? 'page' : undefined}
+            onClick={() => setView('tenants')}
+          >
+            Empresas
           </button>
-        </div>
+          <button
+            type="button"
+            aria-current={view === 'kapso' ? 'page' : undefined}
+            onClick={() => setView('kapso')}
+          >
+            Contas Kapso
+          </button>
+        </nav>
 
-        {showCreate ? (
-          <form className="platform-create-form" onSubmit={createTenant}>
-            <label>
-              Nome da empresa
-              <input name="name" required maxLength={160} />
-            </label>
-            <label>
-              Nome do proprietário
-              <input name="ownerName" required maxLength={160} />
-            </label>
-            <label>
-              E-mail do proprietário
-              <input name="ownerEmail" type="email" required maxLength={320} />
-            </label>
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Criando…' : 'Criar empresa e gerar convite'}
-            </button>
-          </form>
-        ) : null}
+        {view === 'tenants' ? (
+          <>
+            <div className="platform-title-row">
+              <div>
+                <span className="eyebrow">Pulso</span>
+                <h1>Empresas</h1>
+                <p>Contas de clientes, proprietários e acesso de suporte.</p>
+              </div>
+              <button type="button" onClick={() => setShowCreate((current) => !current)}>
+                {showCreate ? 'Cancelar' : 'Criar empresa'}
+              </button>
+            </div>
 
-        {error ? (
-          <p className="error platform-feedback" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="platform-feedback" role="status">
-            {notice}
-          </p>
-        ) : null}
-        {manualInviteUrl ? (
-          <div className="manual-invite-link">
-            <label>
-              Link do convite
-              <input value={manualInviteUrl} readOnly />
-            </label>
-            <button
-              className="secondary"
-              type="button"
-              onClick={() => void navigator.clipboard.writeText(manualInviteUrl)}
-            >
-              Copiar link
-            </button>
-          </div>
-        ) : null}
+            {showCreate ? (
+              <form className="platform-create-form" onSubmit={createTenant}>
+                <label>
+                  Nome da empresa
+                  <input name="name" required maxLength={160} />
+                </label>
+                <label>
+                  Nome do proprietário
+                  <input name="ownerName" required maxLength={160} />
+                </label>
+                <label>
+                  E-mail do proprietário
+                  <input name="ownerEmail" type="email" required maxLength={320} />
+                </label>
+                <button type="submit" disabled={submitting}>
+                  {submitting ? 'Criando…' : 'Criar empresa e gerar convite'}
+                </button>
+              </form>
+            ) : null}
 
-        {loading ? (
-          <p className="empty-state">Carregando empresas…</p>
-        ) : tenants.length === 0 ? (
-          <p className="empty-state">Nenhuma empresa cadastrada.</p>
+            {error ? (
+              <p className="error platform-feedback" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {notice ? (
+              <p className="platform-feedback" role="status">
+                {notice}
+              </p>
+            ) : null}
+            {manualInviteUrl ? (
+              <div className="manual-invite-link">
+                <label>
+                  Link do convite
+                  <input value={manualInviteUrl} readOnly />
+                </label>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(manualInviteUrl)}
+                >
+                  Copiar link
+                </button>
+              </div>
+            ) : null}
+
+            {loading ? (
+              <p className="empty-state">Carregando empresas…</p>
+            ) : tenants.length === 0 ? (
+              <p className="empty-state">Nenhuma empresa cadastrada.</p>
+            ) : (
+              <div className="platform-tenant-list">
+                {tenants.map((tenant) => (
+                  <article className="platform-tenant-card" key={tenant.id}>
+                    <div className="platform-tenant-main">
+                      <div>
+                        <h2>{tenant.name}</h2>
+                        <span
+                          className={`status-chip ${tenant.operationalStatus === 'ACTIVE' ? 'success' : 'danger'}`}
+                        >
+                          {tenant.operationalStatus === 'ACTIVE' ? 'Ativa' : 'Suspensa'}
+                        </span>
+                      </div>
+                      <dl className="platform-tenant-data">
+                        <div>
+                          <dt>Proprietário</dt>
+                          <dd>
+                            {tenant.owner
+                              ? (tenant.owner.displayName ?? tenant.owner.email)
+                              : tenant.pendingOwnerInvite
+                                ? `Convite pendente · ${tenant.pendingOwnerInvite.email}`
+                                : 'Sem proprietário ativo'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>WhatsApp</dt>
+                          <dd>
+                            {tenant.whatsappConnected
+                              ? 'Número cadastrado · verificar conexão'
+                              : 'Não configurado'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Playbook</dt>
+                          <dd>{tenant.activePlaybookVersion ?? 'Não publicado'}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div className="platform-tenant-actions">
+                      {tenant.pendingOwnerInvite ? (
+                        <>
+                          <button
+                            className="secondary"
+                            type="button"
+                            onClick={() => void resend(tenant.pendingOwnerInvite!.id)}
+                          >
+                            Renovar convite
+                          </button>
+                          <button
+                            className="secondary danger"
+                            type="button"
+                            onClick={() => void revoke(tenant.pendingOwnerInvite!.id)}
+                          >
+                            Revogar convite
+                          </button>
+                        </>
+                      ) : null}
+                      <button
+                        className={
+                          tenant.operationalStatus === 'ACTIVE' ? 'secondary danger' : 'secondary'
+                        }
+                        type="button"
+                        disabled={statusBusyTenantId === tenant.id}
+                        aria-label={`${tenant.operationalStatus === 'ACTIVE' ? 'Suspender' : 'Reativar'} empresa ${tenant.name}`}
+                        onClick={() => void setOperationalStatus(tenant)}
+                      >
+                        {statusBusyTenantId === tenant.id
+                          ? 'Salvando…'
+                          : tenant.operationalStatus === 'ACTIVE'
+                            ? 'Suspender empresa'
+                            : 'Reativar empresa'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={supportBusyTenantId !== null}
+                        aria-label={`Acessar painel ${tenant.name}`}
+                        onClick={() => void enterSupport(tenant.id)}
+                      >
+                        {supportBusyTenantId === tenant.id ? 'Abrindo…' : 'Acessar painel'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
         ) : (
-          <div className="platform-tenant-list">
-            {tenants.map((tenant) => (
-              <article className="platform-tenant-card" key={tenant.id}>
-                <div className="platform-tenant-main">
-                  <div>
-                    <h2>{tenant.name}</h2>
-                    <span
-                      className={`status-chip ${tenant.operationalStatus === 'ACTIVE' ? 'success' : 'danger'}`}
-                    >
-                      {tenant.operationalStatus === 'ACTIVE' ? 'Ativa' : 'Suspensa'}
-                    </span>
-                  </div>
-                  <dl className="platform-tenant-data">
-                    <div>
-                      <dt>Proprietário</dt>
-                      <dd>
-                        {tenant.owner
-                          ? (tenant.owner.displayName ?? tenant.owner.email)
-                          : tenant.pendingOwnerInvite
-                            ? `Convite pendente · ${tenant.pendingOwnerInvite.email}`
-                            : 'Sem proprietário ativo'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>WhatsApp</dt>
-                      <dd>
-                        {tenant.whatsappConnected
-                          ? 'Número cadastrado · verificar conexão'
-                          : 'Não configurado'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Playbook</dt>
-                      <dd>{tenant.activePlaybookVersion ?? 'Não publicado'}</dd>
-                    </div>
-                  </dl>
-                </div>
-                <div className="platform-tenant-actions">
-                  {tenant.pendingOwnerInvite ? (
-                    <>
-                      <button
-                        className="secondary"
-                        type="button"
-                        onClick={() => void resend(tenant.pendingOwnerInvite!.id)}
-                      >
-                        Renovar convite
-                      </button>
-                      <button
-                        className="secondary danger"
-                        type="button"
-                        onClick={() => void revoke(tenant.pendingOwnerInvite!.id)}
-                      >
-                        Revogar convite
-                      </button>
-                    </>
-                  ) : null}
-                  <button
-                    className={
-                      tenant.operationalStatus === 'ACTIVE' ? 'secondary danger' : 'secondary'
-                    }
-                    type="button"
-                    disabled={statusBusyTenantId === tenant.id}
-                    aria-label={`${tenant.operationalStatus === 'ACTIVE' ? 'Suspender' : 'Reativar'} empresa ${tenant.name}`}
-                    onClick={() => void setOperationalStatus(tenant)}
-                  >
-                    {statusBusyTenantId === tenant.id
-                      ? 'Salvando…'
-                      : tenant.operationalStatus === 'ACTIVE'
-                        ? 'Suspender empresa'
-                        : 'Reativar empresa'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={supportBusyTenantId !== null}
-                    aria-label={`Acessar painel ${tenant.name}`}
-                    onClick={() => void enterSupport(tenant.id)}
-                  >
-                    {supportBusyTenantId === tenant.id ? 'Abrindo…' : 'Acessar painel'}
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+          <PlatformKapsoAccounts />
         )}
       </section>
     </main>

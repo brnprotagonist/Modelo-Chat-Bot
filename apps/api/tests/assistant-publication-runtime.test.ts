@@ -223,9 +223,9 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
       ('auth-assistant-owner','assistant-owner@example.test'),
       ('auth-assistant-other','assistant-other@example.test') ON CONFLICT DO NOTHING`);
     await pool.query(
-      `INSERT INTO tenants (id,slug,name) VALUES
-      ($1,'assistant-publication-332-a','Empresa A'),
-      ($2,'assistant-publication-332-b','Empresa B')`,
+      `INSERT INTO tenants (id,slug,name,ai_enabled) VALUES
+      ($1,'assistant-publication-332-a','Empresa A',true),
+      ($2,'assistant-publication-332-b','Empresa B',true)`,
       [tenantA, tenantB],
     );
     await pool.query(

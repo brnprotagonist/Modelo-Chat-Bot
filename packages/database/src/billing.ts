@@ -1,0 +1,457 @@
+import type { Pool, PoolClient } from 'pg';
+import { createTenantTransaction, isOwner } from './tenant-transaction.js';
+import type { ActorScope } from './principal.js';
+
+export type SubscriptionState = 'pending' | 'active' | 'paused' | 'canceled';
+export type SubscriptionMethod = 'pix' | 'card';
+
+export type BillingSubscriptionSummary = {
+  id: string;
+  tenantId: string;
+  status: SubscriptionState;
+  method: SubscriptionMethod;
+  planId: string;
+  amountCents: number;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  graceEndsAt: Date | null;
+  daysOfGraceLeft: number;
+  banner: boolean;
+  pix: { code: string; image: string | null } | null;
+};
+
+type SubscriptionRow = {
+  id: string;
+  tenant_id: string;
+  status: SubscriptionState;
+  method: SubscriptionMethod;
+  plan_id: string;
+  amount_cents: number;
+  current_period_end: Date | null;
+  cancel_at_period_end: boolean;
+  pix_code: string | null;
+  pix_image: string | null;
+};
+
+export const GRACE_PERIOD_MS = 5 * 24 * 60 * 60 * 1000;
+export const CANCEL_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const projection = `
+  billing_subscriptions.id,
+  billing_subscriptions.tenant_id,
+  billing_subscriptions.status,
+  billing_subscriptions.method,
+  billing_subscriptions.plan_id,
+  billing_subscriptions.amount_cents,
+  billing_subscriptions.current_period_end,
+  billing_subscriptions.cancel_at_period_end,
+  billing_subscriptions.pix_code,
+  billing_subscriptions.pix_image`;
+
+export function mapBillingSubscription(
+  row: SubscriptionRow,
+  now: Date,
+): BillingSubscriptionSummary {
+  const periodEnd = row.current_period_end;
+  const graceEndsAt = periodEnd ? new Date(periodEnd.getTime() + GRACE_PERIOD_MS) : null;
+  const daysOfGraceLeft = graceEndsAt
+    ? Math.max(0, Math.ceil((graceEndsAt.getTime() - now.getTime()) / DAY_MS))
+    : 0;
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    status: row.status,
+    method: row.method,
+    planId: row.plan_id,
+    amountCents: row.amount_cents,
+    currentPeriodEnd: periodEnd,
+    cancelAtPeriodEnd: row.cancel_at_period_end,
+    graceEndsAt,
+    daysOfGraceLeft,
+    banner: periodEnd !== null && now > periodEnd && row.status !== 'canceled',
+    pix:
+      row.status === 'pending' && row.pix_code
+        ? { code: row.pix_code, image: row.pix_image }
+        : null,
+  };
+}
+
+export type CreateBillingSubscriptionInput = {
+  method: SubscriptionMethod;
+  planId: string;
+  amountCents: number;
+  providerIdentifier: string;
+  externalSubscriptionId: string;
+  externalCustomerId: string | null;
+  pixCode: string | null;
+  pixImage: string | null;
+};
+
+export type BillingWebhookEventInput = {
+  eventKey: string;
+  eventType: string;
+  providerSubscriptionId: string | null;
+  providerCustomerId: string | null;
+  providerIdentifier: string | null;
+  targetStatus: SubscriptionState | null;
+  periodEnd: Date | null;
+  now: Date;
+};
+
+export type BillingWebhookResult =
+  | { status: 'processed'; tenantId: string; subscriptionStatus: SubscriptionState }
+  | { status: 'duplicate' | 'ignored' | 'not_found' };
+
+export type BillingLifecycleTransition = {
+  tenantId: string;
+  from: SubscriptionState;
+  to: SubscriptionState;
+};
+
+export function createBillingStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
+
+  function actor(authSubject: string, tenantId: string, scope: ActorScope) {
+    return { authSubject, tenantId, scope };
+  }
+
+  return {
+    async createBillingSubscription(
+      authSubject: string,
+      tenantId: string,
+      input: CreateBillingSubscriptionInput,
+      scope: ActorScope = 'TENANT',
+    ): Promise<
+      | { status: 'ok'; subscription: BillingSubscriptionSummary }
+      | { status: 'forbidden' | 'conflict' }
+    > {
+      const currentActor = actor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(currentActor, async (client) => {
+        if (!(await isOwner(client, currentActor))) return { status: 'forbidden' as const };
+        await client.query(`SELECT set_config('app.worker', 'billing', true)`);
+        const existing = await client.query<{ status: SubscriptionState }>(
+          `SELECT status FROM billing_subscriptions WHERE tenant_id = $1 FOR UPDATE`,
+          [tenantId],
+        );
+        if (existing.rows[0] && existing.rows[0].status !== 'canceled') {
+          return { status: 'conflict' as const };
+        }
+        if (existing.rows[0]) {
+          await client.query(
+            `UPDATE billing_subscriptions
+             SET method = $2, status = 'pending', plan_id = $3, amount_cents = $4,
+                 provider_identifier = $5, external_subscription_id = $6,
+                 external_customer_id = $7, current_period_end = NULL,
+                 cancel_at_period_end = false, cancel_alert_sent_at = NULL,
+                 pix_code = $8, pix_image = $9, kapso_released_at = NULL, updated_at = now()
+             WHERE tenant_id = $1`,
+            [
+              tenantId,
+              input.method,
+              input.planId,
+              input.amountCents,
+              input.providerIdentifier,
+              input.externalSubscriptionId,
+              input.externalCustomerId,
+              input.pixCode,
+              input.pixImage,
+            ],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO billing_subscriptions (
+               tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+               external_subscription_id, external_customer_id, pix_code, pix_image
+             ) VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              tenantId,
+              input.method,
+              input.planId,
+              input.amountCents,
+              input.providerIdentifier,
+              input.externalSubscriptionId,
+              input.externalCustomerId,
+              input.pixCode,
+              input.pixImage,
+            ],
+          );
+        }
+        const row = await client.query<SubscriptionRow>(
+          `SELECT ${projection} FROM billing_subscriptions WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          subscription: mapBillingSubscription(row.rows[0]!, new Date()),
+        };
+      });
+    },
+
+    async getBillingSubscription(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
+    ): Promise<
+      { status: 'ok'; subscription: BillingSubscriptionSummary | null } | { status: 'forbidden' }
+    > {
+      const currentActor = actor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(currentActor, async (client) => {
+        if (!(await isOwner(client, currentActor))) return { status: 'forbidden' as const };
+        const row = await client.query<SubscriptionRow>(
+          `SELECT ${projection} FROM billing_subscriptions WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          subscription: row.rows[0] ? mapBillingSubscription(row.rows[0], now) : null,
+        };
+      });
+    },
+
+    /**
+     * Portão único da IA. Empresa sem assinatura continua liberada; pendente
+     * só responde dentro dos 5 dias de tolerância; pausada e cancelada bloqueiam.
+     */
+    async subscriptionAllowsAi(tenantId: string, now: Date = new Date()): Promise<boolean> {
+      return transactions.asWorker('billing', tenantId, async (client) => {
+        const result = await client.query<{
+          status: SubscriptionState;
+          current_period_end: Date | null;
+        }>(`SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`, [
+          tenantId,
+        ]);
+        const row = result.rows[0];
+        if (!row) return true;
+        if (row.status === 'paused' || row.status === 'canceled') return false;
+        if (!row.current_period_end) return false;
+        const periodEnd = row.current_period_end.getTime();
+        return now.getTime() < periodEnd + GRACE_PERIOD_MS;
+      });
+    },
+
+    /** Cancelamento: fica valendo até o fim do período pago. */
+    async requestBillingCancellation(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
+    ): Promise<
+      | { status: 'ok'; subscription: BillingSubscriptionSummary; alertPending: boolean }
+      | { status: 'forbidden' }
+      | { status: 'not_found' }
+    > {
+      const currentActor = actor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(currentActor, async (client) => {
+        if (!(await isOwner(client, currentActor))) return { status: 'forbidden' as const };
+        await client.query(`SELECT set_config('app.worker', 'billing', true)`);
+        const existing = await client.query<
+          SubscriptionRow & { cancel_alert_sent_at: Date | null }
+        >(
+          `SELECT ${projection}, billing_subscriptions.cancel_alert_sent_at
+           FROM billing_subscriptions WHERE tenant_id = $1 FOR UPDATE`,
+          [tenantId],
+        );
+        const row = existing.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        await client.query(
+          `UPDATE billing_subscriptions
+           SET cancel_at_period_end = true, updated_at = now()
+           WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        return {
+          status: 'ok' as const,
+          subscription: mapBillingSubscription({ ...row, cancel_at_period_end: true }, now),
+          alertPending: row.cancel_alert_sent_at === null && row.status !== 'canceled',
+        };
+      });
+    },
+
+    /** Reserva o envio do alerta: uma única chamada vence a corrida. */
+    async claimBillingCancelAlert(tenantId: string, now: Date = new Date()): Promise<boolean> {
+      return transactions.asWorker('billing', tenantId, async (client) => {
+        const claimed = await client.query(
+          `UPDATE billing_subscriptions
+           SET cancel_alert_sent_at = $2, updated_at = now()
+           WHERE tenant_id = $1 AND cancel_alert_sent_at IS NULL
+           RETURNING id`,
+          [tenantId, now],
+        );
+        return claimed.rowCount === 1;
+      });
+    },
+
+    async clearBillingCancelAlert(tenantId: string): Promise<void> {
+      await transactions.asWorker('billing', tenantId, async (client) => {
+        await client.query(
+          `UPDATE billing_subscriptions SET cancel_alert_sent_at = NULL WHERE tenant_id = $1`,
+          [tenantId],
+        );
+      });
+    },
+
+    async applyBillingWebhookEvent(input: BillingWebhookEventInput): Promise<BillingWebhookResult> {
+      return transactions.asWorker('billing', null, async (client) => {
+        const claimed = await client.query(
+          `INSERT INTO billing_webhook_events (
+             event_key, event_type, external_subscription_id, processed_at
+           ) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (provider, event_key) DO NOTHING
+           RETURNING id`,
+          [input.eventKey, input.eventType, input.providerSubscriptionId, input.now],
+        );
+        if (claimed.rowCount === 0) return { status: 'duplicate' as const };
+        if (input.targetStatus === null) return { status: 'ignored' as const };
+        const targetStatus = input.targetStatus;
+
+        // A empresa só é resolvida pelos identificadores guardados no
+        // cadastro; nada do payload escolhe o tenant.
+        const found = await client.query<SubscriptionRow & { provider_identifier: string }>(
+          `SELECT ${projection}, billing_subscriptions.provider_identifier
+           FROM billing_subscriptions
+           WHERE ($1::text IS NOT NULL AND external_subscription_id = $1)
+              OR ($2::text IS NOT NULL AND external_customer_id = $2)
+              OR ($3::text IS NOT NULL AND provider_identifier = $3)
+           LIMIT 1
+           FOR UPDATE`,
+          [input.providerSubscriptionId, input.providerCustomerId, input.providerIdentifier],
+        );
+        const row = found.rows[0];
+        if (!row) return { status: 'not_found' as const };
+
+        const periodEnd =
+          targetStatus === 'active'
+            ? (input.periodEnd ?? row.current_period_end ?? new Date(input.now.getTime()))
+            : row.current_period_end;
+        // O cancelamento pedido pelo dono vale ate o fim do mes pago: antes
+        // disso a assinatura continua ativa e o worker de tempo encerra no
+        // vencimento. Sem periodo pago, encerra na hora.
+        const defersCancellation =
+          targetStatus === 'canceled' &&
+          periodEnd !== null &&
+          periodEnd.getTime() > input.now.getTime();
+        const status = defersCancellation ? row.status : targetStatus;
+        await client.query(
+          `UPDATE billing_subscriptions
+           SET status = $2,
+               current_period_end = $3,
+               cancel_at_period_end = CASE WHEN $5::boolean THEN true
+                 WHEN $2 = 'canceled' THEN false
+                 ELSE cancel_at_period_end END,
+               pix_code = CASE WHEN $2 = 'pending' THEN pix_code ELSE NULL END,
+               pix_image = CASE WHEN $2 = 'pending' THEN pix_image ELSE NULL END,
+               kapso_released_at = CASE WHEN $2 = 'canceled' AND NOT $5::boolean THEN NULL
+                 ELSE kapso_released_at END,
+               updated_at = $4
+           WHERE tenant_id = $1`,
+          [row.tenant_id, status, periodEnd, input.now, defersCancellation],
+        );
+        return {
+          status: 'processed' as const,
+          tenantId: row.tenant_id,
+          subscriptionStatus: status,
+        };
+      });
+    },
+
+    /**
+     * Regras de tempo com relógio injetado: tolerância de 5 dias vira pausa,
+     * 30 dias ou o fim do período cancelam, e o cancelamento agendado vence
+     * no fim do mês pago.
+     */
+    async runBillingLifecycle(now: Date = new Date()): Promise<BillingLifecycleTransition[]> {
+      return transactions.asWorker('billing', null, async (client) => {
+        const rows = await client.query<{
+          tenant_id: string;
+          status: SubscriptionState;
+          current_period_end: Date | null;
+          cancel_at_period_end: boolean;
+        }>(
+          `SELECT tenant_id, status, current_period_end, cancel_at_period_end
+           FROM billing_subscriptions
+           WHERE status IN ('active', 'pending', 'paused')
+           FOR UPDATE`,
+        );
+        const transitions: BillingLifecycleTransition[] = [];
+        for (const row of rows.rows) {
+          const periodEnd = row.current_period_end?.getTime() ?? null;
+          let next: SubscriptionState = row.status;
+          if (row.cancel_at_period_end && periodEnd !== null && now.getTime() >= periodEnd) {
+            next = 'canceled';
+          } else if (periodEnd !== null && now.getTime() >= periodEnd + CANCEL_AFTER_MS) {
+            next = 'canceled';
+          } else if (
+            (row.status === 'active' || row.status === 'pending') &&
+            periodEnd !== null &&
+            now.getTime() >= periodEnd + GRACE_PERIOD_MS
+          ) {
+            next = 'paused';
+          }
+          if (next === row.status) continue;
+          await client.query(
+            `UPDATE billing_subscriptions
+             SET status = $2,
+                 pix_code = NULL, pix_image = NULL,
+                 kapso_released_at = CASE WHEN $2 = 'canceled' THEN NULL
+                   ELSE kapso_released_at END,
+                 updated_at = $3
+             WHERE tenant_id = $1`,
+            [row.tenant_id, next, now],
+          );
+          transitions.push({ tenantId: row.tenant_id, from: row.status, to: next });
+        }
+        return transitions;
+      });
+    },
+
+    async listBillingSubscriptionsPendingKapsoRelease(limit = 100): Promise<string[]> {
+      return transactions.asWorker('billing', null, async (client) => {
+        const result = await client.query<{ tenant_id: string }>(
+          `SELECT tenant_id FROM billing_subscriptions
+           WHERE status = 'canceled' AND kapso_released_at IS NULL
+           ORDER BY updated_at, tenant_id
+           LIMIT $1`,
+          [limit],
+        );
+        return result.rows.map((row) => row.tenant_id);
+      });
+    },
+
+    async markBillingKapsoReleased(tenantId: string, now: Date = new Date()): Promise<void> {
+      await transactions.asWorker('billing', tenantId, async (client) => {
+        await client.query(
+          `UPDATE billing_subscriptions
+           SET kapso_released_at = $2, updated_at = now()
+           WHERE tenant_id = $1`,
+          [tenantId, now],
+        );
+      });
+    },
+
+    /** OWNER usado para chamar a mesma liberação de conta do painel. */
+    async getBillingTenantOwner(tenantId: string): Promise<string | null> {
+      return transactions.asWorker('billing', tenantId, async (client) => {
+        const result = await client.query<{ auth_subject: string }>(
+          `SELECT auth_subject FROM memberships
+           WHERE tenant_id = $1 AND role = 'OWNER' AND is_active
+           ORDER BY created_at LIMIT 1`,
+          [tenantId],
+        );
+        return result.rows[0]?.auth_subject ?? null;
+      });
+    },
+  };
+}
+
+export type BillingStore = ReturnType<typeof createBillingStore>;
+
+/** Exposto para os testes e para o worker não duplicarem a regra de 5 dias. */
+export function daysBetween(from: Date, to: Date): number {
+  return Math.ceil((to.getTime() - from.getTime()) / DAY_MS);
+}
+
+export type BillingSubscriptionRow = SubscriptionRow;
+export type BillingPoolClient = PoolClient;

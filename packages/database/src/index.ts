@@ -19,6 +19,7 @@ import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
 import type { ActorScope } from './principal.js';
+export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
@@ -29,6 +30,56 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+import { createKapsoAccountStore } from './kapso-accounts.js';
+import { createKapsoConnectionStore } from './kapso-connection.js';
+import { createWhatsAppChannelStore } from './whatsapp-channel.js';
+export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
+import { createOperationalAlertStore } from './operational-alerts.js';
+export type {
+  AlertChannel,
+  NewOperationalAlert,
+  OperationalAlert,
+  OperationalAlertKind,
+} from './operational-alerts.js';
+import {
+  APP_REPLY_AI_PAUSE_MS,
+  APP_REPLY_PAUSE_REASON,
+  appReplyPauseActive,
+  createAppReplyPauseStore,
+  type IncomingWhatsAppAppEcho,
+} from './app-reply-pause.js';
+export {
+  APP_REPLY_AI_PAUSE_MS,
+  APP_REPLY_PAUSE_REASON,
+  appReplyPauseActive,
+  type IncomingWhatsAppAppEcho,
+};
+export type {
+  KapsoPhoneNumberCreatedInput,
+  KapsoPhoneNumberCreatedResult,
+} from './kapso-connection.js';
+import { createCompanyProfileStore } from './company-profile.js';
+export type {
+  BusinessHoursDay,
+  CompanyProfileInput,
+  CompanyProfileView,
+  WhatsAppConnectionStatus,
+} from './company-profile.js';
+import { createBillingStore } from './billing.js';
+import { createSetupAssistantStore } from './setup-assistant.js';
+export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
+export type {
+  BillingSubscriptionSummary,
+  SubscriptionMethod,
+  SubscriptionState,
+} from './billing.js';
+export { CANCEL_AFTER_MS, GRACE_PERIOD_MS, mapBillingSubscription } from './billing.js';
+export type {
+  CreateKapsoAccountInput,
+  KapsoAccountSecret,
+  KapsoAccountStatus,
+  KapsoAccountSummary,
+} from './kapso-accounts.js';
 import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
@@ -106,6 +157,12 @@ export type IncomingWhatsAppMessage = {
   interaction: { id: string; title: string } | null;
   media: IncomingWhatsAppMedia | null;
   sentAt: Date;
+};
+
+/** Contato vindo da importa��o de hist�rico: sem Conversa, mensagem ou job. */
+export type IncomingWhatsAppContact = {
+  from: string;
+  contactName: string | null;
 };
 
 export type ConversationControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
@@ -225,6 +282,14 @@ export function createDatabase(connectionString: string) {
   const paymentCard = createPaymentCardStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
+  const kapsoAccounts = createKapsoAccountStore(pool);
+  const kapsoConnection = createKapsoConnectionStore(pool);
+  const whatsappChannel = createWhatsAppChannelStore(pool);
+  const operationalAlerts = createOperationalAlertStore(pool);
+  const appReplyPause = createAppReplyPauseStore(pool);
+  const billing = createBillingStore(pool);
+  const setupAssistant = createSetupAssistantStore(pool);
+  const companyProfile = createCompanyProfileStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -332,6 +397,14 @@ export function createDatabase(connectionString: string) {
   }
 
   return {
+    ...kapsoAccounts,
+    ...kapsoConnection,
+    ...whatsappChannel,
+    ...operationalAlerts,
+    ...appReplyPause,
+    ...billing,
+    ...setupAssistant,
+    ...companyProfile,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },
@@ -385,13 +458,18 @@ export function createDatabase(connectionString: string) {
           const conversation = await client.query<{
             id: string;
             control_state: ConversationControlState;
+            app_reply_paused: boolean;
           }>(
             `INSERT INTO conversations (tenant_id, contact_id, phone_number_id)
              VALUES ($1, $2, $3)
              ON CONFLICT (tenant_id, contact_id) DO UPDATE
              SET phone_number_id = EXCLUDED.phone_number_id, updated_at = now()
-             RETURNING id, control_state`,
-            [tenantId, contactId, phoneNumberId],
+             RETURNING id, control_state,
+               COALESCE(
+                 last_app_echo_at + ($4::double precision * interval '1 millisecond') > now(),
+                 false
+               ) AS app_reply_paused`,
+            [tenantId, contactId, phoneNumberId, APP_REPLY_AI_PAUSE_MS],
           );
           const insertedMessage = await client.query<{ id: string }>(
             `INSERT INTO messages (
@@ -449,6 +527,7 @@ export function createDatabase(connectionString: string) {
           if (
             salesReady &&
             !handoffActive &&
+            !conversation.rows[0]!.app_reply_paused &&
             insertedMessage.rowCount === 1 &&
             (message.messageType === 'text' ||
               message.media !== null ||
@@ -464,6 +543,40 @@ export function createDatabase(connectionString: string) {
           }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
+        return true;
+      });
+    },
+    /**
+     * Importa��o de hist�rico: a Pulso guarda s� os contatos, conforme a
+     * decis�o do Brian. Corpo de mensagem, Conversa e job nunca s�o criados.
+     */
+    async ingestWhatsAppHistoryContacts(
+      phoneNumberId: string,
+      contacts: IncomingWhatsAppContact[],
+    ) {
+      if (contacts.length === 0) return true;
+      return tenantTransaction.asWebhookPhoneNumber(phoneNumberId, async (client) => {
+        const integration = await client.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
+          [phoneNumberId],
+        );
+        const tenantId = integration.rows[0]?.tenant_id;
+        if (!tenantId) return false;
+        await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const seen = new Set<string>();
+        for (const contact of contacts) {
+          if (!contact.from || seen.has(contact.from)) continue;
+          seen.add(contact.from);
+          await client.query(
+            `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tenant_id, whatsapp_user_id) DO UPDATE
+             SET display_name = CASE WHEN contacts.display_name_edited THEN contacts.display_name
+               ELSE COALESCE(EXCLUDED.display_name, contacts.display_name) END, updated_at = now()`,
+            [tenantId, contact.from, contact.contactName],
+          );
+        }
         return true;
       });
     },

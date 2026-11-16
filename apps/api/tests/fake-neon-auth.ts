@@ -4,9 +4,20 @@ type FakeUser = {
   subject: string;
   email: string;
   name: string;
+  emailVerified?: boolean;
 };
 
 const fakeUsers: FakeUser[] = [
+  {
+    subject: 'auth-profile-352-owner',
+    email: 'profile-352-owner@example.test',
+    name: 'Owner Perfil',
+  },
+  {
+    subject: 'auth-profile-352-member',
+    email: 'profile-352-member@example.test',
+    name: 'Membro Perfil',
+  },
   { subject: 'crm-owner', email: 'crm-owner@example.test', name: 'CRM Owner' },
   { subject: 'crm-member', email: 'crm-member@example.test', name: 'CRM Member' },
   { subject: 'crm-other', email: 'crm-other@example.test', name: 'CRM Other' },
@@ -54,6 +65,14 @@ const fakeUsers: FakeUser[] = [
     name: 'Membro Orçamentos',
   },
   { subject: 'auth-other', email: 'other@example.test', name: 'Outro Usuário' },
+  { subject: 'auth-setup-owner', email: 'setup-owner@example.test', name: 'Dona Cadastro' },
+  { subject: 'auth-setup-member', email: 'setup-member@example.test', name: 'Membro Cadastro' },
+  {
+    subject: 'auth-setup-unverified',
+    email: 'setup-unverified@example.test',
+    name: 'Sem Confirmar',
+    emailVerified: false,
+  },
   {
     subject: 'auth-notify-owner',
     email: 'notify-owner@example.test',
@@ -241,7 +260,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
             id: user.subject,
             name: user.name,
             email: user.email,
-            emailVerified: true,
+            emailVerified: user.emailVerified ?? true,
             createdAt: now,
             updatedAt: now,
           },

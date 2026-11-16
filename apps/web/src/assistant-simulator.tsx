@@ -136,7 +136,7 @@ export function AssistantSimulator(props: {
           if (!current()) return;
           throw new Error(
             body?.error === 'ai_usage_limit'
-              ? 'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar em Configurações da empresa → Consumo de IA.'
+              ? 'O limite mensal de consultas de IA foi atingido. O proprietário pode revisar em Perfil da empresa → Meu Assistente → Consumo de IA.'
               : 'Já existe um teste em andamento ou o limite por hora foi atingido.',
           );
         }

@@ -1,11 +1,13 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import {
+  APP_REPLY_PAUSE_REASON,
   HANDOFF_RESUME_DELAY_MS,
   type ClaimedSalesJob,
   type createDatabase,
   type SalesJobSettlement,
 } from '@pulso/database';
 import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
+import { operationalPeriod } from '../alerts/period.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
@@ -227,6 +229,44 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       reason:
         'Previous process ended after send began; automatic resend blocked to avoid duplicate WhatsApp message',
     };
+  }
+
+  // Portão único da assinatura: empresa sem assinatura não é bloqueada aqui;
+  // pendente responde até o fim da tolerância; pausada e cancelada silenciam.
+  // Conectar o WhatsApp nunca liga a IA: al�m da assinatura, a empresa precisa
+  // ter `ai_enabled` verdadeiro.
+  if (!(await database.tenantAiEnabled(job.tenantId))) {
+    return { outcome: 'without_send', reason: 'AI is disabled for this tenant' };
+  }
+
+  if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
+    return {
+      outcome: 'without_send',
+      reason: 'Subscription does not allow AI replies',
+    };
+  }
+
+  if (
+    !(await database.conversationHasMessageSinceAiEnabled(
+      job.tenantId,
+      job.conversationId,
+      job.latestExternalMessageId,
+    ))
+  ) {
+    return { outcome: 'without_send', reason: 'Messages arrived before the AI was turned on' };
+  }
+
+  // Limite mensal de mensagens da conta: o alerta do mês corrente bloqueia a
+  // IA até o mês virar. O worker cria o alerta ao atingir o limite configurado.
+  if (await database.messageLimitReached(job.tenantId, operationalPeriod(new Date()))) {
+    return {
+      outcome: 'without_send',
+      reason: 'Monthly message limit reached for this WhatsApp account',
+    };
+  }
+
+  if (await database.conversationAppReplyPaused(job.tenantId, job.conversationId)) {
+    return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
   // The sales round owns the Context Pack assembly and loads the conversation data

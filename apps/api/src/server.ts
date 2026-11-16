@@ -1,8 +1,10 @@
 import { buildApp } from './app.js';
 import {
+  parseAmploPayEnv,
   parseEnv,
   parseConfiguratorEnv,
   parseInviteEmailEnv,
+  parseKapsoEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
   useAgenticSalesRuntime,
@@ -14,6 +16,10 @@ import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
+import { createAmploPayClient } from './billing/amplopay-client.js';
+import { createResendBillingAlertEmail } from './billing/alert-email.js';
+import { createResendOperationalAlertEmail } from './alerts/email.js';
+import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
 
 const env = parseEnv();
 const configuratorEnv = env.ASSISTANT_CONFIGURATOR_ENABLED ? parseConfiguratorEnv() : null;
@@ -31,6 +37,8 @@ const configuratorProvider = configuratorEnv
   : null;
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
+const kapsoEnv = parseKapsoEnv();
+const amploPayEnv = parseAmploPayEnv();
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -67,30 +75,77 @@ const salesAdapters = providerEnv
   : null;
 const notificationAdapter =
   providerEnv && notificationEnv
-    ? createMetaNotificationAdapter({
-        accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
-        graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
-        phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
-        templateName: notificationEnv.META_NOTIFICATION_TEMPLATE_NAME,
-        templateLanguage: notificationEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
-        recipients: notificationEnv.META_NOTIFICATION_RECIPIENTS_JSON,
-      })
+    ? (resolveTransport: WhatsAppTransportResolver) =>
+        createMetaNotificationAdapter({
+          accessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+          graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+          phoneNumberId: providerEnv.META_WHATSAPP_PHONE_NUMBER_ID,
+          templateName: notificationEnv.META_NOTIFICATION_TEMPLATE_NAME,
+          templateLanguage: notificationEnv.META_NOTIFICATION_TEMPLATE_LANGUAGE,
+          recipients: notificationEnv.META_NOTIFICATION_RECIPIENTS_JSON,
+          resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
+          resolveTenantPhoneNumberId: async (tenantId) =>
+            (await resolveTransport.forTenant(tenantId))?.phoneNumberId ?? null,
+        })
     : null;
 const mediaAdapters = providerEnv
-  ? createProductionMediaAdapters({
-      metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
-      metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
-      aiGatewayApiKey: providerEnv.AI_GATEWAY_API_KEY,
-      aiGatewayBaseUrl: providerEnv.AI_GATEWAY_BASE_URL,
-      aiGatewayModel: providerEnv.AI_GATEWAY_MODEL,
-      transcriptionModel: providerEnv.AI_GATEWAY_TRANSCRIPTION_MODEL,
-      objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
-      objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
-      objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
-      objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
-      objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
+  ? (resolveTransport: WhatsAppTransportResolver) =>
+      createProductionMediaAdapters({
+        metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+        metaGraphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+        aiGatewayApiKey: providerEnv.AI_GATEWAY_API_KEY,
+        aiGatewayBaseUrl: providerEnv.AI_GATEWAY_BASE_URL,
+        aiGatewayModel: providerEnv.AI_GATEWAY_MODEL,
+        transcriptionModel: providerEnv.AI_GATEWAY_TRANSCRIPTION_MODEL,
+        objectStorageEndpoint: providerEnv.OBJECT_STORAGE_ENDPOINT,
+        objectStorageRegion: providerEnv.OBJECT_STORAGE_REGION,
+        objectStorageAccessKeyId: providerEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
+        objectStorageSecretAccessKey: providerEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
+        objectStorageBucket: providerEnv.OBJECT_STORAGE_BUCKET,
+        resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
+      })
+  : null;
+const amploPayClient = amploPayEnv
+  ? createAmploPayClient({
+      baseUrl: amploPayEnv.AMPLOPAY_BASE_URL,
+      publicKey: amploPayEnv.AMPLOPAY_PUBLIC_KEY,
+      secretKey: amploPayEnv.AMPLOPAY_SECRET_KEY,
+      fetch,
     })
   : null;
+const billingAlertEmail =
+  amploPayEnv && inviteEmailEnv
+    ? createResendBillingAlertEmail({
+        apiKey: inviteEmailEnv.RESEND_API_KEY,
+        from: inviteEmailEnv.RESEND_FROM,
+      })
+    : null;
+const billingConfig = amploPayEnv
+  ? {
+      planId: amploPayEnv.AMPLOPAY_PLAN_ID,
+      amountCents: amploPayEnv.AMPLOPAY_PLAN_PRICE_CENTS,
+      cardCheckoutEnabled: amploPayEnv.AMPLOPAY_CARD_CHECKOUT_ENABLED,
+      webOrigin: env.WEB_ORIGIN,
+      alertEmail: amploPayEnv.PLATFORM_ALERT_EMAIL,
+      webhookToken: amploPayEnv.AMPLOPAY_WEBHOOK_TOKEN,
+      ...(amploPayEnv.AMPLOPAY_CALLBACK_URL
+        ? { callbackUrl: amploPayEnv.AMPLOPAY_CALLBACK_URL }
+        : {}),
+    }
+  : null;
+const operationalAlertEmail =
+  inviteEmailEnv && (amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
+    ? createResendOperationalAlertEmail({
+        apiKey: inviteEmailEnv.RESEND_API_KEY,
+        from: inviteEmailEnv.RESEND_FROM,
+      })
+    : null;
+const operationalAlerts = {
+  panelPublicUrl: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
+  platformAlertEmail: amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
+  monthlyMessageLimit: env.KAPSO_MONTHLY_MESSAGE_LIMIT,
+  ...(operationalAlertEmail ? { emailSender: operationalAlertEmail } : {}),
+};
 
 const app = await buildApp({
   crmEnabled: env.CRM_ENABLED,
@@ -114,6 +169,7 @@ const app = await buildApp({
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
   logger: true,
   dataLifecycleWorker: true,
+  ...(env.PANEL_PUBLIC_URL ? { panelPublicUrl: env.PANEL_PUBLIC_URL } : {}),
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(providerEnv?.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON
     ? {
@@ -123,9 +179,26 @@ const app = await buildApp({
   ...(providerEnv?.SALES_TEST_FIRST_CONTACT_SINCE
     ? { salesFirstContactSince: providerEnv.SALES_TEST_FIRST_CONTACT_SINCE }
     : {}),
-  ...(mediaAdapters ? { mediaAdapters } : {}),
-  ...(notificationAdapter ? { notificationAdapter } : {}),
+  ...(mediaAdapters ? { createMediaAdapters: mediaAdapters } : {}),
+  ...(notificationAdapter ? { createNotificationAdapter: notificationAdapter } : {}),
+  ...(providerEnv
+    ? {
+        whatsappChannel: {
+          metaAccessToken: providerEnv.META_WHATSAPP_ACCESS_TOKEN,
+          graphApiVersion: providerEnv.META_GRAPH_API_VERSION,
+          ...(kapsoEnv ? { kapsoProxyBaseUrl: kapsoEnv.KAPSO_PROXY_BASE_URL } : {}),
+        },
+      }
+    : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
+  ...(kapsoEnv
+    ? {
+        kapsoKeyEncryptionKey: kapsoEnv.KAPSO_KEY_ENCRYPTION_KEY,
+        kapsoWebhookUrl: kapsoEnv.KAPSO_WEBHOOK_URL,
+      }
+    : {}),
+  ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
+  operationalAlerts,
 });
 
 try {

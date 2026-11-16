@@ -1,0 +1,130 @@
+# Cadastro, assinatura e conexão do WhatsApp
+
+Status: **DECIDIDO EM 14/11/2026**
+Fonte: decisões do Brian na issue #347.
+Substitui a regra "convite é a única entrada de OWNER".
+Caminho futuro: PR #282.
+
+## Contrato
+
+O cadastro público cria a conta e a empresa, e o usuário passa a ser o `OWNER` dessa empresa. A empresa nova começa só com o nome.
+
+Convites continuam funcionando para `MEMBER`. Login e convite existentes mantêm seus vínculos, e o login nunca cria empresa.
+
+Operador e suporte da Pulso não usam o cadastro self-service.
+
+## Jornada
+
+1. O cliente cria a conta no cadastro público.
+2. A empresa nasce só com o nome, editável no Perfil da empresa.
+3. O Assistente de configuração conduz três passos: Explicar o negócio, Testar e Assinar e conectar.
+4. Depois do terceiro passo, o proprietário liga a IA.
+
+O passo 1 acontece no Meu Assistente. O passo 2 acontece no simulador, não no WhatsApp real. O passo 3 cobra a assinatura e abre a conexão do WhatsApp.
+
+Ao voltar ao painel, o cliente cai no passo em que parou.
+
+## Estados
+
+### Jornada
+
+- _Em preparação_: a empresa existe, mas o Assistente de configuração ainda não terminou.
+- _Pronta para ligar a IA_: os três passos terminaram e a conexão está ativa. A IA continua desligada.
+- _Em operação_: o proprietário ligou a IA.
+
+### Assinatura
+
+Os estados são `ativa`, `pendente`, `pausada` e `cancelada`. A definição de cada um está em `CONTEXT.md`.
+
+O plano é mensal e único, com preço configurável ainda em aberto.
+
+### Conta Kapso
+
+Os estados são `Disponível` e `Em uso`, definidos em `CONTEXT.md`.
+
+### IA
+
+A IA começa desligada. Conectar o WhatsApp nunca liga a IA.
+
+Depois de ligada, a IA responde apenas mensagens novas. A pausa de 15 minutos por mensagem do proprietário pelo app continua valendo (#334).
+
+## Conexão do WhatsApp
+
+A Pulso usa a Kapso como ponte de coexistência até a Meta aprovar a Pulso como Tech Provider.
+
+A conexão é só de coexistência, com `meta_billing_mode=customer_managed`. Não há migração para API exclusiva.
+
+A página é hospedada pela Kapso, aberta na mesma aba, em português e com as cores da Pulso. Ao terminar, o cliente volta ao painel.
+
+A tela orienta o cliente a não compartilhar conversas. Se o histórico vier, a Pulso guarda só os contatos.
+
+A palavra "Kapso" não aparece na interface do cliente. O produto fala em "WhatsApp" e "conectar o WhatsApp".
+
+Várias contas gratuitas são um risco aceito pelo Brian. A reserva também aceita chaves de projetos pagos.
+
+## Assinatura
+
+A cobrança usa a AmploPay. O preço fica no Perfil da empresa e é configurável.
+
+### Pix
+
+O Pix é cobrado na página da Pulso, com QR code no painel. A renovação de cada ciclo chega por e-mail.
+
+### Cartão
+
+O cartão é cobrado só no checkout hospedado da AmploPay, com as cores da Pulso. O número do cartão nunca passa pelo servidor da Pulso.
+
+A liberação do checkout depende da resposta do suporte da AmploPay (#346). Enquanto ela não chegar, o caminho de cartão fica condicionado à ativação e ao contrato documentado.
+
+Não existe débito. Não existe teste grátis com WhatsApp real: o simulador é o teste.
+
+### Cancelamento
+
+O botão de cancelar fica no Perfil da empresa e vale até o fim do mês pago.
+
+A AmploPay não documenta cancelamento por API. Até isso existir, o Brian recebe um alerta e cancela no painel da AmploPay.
+
+## Falhas
+
+### Reserva vazia
+
+Sem Conta Kapso `Disponível`, a conexão não começa. O painel explica a indisponibilidade e o Brian recebe o alerta para cadastrar outra conta.
+
+### Conexão cancelada ou falhou
+
+A Conta Kapso continua vinculada à empresa. A próxima tentativa reutiliza a mesma conta, e a reserva não perde a conta.
+
+### Pagamento pendente
+
+A assinatura fica `pendente` e o painel mostra uma faixa com o vencimento. A IA continua respondendo dentro da tolerância.
+
+### Atraso de 5 dias
+
+Depois de 5 dias de atraso, a assinatura fica `pausada`. A IA pausa e o WhatsApp continua conectado.
+
+### Atraso de 30 dias
+
+Com 30 dias sem pagar, a assinatura é `cancelada`. A Conta Kapso volta para a reserva.
+
+### Conexão caída
+
+O painel e o e-mail avisam o proprietário. O botão **Reconectar** abre a página da Kapso de novo.
+
+## Alertas
+
+- 800 mensagens do bot no mês em um número: o proprietário recebe o aviso para cadastrar cartão na Meta.
+- 1.600 mensagens no mês em uma conta Kapso: o Brian recebe o aviso.
+- Reserva com uma conta ou vazia: o Brian recebe o aviso.
+
+## Caminho direto futuro
+
+O PR #282 descreve o caminho direto pela Meta e continua como referência. Ele permanece em standby e não é removido.
+
+Quando a Meta aprovar a Pulso como Tech Provider, o caminho direto substitui a Kapso. O vocabulário deste documento continua o mesmo.
+
+## Fora desta decisão
+
+- Não há código nesta entrega.
+- O preço da assinatura ainda não está definido.
+- A AmploPay não oferece sandbox documentado.
+- Reativação outbound continua fora do MVP.

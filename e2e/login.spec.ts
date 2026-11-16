@@ -195,18 +195,19 @@ test('Daniel opens a conversation and sees only the message history', async ({
   expect(hasHorizontalOverflow).toBe(false);
 });
 
-test('Configurações invites a member with explicit permissions and keeps OWNER protected', async ({
+test('Perfil da empresa invites a member with explicit permissions and keeps OWNER protected', async ({
   page,
   request,
 }) => {
   const memberEmail = 'member-invite-e2e@example.test';
   await signIn(page);
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Número cadastrado' })).toBeVisible();
-  await expect(page.getByText('A conexão operacional ainda precisa ser verificada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Privacidade', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Equipe', exact: true }).click();
   await expect(page.getByText('Proprietário · acesso total', { exact: true })).toBeVisible();
 
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
@@ -255,7 +256,8 @@ test('Configurações invites a member with explicit permissions and keeps OWNER
   });
   expect(paymentStatus).toBe(403);
 
-  await page.getByRole('button', { name: 'Configurações da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Equipe', exact: true }).click();
   await expect(page.getByText('Você não tem permissão para gerenciar a equipe.')).toBeVisible();
 
   for (const width of [320, 390, 430]) {

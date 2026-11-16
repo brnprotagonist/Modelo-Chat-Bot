@@ -1,0 +1,493 @@
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { apiFetch, getSessionGeneration } from './api.js';
+
+export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
+
+export type SubscriptionSummary = {
+  id: string;
+  status: SubscriptionStatus;
+  method: 'pix' | 'card';
+  amountCents: number;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  graceEndsAt: string | null;
+  daysOfGraceLeft: number;
+  banner: boolean;
+  pix: { code: string; image: string | null } | null;
+};
+
+export type BillingCustomer = {
+  name: string;
+  email: string;
+  phone: string;
+  document: string;
+};
+
+const subscriptionEndpoint = '/api/billing/subscription';
+export const subscriptionUpdatedEvent = 'pulso:subscription-updated';
+
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+const statusLabels: Record<SubscriptionStatus, string> = {
+  active: 'Ativa',
+  pending: 'Pagamento pendente',
+  paused: 'Pausada',
+  canceled: 'Cancelada',
+};
+
+const statusTones: Record<SubscriptionStatus, string> = {
+  active: 'success',
+  pending: 'warning',
+  paused: 'danger',
+  canceled: 'danger',
+};
+
+const emptyCustomer: BillingCustomer = { name: '', email: '', phone: '', document: '' };
+
+function formatDate(value: string | null) {
+  return value ? new Date(value).toLocaleDateString('pt-BR') : null;
+}
+
+function pixImageSource(image: string | null) {
+  if (!image) return null;
+  if (image.startsWith('data:') || /^https?:\/\//i.test(image)) return image;
+  return `data:image/png;base64,${image}`;
+}
+
+async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSummary | null> {
+  const response = await apiFetch(subscriptionEndpoint, signal ? { signal } : {});
+  // Billing is optional: an environment without the AmploPay client has no route.
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('subscription_failed');
+  const body = (await response.json()) as { subscription: SubscriptionSummary | null };
+  return body.subscription;
+}
+
+function customerError(customer: BillingCustomer) {
+  if (customer.name.trim().length < 2) return 'Informe o nome de quem contrata o plano.';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim())) {
+    return 'Informe um e-mail válido para a cobrança.';
+  }
+  if (customer.phone.trim().length < 8) return 'Informe o telefone de contato.';
+  if (customer.document.replace(/\D/g, '').length < 11) {
+    return 'Informe o CPF ou CNPJ do responsável.';
+  }
+  return null;
+}
+
+function billingError(status: number) {
+  if (status === 400) return 'Confira os dados da cobrança e tente novamente.';
+  if (status === 403) return 'Somente o proprietário pode gerenciar a assinatura.';
+  if (status === 409) return 'Esta empresa já tem uma assinatura.';
+  if (status === 502)
+    return 'Não foi possível falar com a operadora do pagamento. Tente novamente.';
+  if (status === 503) return 'Não foi possível registrar a ação agora. Tente novamente mais tarde.';
+  return 'Não foi possível concluir a operação. Tente novamente.';
+}
+
+export function SubscriptionPanel(props: {
+  defaultCustomer?: Partial<Pick<BillingCustomer, 'name' | 'email'>>;
+}) {
+  const customerDefaults = props.defaultCustomer;
+  const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState<'pix' | 'card' | 'cancel' | null>(null);
+  const [cardUnavailable, setCardUnavailable] = useState(false);
+  const [customer, setCustomer] = useState<BillingCustomer>({
+    ...emptyCustomer,
+    name: customerDefaults?.name ?? '',
+    email: customerDefaults?.email ?? '',
+  });
+  const generation = useRef(getSessionGeneration());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestGeneration = generation.current;
+    setLoading(true);
+    fetchSubscription(controller.signal)
+      .then((value) => {
+        if (controller.signal.aborted || requestGeneration !== getSessionGeneration()) return;
+        setSubscription(value);
+        setError('');
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setError('Não foi possível carregar a assinatura.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  function updateCustomer(field: keyof BillingCustomer, value: string) {
+    setCustomer((current) => ({ ...current, [field]: value }));
+  }
+
+  function announceUpdate() {
+    window.dispatchEvent(new Event(subscriptionUpdatedEvent));
+  }
+
+  async function createPix(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const invalid = customerError(customer);
+    if (invalid) {
+      setNotice('');
+      setError(invalid);
+      return;
+    }
+    setBusy('pix');
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/billing/pix-subscription', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: customer.name.trim(),
+          email: customer.email.trim(),
+          phone: customer.phone.trim(),
+          document: customer.document.trim(),
+        }),
+      });
+      if (!response.ok) {
+        setError(billingError(response.status));
+        return;
+      }
+      const body = (await response.json()) as {
+        subscription: SubscriptionSummary;
+        pix: { code: string; image: string | null };
+      };
+      setSubscription({ ...body.subscription, pix: body.pix });
+      setNotice('Pix gerado. Pague pelo QR code ou use o código copia e cola.');
+      announceUpdate();
+    } catch {
+      setError('Não foi possível gerar o Pix. Verifique sua conexão e tente novamente.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function startCardCheckout() {
+    const invalid = customerError(customer);
+    if (invalid) {
+      setNotice('');
+      setError(invalid);
+      return;
+    }
+    setBusy('card');
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/billing/card-checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: customer.name.trim(),
+          email: customer.email.trim(),
+          phone: customer.phone.trim(),
+          document: customer.document.trim(),
+        }),
+      });
+      if (response.status === 503) {
+        // The hosted card checkout is not enabled yet; no card data ever passes here.
+        setCardUnavailable(true);
+        setNotice('Cartão em breve');
+        return;
+      }
+      if (!response.ok) {
+        setError(billingError(response.status));
+        return;
+      }
+      const body = (await response.json()) as { checkoutUrl: string };
+      window.location.assign(body.checkoutUrl);
+    } catch {
+      setError('Não foi possível abrir o pagamento com cartão. Verifique sua conexão.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancelSubscription() {
+    const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
+    const confirmed = window.confirm(
+      `Cancelar a assinatura? ${
+        periodEnd
+          ? `O plano continua ativo até ${periodEnd}.`
+          : 'O plano continua ativo até o fim do mês pago.'
+      }`,
+    );
+    if (!confirmed) return;
+    setBusy('cancel');
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/billing/cancel', { method: 'POST' });
+      if (!response.ok) {
+        setError(billingError(response.status));
+        return;
+      }
+      const body = (await response.json()) as { subscription: SubscriptionSummary };
+      setSubscription(body.subscription);
+      setNotice('');
+      announceUpdate();
+    } catch {
+      setError('Não foi possível cancelar a assinatura. Verifique sua conexão.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const renewLine = 'A cada mês, você recebe por e-mail o link para renovar a assinatura.';
+  const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
+  const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
+  const canSubmit = busy === null;
+  const showCheckout = !subscription || subscription.status === 'canceled';
+
+  return (
+    <section className="settings-card subscription-panel" aria-labelledby="subscription-title">
+      <div className="settings-section-heading">
+        <div>
+          <span className="eyebrow">Assinatura</span>
+          <h2 id="subscription-title">Assinatura</h2>
+          <p>Plano mensal que mantém a IA e o WhatsApp funcionando.</p>
+        </div>
+        {subscription ? (
+          <span className={`status-chip ${statusTones[subscription.status]}`}>
+            {statusLabels[subscription.status]}
+          </span>
+        ) : null}
+      </div>
+
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
+
+      {loading ? (
+        <p className="empty-state compact-empty">Carregando assinatura…</p>
+      ) : (
+        <>
+          {subscription ? (
+            <div className="subscription-current">
+              <dl className="subscription-facts">
+                <div>
+                  <dt>Valor mensal</dt>
+                  <dd>{money.format(subscription.amountCents / 100)}</dd>
+                </div>
+                {periodEnd ? (
+                  <div>
+                    <dt>{subscription.cancelAtPeriodEnd ? 'Ativa até' : 'Próxima cobrança'}</dt>
+                    <dd>{periodEnd}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Forma de pagamento</dt>
+                  <dd>{subscription.method === 'pix' ? 'Pix' : 'Cartão de crédito'}</dd>
+                </div>
+              </dl>
+              {subscription.cancelAtPeriodEnd ? (
+                <p>
+                  {periodEnd
+                    ? `Assinatura ativa até ${periodEnd}.`
+                    : 'Cancelamento solicitado para o fim do período pago.'}
+                </p>
+              ) : null}
+              {subscription.status === 'pending' ? (
+                <p>
+                  {subscription.pix
+                    ? 'Pague o Pix para liberar o próximo ciclo.'
+                    : 'O pagamento do ciclo está em aberto.'}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="empty-state compact-empty">Nenhuma assinatura ativa nesta empresa.</p>
+          )}
+
+          {subscription?.pix ? (
+            <div className="subscription-pix">
+              <h3>Pix para pagar</h3>
+              {pixSource ? (
+                <img src={pixSource} alt="QR code do Pix da assinatura" />
+              ) : (
+                <p>Use o código copia e cola abaixo para pagar.</p>
+              )}
+              <label>
+                Código copia e cola
+                <textarea
+                  className="subscription-pix-code"
+                  readOnly
+                  rows={3}
+                  value={subscription.pix.code}
+                />
+              </label>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(subscription.pix!.code).then(() => {
+                    setNotice('Código Pix copiado.');
+                  });
+                }}
+              >
+                Copiar
+              </button>
+              <small>{renewLine}</small>
+            </div>
+          ) : null}
+
+          {subscription && !subscription.cancelAtPeriodEnd && subscription.status !== 'canceled' ? (
+            <div className="subscription-actions">
+              <button
+                className="secondary danger"
+                type="button"
+                disabled={!canSubmit}
+                onClick={() => void cancelSubscription()}
+              >
+                Cancelar assinatura
+              </button>
+            </div>
+          ) : null}
+
+          {showCheckout ? (
+            <form className="subscription-checkout" onSubmit={createPix}>
+              <h3>Assinar o plano</h3>
+              <p>Informe os dados do responsável pela cobrança.</p>
+              <label>
+                Nome
+                <input
+                  name="name"
+                  autoComplete="name"
+                  maxLength={160}
+                  required
+                  value={customer.name}
+                  onChange={(event) => updateCustomer('name', event.target.value)}
+                />
+              </label>
+              <label>
+                E-mail
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  maxLength={320}
+                  required
+                  value={customer.email}
+                  onChange={(event) => updateCustomer('email', event.target.value)}
+                />
+              </label>
+              <label>
+                Telefone
+                <input
+                  name="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  maxLength={32}
+                  required
+                  value={customer.phone}
+                  onChange={(event) => updateCustomer('phone', event.target.value)}
+                />
+              </label>
+              <label>
+                CPF ou CNPJ
+                <input
+                  name="document"
+                  inputMode="numeric"
+                  maxLength={20}
+                  required
+                  value={customer.document}
+                  onChange={(event) => updateCustomer('document', event.target.value)}
+                />
+              </label>
+              <div className="subscription-checkout-actions">
+                <button type="submit" disabled={!canSubmit}>
+                  {busy === 'pix' ? 'Gerando Pix…' : 'Gerar Pix'}
+                </button>
+                {cardUnavailable ? (
+                  <button className="secondary" type="button" disabled>
+                    Cartão em breve
+                  </button>
+                ) : (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={!canSubmit}
+                    onClick={() => void startCardCheckout()}
+                  >
+                    {busy === 'card' ? 'Abrindo…' : 'Pagar com cartão de crédito'}
+                  </button>
+                )}
+              </div>
+              {cardUnavailable ? (
+                <small>O pagamento com cartão de crédito ainda não está disponível.</small>
+              ) : null}
+              <small>{renewLine}</small>
+            </form>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Thin notice that spans the panel while a payment is late. It never renders for
+ * active subscriptions and stays silent when the session cannot read billing.
+ */
+export function SubscriptionBanner() {
+  const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
+  const generation = useRef(getSessionGeneration());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestGeneration = generation.current;
+    let sequence = 0;
+    const load = () => {
+      const current = ++sequence;
+      fetchSubscription(controller.signal)
+        .then((value) => {
+          if (controller.signal.aborted || current !== sequence) return;
+          if (requestGeneration !== getSessionGeneration()) return;
+          setSubscription(value);
+        })
+        .catch(() => {
+          // A member or a support session cannot read billing; the banner stays hidden.
+        });
+    };
+    load();
+    const reload = () => load();
+    window.addEventListener(subscriptionUpdatedEvent, reload);
+    return () => {
+      controller.abort();
+      window.removeEventListener(subscriptionUpdatedEvent, reload);
+    };
+  }, []);
+
+  if (!subscription) return null;
+  const late = subscription.status === 'pending' && subscription.banner;
+  const paused = subscription.status === 'paused';
+  if (!late && !paused) return null;
+
+  const days = subscription.daysOfGraceLeft;
+  return (
+    <div
+      className={`subscription-alert ${paused ? 'danger' : 'warning'}`}
+      role="status"
+      data-testid="subscription-banner"
+    >
+      <span>
+        {paused
+          ? 'Atendimento automático pausado por falta de pagamento'
+          : days > 0
+            ? `Pagamento pendente: a IA pausa em ${days} ${days === 1 ? 'dia' : 'dias'}`
+            : 'Pagamento pendente: a IA pausa hoje'}
+      </span>
+      <a href="#perfil/assinatura">Ver assinatura</a>
+    </div>
+  );
+}

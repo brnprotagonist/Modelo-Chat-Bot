@@ -11,6 +11,11 @@ import { z } from 'zod';
 import { zodTextFormat } from 'openai/helpers/zod';
 import type { MediaObservation } from '@pulso/database';
 import type { MediaExternalAdapters } from './media.js';
+import {
+  META_GRAPH_BASE_URL,
+  type WhatsAppTransport,
+  type WhatsAppTransportLookup,
+} from './whatsapp/transport.js';
 
 const MEDIA_PROVIDER_TIMEOUT_MS = 30_000;
 
@@ -168,6 +173,8 @@ export function createProductionMediaAdapters(input: {
   objectStorageAccessKeyId: string;
   objectStorageSecretAccessKey: string;
   objectStorageBucket: string;
+  resolveTransport?: WhatsAppTransportLookup;
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 }): MediaExternalAdapters {
   const openai = new OpenAI({
     apiKey: input.aiGatewayApiKey,
@@ -187,10 +194,18 @@ export function createProductionMediaAdapters(input: {
     transcriptionModel: input.transcriptionModel,
     interpretationModel: input.aiGatewayModel,
     async downloadWhatsAppMedia({ mediaId, phoneNumberId }) {
-      const metadataResponse = await fetch(
-        `https://graph.facebook.com/${input.metaGraphApiVersion}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(phoneNumberId)}`,
+      const transport: WhatsAppTransport = input.resolveTransport
+        ? await input.resolveTransport(phoneNumberId)
+        : {
+            provider: 'meta',
+            baseUrl: `${META_GRAPH_BASE_URL}/${input.metaGraphApiVersion}`,
+            headers: { authorization: `Bearer ${input.metaAccessToken}` },
+          };
+      const fetchImpl = input.fetch ?? fetch;
+      const metadataResponse = await fetchImpl(
+        `${transport.baseUrl}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(phoneNumberId)}`,
         {
-          headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+          headers: transport.headers,
           signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
         },
       );
@@ -198,8 +213,8 @@ export function createProductionMediaAdapters(input: {
         throw new Error(`Meta media URL lookup failed with HTTP ${metadataResponse.status}`);
       }
       const metadata = mediaUrlSchema.parse(await metadataResponse.json());
-      const downloadResponse = await fetch(metadata.url, {
-        headers: { Authorization: `Bearer ${input.metaAccessToken}` },
+      const downloadResponse = await fetchImpl(metadata.url, {
+        headers: transport.headers,
         signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
       });
       if (!downloadResponse.ok) {

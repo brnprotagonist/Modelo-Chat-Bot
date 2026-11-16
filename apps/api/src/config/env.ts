@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseEncryptionKey } from '../kapso/crypto.js';
 
 const envSchema = z.object({
   CRM_ENABLED: z
@@ -37,6 +38,33 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  KAPSO_KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
+  KAPSO_WEBHOOK_URL: z.string().url().optional(),
+  KAPSO_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().positive().default(2000),
+  PLATFORM_ALERT_EMAIL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().email().optional(),
+  ),
+  PANEL_PUBLIC_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().optional(),
+  ),
+});
+
+const kapsoEnvSchema = z.object({
+  KAPSO_KEY_ENCRYPTION_KEY: z
+    .string()
+    .min(1)
+    .refine((value) => {
+      try {
+        parseEncryptionKey(value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'KAPSO_KEY_ENCRYPTION_KEY must be 32 bytes encoded as base64 or hex'),
+  KAPSO_WEBHOOK_URL: z.string().url(),
+  KAPSO_PROXY_BASE_URL: z.string().url().default('https://api.kapso.ai/meta/whatsapp/v24.0'),
 });
 
 const inviteEmailEnvSchema = z.object({
@@ -144,9 +172,45 @@ const salesProviderEnvSchema = z
   });
 
 export type AppEnv = z.infer<typeof envSchema>;
+export type KapsoEnv = z.infer<typeof kapsoEnvSchema>;
 export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
+
+const amploPayEnvSchema = z.object({
+  AMPLOPAY_BASE_URL: z.string().url().default('https://app.amplopay.com/api/v1'),
+  AMPLOPAY_PUBLIC_KEY: z.string().min(1),
+  AMPLOPAY_SECRET_KEY: z.string().min(1),
+  AMPLOPAY_WEBHOOK_TOKEN: z.string().min(8),
+  AMPLOPAY_PLAN_ID: z.string().trim().min(1).max(120),
+  AMPLOPAY_PLAN_PRICE_CENTS: z.coerce.number().int().positive(),
+  AMPLOPAY_CARD_CHECKOUT_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  AMPLOPAY_CALLBACK_URL: z.string().url().optional(),
+  PLATFORM_ALERT_EMAIL: z.string().trim().email(),
+});
+export type AmploPayEnv = z.infer<typeof amploPayEnvSchema>;
+
+export function parseAmploPayEnv(input: NodeJS.ProcessEnv = process.env): AmploPayEnv | null {
+  const configured = [
+    input.AMPLOPAY_PUBLIC_KEY,
+    input.AMPLOPAY_SECRET_KEY,
+    input.AMPLOPAY_WEBHOOK_TOKEN,
+    input.AMPLOPAY_PLAN_ID,
+    input.AMPLOPAY_PLAN_PRICE_CENTS,
+    input.PLATFORM_ALERT_EMAIL,
+  ].some((value) => value !== undefined && value.trim() !== '');
+  if (!configured) return null;
+  const callbackUrl = input.AMPLOPAY_CALLBACK_URL?.trim();
+  return amploPayEnvSchema.parse({
+    ...input,
+    ...(callbackUrl
+      ? { AMPLOPAY_CALLBACK_URL: callbackUrl }
+      : { AMPLOPAY_CALLBACK_URL: undefined }),
+  });
+}
 
 const configuratorEnvSchema = z.object({
   ASSISTANT_CONFIGURATOR_API_KEY: z.string().min(1),
@@ -166,6 +230,17 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
+}
+
+export function parseKapsoEnv(input: NodeJS.ProcessEnv = process.env): KapsoEnv | null {
+  const key = input.KAPSO_KEY_ENCRYPTION_KEY?.trim();
+  const webhookUrl = input.KAPSO_WEBHOOK_URL?.trim();
+  if (!key && !webhookUrl) return null;
+  return kapsoEnvSchema.parse({
+    KAPSO_KEY_ENCRYPTION_KEY: key,
+    KAPSO_WEBHOOK_URL: webhookUrl,
+    KAPSO_PROXY_BASE_URL: input.KAPSO_PROXY_BASE_URL?.trim() || undefined,
+  });
 }
 
 export function useAgenticSalesRuntime(

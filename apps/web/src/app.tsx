@@ -23,7 +23,11 @@ import {
   setSupportTenantId,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { AlertBanners } from './alert-banners.js';
+import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
+import { accountNeedsCompany, SignupPage, type SignupStep } from './signup.js';
+import { SetupAssistant } from './setup-assistant.js';
 import { PlatformPage } from './platform.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -51,7 +55,7 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page = 'hoje' | 'conversas' | 'configuracoes' | 'assistente' | 'crm';
+type Page = 'hoje' | 'conversas' | 'perfil' | 'assistente' | 'crm';
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -344,9 +348,21 @@ function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
 }
 
 function pageFromLocation(): Page {
-  const value = window.location.hash.slice(1);
-  const pages: Page[] = ['hoje', 'conversas', 'configuracoes', 'assistente', 'crm'];
-  return pages.includes(value as Page) ? (value as Page) : 'conversas';
+  if (window.location.hash === '#configuracoes') {
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}#perfil`,
+    );
+  }
+  const value = window.location.hash.slice(1).split('/')[0];
+  const pages: Page[] = ['hoje', 'conversas', 'perfil', 'assistente', 'crm'];
+  if (pages.includes(value as Page)) return value as Page;
+  // Os alertas do painel apontam para /perfil e /conectar; os dois abrem o
+  // Perfil da empresa e /conectar cai direto na aba WhatsApp.
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/perfil' || path === '/conectar') return 'perfil';
+  return 'conversas';
 }
 
 function navTo(
@@ -1241,6 +1257,12 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
 
+  const [signupStep, setSignupStep] = useState<SignupStep | null>(() =>
+    window.location.pathname === '/cadastro' ? 'account' : null,
+  );
+  const [setupDoneFor, setSetupDoneFor] = useState<string | null>(null);
+  const finishSetup = useCallback(() => setSetupDoneFor(sessionContextRef.current), []);
+
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
     sessionContextRef.current = sessionContextKey(nextSession);
@@ -1313,7 +1335,10 @@ export function App() {
 
   useEffect(() => {
     loadSession()
-      .then(commitSession)
+      .then(async (nextSession) => {
+        commitSession(nextSession);
+        if (!nextSession && (await accountNeedsCompany())) setSignupStep('company');
+      })
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
   }, [commitSession]);
@@ -1528,6 +1553,10 @@ export function App() {
       }
       const nextSession = await loadSession();
       if (!nextSession) {
+        if (await accountNeedsCompany()) {
+          setSignupStep('company');
+          return;
+        }
         setError(
           'Login realizado, mas a sessão não foi mantida. Atualize a página e tente novamente.',
         );
@@ -1661,6 +1690,27 @@ export function App() {
       </main>
     );
 
+  if (!session && signupStep) {
+    const leaveSignup = () => {
+      if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
+      setError('');
+      setSignupStep(null);
+    };
+    return (
+      <SignupPage
+        key={signupStep}
+        initialStep={signupStep}
+        onBackToLogin={leaveSignup}
+        onCompanyCreated={async () => {
+          const nextSession = await loadSession();
+          if (!nextSession) throw new Error('company_session_missing');
+          commitSession(nextSession);
+          leaveSignup();
+        }}
+      />
+    );
+  }
+
   if (!session) {
     return (
       <main className="login-page">
@@ -1765,6 +1815,17 @@ export function App() {
                 >
                   Esqueci ou quero definir minha senha
                 </button>
+                <button
+                  className="auth-link"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setAuthNotice('');
+                    setSignupStep('account');
+                  }}
+                >
+                  Criar conta
+                </button>
               </form>
             </>
           )}
@@ -1790,6 +1851,16 @@ export function App() {
           </p>
         </section>
       </main>
+    );
+  }
+
+  if (
+    session.scope === 'TENANT' &&
+    session.tenant.role === 'OWNER' &&
+    setupDoneFor !== sessionContextKey(session)
+  ) {
+    return (
+      <SetupAssistant tenantName={session.tenant.name} owner={session.user} onDone={finishSetup} />
     );
   }
 
@@ -1835,6 +1906,8 @@ export function App() {
       </aside>
 
       <main className="app-main" id={page}>
+        {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
+        {session.scope === 'TENANT' ? <AlertBanners key={session.tenant.id} /> : null}
         {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>
@@ -1868,11 +1941,11 @@ export function App() {
             <button
               className="icon-button secondary company-settings"
               type="button"
-              aria-label="Configurações da empresa"
-              title="Configurações"
-              aria-pressed={page === 'configuracoes'}
+              aria-label="Perfil da empresa"
+              title="Perfil da empresa"
+              aria-pressed={page === 'perfil'}
               onClick={() => {
-                setPage('configuracoes');
+                setPage('perfil');
                 setMobileMenuOpen(false);
               }}
             >
@@ -1980,10 +2053,16 @@ export function App() {
             <section className="standard-page">
               <div className="page-title-row">
                 <div>
-                  <h2>Configurações</h2>
+                  <h2>Perfil da empresa</h2>
                 </div>
               </div>
-              <SettingsPage key={getSessionGeneration()} tenantId={session.tenant.id} />
+              <SettingsPage
+                key={getSessionGeneration()}
+                tenantId={session.tenant.id}
+                isOwner={session.tenant.role === 'OWNER'}
+                ownerName={session.user.name}
+                ownerEmail={session.user.email}
+              />
             </section>
           )}
         </Suspense>
@@ -2041,11 +2120,11 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                setPage('configuracoes');
+                setPage('perfil');
                 setMobileMenuOpen(false);
               }}
             >
-              Configurações
+              Perfil da empresa
             </button>
             <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
               Fechar

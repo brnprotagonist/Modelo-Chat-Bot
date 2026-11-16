@@ -102,8 +102,8 @@ describeWithDatabase('handoff silencioso', () => {
        ON CONFLICT (auth_subject) DO NOTHING`,
     );
     await pool.query(
-      `INSERT INTO tenants (id, slug, name) VALUES ($1, 'handoff-338', 'Handoff 338')
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      `INSERT INTO tenants (id, slug, name, ai_enabled) VALUES ($1, 'handoff-338', 'Handoff 338', true)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, ai_enabled = true`,
       [tenantId],
     );
     await pool.query(

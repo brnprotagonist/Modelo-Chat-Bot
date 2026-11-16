@@ -12,6 +12,7 @@ import {
 } from '../src/contact-stage.js';
 import { migrate } from '../src/index.js';
 import { createTenantTransaction } from '../src/tenant-transaction.js';
+import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -29,6 +30,25 @@ async function migrationFiles() {
 
 async function applyMigrationFile(client: PoolClient, filename: string) {
   await client.query(await readFile(join(migrationsDir, filename), 'utf8'));
+}
+
+// pool.end() resolves once the client starts closing its socket, so the server
+// can still list the connection for a moment. DROP DATABASE ... WITH (FORCE)
+// would then terminate it, and pg reports that FATAL as an uncaught error in
+// the worker after the tests already passed.
+async function dropScratchDatabase(admin: Pool, name: string) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const result = await admin.query<{ open: number }>(
+      `SELECT count(*)::int AS open FROM pg_stat_activity WHERE datname = $1`,
+      [name],
+    );
+    if ((result.rows[0]?.open ?? 0) === 0) {
+      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 }
 
 /**
@@ -64,7 +84,7 @@ async function withLegacyDatabase(
       await scratch.end();
     }
   } finally {
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await dropScratchDatabase(admin, name);
     await admin.end();
   }
 }
@@ -254,18 +274,18 @@ describeWithDatabase('contact stage store', () => {
        ON CONFLICT (id) DO NOTHING`,
       [storeContactA, storeContactB, tenantA, tenantB],
     );
-    await admin.query(`DO $$
+    await runCatalogSetup(admin, [
+      `DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_rls_test') THEN
           CREATE ROLE pulso_rls_test LOGIN PASSWORD 'pulso-rls-test-password' NOBYPASSRLS;
         END IF;
       END
-    $$`);
-    await admin.query(`GRANT USAGE ON SCHEMA public TO pulso_rls_test`);
-    await admin.query(
+    $$`,
+      `GRANT USAGE ON SCHEMA public TO pulso_rls_test`,
       `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO pulso_rls_test`,
-    );
-    await admin.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_rls_test`);
+      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pulso_rls_test`,
+    ]);
     const url = new URL(databaseUrl);
     url.username = 'pulso_rls_test';
     url.password = 'pulso-rls-test-password';

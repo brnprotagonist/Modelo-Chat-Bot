@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type { IncomingWhatsAppMessage } from '@pulso/database';
+import type { IncomingWhatsAppContact, IncomingWhatsAppMessage } from '@pulso/database';
 
 const mediaSchema = z.object({
   id: z.string().min(1),
@@ -12,7 +12,7 @@ const mediaSchema = z.object({
 });
 
 const messageSchema = z.object({
-  from: z.string().min(1),
+  from: z.string().min(1).optional(),
   id: z.string().min(1),
   timestamp: z.string().regex(/^\d+$/),
   type: z.string().min(1),
@@ -20,6 +20,8 @@ const messageSchema = z.object({
   image: mediaSchema.optional(),
   audio: mediaSchema.optional(),
   document: mediaSchema.optional(),
+  history_context: z.unknown().optional(),
+  kapso: z.object({ origin: z.string() }).passthrough().optional(),
   interactive: z
     .object({
       type: z.string().min(1),
@@ -94,6 +96,94 @@ export function validMetaSignature(
   return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
+function isHistoryMessage(message: {
+  history_context?: unknown;
+  kapso?: { origin?: string } | undefined;
+}) {
+  return message.history_context !== undefined || message.kapso?.origin === 'history_sync';
+}
+
+const historyThreadSchema = z
+  .object({
+    id: z.string().optional(),
+    context: z.object({ wa_id: z.string().optional() }).passthrough().optional(),
+  })
+  .passthrough();
+
+const historyChunkSchema = z
+  .object({
+    threads: z.array(historyThreadSchema).optional(),
+  })
+  .passthrough();
+
+/**
+ * Contatos do hist�rico da coexist�ncia. A Meta entrega as mensagens antigas
+ * no campo `history`; a Kapso, quando marca `origin: history_sync`, tamb�m cai
+ * aqui. Corpo de mensagem nunca � lido para persist�ncia.
+ */
+export function parseWhatsAppHistoryContacts(
+  rawBody: Buffer,
+): Map<string, IncomingWhatsAppContact[]> {
+  const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
+  const payload = webhookSchema.parse(parsedJson);
+  const batches = new Map<string, IncomingWhatsAppContact[]>();
+
+  const add = (phoneNumberId: string, contact: IncomingWhatsAppContact) => {
+    if (!contact.from) return;
+    const contacts = batches.get(phoneNumberId) ?? [];
+    if (!contacts.some((item) => item.from === contact.from)) contacts.push(contact);
+    batches.set(phoneNumberId, contacts);
+  };
+
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
+      const phoneNumberId = change.value.metadata.phone_number_id;
+      if (change.field === 'history') {
+        const history = z.array(historyChunkSchema).safeParse(change.value.history);
+        if (!history.success) continue;
+        for (const chunk of history.data)
+          for (const thread of chunk.threads ?? []) {
+            const from = thread.context?.wa_id ?? thread.id;
+            if (from) add(phoneNumberId, { from, contactName: null });
+          }
+        continue;
+      }
+      if (change.field !== 'messages') continue;
+      for (const message of change.value.messages ?? [])
+        if (isHistoryMessage(message) && message.from)
+          add(phoneNumberId, {
+            from: message.from,
+            contactName: null,
+          });
+    }
+  }
+  return batches;
+}
+
+/** N�meros citados no payload, antes de validar a assinatura por n�mero. */
+export function extractPhoneNumberIds(rawBody: Buffer): string[] {
+  const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
+  if (typeof parsedJson !== 'object' || parsedJson === null) return [];
+  const entries = (parsedJson as { entry?: unknown }).entry;
+  if (!Array.isArray(entries)) return [];
+  const ids = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const changes = (entry as { changes?: unknown }).changes;
+    if (!Array.isArray(changes)) continue;
+    for (const change of changes) {
+      if (typeof change !== 'object' || change === null) continue;
+      const value = (change as { value?: unknown }).value;
+      if (typeof value !== 'object' || value === null) continue;
+      const metadata = (value as { metadata?: unknown }).metadata;
+      if (typeof metadata !== 'object' || metadata === null) continue;
+      const id = (metadata as { phone_number_id?: unknown }).phone_number_id;
+      if (typeof id === 'string' && id.length > 0) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 export function parseWhatsAppWebhook(rawBody: Buffer) {
   const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
   const payload = webhookSchema.parse(parsedJson);
@@ -111,6 +201,8 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
       const phoneNumberId = change.value.metadata.phone_number_id;
       const messages = batches.get(phoneNumberId) ?? [];
       for (const message of change.value.messages) {
+        // Importa��o de hist�rico nunca vira atendimento nem corpo persistido.
+        if (isHistoryMessage(message) || !message.from) continue;
         const timestamp = Number(message.timestamp) * 1000;
         const sentAt = new Date(timestamp);
         if (!Number.isFinite(timestamp) || Number.isNaN(sentAt.getTime())) {
@@ -159,6 +251,48 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
   }
 
   return batches;
+}
+
+export function parseWhatsAppEchoes(rawBody: Buffer) {
+  const parsedJson: unknown = JSON.parse(rawBody.toString('utf8'));
+  const payload = webhookSchema.parse(parsedJson);
+  const echoes: Array<{
+    phoneNumberId: string;
+    externalMessageId: string;
+    to: string;
+    messageType: string;
+    textBody: string | null;
+    sentAt: Date;
+  }> = [];
+  const echoSchema = z.object({
+    id: z.string().min(1),
+    to: z.string().regex(/^\+?\d{5,20}$/),
+    timestamp: z.string().regex(/^\d+$/),
+    type: z.string().min(1),
+    text: z.object({ body: z.string() }).optional(),
+  });
+
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
+      if (change.field !== 'smb_message_echoes') continue;
+      const messageEchoes = z.array(echoSchema).safeParse(change.value.message_echoes);
+      if (!messageEchoes.success) throw new Error('Invalid WhatsApp message echo');
+      for (const echo of messageEchoes.data) {
+        const sentAt = new Date(Number(echo.timestamp) * 1000);
+        if (Number.isNaN(sentAt.getTime())) throw new Error('Invalid WhatsApp echo timestamp');
+        echoes.push({
+          phoneNumberId: change.value.metadata.phone_number_id,
+          externalMessageId: echo.id,
+          to: echo.to.replace(/^\+/, ''),
+          messageType: echo.type,
+          textBody: echo.text?.body ?? null,
+          sentAt,
+        });
+      }
+    }
+  }
+
+  return echoes;
 }
 
 export function parseWhatsAppStatuses(rawBody: Buffer) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '../src/index.js';
+import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const withDatabase = url ? describe.sequential : describe.skip;
@@ -95,13 +96,11 @@ withDatabase('conversation message pages with restricted read credentials', () =
       VALUES ($1,$2,$3,'AUDIO','audio/ogg','áudio privado.ogg',$3,'STORED','PROCESSED','Transcrição retida legitimamente')`,
         [tenant, id(0, index), 'history-media-' + index],
       );
-    await admin.query(
+    await runCatalogSetup(admin, [
       "DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='pulso_history_reader_308') THEN CREATE ROLE pulso_history_reader_308 LOGIN PASSWORD 'disposable-history' NOBYPASSRLS; END IF; END $$",
-    );
-    await admin.query('GRANT USAGE ON SCHEMA "' + schema + '" TO pulso_history_reader_308');
-    await admin.query(
+      'GRANT USAGE ON SCHEMA "' + schema + '" TO pulso_history_reader_308',
       'GRANT SELECT ON ALL TABLES IN SCHEMA "' + schema + '" TO pulso_history_reader_308',
-    );
+    ]);
     const restricted = new URL(scoped.toString());
     restricted.username = 'pulso_history_reader_308';
     restricted.password = 'disposable-history';
