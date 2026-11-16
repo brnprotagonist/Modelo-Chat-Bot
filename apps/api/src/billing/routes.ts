@@ -46,7 +46,10 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
       actor.scope,
     );
     if (result.status === 'forbidden') return reply.code(403).send({ error: 'owner_required' });
-    return { subscription: result.subscription };
+    return {
+      subscription: result.subscription,
+      cardCheckoutAvailable: result.cardCheckoutAvailable,
+    };
   });
 
   app.post('/api/billing/pix-subscription', async (request, reply) => {
