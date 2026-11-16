@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { createDatabase, OperationalAlert } from '@pulso/database';
+import type { createDatabase, OperationalAlert, PlatformOperationalAlert } from '@pulso/database';
 import { createTenantRoute, type TenantActor } from '../tenant-route.js';
 
 export type AlertRouteOptions = {
@@ -22,13 +22,26 @@ function alertView(alert: OperationalAlert) {
   };
 }
 
+function platformAlertView(alert: PlatformOperationalAlert) {
+  return {
+    ...alertView(alert),
+    tenantName: alert.tenantName,
+    phoneLast4: alert.phoneLast4,
+    kapsoAccountLabel: alert.kapsoAccountLabel,
+  };
+}
+
 export function registerAlertRoutes(app: FastifyInstance, options: AlertRouteOptions) {
   const tenantRoute = createTenantRoute({ resolveActor: options.resolveActor });
 
-  // Só a empresa da sessão: a RLS e o ator fixado impedem outro tenant.
+  // Só o Proprietário vê as faixas do bot; a RLS e o ator fixado impedem outro tenant.
   app.get(
     '/api/alerts',
     tenantRoute({
+      gate: (actor) =>
+        actor.scope === 'TENANT' && actor.tenant.role === 'OWNER'
+          ? null
+          : { status: 403, body: { error: 'owner_required' } },
       handle: async ({ actor }) => {
         const alerts = await options.database.listTenantAlerts(
           actor.authSubject,
@@ -44,6 +57,6 @@ export function registerAlertRoutes(app: FastifyInstance, options: AlertRouteOpt
     const user = await options.requirePlatformAdmin(request, reply);
     if (!user) return;
     const alerts = await options.database.listPlatformAlerts(user.id);
-    return { alerts: (alerts ?? []).map(alertView) };
+    return { alerts: (alerts ?? []).map(platformAlertView) };
   });
 }
