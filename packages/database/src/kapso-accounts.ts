@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { isOwner, createTenantTransaction } from './tenant-transaction.js';
-import type { ActorScope } from './principal.js';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export type KapsoAccountStatus = 'available' | 'in_use' | 'disabled';
 
@@ -29,6 +29,16 @@ export type KapsoAccountSecret = {
   kapsoProjectId: string | null;
   kapsoWebhookId: string | null;
   kapsoCustomerId: string | null;
+};
+
+/**
+ * Reserva da primeira conexão: lock por empresa enquanto o cliente Kapso é
+ * criado. `customerId` já vem preenchido quando outra requisição venceu.
+ */
+export type KapsoCustomerCreation = {
+  account: KapsoAccountSecret;
+  customerId: string | null;
+  release(): Promise<void>;
 };
 
 export type CreateKapsoAccountInput = {
@@ -268,6 +278,82 @@ export function createKapsoAccountStore(pool: Pool) {
           },
         };
       });
+    },
+
+    /**
+     * Serializa a primeira conexão da empresa sem transação aberta durante a
+     * chamada à Kapso. O lock de sessão é por empresa; depois de adquiri-lo a
+     * conta é relida para a segunda requisição reutilizar o cliente gravado.
+     */
+    async beginKapsoCustomerCreation(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<
+      { status: 'ok'; creation: KapsoCustomerCreation } | { status: 'forbidden' | 'unavailable' }
+    > {
+      const actor = tenantActor(authSubject, tenantId, scope);
+      const client = await pool.connect();
+      let locked = false;
+      let closed = false;
+      const close = async () => {
+        if (closed) return;
+        closed = true;
+        try {
+          if (locked) {
+            await client.query(
+              `SELECT pg_advisory_unlock(hashtext('kapso_customer_create'), hashtext($1))`,
+              [tenantId],
+            );
+            locked = false;
+          }
+        } catch (error) {
+          // Sem o unlock a conexão não pode voltar ao pool com o lock preso.
+          client.release(error instanceof Error ? error : new Error('kapso lock release failed'));
+          throw error;
+        }
+        client.release();
+      };
+
+      try {
+        // O lock é adquirido fora de transação: a segunda requisição espera
+        // sem segurar transação aberta enquanto a primeira chama a Kapso.
+        await client.query(
+          `SELECT pg_advisory_lock(hashtext('kapso_customer_create'), hashtext($1))`,
+          [tenantId],
+        );
+        locked = true;
+        await client.query('BEGIN');
+        await setTenantPrincipal(client, authSubject, tenantId, scope);
+        if (!(await isOwner(client, actor))) {
+          await client.query('ROLLBACK');
+          await close();
+          return { status: 'forbidden' as const };
+        }
+        await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        const account = await readTenantSecret(client, tenantId, false);
+        await client.query('COMMIT');
+        if (!account) {
+          await close();
+          return { status: 'unavailable' as const };
+        }
+        return {
+          status: 'ok' as const,
+          creation: {
+            account,
+            customerId: account.kapsoCustomerId,
+            release: close,
+          },
+        };
+      } catch (error) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // A conexão já saiu da transação; o close ainda solta o lock.
+        }
+        await close();
+        throw error;
+      }
     },
 
     /**
