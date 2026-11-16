@@ -38,6 +38,9 @@ export type KapsoAccountSecret = {
 export type KapsoCustomerCreation = {
   account: KapsoAccountSecret;
   customerId: string | null;
+  /** Grava o cliente e encerra a transação; o vínculo persistido vence. */
+  complete(customerId: string): Promise<string | null>;
+  /** Encerra a transação sem gravar (rollback). Idempotente. */
   release(): Promise<void>;
 };
 
@@ -281,9 +284,9 @@ export function createKapsoAccountStore(pool: Pool) {
     },
 
     /**
-     * Serializa a primeira conexão da empresa sem transação aberta durante a
-     * chamada à Kapso. O lock de sessão é por empresa; depois de adquiri-lo a
-     * conta é relida para a segunda requisição reutilizar o cliente gravado.
+     * Serializa a primeira conexão da empresa numa transação por tenant. A
+     * segunda requisição espera o lock e relê o vínculo para reutilizar o
+     * cliente criado pela primeira; o lock dura só a criação do cliente.
      */
     async beginKapsoCustomerCreation(
       authSubject: string,
@@ -294,47 +297,39 @@ export function createKapsoAccountStore(pool: Pool) {
     > {
       const actor = tenantActor(authSubject, tenantId, scope);
       const client = await pool.connect();
-      let locked = false;
-      let closed = false;
-      const close = async () => {
-        if (closed) return;
-        closed = true;
+      let finished = false;
+      const finish = async (commit: boolean) => {
+        if (finished) return;
+        finished = true;
         try {
-          if (locked) {
-            await client.query(
-              `SELECT pg_advisory_unlock(hashtext('kapso_customer_create'), hashtext($1))`,
-              [tenantId],
-            );
-            locked = false;
-          }
+          await client.query(commit ? 'COMMIT' : 'ROLLBACK');
         } catch (error) {
-          // Sem o unlock a conexão não pode voltar ao pool com o lock preso.
-          client.release(error instanceof Error ? error : new Error('kapso lock release failed'));
+          try {
+            await client.query('ROLLBACK');
+          } catch {
+            // A conexão já saiu da transação.
+          }
+          client.release(error instanceof Error ? error : new Error('kapso finish failed'));
           throw error;
         }
         client.release();
       };
 
       try {
-        // O lock é adquirido fora de transação: a segunda requisição espera
-        // sem segurar transação aberta enquanto a primeira chama a Kapso.
-        await client.query(
-          `SELECT pg_advisory_lock(hashtext('kapso_customer_create'), hashtext($1))`,
-          [tenantId],
-        );
-        locked = true;
         await client.query('BEGIN');
         await setTenantPrincipal(client, authSubject, tenantId, scope);
         if (!(await isOwner(client, actor))) {
-          await client.query('ROLLBACK');
-          await close();
+          await finish(false);
           return { status: 'forbidden' as const };
         }
         await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('kapso_customer_create'), hashtext($1))`,
+          [tenantId],
+        );
         const account = await readTenantSecret(client, tenantId, false);
-        await client.query('COMMIT');
         if (!account) {
-          await close();
+          await finish(false);
           return { status: 'unavailable' as const };
         }
         return {
@@ -342,16 +337,28 @@ export function createKapsoAccountStore(pool: Pool) {
           creation: {
             account,
             customerId: account.kapsoCustomerId,
-            release: close,
+            async complete(customerId) {
+              if (finished) return null;
+              try {
+                const updated = await client.query<{ kapso_customer_id: string | null }>(
+                  `UPDATE kapso_accounts
+                   SET kapso_customer_id = COALESCE(kapso_customer_id, $3), updated_at = now()
+                   WHERE id = $1 AND tenant_id = $2 AND status = 'in_use'
+                   RETURNING kapso_customer_id`,
+                  [account.id, tenantId, customerId],
+                );
+                await finish(true);
+                return updated.rows[0]?.kapso_customer_id ?? null;
+              } catch (error) {
+                await finish(false);
+                throw error;
+              }
+            },
+            release: () => finish(false),
           },
         };
       } catch (error) {
-        try {
-          await client.query('ROLLBACK');
-        } catch {
-          // A conexão já saiu da transação; o close ainda solta o lock.
-        }
-        await close();
+        await finish(false);
         throw error;
       }
     },

@@ -126,14 +126,7 @@ export function createOnboardingService(options: {
               );
               // O lock é por empresa: o vínculo persistido é o único cliente
               // possível e vence para não trocar o cliente da conta.
-              customerId =
-                (await database.saveKapsoCustomer(
-                  authSubject,
-                  tenant.id,
-                  account.id,
-                  customer.id,
-                  scope,
-                )) ?? customer.id;
+              customerId = (await creation.creation.complete(customer.id)) ?? customer.id;
             }
           } finally {
             await creation.creation.release();
