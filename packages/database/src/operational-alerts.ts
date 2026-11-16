@@ -320,15 +320,16 @@ export function createOperationalAlertStore(pool: Pool) {
     /**
      * Respostas da IA no número. Envios manuais do painel (mensagem humana,
      * orçamento e recusa de pagamento) também gravam em `messages`, mas não
-     * contam para o limite de 800 do bot. Só o worker de ciclo de vida lê as
-     * tabelas de envio humano sob a RLS; o tenant continua explícito.
+     * contam para o limite de 800 do bot. O worker de alertas lê as tabelas de
+     * envio humano apenas na empresa fixada em `app.tenant_id`, sob a RLS de
+     * `alerts`; o tenant continua explícito na consulta.
      */
     async countBotMessages(
       tenantId: string,
       phoneNumberId: string,
       period: string,
     ): Promise<number> {
-      return transactions.asWorker('lifecycle', tenantId, async (client) => {
+      return transactions.asWorker('alerts', tenantId, async (client) => {
         const result = await client.query<{ total: string }>(
           `SELECT count(*)::text AS total
            FROM messages m
