@@ -14,7 +14,7 @@ Etapas, nesta ordem:
 
 Nenhuma etapa lê ou escreve dados de terceiros na VM. Erros de banco ficam em arquivos 600.
 """
-import argparse, fcntl, hashlib, json, os, secrets, shutil, subprocess, tarfile, time
+import argparse, fcntl, hashlib, json, os, re, secrets, shutil, subprocess, tarfile, time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -31,6 +31,9 @@ PROTECTED_ROUTES = ['/api/me', '/api/conversations', '/api/crm/board']
 TASK = ''
 WORK = HOME
 PHASE = 'unknown'
+# O Neon grava a opção de coluna pg_attver, que o PostgreSQL comum recusa. O pg_restore cria a tabela
+# e aplica essas opções no mesmo bloco, então a tabela inteira some da cópia do ensaio.
+NEON_ATTVER = re.compile(rb'^ALTER TABLE ONLY \S+ ALTER COLUMN \S+ SET \(pg_attver=\d+\);\n', re.M)
 
 
 def write_json(path, value, mode=0o600):
@@ -346,12 +349,17 @@ def rehearse(commit):
         if dumped.returncode:
             raise RuntimeError('PRODUCTION_DUMP_FAILED')
         with open(dump, 'rb') as stream:
-            restored = subprocess.run(['docker', 'exec', '-i', '-e', 'PGPASSWORD=' + password, container,
-                                       'pg_restore', '--no-owner', '--no-privileges', '-U', 'postgres', '-d', 'pulso'],
-                                      stdin=stream, capture_output=True, timeout=900)
+            script = subprocess.run(['docker', 'exec', '-i', container, 'pg_restore', '--no-owner',
+                                     '--no-privileges', '-f', '-'], stdin=stream, capture_output=True, timeout=900)
+        if script.returncode:
+            raise RuntimeError('DRILL_DUMP_TO_SQL_FAILED')
+        result['neonAttverOptionsDropped'] = len(NEON_ATTVER.findall(script.stdout))
+        restored = subprocess.run(['docker', 'exec', '-i', '-e', 'PGPASSWORD=' + password, container,
+                                   'psql', '-q', '-U', 'postgres', '-d', 'pulso'],
+                                  input=NEON_ATTVER.sub(b'', script.stdout), capture_output=True, timeout=900)
         before = drill_counts(container, password)
         result['before'] = before
-        result['restoreWarnings'] = restored.returncode != 0
+        result['restoreWarnings'] = restored.returncode != 0 or b'ERROR' in restored.stderr
         human_before = int(drill_scalar(container, password,
                                         "SELECT count(*) FROM conversations WHERE control_state='HUMAN_ACTIVE'"))
         config = WORK / 'private-drill-database.json'
