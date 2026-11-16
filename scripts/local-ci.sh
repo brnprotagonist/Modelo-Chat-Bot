@@ -28,6 +28,8 @@ newdb() { psql "$PG/postgres" -q -c "drop database if exists $1 with (force)" -c
 
 pg_isready -d "$PG/postgres" >/dev/null || { echo "PostgreSQL não responde em $PG"; exit 1; }
 git -C "$REPO" worktree remove --force "$WT" 2>/dev/null
+# No Windows, arquivos travados podem sobrar depois do remove.
+rm -rf "$WT" && git -C "$REPO" worktree prune
 rm -rf "$LOGS" && mkdir -p "$LOGS"
 git -C "$REPO" worktree add --detach "$WT" "$COMMIT" >/dev/null 2>&1 || { echo "worktree add falhou"; exit 1; }
 cd "$WT" || exit 1
@@ -55,7 +57,8 @@ step playwright_install pnpm exec playwright install chromium
 TEST_DATABASE_URL="$PG/pulso_ci_e2e" step e2e pnpm test:e2e
 grep -E "[0-9]+ (passed|failed|flaky|skipped)" "$LOGS/e2e.log" | tail -4
 
-cd "$REPO" && git worktree remove --force "$WT"
+cd "$REPO" && git worktree remove --force "$WT" 2>/dev/null
+rm -rf "$WT" && git worktree prune
 echo "logs=$LOGS"
 [ "$FAILED" -eq 0 ] && echo "local-ci: passed" || echo "local-ci: FAILED"
 exit "$FAILED"
