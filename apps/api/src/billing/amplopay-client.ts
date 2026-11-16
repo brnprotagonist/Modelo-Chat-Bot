@@ -90,12 +90,14 @@ export function buildPixSubscriptionBody(input: {
 }
 
 export function buildCheckoutBody(input: {
+  identifier: string;
   planId: string;
   amountCents: number;
   customer: AmploPayCustomer;
   thankYouPage: string;
 }) {
   return {
+    identifier: input.identifier,
     product: {
       externalId: input.planId,
       name: 'Plano Pulso',
@@ -184,6 +186,7 @@ export function createAmploPayClient(options: {
     },
 
     async createCheckout(input: {
+      identifier: string;
       planId: string;
       amountCents: number;
       customer: AmploPayCustomer;
