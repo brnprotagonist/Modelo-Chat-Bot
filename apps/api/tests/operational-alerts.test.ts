@@ -29,6 +29,7 @@ const numberA = 'phone-alerts-a';
 const numberB = 'phone-alerts-b';
 const ownerA = 'auth-platform-owner-a';
 const ownerB = 'auth-platform-owner-b';
+const memberA = 'auth-e2e-team-member';
 const platformAdmin = 'auth-platform-admin';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 const key = randomBytes(32).toString('base64');
@@ -84,9 +85,10 @@ describeWithDatabase('operational alerts', () => {
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
          ($1, 'owner-a@example.test', 'Dono A'),
          ($2, 'owner-b@example.test', 'Dono B'),
-         ($3, $4, 'Pulso')
+         ($3, 'member-a@example.test', 'Membro A'),
+         ($4, $5, 'Pulso')
        ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
-      [ownerA, ownerB, platformAdmin, platformAlertEmail],
+      [ownerA, ownerB, memberA, platformAdmin, platformAlertEmail],
     );
     await admin.query(
       `INSERT INTO platform_admins (auth_subject, is_active) VALUES ($1, true)
@@ -102,9 +104,9 @@ describeWithDatabase('operational alerts', () => {
     );
     await admin.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
-         ($1, $3, 'OWNER', true), ($2, $4, 'OWNER', true)
-       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
-      [tenantA, tenantB, ownerA, ownerB],
+         ($1, $3, 'OWNER', true), ($2, $4, 'OWNER', true), ($1, $5, 'MEMBER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = EXCLUDED.role, is_active = true`,
+      [tenantA, tenantB, ownerA, ownerB, memberA],
     );
     await admin.query(
       `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name) VALUES
@@ -155,6 +157,7 @@ describeWithDatabase('operational alerts', () => {
     await admin.query(`DELETE FROM operational_alerts`);
     await admin.query(`DELETE FROM kapso_project_webhook_events`);
     await admin.query(`DELETE FROM kapso_accounts`);
+    await admin.query(`DELETE FROM human_message_attempts`);
     await admin.query(`DELETE FROM messages`);
     await admin.query(`DELETE FROM billing_subscriptions`);
     await admin.query(`UPDATE tenants SET ai_enabled = true`);
@@ -255,6 +258,24 @@ describeWithDatabase('operational alerts', () => {
          '2026-11-10T12:00:00.000Z'::timestamptz + (series || ' seconds')::interval
        FROM generate_series(1, $5) AS series`,
       [input.tenantId, input.conversationId, input.prefix, input.direction, input.count],
+    );
+  }
+
+  /** Envios manuais do painel: a mensagem existe em `messages` e no attempt. */
+  async function recordHumanAttempts(input: {
+    tenantId: string;
+    conversationId: string;
+    prefix: string;
+    count: number;
+  }) {
+    await admin.query(
+      `INSERT INTO human_message_attempts (
+         tenant_id, conversation_id, idempotency_key, actor_auth_subject, body_sha256,
+         status, external_message_id
+       )
+       SELECT $1, $2, gen_random_uuid(), $3, repeat('a', 64), 'SENT', $4 || ':' || series
+       FROM generate_series(1, $5::int) AS series`,
+      [input.tenantId, input.conversationId, ownerA, input.prefix, input.count],
     );
   }
 
@@ -386,6 +407,92 @@ describeWithDatabase('operational alerts', () => {
     expect(emails).toHaveLength(1);
   });
 
+  it('counts only AI replies toward the 800 limit while the account limit counts every message', async () => {
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'A',
+    });
+    await seedAvailableAccounts(2);
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      direction: 'OUTBOUND',
+      count: 750,
+      prefix: 'bot-mix',
+    });
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      direction: 'OUTBOUND',
+      count: 50,
+      prefix: 'manual-mix',
+    });
+    await recordHumanAttempts({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      prefix: 'manual-mix',
+      count: 50,
+    });
+
+    const alerts = service(() => november);
+    expect(await alerts.run()).toEqual({ created: 0, emailed: 0 });
+    expect(
+      (await admin.query(`SELECT 1 FROM operational_alerts WHERE kind = 'number_message_limit'`))
+        .rowCount,
+    ).toBe(0);
+
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      direction: 'OUTBOUND',
+      count: 50,
+      prefix: 'bot-mix-extra',
+    });
+    expect(await alerts.run()).toEqual({ created: 1, emailed: 1 });
+    expect(
+      (await admin.query(`SELECT 1 FROM operational_alerts WHERE kind = 'number_message_limit'`))
+        .rowCount,
+    ).toBe(1);
+    expect(emails).toHaveLength(1);
+  });
+
+  it('shows company, phone last four and Kapso label on platform account alerts', async () => {
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'Conta Alerta A',
+    });
+    await admin.query(
+      `UPDATE whatsapp_integrations SET display_phone_number = $2 WHERE phone_number_id = $1`,
+      [numberA, '+55 11 98888 4321'],
+    );
+    await admin.query(
+      `INSERT INTO operational_alerts (
+         kind, scope, tenant_id, kapso_account_id, period, occurrence, message
+       ) VALUES ('account_message_limit', 'account:' || $1::text, NULL, $1::uuid,
+         '2026-11', '1600', 'Conta com 1.600 mensagens')`,
+      [accountA],
+    );
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/platform/alerts',
+      headers: { cookie: fakeNeonSessionCookie(platformAdmin) },
+    });
+    expect(response.statusCode).toBe(200);
+    const [alert] = response.json().alerts;
+    expect(alert).toMatchObject({
+      kind: 'account_message_limit',
+      tenantName: 'Empresa Alerta A',
+      phoneLast4: '4321',
+      kapsoAccountLabel: 'Conta Alerta A',
+    });
+    expect(JSON.stringify(alert)).not.toContain('98888');
+  });
+
   it('alerts 1.600 to the platform and pauses the AI at 2.000 until the next month', async () => {
     await seedChannel({
       tenantId: tenantA,
@@ -483,6 +590,14 @@ describeWithDatabase('operational alerts', () => {
     expect(own.json().alerts).toEqual([
       expect.objectContaining({ kind: 'number_message_limit', message: 'Aviso da empresa A' }),
     ]);
+
+    const member = await app.inject({
+      method: 'GET',
+      url: '/api/alerts',
+      headers: { cookie: fakeNeonSessionCookie(memberA) },
+    });
+    expect(member.statusCode).toBe(403);
+    expect(member.json()).toEqual({ error: 'owner_required' });
 
     const forbidden = await app.inject({
       method: 'GET',
