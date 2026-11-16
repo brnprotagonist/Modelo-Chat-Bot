@@ -15,17 +15,39 @@ const AssistantSettingsCard = lazy(() =>
   import('./assistant.js').then((module) => ({ default: module.AssistantSettingsCard })),
 );
 
-const stages: Array<{ steps: SetupStep[]; label: string }> = [
+type Trial = {
+  startedAt: string | null;
+  endsAt: string | null;
+  active: boolean;
+  expired: boolean;
+};
+
+/** O contrato da rota já traz o teste grátis e a flag de cobrança. */
+type SetupProgressView = SetupProgress & {
+  billingEnabled: boolean;
+  facts: SetupProgress['facts'] & { trial: Trial };
+};
+
+const billingStages: Array<{ steps: SetupStep[]; label: string }> = [
   { steps: ['explain'], label: '1 Explicar o negócio' },
   { steps: ['test'], label: '2 Testar' },
   { steps: ['subscribe_connect'], label: '3 Assinar e conectar' },
   { steps: ['enable_ai'], label: 'Ligar a IA' },
 ];
 
+const trialStages: Array<{ steps: SetupStep[]; label: string }> = [
+  { steps: ['explain'], label: '1 Explicar o negócio' },
+  { steps: ['test'], label: '2 Testar no simulador' },
+  { steps: ['subscribe_connect'], label: '3 Conectar o WhatsApp' },
+  { steps: ['enable_ai'], label: '4 Ligar a IA' },
+];
+
+const trialEndedNotice =
+  'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.';
+
 const enableAiErrors: Record<string, string> = {
   assistant_not_published: 'Publique o assistente antes de ligar a IA.',
   assistant_not_tested: 'Teste o assistente no simulador antes de ligar a IA.',
-  subscription_required: 'Ative a assinatura antes de ligar a IA.',
   whatsapp_not_connected: 'Conecte o WhatsApp antes de ligar a IA.',
 };
 
@@ -42,7 +64,7 @@ export function SetupAssistant({
   owner: { name: string | null; email: string };
   onDone: () => void;
 }) {
-  const [progress, setProgress] = useState<SetupProgress | null>(null);
+  const [progress, setProgress] = useState<SetupProgressView | null>(null);
   const [returning, setReturning] = useState(onReturnPath);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -53,7 +75,7 @@ export function SetupAssistant({
   }, []);
 
   const reload = useCallback(async () => {
-    const next = await loadSetupProgress().catch(() => null);
+    const next = (await loadSetupProgress().catch(() => null)) as SetupProgressView | null;
     if (!next || !next.selfService || next.step === 'done') {
       leaveReturnPath();
       onDone();
@@ -78,6 +100,8 @@ export function SetupAssistant({
     );
 
   const step = progress.step;
+  const billingEnabled = progress.billingEnabled;
+  const stages = billingEnabled ? billingStages : trialStages;
   const currentStage = stages.findIndex((stage) => stage.steps.includes(step));
 
   async function advance(pendingHint: string) {
@@ -96,7 +120,7 @@ export function SetupAssistant({
     setBusy(false);
     if (result.status === 'subscription_required') {
       await reload();
-      setNotice('Ative a assinatura para conectar o WhatsApp.');
+      setNotice(billingEnabled ? 'Ative a assinatura para conectar o WhatsApp.' : trialEndedNotice);
       return;
     }
     setNotice(
@@ -113,7 +137,13 @@ export function SetupAssistant({
       const response = await apiFetch('/api/setup-assistant/enable-ai', { method: 'POST' });
       if (response.ok) return onDone();
       const code = await readApiError(response);
-      setNotice(enableAiErrors[code ?? ''] ?? 'Não foi possível ligar a IA. Tente de novo.');
+      setNotice(
+        code === 'subscription_required'
+          ? billingEnabled
+            ? 'Ative a assinatura antes de ligar a IA.'
+            : trialEndedNotice
+          : (enableAiErrors[code ?? ''] ?? 'Não foi possível ligar a IA. Tente de novo.'),
+      );
       await reload();
     } catch {
       setNotice('Não foi possível ligar a IA. Tente de novo.');
@@ -180,7 +210,9 @@ export function SetupAssistant({
         </section>
       ) : step === 'subscribe_connect' ? (
         <section className="setup-step" aria-labelledby="setup-step-title">
-          <h1 id="setup-step-title">Assine e conecte o WhatsApp</h1>
+          <h1 id="setup-step-title">
+            {progress.billingEnabled ? 'Assine e conecte o WhatsApp' : 'Conecte o WhatsApp'}
+          </h1>
           <p>A conexão abre nesta mesma aba e leva poucos minutos. O passo a passo:</p>
           <ol className="setup-walkthrough">
             <li>Entre com o Facebook da empresa.</li>
@@ -189,25 +221,36 @@ export function SetupAssistant({
             <li>Escolha “Não compartilhar conversas”.</li>
             <li>Toque em Concluir para voltar ao painel.</li>
           </ol>
-          {progress.facts.subscriptionActive ? (
+          {progress.billingEnabled ? (
+            progress.facts.subscriptionActive ? (
+              <>
+                {notice ? <p role="status">{notice}</p> : null}
+                <button className="setup-primary" type="button" disabled={busy} onClick={connect}>
+                  {busy ? 'Abrindo…' : 'Conectar WhatsApp'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p>Antes de conectar, ative a assinatura.</p>
+                <SubscriptionPanel
+                  defaultCustomer={{ name: owner.name ?? '', email: owner.email }}
+                />
+                {notice ? <p role="status">{notice}</p> : null}
+                <button
+                  className="setup-secondary"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => advance('A assinatura ainda não está ativa.')}
+                >
+                  Já paguei, continuar
+                </button>
+              </>
+            )
+          ) : (
             <>
               {notice ? <p role="status">{notice}</p> : null}
               <button className="setup-primary" type="button" disabled={busy} onClick={connect}>
                 {busy ? 'Abrindo…' : 'Conectar WhatsApp'}
-              </button>
-            </>
-          ) : (
-            <>
-              <p>Antes de conectar, ative a assinatura.</p>
-              <SubscriptionPanel defaultCustomer={{ name: owner.name ?? '', email: owner.email }} />
-              {notice ? <p role="status">{notice}</p> : null}
-              <button
-                className="setup-secondary"
-                type="button"
-                disabled={busy}
-                onClick={() => advance('A assinatura ainda não está ativa.')}
-              >
-                Já paguei, continuar
               </button>
             </>
           )}
@@ -219,6 +262,9 @@ export function SetupAssistant({
             Está tudo pronto. Depois de ligada, a IA responde só as mensagens que chegarem a partir
             de agora.
           </p>
+          {!progress.billingEnabled ? (
+            <p>Ao ligar a IA, começa seu teste grátis de 7 dias.</p>
+          ) : null}
           {notice ? <p role="status">{notice}</p> : null}
           <button className="setup-primary" type="button" disabled={busy} onClick={enableAi}>
             {busy ? 'Ligando…' : 'Ligar a IA'}

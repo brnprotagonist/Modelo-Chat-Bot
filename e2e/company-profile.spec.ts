@@ -205,6 +205,52 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   expect(context.pages()).toHaveLength(1);
 });
 
+test('a self-service company with the trial over explains the pause when reconnecting', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.route('**/api/company-profile', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Robinson & Robinson Tapeçaria',
+        address: '',
+        phone: '',
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'disconnected', number: '+55 13 99999-0352' },
+      }),
+    }),
+  );
+  await page.route('**/api/setup-assistant', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        selfService: true,
+        step: 'subscribe_connect',
+        billingEnabled: false,
+        facts: { trial: { startedAt: null, endsAt: null, active: false, expired: true } },
+      }),
+    }),
+  );
+  await page.route('**/api/onboarding/whatsapp/connection', (route) =>
+    route.fulfill({
+      status: 402,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'subscription_required' }),
+    }),
+  );
+
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await expect(page.getByRole('tabpanel').getByRole('alert')).toHaveText(
+    'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.',
+  );
+});
+
 test('Produtos e serviços publishes the Meu Assistente list as a new version', async ({ page }) => {
   await signIn(page);
   await openProfile(page);

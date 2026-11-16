@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { apiFetch, getSessionGeneration } from './api.js';
+import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
 
 export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -54,24 +54,76 @@ function pixImageSource(image: string | null) {
   return `data:image/png;base64,${image}`;
 }
 
+/** Teste grátis do cadastro público, contado da primeira vez que a empresa liga a IA. */
+export type TrialSummary = {
+  startedAt: string | null;
+  endsAt: string | null;
+  active: boolean;
+  expired: boolean;
+};
+
+const emptyTrial: TrialSummary = { startedAt: null, endsAt: null, active: false, expired: false };
+
 type SubscriptionSnapshot = {
   subscription: SubscriptionSummary | null;
   cardCheckoutAvailable: boolean;
+  billingEnabled: boolean;
+  trial: TrialSummary;
+};
+
+/**
+ * A rota de assinatura pode não estar montada num ambiente sem cobrança; o
+ * progresso do assistente traz os mesmos fatos do teste grátis.
+ */
+type SetupTrial = SetupProgress & {
+  billingEnabled: boolean;
+  facts: SetupProgress['facts'] & { trial: TrialSummary };
 };
 
 async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnapshot> {
   const response = await apiFetch(subscriptionEndpoint, signal ? { signal } : {});
   // Billing is optional: an environment without the AmploPay client has no route.
-  if (response.status === 404) return { subscription: null, cardCheckoutAvailable: false };
+  if (response.status === 404) {
+    return {
+      subscription: null,
+      cardCheckoutAvailable: false,
+      billingEnabled: false,
+      trial: emptyTrial,
+    };
+  }
   if (!response.ok) throw new Error('subscription_failed');
   const body = (await response.json()) as {
     subscription: SubscriptionSummary | null;
     cardCheckoutAvailable?: boolean;
+    billingEnabled?: boolean;
+    trial?: Partial<TrialSummary>;
   };
   return {
     subscription: body.subscription,
     cardCheckoutAvailable: body.cardCheckoutAvailable === true,
+    billingEnabled: body.billingEnabled === true,
+    trial: {
+      startedAt: body.trial?.startedAt ?? null,
+      endsAt: body.trial?.endsAt ?? null,
+      active: body.trial?.active === true,
+      expired: body.trial?.expired === true,
+    },
   };
+}
+
+function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | null) {
+  const paid = subscription?.status === 'active' || subscription?.status === 'pending';
+  if (paid) return null;
+  if (trial.active) {
+    const endsAt = formatDate(trial.endsAt);
+    return endsAt
+      ? { text: `Teste grátis até ${endsAt}.`, ended: false }
+      : { text: 'Seu teste grátis está ativo.', ended: false };
+  }
+  if (trial.expired) {
+    return { text: 'Seu teste grátis acabou. A IA está pausada.', ended: true };
+  }
+  return { text: 'Seu teste grátis de 7 dias começa quando você ligar a IA.', ended: false };
 }
 
 function customerError(customer: BillingCustomer) {
@@ -102,6 +154,9 @@ export function SubscriptionPanel(props: {
   const customerDefaults = props.defaultCustomer;
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [cardCheckoutAvailable, setCardCheckoutAvailable] = useState(false);
+  const [billingEnabled, setBillingEnabled] = useState(false);
+  const [trialInfo, setTrialInfo] = useState<TrialSummary>(emptyTrial);
+  const [selfService, setSelfService] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -118,11 +173,16 @@ export function SubscriptionPanel(props: {
     const controller = new AbortController();
     const requestGeneration = generation.current;
     setLoading(true);
-    fetchSubscription(controller.signal)
-      .then((value) => {
+    Promise.all([fetchSubscription(controller.signal), loadSetupProgress().catch(() => null)])
+      .then(([value, progress]) => {
         if (controller.signal.aborted || requestGeneration !== getSessionGeneration()) return;
+        const setup = progress as SetupTrial | null;
         setSubscription(value.subscription);
         setCardCheckoutAvailable(value.cardCheckoutAvailable);
+        setBillingEnabled(value.billingEnabled || setup?.billingEnabled === true);
+        setTrialInfo(value.trial.startedAt ? value.trial : (setup?.facts.trial ?? emptyTrial));
+        // Só a empresa do cadastro público tem teste grátis.
+        setSelfService(setup?.selfService === true);
         setError('');
       })
       .catch(() => {
@@ -258,7 +318,10 @@ export function SubscriptionPanel(props: {
   const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
   const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
-  const showCheckout = !subscription || subscription.status === 'canceled';
+  // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
+  const trialMode = !billingEnabled && selfService;
+  const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
+  const showCheckout = !trialMode && (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
 
   return (
@@ -287,6 +350,20 @@ export function SubscriptionPanel(props: {
         <p className="empty-state compact-empty">Carregando assinatura…</p>
       ) : (
         <>
+          {trialNotice ? (
+            <div className="subscription-trial" data-testid="trial-status">
+              <p>{trialNotice.text}</p>
+              {trialNotice.ended ? (
+                <div className="subscription-actions">
+                  <button type="button" disabled>
+                    Assinar
+                  </button>
+                  <small>Pagamento em breve</small>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {subscription ? (
             <div className="subscription-current">
               <dl className="subscription-facts">
@@ -320,11 +397,11 @@ export function SubscriptionPanel(props: {
                 </p>
               ) : null}
             </div>
-          ) : (
+          ) : trialMode ? null : (
             <p className="empty-state compact-empty">Nenhuma assinatura ativa nesta empresa.</p>
           )}
 
-          {subscription?.pix ? (
+          {!trialMode && subscription?.pix ? (
             <div className="subscription-pix">
               <h3>Pix para pagar</h3>
               {pixSource ? (
@@ -356,7 +433,10 @@ export function SubscriptionPanel(props: {
             </div>
           ) : null}
 
-          {subscription && !subscription.cancelAtPeriodEnd && subscription.status !== 'canceled' ? (
+          {!trialMode &&
+          subscription &&
+          !subscription.cancelAtPeriodEnd &&
+          subscription.status !== 'canceled' ? (
             <div className="subscription-actions">
               <button
                 className="secondary danger"

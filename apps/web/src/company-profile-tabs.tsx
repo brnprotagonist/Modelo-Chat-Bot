@@ -2,7 +2,9 @@ import { type FormEvent, useEffect, useState } from 'react';
 import {
   type BusinessHoursDay,
   type CompanyProfile,
+  type SetupProgress,
   loadCompanyProfile,
+  loadSetupProgress,
   requestWhatsAppConnection,
   saveCompanyProfile,
 } from './api.js';
@@ -223,10 +225,35 @@ const connectionErrors: Record<string, string> = {
   owner_required: 'Somente o proprietário pode conectar o WhatsApp.',
 };
 
+const trialEndedConnectionError =
+  'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.';
+
+type SetupBilling = SetupProgress & { billingEnabled: boolean };
+
+function connectionErrorMessage(code: string, setup: SetupBilling | null) {
+  if (code === 'subscription_required' && setup && !setup.billingEnabled && setup.selfService) {
+    return trialEndedConnectionError;
+  }
+  return connectionErrors[code];
+}
+
 export function WhatsAppTab() {
   const { profile, failed } = useCompanyProfile();
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
+  const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadSetupProgress()
+      .then((progress) => {
+        if (active && progress) setSetupBilling(progress as SetupBilling);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (failed) {
     return (
@@ -246,7 +273,8 @@ export function WhatsAppTab() {
       return;
     }
     setError(
-      connectionErrors[result.error] ?? 'Não foi possível abrir a conexão. Tente novamente.',
+      connectionErrorMessage(result.error, setupBilling) ??
+        'Não foi possível abrir a conexão. Tente novamente.',
     );
     setConnecting(false);
   }

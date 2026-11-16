@@ -189,6 +189,35 @@ test('no banner without alerts, and a platform session never asks for tenant ale
   expect(platformRequests.tenant).toBe(0);
 });
 
+test('owner sees the finished trial banner with the subscription link', async ({ page }) => {
+  await page.route('**/api/billing/subscription', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        subscription: null,
+        billingEnabled: false,
+        cardCheckoutAvailable: false,
+        trial: {
+          startedAt: '2026-11-01T12:00:00.000Z',
+          endsAt: '2026-11-08T12:00:00.000Z',
+          active: false,
+          expired: true,
+        },
+      }),
+    }),
+  );
+  await mockAlerts(page, { tenant: [] });
+  await signInOwner(page);
+
+  const trial = banner(page, 'trial_expired');
+  await expect(trial).toContainText('Seu teste grátis acabou e a IA está pausada.');
+  await expect(trial.getByRole('link', { name: 'Ver assinatura' })).toHaveAttribute(
+    'href',
+    '#perfil/assinatura',
+  );
+});
+
 test('member never receives or requests the owner alert banners', async ({ page }) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const previous = await pool.query(
