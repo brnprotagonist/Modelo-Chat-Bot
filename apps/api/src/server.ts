@@ -1,12 +1,12 @@
 import { buildApp } from './app.js';
 import {
-  parseAmploPayEnv,
   parseEnv,
   parseConfiguratorEnv,
   parseInviteEmailEnv,
   parseKapsoEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
+  requireAmploPayEnv,
   useAgenticSalesRuntime,
 } from './config/env.js';
 import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
@@ -38,7 +38,7 @@ const configuratorProvider = configuratorEnv
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const kapsoEnv = parseKapsoEnv();
-const amploPayEnv = parseAmploPayEnv();
+const amploPayEnv = requireAmploPayEnv(env.BILLING_ENABLED);
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -198,6 +198,7 @@ const app = await buildApp({
       }
     : {}),
   ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
+  billingEnabled: env.BILLING_ENABLED,
   operationalAlerts,
 });
 

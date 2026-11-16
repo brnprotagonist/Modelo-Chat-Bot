@@ -318,6 +318,10 @@ async function runHappyPath(page: Page, label: string) {
 }
 
 test('a new customer signs up and reaches the AI turned on through the panel', async ({ page }) => {
+  test.skip(
+    process.env.E2E_BILLING_ENABLED !== '1',
+    'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
+  );
   await runHappyPath(page, 'desktop');
 });
 
@@ -325,11 +329,19 @@ test.describe('mobile', () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
   test('the same journey reaches the AI turned on at 360px', async ({ page }) => {
+    test.skip(
+      process.env.E2E_BILLING_ENABLED !== '1',
+      'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
+    );
     await runHappyPath(page, 'mobile');
   });
 });
 
 test('pending payment keeps the Pix panel and never opens the connection', async ({ page }) => {
+  test.skip(
+    process.env.E2E_BILLING_ENABLED !== '1',
+    'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
+  );
   const { tenantId } = await signUpAndCreateCompany(page, 'pendente');
   await seedSubscribeStage(tenantId);
   const billing = await mockBilling(page);

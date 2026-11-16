@@ -70,11 +70,19 @@ import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
 export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
 export type {
+  BillingAccess,
   BillingSubscriptionSummary,
+  BillingTrial,
   SubscriptionMethod,
   SubscriptionState,
 } from './billing.js';
-export { CANCEL_AFTER_MS, GRACE_PERIOD_MS, mapBillingSubscription } from './billing.js';
+export { billingAllowsAi, billingTrial, subscriptionPeriodAllowsAi } from './billing.js';
+export {
+  CANCEL_AFTER_MS,
+  GRACE_PERIOD_MS,
+  TRIAL_PERIOD_MS,
+  mapBillingSubscription,
+} from './billing.js';
 export type {
   CreateKapsoAccountInput,
   KapsoAccountSecret,
@@ -267,7 +275,10 @@ export type HumanAttentionItem = {
   openedAt: Date;
 };
 
-export function createDatabase(connectionString: string) {
+export function createDatabase(
+  connectionString: string,
+  options: { billingEnabled?: boolean } = {},
+) {
   const pool = new Pool({ connectionString });
   const tenantTransaction = createTenantTransaction(pool);
   const sales = createSalesStore(pool);
@@ -290,7 +301,9 @@ export function createDatabase(connectionString: string) {
   const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
   const billing = createBillingStore(pool);
-  const setupAssistant = createSetupAssistantStore(pool);
+  const setupAssistant = createSetupAssistantStore(pool, {
+    billingEnabled: options.billingEnabled ?? false,
+  });
   const companyProfile = createCompanyProfileStore(pool);
 
   /**

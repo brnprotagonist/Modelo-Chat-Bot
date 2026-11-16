@@ -35,8 +35,59 @@ type SubscriptionRow = {
 
 export const GRACE_PERIOD_MS = 5 * 24 * 60 * 60 * 1000;
 export const CANCEL_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+export const TRIAL_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Fatos de cobrança de uma empresa: teste grátis e a assinatura, se houver. */
+export type BillingAccess = {
+  /** Empresa criada pelo cadastro público; só ela tem teste grátis. */
+  selfService: boolean;
+  trialStartedAt: Date | null;
+  status: SubscriptionState | null;
+  currentPeriodEnd: Date | null;
+};
+
+export type BillingTrial = {
+  startedAt: Date | null;
+  endsAt: Date | null;
+  active: boolean;
+  expired: boolean;
+};
+
+export function billingTrial(startedAt: Date | null, now: Date): BillingTrial {
+  if (!startedAt) return { startedAt: null, endsAt: null, active: false, expired: false };
+  const endsAt = new Date(startedAt.getTime() + TRIAL_PERIOD_MS);
+  const active = now.getTime() < endsAt.getTime();
+  return { startedAt, endsAt, active, expired: !active };
+}
+
+/** Assinatura cobrada: ativa ou pendente dentro da tolerância de 5 dias. */
+export function subscriptionPeriodAllowsAi(
+  status: SubscriptionState | null,
+  currentPeriodEnd: Date | null,
+  now: Date,
+): boolean {
+  if (status !== 'active' && status !== 'pending') return false;
+  if (!currentPeriodEnd) return false;
+  return now.getTime() < currentPeriodEnd.getTime() + GRACE_PERIOD_MS;
+}
+
+/**
+ * Regra única de cobrança para a IA. A empresa do cadastro responde durante o
+ * teste grátis, ainda não iniciado ou dentro dos 7 dias, ou com assinatura
+ * válida. Fora do cadastro vale a resposta legada de cada ponto.
+ */
+export function billingAllowsAi(
+  access: BillingAccess,
+  now: Date,
+  legacyAllowsAi: boolean,
+): boolean {
+  if (!access.selfService) return legacyAllowsAi;
+  if (access.trialStartedAt === null) return true;
+  if (now.getTime() < access.trialStartedAt.getTime() + TRIAL_PERIOD_MS) return true;
+  return subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now);
+}
 
 const projection = `
   billing_subscriptions.id,
@@ -112,6 +163,35 @@ export type BillingLifecycleTransition = {
 
 export function createBillingStore(pool: Pool) {
   const transactions = createTenantTransaction(pool);
+
+  async function readBillingAccess(
+    client: PoolClient,
+    tenantId: string,
+  ): Promise<BillingAccess | null> {
+    const result = await client.query<{
+      self_service: boolean;
+      trial_started_at: Date | null;
+      status: SubscriptionState | null;
+      current_period_end: Date | null;
+    }>(
+      `SELECT t.created_by_auth_subject IS NOT NULL AS self_service,
+              t.trial_started_at,
+              b.status,
+              b.current_period_end
+       FROM tenants t
+       LEFT JOIN billing_subscriptions b ON b.tenant_id = t.id
+       WHERE t.id = $1`,
+      [tenantId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      selfService: row.self_service,
+      trialStartedAt: row.trial_started_at,
+      status: row.status,
+      currentPeriodEnd: row.current_period_end,
+    };
+  }
 
   function actor(authSubject: string, tenantId: string, scope: ActorScope) {
     return { authSubject, tenantId, scope };
@@ -212,23 +292,41 @@ export function createBillingStore(pool: Pool) {
     },
 
     /**
-     * Portão único da IA. Empresa sem assinatura continua liberada; pendente
-     * só responde dentro dos 5 dias de tolerância; pausada e cancelada bloqueiam.
+     * Portão único da IA. A empresa do cadastro responde durante o teste grátis
+     * e depois só com assinatura válida. Empresa sem assinatura fora do
+     * cadastro continua liberada; pendente só responde dentro dos 5 dias de
+     * tolerância; pausada e cancelada bloqueiam.
      */
     async subscriptionAllowsAi(tenantId: string, now: Date = new Date()): Promise<boolean> {
       return transactions.asWorker('billing', tenantId, async (client) => {
-        const result = await client.query<{
-          status: SubscriptionState;
-          current_period_end: Date | null;
-        }>(`SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`, [
-          tenantId,
-        ]);
-        const row = result.rows[0];
-        if (!row) return true;
-        if (row.status === 'paused' || row.status === 'canceled') return false;
-        if (!row.current_period_end) return false;
-        const periodEnd = row.current_period_end.getTime();
-        return now.getTime() < periodEnd + GRACE_PERIOD_MS;
+        const access = await readBillingAccess(client, tenantId);
+        if (!access) return false;
+        return billingAllowsAi(
+          access,
+          now,
+          access.status === null ||
+            subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now),
+        );
+      });
+    },
+
+    /** Leitura autorizada do portão de cobrança usada pela conexão do WhatsApp. */
+    async getBillingAccess(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
+    ): Promise<{ status: 'ok'; trial: BillingTrial; allowsAi: boolean } | { status: 'forbidden' }> {
+      const currentActor = actor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(currentActor, async (client) => {
+        if (!(await isOwner(client, currentActor))) return { status: 'forbidden' as const };
+        const access = await readBillingAccess(client, tenantId);
+        if (!access) return { status: 'forbidden' as const };
+        return {
+          status: 'ok' as const,
+          trial: billingTrial(access.trialStartedAt, now),
+          allowsAi: billingAllowsAi(access, now, access.status === 'active'),
+        };
       });
     },
 

@@ -179,7 +179,8 @@ describeWithDatabase('public signup and setup assistant', () => {
     return response.json() as {
       selfService: boolean;
       step: string;
-      facts: Record<string, boolean>;
+      facts: Record<string, unknown>;
+      billingEnabled: boolean;
     };
   }
 
@@ -284,7 +285,10 @@ describeWithDatabase('public signup and setup assistant', () => {
       [tenantId],
     );
     expect((await progress()).step).toBe('subscribe_connect');
-    expect((await enableAi(ownerCookie)).json()).toEqual({ error: 'subscription_required' });
+    expect((await progress()).facts).toMatchObject({
+      trial: { startedAt: null, endsAt: null, active: false, expired: false },
+    });
+    expect((await enableAi(ownerCookie)).json()).toEqual({ error: 'whatsapp_not_connected' });
 
     await pool.query(
       `INSERT INTO billing_subscriptions (
@@ -294,7 +298,7 @@ describeWithDatabase('public signup and setup assistant', () => {
     );
     expect(await progress()).toMatchObject({
       step: 'subscribe_connect',
-      facts: { subscriptionActive: true, whatsappConnected: false },
+      facts: { subscriptionActive: true, whatsappConnected: false, subscriptionAllowsAi: true },
     });
     const refused = await enableAi(ownerCookie);
     expect(refused.statusCode).toBe(409);
@@ -335,12 +339,22 @@ describeWithDatabase('public signup and setup assistant', () => {
       [tenantId],
     );
     expect(stamp.rows[0]!.ai_enabled).toBe(true);
+    const started = await pool.query<{ trial_started_at: Date | null }>(
+      `SELECT trial_started_at FROM tenants WHERE id = $1`,
+      [tenantId],
+    );
+    expect(started.rows[0]!.trial_started_at).not.toBeNull();
+    expect(await progress()).toMatchObject({
+      billingEnabled: false,
+      facts: { trial: { active: true, expired: false } },
+    });
     expect((await enableAi(ownerCookie)).statusCode).toBe(200);
-    const again = await pool.query<{ ai_enabled_at: Date }>(
-      `SELECT ai_enabled_at FROM tenants WHERE id = $1`,
+    const again = await pool.query<{ ai_enabled_at: Date; trial_started_at: Date }>(
+      `SELECT ai_enabled_at, trial_started_at FROM tenants WHERE id = $1`,
       [tenantId],
     );
     expect(again.rows[0]!.ai_enabled_at).toEqual(stamp.rows[0]!.ai_enabled_at);
+    expect(again.rows[0]!.trial_started_at).toEqual(started.rows[0]!.trial_started_at);
     expect((await progress()).step).toBe('done');
 
     expect(

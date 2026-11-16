@@ -65,6 +65,14 @@ Plano mensal único da empresa, cobrado pela AmploPay. Tem quatro estados:
 
 O preço é configurável e ainda está em aberto.
 
+## Teste grátis
+
+Empresa criada pelo cadastro público (cadastro self-service) tem 7 dias de teste grátis a partir da primeira vez que liga a IA. Durante o teste, conectar o WhatsApp e ligar a IA não exigem assinatura. Depois do teste, sem assinatura válida, a IA pausa e o WhatsApp continua conectado.
+
+O teste não reinicia: desligar e religar a IA mantém a mesma data de início. Empresas fora do cadastro, como piloto e convite, não têm teste grátis.
+
+O pagamento fica atrás de `BILLING_ENABLED`. Desligado, a leitura da assinatura funciona, mas criar cobrança e cancelar respondem `billing_disabled`.
+
 ## Contato
 
 Pessoa que se comunica com uma empresa. O contato tem uma Etapa e pode receber Etiquetas. Ele conversa com a empresa quantas vezes quiser ao longo do tempo.
