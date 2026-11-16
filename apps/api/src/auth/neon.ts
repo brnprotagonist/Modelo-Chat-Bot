@@ -101,7 +101,7 @@ export async function getAuthenticatedUser(
   reply: FastifyReply,
   config: NeonAuthConfig,
 ): Promise<{ id: string; name: string | null; email: string } | null> {
-  const identity = await getAuthenticatedIdentity(request, reply, config);
+  const identity = await readSession(request, reply, config);
   if (!identity) return null;
   return { id: identity.id, name: identity.name, email: identity.email };
 }
@@ -144,8 +144,7 @@ async function readAuthoritativeIdentity(
   }
 }
 
-/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
-export async function getAuthenticatedIdentity(
+async function readSession(
   request: FastifyRequest,
   reply: FastifyReply,
   config: NeonAuthConfig,
@@ -159,7 +158,16 @@ export async function getAuthenticatedIdentity(
   });
   copyProxyHeaders(reply, response);
   if (!response.ok) return null;
-  const identity = parseIdentity(await response.json().catch(() => null));
+  return parseIdentity(await response.json().catch(() => null));
+}
+
+/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
+export async function getAuthenticatedIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  config: NeonAuthConfig,
+): Promise<AuthenticatedIdentity | null> {
+  const identity = await readSession(request, reply, config);
   if (!identity || identity.emailVerification !== 'unknown') return identity;
 
   const authoritative = await readAuthoritativeIdentity(request, config);
