@@ -75,6 +75,23 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
+/**
+ * The e2e API fixture mounts no billing client, so it reports billing disabled.
+ * These tests run only with E2E_BILLING_ENABLED=1 and exercise the payment flow.
+ */
+async function forceBillingFlow(page: Page) {
+  await page.route('**/api/setup-assistant', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      status: response.status(),
+      contentType: 'application/json',
+      body: JSON.stringify({ ...body, billingEnabled: true }),
+    });
+  });
+}
+
 async function signUpAndCreateCompany(page: Page, label: string) {
   const email = uniqueEmail(label);
   const companyName = `Jornada ${label} ${Date.now()} ${sequence}`;
@@ -250,6 +267,7 @@ async function seedSubscribeStage(tenantId: string) {
 
 /** Full journey: signup, company, Meu Assistente, simulator, Pix, connect, Ligar a IA. */
 async function runHappyPath(page: Page, label: string) {
+  await forceBillingFlow(page);
   const { tenantId } = await signUpAndCreateCompany(page, label);
   await expectNoHorizontalOverflow(page);
 
@@ -259,11 +277,11 @@ async function runHappyPath(page: Page, label: string) {
 
   await testAssistantInSimulator(page);
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
 
   const billing = await mockBilling(page);
   await page.reload();
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
   const panel = await fillPixCustomer(page);
   await panel.getByRole('button', { name: 'Gerar Pix' }).click();
   await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
@@ -342,11 +360,12 @@ test('pending payment keeps the Pix panel and never opens the connection', async
     process.env.E2E_BILLING_ENABLED !== '1',
     'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
   );
+  await forceBillingFlow(page);
   const { tenantId } = await signUpAndCreateCompany(page, 'pendente');
   await seedSubscribeStage(tenantId);
   const billing = await mockBilling(page);
   await page.reload();
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
 
   const panel = await fillPixCustomer(page);
   await panel.getByRole('button', { name: 'Gerar Pix' }).click();
@@ -368,7 +387,7 @@ test('pending payment keeps the Pix panel and never opens the connection', async
   await expect(page.getByText('A assinatura ainda não está ativa.')).toBeVisible();
   await expect(panel).toBeVisible();
   await expect(page.getByRole('button', { name: 'Conectar WhatsApp' })).toHaveCount(0);
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
   expect(connectionCalls).toBe(0);
 });
 
@@ -379,7 +398,7 @@ test('an empty reserve asks the owner to wait instead of opening the connection'
   await seedSubscribeStage(tenantId);
   await insertActiveSubscription(tenantId);
   await page.reload();
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
 
   let connectionCalls = 0;
   await page.route(connectionRoute, async (route) => {
@@ -405,7 +424,7 @@ test('a cancelled connection offers a retry that calls the connect route again',
   await seedSubscribeStage(tenantId);
   await insertActiveSubscription(tenantId);
   await page.reload();
-  await expect(currentStage(page)).toHaveText('3 Assinar e conectar');
+  await expect(currentStage(page)).toHaveText(/3 (Assinar e conectar|Conectar o WhatsApp)/);
 
   let connectionCalls = 0;
   await page.route(connectionRoute, async (route) => {

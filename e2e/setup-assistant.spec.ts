@@ -49,7 +49,22 @@ async function expectNoVendorName(page: Page) {
   expect(await page.locator('body').innerText()).not.toMatch(/kapso/i);
 }
 
+/** The e2e API fixture has no billing client; this spec only runs with billing enabled. */
+async function forceBillingFlow(page: Page) {
+  await page.route('**/api/setup-assistant', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      status: response.status(),
+      contentType: 'application/json',
+      body: JSON.stringify({ ...body, billingEnabled: true }),
+    });
+  });
+}
+
 test('a new customer goes from public signup to the AI turned on', async ({ page, context }) => {
+  await forceBillingFlow(page);
   accountEmail = `dona-cadastro-${Date.now()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
