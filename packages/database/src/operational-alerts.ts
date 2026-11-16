@@ -28,6 +28,14 @@ export type OperationalAlert = {
   resolvedAt: Date | null;
 };
 
+/** Alerta de conta ou reserva com a empresa e o número que o originaram. */
+export type PlatformOperationalAlert = OperationalAlert & {
+  tenantName: string | null;
+  /** Só os 4 últimos dígitos; o número completo nunca sai do banco. */
+  phoneLast4: string | null;
+  kapsoAccountLabel: string | null;
+};
+
 export type NewOperationalAlert = {
   kind: OperationalAlertKind;
   tenantId: string | null;
@@ -309,18 +317,39 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
+    /**
+     * Respostas da IA no número. Envios manuais do painel (mensagem humana,
+     * orçamento e recusa de pagamento) também gravam em `messages`, mas não
+     * contam para o limite de 800 do bot. Só o worker de ciclo de vida lê as
+     * tabelas de envio humano sob a RLS; o tenant continua explícito.
+     */
     async countBotMessages(
       tenantId: string,
       phoneNumberId: string,
       period: string,
     ): Promise<number> {
-      return transactions.asWorker('alerts', tenantId, async (client) => {
+      return transactions.asWorker('lifecycle', tenantId, async (client) => {
         const result = await client.query<{ total: string }>(
           `SELECT count(*)::text AS total
            FROM messages m
            JOIN conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id
            WHERE m.tenant_id = $1 AND c.phone_number_id = $3
-             AND m.direction = 'OUTBOUND' AND ${monthRange}`,
+             AND m.direction = 'OUTBOUND' AND ${monthRange}
+             AND NOT EXISTS (
+               SELECT 1 FROM human_message_attempts h
+               WHERE h.tenant_id = m.tenant_id
+                 AND h.external_message_id = m.external_message_id
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM quote_versions q
+               WHERE q.tenant_id = m.tenant_id
+                 AND q.external_message_id = m.external_message_id
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM payment_verifications p
+               WHERE p.tenant_id = m.tenant_id
+                 AND p.not_identified_message_id = m.external_message_id
+             )`,
           [tenantId, period, phoneNumberId],
         );
         return Number(result.rows[0]?.total ?? 0);
@@ -388,19 +417,49 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
-    /** Alertas de plataforma (sem empresa) para o PLATFORM_ADMIN. */
-    async listPlatformAlerts(authSubject: string): Promise<OperationalAlert[] | null> {
+    /**
+     * Alertas de conta e reserva para o PLATFORM_ADMIN, com a empresa e o
+     * número (só os 4 últimos dígitos) quando a conta está em uso.
+     */
+    async listPlatformAlerts(authSubject: string): Promise<PlatformOperationalAlert[] | null> {
       return transactions.asPulsoOperator(authSubject, async (client) => {
         const allowed = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
         );
         if (allowed.rows[0]?.allowed !== true) return null;
-        const result = await client.query<AlertRow>(
-          `SELECT ${projection} FROM operational_alerts
-           WHERE tenant_id IS NULL AND resolved_at IS NULL
-           ORDER BY created_at DESC, id DESC`,
+        const result = await client.query<
+          AlertRow & {
+            tenant_name: string | null;
+            phone_last4: string | null;
+            kapso_account_label: string | null;
+          }
+        >(
+          `SELECT operational_alerts.id, operational_alerts.kind,
+             operational_alerts.scope, operational_alerts.tenant_id,
+             operational_alerts.kapso_account_id, operational_alerts.period,
+             operational_alerts.occurrence, operational_alerts.message,
+             operational_alerts.action_url, operational_alerts.created_at,
+             operational_alerts.emailed_at, operational_alerts.resolved_at,
+             tenants.name AS tenant_name,
+             NULLIF(right(regexp_replace(whatsapp_integrations.display_phone_number,
+               '\\D', '', 'g'), 4), '') AS phone_last4,
+             kapso_accounts.label AS kapso_account_label
+           FROM operational_alerts
+           LEFT JOIN kapso_accounts
+             ON kapso_accounts.id = operational_alerts.kapso_account_id
+           LEFT JOIN tenants ON tenants.id = kapso_accounts.tenant_id
+           LEFT JOIN whatsapp_integrations
+             ON whatsapp_integrations.kapso_account_id = kapso_accounts.id
+           WHERE operational_alerts.tenant_id IS NULL
+             AND operational_alerts.resolved_at IS NULL
+           ORDER BY operational_alerts.created_at DESC, operational_alerts.id DESC`,
         );
-        return result.rows.map(mapAlert);
+        return result.rows.map((row) => ({
+          ...mapAlert(row),
+          tenantName: row.tenant_name,
+          phoneLast4: row.phone_last4,
+          kapsoAccountLabel: row.kapso_account_label,
+        }));
       });
     },
   };

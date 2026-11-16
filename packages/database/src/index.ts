@@ -40,6 +40,7 @@ export type {
   NewOperationalAlert,
   OperationalAlert,
   OperationalAlertKind,
+  PlatformOperationalAlert,
 } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const tenantId = '60606060-6060-4060-8060-606060606060';
 
 type Alert = {
   id: string;
@@ -9,6 +12,9 @@ type Alert = {
   message: string;
   actionUrl: string | null;
   createdAt: string;
+  tenantName?: string | null;
+  phoneLast4?: string | null;
+  kapsoAccountLabel?: string | null;
 };
 
 const reconnectUrl = 'http://localhost:5173/conectar';
@@ -50,6 +56,9 @@ const platformAlerts: Alert[] = [
     message: 'A conta Conta Dois chegou a 1.600 mensagens neste mês.',
     actionUrl: null,
     createdAt: '2026-11-12T12:00:00.000Z',
+    tenantName: 'Empresa Dois',
+    phoneLast4: '4321',
+    kapsoAccountLabel: 'Conta Dois',
   },
   {
     id: 'alert-reserve-low',
@@ -95,6 +104,14 @@ async function mockAlerts(page: Page, alerts: { tenant?: Alert[]; platform?: Ale
 async function signInOwner(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function signInMember(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('e2e-team-member@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.app-header')).toBeVisible();
@@ -172,6 +189,42 @@ test('no banner without alerts, and a platform session never asks for tenant ale
   expect(platformRequests.tenant).toBe(0);
 });
 
+test('member never receives or requests the owner alert banners', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const previous = await pool.query(
+    'SELECT role,is_active FROM memberships WHERE tenant_id=$1 AND auth_subject=$2',
+    [tenantId, 'auth-e2e-team-member'],
+  );
+  await pool.query(
+    "INSERT INTO memberships(tenant_id,auth_subject,role,is_active) VALUES ($1,'auth-e2e-team-member','MEMBER',true) ON CONFLICT(tenant_id,auth_subject) DO UPDATE SET role='MEMBER',is_active=true",
+    [tenantId],
+  );
+  try {
+    const requests = await mockAlerts(page, { tenant: tenantAlerts });
+    await signInMember(page);
+
+    await expect(page.getByTestId('alert-banners')).toHaveCount(0);
+    await expect(page.getByText('Reconectar')).toHaveCount(0);
+    expect(requests.tenant).toBe(0);
+
+    const response = await page.request.get('http://localhost:3001/api/alerts');
+    expect(response.status()).toBe(403);
+    expect(await response.json()).toEqual({ error: 'owner_required' });
+  } finally {
+    if (previous.rowCount)
+      await pool.query(
+        'UPDATE memberships SET role=$3,is_active=$4 WHERE tenant_id=$1 AND auth_subject=$2',
+        [tenantId, 'auth-e2e-team-member', previous.rows[0].role, previous.rows[0].is_active],
+      );
+    else
+      await pool.query('DELETE FROM memberships WHERE tenant_id=$1 AND auth_subject=$2', [
+        tenantId,
+        'auth-e2e-team-member',
+      ]);
+    await pool.end();
+  }
+});
+
 test('platform admin sees the platform alerts with kind, month and created date', async ({
   page,
 }) => {
@@ -185,10 +238,16 @@ test('platform admin sees the platform alerts with kind, month and created date'
   const account = list.getByRole('listitem').filter({ hasText: 'Conta com 1.600 mensagens' });
   await expect(account).toContainText('A conta Conta Dois chegou a 1.600 mensagens neste mês.');
   await expect(account).toContainText('Mês 11/2026 · Criado em 12/11/2026');
+  await expect(account.getByTestId('platform-alert-origin')).toHaveText(
+    'Empresa: Empresa Dois · Número: final 4321 · Conta: Conta Dois',
+  );
+  await expect(list).not.toContainText('98888');
+  await expect(account).not.toContainText('+55');
 
   const reserveLow = list.getByRole('listitem').filter({ hasText: 'Reserva com 1 conta' });
   await expect(reserveLow).toContainText('A reserva tem apenas 1 conta disponível.');
   await expect(reserveLow).toContainText('Mês 11/2026 · Criado em 13/11/2026');
+  await expect(reserveLow.getByTestId('platform-alert-origin')).toHaveCount(0);
 
   const reserveEmpty = list.getByRole('listitem').filter({ hasText: 'Reserva vazia' });
   await expect(reserveEmpty).toContainText('A reserva de contas está vazia.');

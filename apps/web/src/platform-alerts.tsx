@@ -8,7 +8,20 @@ type PlatformAlert = {
   period: string;
   message: string;
   createdAt: string;
+  tenantName: string | null;
+  /** Só os 4 últimos dígitos; o número completo nunca chega ao painel. */
+  phoneLast4: string | null;
+  kapsoAccountLabel: string | null;
 };
+
+/** Empresa, número e conta como aparecem em "Contas Kapso". */
+function alertOrigin(alert: PlatformAlert) {
+  const parts: string[] = [];
+  if (alert.tenantName) parts.push(`Empresa: ${alert.tenantName}`);
+  if (alert.phoneLast4) parts.push(`Número: final ${alert.phoneLast4}`);
+  if (alert.kapsoAccountLabel) parts.push(`Conta: ${alert.kapsoAccountLabel}`);
+  return parts.join(' · ');
+}
 
 const kindLabels: Record<string, string> = {
   account_message_limit: 'Conta com 1.600 mensagens',
@@ -54,16 +67,20 @@ export function PlatformAlerts() {
         <p className="empty-state">Nenhum alerta aberto.</p>
       ) : (
         <ul>
-          {alerts.map((alert) => (
-            <li key={alert.id}>
-              <strong>{kindLabels[alert.kind] ?? 'Alerta'}</strong>
-              <span>{alert.message}</span>
-              <small>
-                Mês {formatPeriod(alert.period)} · Criado em{' '}
-                {new Date(alert.createdAt).toLocaleDateString('pt-BR')}
-              </small>
-            </li>
-          ))}
+          {alerts.map((alert) => {
+            const origin = alertOrigin(alert);
+            return (
+              <li key={alert.id}>
+                <strong>{kindLabels[alert.kind] ?? 'Alerta'}</strong>
+                <span>{alert.message}</span>
+                {origin ? <small data-testid="platform-alert-origin">{origin}</small> : null}
+                <small>
+                  Mês {formatPeriod(alert.period)} · Criado em{' '}
+                  {new Date(alert.createdAt).toLocaleDateString('pt-BR')}
+                </small>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
