@@ -1,8 +1,10 @@
+import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { processSalesJob } from '../src/sales/worker.js';
+import { registerSetupAssistantRoutes } from '../src/setup-assistant-routes.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -11,6 +13,100 @@ const ownerSubject = 'auth-setup-owner';
 const memberSubject = 'auth-setup-member';
 const ownerCookie = fakeNeonSessionCookie(ownerSubject);
 const memberCookie = fakeNeonSessionCookie(memberSubject);
+
+describe('company creation by email verification state', () => {
+  function setup(identity: {
+    id: string;
+    name: string | null;
+    email: string;
+    emailVerification: 'verified' | 'unverified' | 'unknown';
+  }) {
+    const app = Fastify();
+    const calls: string[] = [];
+    registerSetupAssistantRoutes(app, {
+      database: {
+        isPlatformAdmin: async () => {
+          calls.push('isPlatformAdmin');
+          return false;
+        },
+        syncAdminIdentity: async () => {
+          calls.push('syncAdminIdentity');
+        },
+        createCompanyForIdentity: async () => {
+          calls.push('createCompanyForIdentity');
+          return { status: 'created' as const, tenantId: 'tenant-self-service' };
+        },
+        resolveTenantForAuthSubject: async () => {
+          calls.push('resolveTenantForAuthSubject');
+          return {
+            id: 'tenant-self-service',
+            slug: 'padaria-aurora',
+            name: 'Padaria Aurora',
+            role: 'OWNER' as const,
+            operationalStatus: 'ACTIVE' as const,
+          };
+        },
+      } as never,
+      resolveActor: async () => null,
+      authenticate: async () => identity,
+    });
+    return { app, calls };
+  }
+
+  const identityBase = {
+    id: 'auth-setup-state',
+    name: 'Dona Estado',
+    email: 'estado@example.test',
+  };
+
+  it('answers 503 email_verification_unavailable when the state is unknown', async () => {
+    const { app, calls } = setup({ ...identityBase, emailVerification: 'unknown' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/companies',
+      payload: { name: 'Padaria Aurora' },
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: 'email_verification_unavailable' });
+    expect(calls).toEqual([]);
+    await app.close();
+  });
+
+  it('keeps answering 403 email_not_verified for an unverified e-mail', async () => {
+    const { app, calls } = setup({ ...identityBase, emailVerification: 'unverified' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/companies',
+      payload: { name: 'Padaria Aurora' },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'email_not_verified' });
+    expect(calls).toEqual([]);
+    await app.close();
+  });
+
+  it('creates the company when the e-mail is verified', async () => {
+    const { app, calls } = setup({ ...identityBase, emailVerification: 'verified' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/companies',
+      payload: { name: 'Padaria Aurora' },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      status: 'created',
+      tenant: { id: 'tenant-self-service', role: 'OWNER' },
+    });
+    expect(calls).toContain('createCompanyForIdentity');
+    await app.close();
+  });
+});
 
 describeWithDatabase('public signup and setup assistant', () => {
   let pool: Pool;
