@@ -79,6 +79,7 @@ export type {
   KapsoAccountSecret,
   KapsoAccountStatus,
   KapsoAccountSummary,
+  KapsoCustomerCreation,
 } from './kapso-accounts.js';
 import {
   HANDOFF_RESUME_DELAY_MS,

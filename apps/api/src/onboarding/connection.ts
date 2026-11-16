@@ -104,26 +104,36 @@ export function createOnboardingService(options: {
           : { status: 'reserve_empty' };
       }
 
-      const apiKey = decryptSecret(reserved.account.apiKeyCiphertext, encryptionKey);
       try {
-        let customerId = reserved.account.kapsoCustomerId;
+        let account = reserved.account;
+        let customerId = account.kapsoCustomerId;
         if (!customerId) {
-          const customer = await client.createCustomer(apiKey, {
-            name: tenant.name,
-            externalCustomerId: tenant.id,
-          });
-          // Uma chamada concorrente pode ter guardado outro cliente primeiro;
-          // nesse caso o vínculo persistido vence para não trocar de cliente.
-          customerId =
-            (await database.saveKapsoCustomer(
-              authSubject,
-              tenant.id,
-              reserved.account.id,
-              customer.id,
-              scope,
-            )) ?? customer.id;
+          // A primeira conexão da empresa é serializada no banco. A segunda
+          // espera o lock e relê o vínculo para reutilizar o mesmo cliente.
+          const creation = await database.beginKapsoCustomerCreation(authSubject, tenant.id, scope);
+          if (creation.status !== 'ok') {
+            return {
+              status: creation.status === 'forbidden' ? 'forbidden' : 'reserve_empty',
+            };
+          }
+          try {
+            account = creation.creation.account;
+            customerId = creation.creation.customerId;
+            if (!customerId) {
+              const customer = await client.createCustomer(
+                decryptSecret(account.apiKeyCiphertext, encryptionKey),
+                { name: tenant.name, externalCustomerId: tenant.id },
+              );
+              // O lock é por empresa: o vínculo persistido é o único cliente
+              // possível e vence para não trocar o cliente da conta.
+              customerId = (await creation.creation.complete(customer.id)) ?? customer.id;
+            }
+          } finally {
+            await creation.creation.release();
+          }
         }
 
+        const apiKey = decryptSecret(account.apiKeyCiphertext, encryptionKey);
         const link = await client.createSetupLink(apiKey, customerId, {
           allowedConnectionTypes: ['coexistence'],
           successRedirectUrl: returnUrl('success'),
