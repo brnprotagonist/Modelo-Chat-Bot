@@ -200,9 +200,16 @@ export function createBillingService(options: {
       tenantId: string,
       scope: ActorScope = 'TENANT',
     ): Promise<
-      { status: 'ok'; subscription: BillingSubscriptionSummary | null } | { status: 'forbidden' }
+      | {
+          status: 'ok';
+          subscription: BillingSubscriptionSummary | null;
+          cardCheckoutAvailable: boolean;
+        }
+      | { status: 'forbidden' }
     > {
-      return database.getBillingSubscription(authSubject, tenantId, scope, clock());
+      const result = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
+      if (result.status === 'forbidden') return result;
+      return { ...result, cardCheckoutAvailable: config.cardCheckoutEnabled };
     },
 
     async createPixSubscription(
@@ -280,6 +287,7 @@ export function createBillingService(options: {
       let result;
       try {
         result = await client.createCheckout({
+          identifier: providerIdentifier,
           planId: config.planId,
           amountCents: config.amountCents,
           customer: customer(input),

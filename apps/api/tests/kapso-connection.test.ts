@@ -58,6 +58,14 @@ class FakeKapsoClient implements KapsoClient {
     phoneNumberId: string;
     input: KapsoPhoneNumberWebhookInput;
   }> = [];
+  /** Atraso na criação de cliente para duas requisições se sobreporem. */
+  customerDelayMs = 0;
+  /** Segura a criação do cliente de uma empresa até o teste liberar. */
+  customerBlock: {
+    tenantId: string;
+    started: () => void;
+    wait: Promise<void>;
+  } | null = null;
   private sequence = 0;
 
   seedNumber(apiKey: string, number: PhoneNumber) {
@@ -71,6 +79,8 @@ class FakeKapsoClient implements KapsoClient {
     this.setupLinks = [];
     this.webhookCalls = [];
     this.numberWebhooks = [];
+    this.customerDelayMs = 0;
+    this.customerBlock = null;
     this.sequence = 0;
   }
 
@@ -86,7 +96,16 @@ class FakeKapsoClient implements KapsoClient {
 
   async createCustomer(apiKey: string, input: KapsoCustomerInput) {
     this.customers.push({ apiKey, input });
-    return { id: `customer-${this.customers.length}` };
+    const customerId = `customer-${this.customers.length}`;
+    const block = this.customerBlock;
+    if (block?.tenantId === input.externalCustomerId) {
+      block.started();
+      await block.wait;
+    }
+    if (this.customerDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.customerDelayMs));
+    }
+    return { id: customerId };
   }
 
   async createSetupLink(apiKey: string, customerId: string, input: KapsoSetupLinkInput) {
@@ -307,6 +326,101 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     expect(kapso.customers).toHaveLength(1);
     expect(kapso.setupLinks).toHaveLength(2);
     expect(kapso.setupLinks[1]?.customerId).toBe('customer-1');
+  });
+
+  it('creates one Kapso customer and links both simultaneous first connections to it', async () => {
+    await activeSubscription(tenantA);
+    await createAccount({ apiKey: 'api-key-a', projectId: 'project-a' });
+    // A primeira criação segura a segunda conexão o bastante para as duas
+    // requisições se sobreporem antes de qualquer vínculo gravado.
+    kapso.customerDelayMs = 100;
+
+    const [first, second] = await Promise.all([connect(), connect()]);
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+
+    expect(kapso.customers).toHaveLength(1);
+    expect(kapso.customers[0]).toEqual({
+      apiKey: 'api-key-a',
+      input: { name: 'Empresa Conexão A', externalCustomerId: tenantA },
+    });
+    expect(kapso.setupLinks).toHaveLength(2);
+    expect(kapso.setupLinks.map((link) => link.customerId)).toEqual(['customer-1', 'customer-1']);
+    for (const response of [first, second]) {
+      expect(response.json()).toMatchObject({
+        url: expect.stringMatching(/^https:\/\/app\.kapso\.ai\/whatsapp\/setup\/link-\d+$/),
+      });
+    }
+
+    const stored = await pool.query<{
+      status: string;
+      tenant_id: string;
+      kapso_customer_id: string;
+    }>(`SELECT status, tenant_id, kapso_customer_id FROM kapso_accounts`);
+    expect(stored.rows).toEqual([
+      { status: 'in_use', tenant_id: tenantA, kapso_customer_id: 'customer-1' },
+    ]);
+  });
+
+  it('does not block another company while a first connection creates its customer', async () => {
+    await activeSubscription(tenantA);
+    await activeSubscription(tenantB);
+    await createAccount({
+      apiKey: 'api-key-a',
+      projectId: 'project-a',
+      status: 'in_use',
+      tenantId: tenantA,
+    });
+    await createAccount({
+      apiKey: 'api-key-b',
+      projectId: 'project-b',
+      status: 'in_use',
+      tenantId: tenantB,
+    });
+
+    let started: () => void = () => undefined;
+    const startedA = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release: () => void = () => undefined;
+    const blockedA = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    kapso.customerBlock = { tenantId: tenantA, started, wait: blockedA };
+
+    const connectA = connect();
+    await startedA;
+    const raced = await Promise.race([
+      connect(ownerBCookie).then((response) => ({ kind: 'response' as const, response })),
+      new Promise<{ kind: 'blocked' }>((resolve) =>
+        setTimeout(() => resolve({ kind: 'blocked' }), 5_000),
+      ),
+    ]);
+    release();
+    const firstA = await connectA;
+    const responseB = raced.kind === 'response' ? raced.response : await connect(ownerBCookie);
+
+    expect(raced.kind).toBe('response');
+    expect(firstA.statusCode).toBe(200);
+    expect(responseB.statusCode).toBe(200);
+    expect(kapso.customers).toHaveLength(2);
+    expect(kapso.customers.map((call) => call.input.externalCustomerId).sort()).toEqual([
+      tenantA,
+      tenantB,
+    ]);
+    expect(kapso.setupLinks.map((link) => link.customerId).sort()).toEqual([
+      'customer-1',
+      'customer-2',
+    ]);
+
+    const stored = await pool.query<{
+      tenant_id: string;
+      kapso_customer_id: string;
+    }>(`SELECT tenant_id, kapso_customer_id FROM kapso_accounts ORDER BY tenant_id`);
+    expect(stored.rows).toEqual([
+      { tenant_id: tenantA, kapso_customer_id: 'customer-1' },
+      { tenant_id: tenantB, kapso_customer_id: 'customer-2' },
+    ]);
   });
 
   it('requires an active subscription and a non-empty reserve before reserving', async () => {

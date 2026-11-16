@@ -54,11 +54,13 @@ async function mockBilling(
   options: {
     subscription: Subscription | null;
     cardMode?: 'unavailable' | 'checkout';
+    cardCheckoutAvailable?: boolean;
   },
 ) {
   const state = {
     subscription: options.subscription ? structuredClone(options.subscription) : null,
     cardMode: options.cardMode ?? 'unavailable',
+    cardCheckoutAvailable: options.cardCheckoutAvailable ?? false,
     pixRequests: [] as BillingCustomer[],
     cardRequests: [] as BillingCustomer[],
     cancelRequests: 0,
@@ -72,7 +74,10 @@ async function mockBilling(
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
     if (path === '/api/billing/subscription' && method === 'GET') {
-      await json(200, { subscription: state.subscription });
+      await json(200, {
+        subscription: state.subscription,
+        cardCheckoutAvailable: state.cardCheckoutAvailable,
+      });
       return;
     }
 
@@ -221,7 +226,7 @@ test('Pix shows the QR code and the copy-and-paste code', async ({ page }) => {
   ]);
 });
 
-test('card checkout disabled shows Cartão em breve and never renders card fields', async ({
+test('card checkout disabled shows Cartão em breve before any click and never renders card fields', async ({
   page,
 }) => {
   const state = await mockBilling(page, { subscription: null, cardMode: 'unavailable' });
@@ -229,25 +234,23 @@ test('card checkout disabled shows Cartão em breve and never renders card field
   await openSettings(page);
   const panel = await fillCustomer(page);
 
-  await panel.getByRole('button', { name: 'Pagar com cartão de crédito' }).click();
-
   const unavailable = panel.getByRole('button', { name: 'Cartão em breve' });
   await expect(unavailable).toBeVisible();
   await expect(unavailable).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Pagar com cartão de crédito' })).toHaveCount(0);
   expect(page.url()).toContain('#perfil');
   await expect(panel.locator('input[autocomplete="cc-number"]')).toHaveCount(0);
   await expect(panel.getByLabel(/número do cartão/i)).toHaveCount(0);
-  // Only the billing customer is sent; the panel has no card field to leak.
-  expect(Object.keys(state.cardRequests[0] ?? {}).sort()).toEqual([
-    'document',
-    'email',
-    'name',
-    'phone',
-  ]);
+  // The disabled button never calls the checkout endpoint.
+  expect(state.cardRequests).toHaveLength(0);
 });
 
 test('an available card checkout navigates in the same tab', async ({ page }) => {
-  await mockBilling(page, { subscription: null, cardMode: 'checkout' });
+  await mockBilling(page, {
+    subscription: null,
+    cardMode: 'checkout',
+    cardCheckoutAvailable: true,
+  });
   await page.route('https://checkout.example.test/**', (route) =>
     route.fulfill({
       status: 200,

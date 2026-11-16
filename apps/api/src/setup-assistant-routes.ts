@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
+import type { EmailVerification } from './auth/neon.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
 export type SetupAssistantRouteOptions = {
@@ -9,7 +10,12 @@ export type SetupAssistantRouteOptions = {
   authenticate: (
     request: FastifyRequest,
     reply: FastifyReply,
-  ) => Promise<{ id: string; name: string | null; email: string; emailVerified: boolean } | null>;
+  ) => Promise<{
+    id: string;
+    name: string | null;
+    email: string;
+    emailVerification: EmailVerification;
+  } | null>;
 };
 
 const companySchema = z.object({ name: z.string().trim().min(2).max(160) }).strict();
@@ -32,7 +38,12 @@ export function registerSetupAssistantRoutes(
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
     const parsed = companySchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_company' });
-    if (!user.emailVerified) return reply.code(403).send({ error: 'email_not_verified' });
+    if (user.emailVerification === 'unverified') {
+      return reply.code(403).send({ error: 'email_not_verified' });
+    }
+    if (user.emailVerification === 'unknown') {
+      return reply.code(503).send({ error: 'email_verification_unavailable' });
+    }
     if (await database.isPlatformAdmin(user.id)) {
       return reply.code(409).send({ error: 'company_not_allowed' });
     }

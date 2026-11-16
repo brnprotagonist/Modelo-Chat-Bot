@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
+import { createKapsoAccountStore } from '../src/kapso-accounts.js';
 import { createKapsoConnectionStore } from '../src/kapso-connection.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
 
@@ -20,6 +21,7 @@ const password = 'kapso-connection-test';
 describeWithDatabase('Kapso connection store', () => {
   let admin: Pool;
   let rlsPool: Pool;
+  let accounts: ReturnType<typeof createKapsoAccountStore>;
   let connections: ReturnType<typeof createKapsoConnectionStore>;
 
   beforeAll(async () => {
@@ -82,6 +84,7 @@ describeWithDatabase('Kapso connection store', () => {
     url.username = 'pulso_kapso_connection_test';
     url.password = password;
     rlsPool = new Pool({ connectionString: url.toString() });
+    accounts = createKapsoAccountStore(rlsPool);
     connections = createKapsoConnectionStore(rlsPool);
   });
 
@@ -180,6 +183,72 @@ describeWithDatabase('Kapso connection store', () => {
       [accountA],
     );
     expect(account.rows[0]!.phone_number_id).toBe('phone-db-a');
+  });
+
+  it('serializes the first customer by company and rereads the link after the lock', async () => {
+    const accountA = await createAccount({
+      projectId: 'project-db-a',
+      tenantId: tenantA,
+      apiKey: 'key-a',
+    });
+    await createAccount({
+      projectId: 'project-db-b',
+      tenantId: tenantB,
+      apiKey: 'key-b',
+    });
+
+    const firstA = await accounts.beginKapsoCustomerCreation(ownerA, tenantA);
+    expect(firstA.status).toBe('ok');
+    if (firstA.status !== 'ok') throw new Error('expected the first company lease');
+
+    const leaseBPromise = accounts.beginKapsoCustomerCreation(ownerB, tenantB);
+    let leaseB: Awaited<typeof leaseBPromise> | null = null;
+    let secondLease: Awaited<ReturnType<typeof accounts.beginKapsoCustomerCreation>> | null = null;
+    let secondA: ReturnType<typeof accounts.beginKapsoCustomerCreation> | null = null;
+    try {
+      secondA = accounts.beginKapsoCustomerCreation(ownerA, tenantA);
+      let secondResolved = false;
+      void secondA.then(
+        () => {
+          secondResolved = true;
+        },
+        () => {
+          secondResolved = true;
+        },
+      );
+
+      // Outra empresa não espera o lock da primeira.
+      leaseB = await Promise.race([
+        leaseBPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
+      ]);
+      expect(leaseB?.status).toBe('ok');
+
+      // A segunda conexão da empresa A continua parada no lock.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(secondResolved).toBe(false);
+
+      await admin.query(
+        `UPDATE kapso_accounts SET kapso_customer_id = 'customer-db-a' WHERE id = $1`,
+        [accountA],
+      );
+      await firstA.creation.release();
+
+      secondLease = await secondA;
+      expect(secondLease.status).toBe('ok');
+      if (secondLease.status === 'ok') {
+        expect(secondLease.creation.customerId).toBe('customer-db-a');
+      }
+    } finally {
+      await firstA.creation.release();
+      if (!leaseB) leaseB = await leaseBPromise;
+      if (leaseB.status === 'ok') await leaseB.creation.release();
+      if (secondLease?.status === 'ok') await secondLease.creation.release();
+      else if (secondA) {
+        const late = await secondA.catch(() => null);
+        if (late?.status === 'ok') await late.creation.release();
+      }
+    }
   });
 
   it('never writes through an account whose number belongs to another company', async () => {

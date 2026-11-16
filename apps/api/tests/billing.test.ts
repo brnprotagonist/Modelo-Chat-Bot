@@ -33,6 +33,7 @@ class FakeAmploPayClient implements AmploPayClient {
     callbackUrl?: string;
   }> = [];
   checkoutCalls: Array<{
+    identifier: string;
     planId: string;
     amountCents: number;
     customer: AmploPayCustomer;
@@ -56,6 +57,7 @@ class FakeAmploPayClient implements AmploPayClient {
   }
 
   async createCheckout(input: {
+    identifier: string;
     planId: string;
     amountCents: number;
     customer: AmploPayCustomer;
@@ -72,6 +74,7 @@ describeWithDatabase('billing routes', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let cardApp: Awaited<ReturnType<typeof buildApp>>;
   const client = new FakeAmploPayClient();
+  let cardProviderIdentifier = '';
   const alerts: BillingAlert[] = [];
   const releases: string[] = [];
   const logs: string[] = [];
@@ -196,7 +199,7 @@ describeWithDatabase('billing routes', () => {
       headers: { cookie: ownerBCookie },
     });
     expect(other.statusCode).toBe(200);
-    expect(other.json()).toEqual({ subscription: null });
+    expect(other.json()).toEqual({ subscription: null, cardCheckoutAvailable: false });
 
     const own = await app.inject({
       method: 'GET',
@@ -206,6 +209,24 @@ describeWithDatabase('billing routes', () => {
     expect(own.json()).toMatchObject({
       subscription: { tenantId: tenantA, planId: 'plano-mensal-pulso' },
     });
+  });
+
+  it('reports card checkout availability from the flag on the subscription read', async () => {
+    const off = await app.inject({
+      method: 'GET',
+      url: '/api/billing/subscription',
+      headers: { cookie: ownerBCookie },
+    });
+    expect(off.statusCode).toBe(200);
+    expect(off.json()).toMatchObject({ cardCheckoutAvailable: false });
+
+    const on = await cardApp.inject({
+      method: 'GET',
+      url: '/api/billing/subscription',
+      headers: { cookie: ownerBCookie },
+    });
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toMatchObject({ cardCheckoutAvailable: true });
   });
 
   it('rejects a second subscription and the card path when the flag is off', async () => {
@@ -246,13 +267,50 @@ describeWithDatabase('billing routes', () => {
     expect(card.json()).toEqual({
       checkoutUrl: 'https://app.amplopay.com/checkout/ckxyz123?session=abc',
     });
-    expect(client.checkoutCalls.at(-1)).toMatchObject({
+    const checkout = client.checkoutCalls.at(-1);
+    expect(checkout).toMatchObject({
       planId: 'plano-mensal-pulso',
       amountCents: 9700,
       thankYouPage: 'http://127.0.0.1:5173/#configuracoes',
       customer,
     });
+    expect(checkout?.identifier).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    cardProviderIdentifier = checkout!.identifier;
     expect(JSON.stringify(card.json())).not.toContain(secretKey);
+  });
+
+  it('activates the card subscription through the identifier sent to checkout', async () => {
+    expect(cardProviderIdentifier).not.toBe('');
+    const paid = await cardApp.inject({
+      method: 'POST',
+      url: '/webhooks/amplopay',
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        event: 'TRANSACTION_PAID',
+        token: webhookToken,
+        id: 'evt-card-paid-1',
+        transaction: {
+          id: 'card-transaction-1',
+          identifier: cardProviderIdentifier,
+          status: 'COMPLETED',
+          paymentMethod: 'CREDIT_CARD',
+          payedAt: '2026-11-14T12:00:00.000Z',
+        },
+      },
+    });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toEqual({ status: 'processed' });
+    const row = await pool.query<{ tenant_id: string; status: string; method: string }>(
+      `SELECT tenant_id, status, method FROM billing_subscriptions
+       WHERE tenant_id = 'c4200000-0000-4000-8000-000000000002'`,
+    );
+    expect(row.rows[0]).toEqual({
+      tenant_id: 'c4200000-0000-4000-8000-000000000002',
+      status: 'active',
+      method: 'card',
+    });
   });
 
   it('validates the webhook token and is idempotent across replays', async () => {
@@ -560,6 +618,39 @@ describe('AmploPay client', () => {
       externalCustomerId: null,
       pixCode: '00020101021126530014BR.GOV.BCB.PIX...',
       pixImage: 'https://app.amplopay.com/api/v1/pix/qr/000201...',
+    });
+  });
+
+  it('sends the subscription identifier on the hosted checkout payload', async () => {
+    const calls: Array<{ url: string; init: { headers: Record<string, string>; body: string } }> =
+      [];
+    const client = createAmploPayClient({
+      baseUrl: 'https://app.amplopay.com/api/v1',
+      publicKey: 'public-key',
+      secretKey,
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            checkoutUrl: 'https://app.amplopay.com/checkout/c1',
+          }),
+        };
+      },
+    });
+    await client.createCheckout({
+      identifier: 'assinatura-card-123',
+      planId: 'plano-mensal',
+      amountCents: 9700,
+      customer,
+      thankYouPage: 'https://painel.example.test/#configuracoes',
+    });
+    expect(calls[0]?.url).toBe('https://app.amplopay.com/api/v1/gateway/checkout');
+    expect(JSON.parse(calls[0]!.init.body)).toMatchObject({
+      identifier: 'assinatura-card-123',
+      product: { externalId: 'plano-mensal' },
     });
   });
 

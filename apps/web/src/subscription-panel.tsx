@@ -54,13 +54,24 @@ function pixImageSource(image: string | null) {
   return `data:image/png;base64,${image}`;
 }
 
-async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSummary | null> {
+type SubscriptionSnapshot = {
+  subscription: SubscriptionSummary | null;
+  cardCheckoutAvailable: boolean;
+};
+
+async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnapshot> {
   const response = await apiFetch(subscriptionEndpoint, signal ? { signal } : {});
   // Billing is optional: an environment without the AmploPay client has no route.
-  if (response.status === 404) return null;
+  if (response.status === 404) return { subscription: null, cardCheckoutAvailable: false };
   if (!response.ok) throw new Error('subscription_failed');
-  const body = (await response.json()) as { subscription: SubscriptionSummary | null };
-  return body.subscription;
+  const body = (await response.json()) as {
+    subscription: SubscriptionSummary | null;
+    cardCheckoutAvailable?: boolean;
+  };
+  return {
+    subscription: body.subscription,
+    cardCheckoutAvailable: body.cardCheckoutAvailable === true,
+  };
 }
 
 function customerError(customer: BillingCustomer) {
@@ -90,6 +101,7 @@ export function SubscriptionPanel(props: {
 }) {
   const customerDefaults = props.defaultCustomer;
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
+  const [cardCheckoutAvailable, setCardCheckoutAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -109,7 +121,8 @@ export function SubscriptionPanel(props: {
     fetchSubscription(controller.signal)
       .then((value) => {
         if (controller.signal.aborted || requestGeneration !== getSessionGeneration()) return;
-        setSubscription(value);
+        setSubscription(value.subscription);
+        setCardCheckoutAvailable(value.cardCheckoutAvailable);
         setError('');
       })
       .catch(() => {
@@ -171,6 +184,7 @@ export function SubscriptionPanel(props: {
   }
 
   async function startCardCheckout() {
+    if (!cardCheckoutAvailable || cardUnavailable) return;
     const invalid = customerError(customer);
     if (invalid) {
       setNotice('');
@@ -245,6 +259,7 @@ export function SubscriptionPanel(props: {
   const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
   const showCheckout = !subscription || subscription.status === 'canceled';
+  const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
 
   return (
     <section className="settings-card subscription-panel" aria-labelledby="subscription-title">
@@ -408,11 +423,7 @@ export function SubscriptionPanel(props: {
                 <button type="submit" disabled={!canSubmit}>
                   {busy === 'pix' ? 'Gerando Pix…' : 'Gerar Pix'}
                 </button>
-                {cardUnavailable ? (
-                  <button className="secondary" type="button" disabled>
-                    Cartão em breve
-                  </button>
-                ) : (
+                {cardEnabled ? (
                   <button
                     className="secondary"
                     type="button"
@@ -421,9 +432,13 @@ export function SubscriptionPanel(props: {
                   >
                     {busy === 'card' ? 'Abrindo…' : 'Pagar com cartão de crédito'}
                   </button>
+                ) : (
+                  <button className="secondary" type="button" disabled>
+                    Cartão em breve
+                  </button>
                 )}
               </div>
-              {cardUnavailable ? (
+              {!cardEnabled ? (
                 <small>O pagamento com cartão de crédito ainda não está disponível.</small>
               ) : null}
               <small>{renewLine}</small>
@@ -453,7 +468,7 @@ export function SubscriptionBanner() {
         .then((value) => {
           if (controller.signal.aborted || current !== sequence) return;
           if (requestGeneration !== getSessionGeneration()) return;
-          setSubscription(value);
+          setSubscription(value.subscription);
         })
         .catch(() => {
           // A member or a support session cannot read billing; the banner stays hidden.

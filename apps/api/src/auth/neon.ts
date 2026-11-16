@@ -1,4 +1,4 @@
-import { handleAuthProxyRequest } from '@neondatabase/auth/server';
+import { handleAuthProxyRequest, handleAuthRequest } from '@neondatabase/auth/server';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
@@ -8,12 +8,25 @@ export type NeonAuthConfig = {
   sameSite?: 'strict' | 'lax' | 'none';
 };
 
+/**
+ * `unknown` existe porque o cache de sessão do Neon Auth pode devolver um
+ * usuário sem `emailVerified`. Ausente nunca significa verificado.
+ */
+export type EmailVerification = 'verified' | 'unverified' | 'unknown';
+
+export type AuthenticatedIdentity = {
+  id: string;
+  name: string | null;
+  email: string;
+  emailVerification: EmailVerification;
+};
+
 const sessionSchema = z.object({
   user: z.object({
     id: z.string().min(1),
     name: z.string().nullable().optional(),
     email: z.string().email(),
-    emailVerified: z.boolean().optional(),
+    emailVerified: z.boolean().nullable().optional(),
   }),
   session: z.object({ id: z.string().min(1) }).passthrough(),
 });
@@ -88,17 +101,54 @@ export async function getAuthenticatedUser(
   reply: FastifyReply,
   config: NeonAuthConfig,
 ): Promise<{ id: string; name: string | null; email: string } | null> {
-  const identity = await getAuthenticatedIdentity(request, reply, config);
+  const identity = await readSession(request, reply, config);
   if (!identity) return null;
   return { id: identity.id, name: identity.name, email: identity.email };
 }
 
-/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
-export async function getAuthenticatedIdentity(
+function parseIdentity(body: unknown): AuthenticatedIdentity | null {
+  const parsed = sessionSchema.safeParse(body);
+  if (!parsed.success) return null;
+  const { user } = parsed.data;
+  return {
+    id: user.id,
+    name: user.name ?? null,
+    email: user.email,
+    emailVerification:
+      user.emailVerified === true
+        ? 'verified'
+        : user.emailVerified === false
+          ? 'unverified'
+          : 'unknown',
+  };
+}
+
+/**
+ * Lê a sessão direto do Neon Auth, sem o cache de sessão do proxy.
+ * É a fonte autoritativa de `emailVerified`; usada só quando o cache omite o campo.
+ */
+async function readAuthoritativeIdentity(
+  request: FastifyRequest,
+  config: NeonAuthConfig,
+): Promise<AuthenticatedIdentity | null> {
+  try {
+    const response = await handleAuthRequest(
+      config.baseUrl,
+      toFetchRequest(request, undefined, 'GET'),
+      'get-session',
+    );
+    if (!response.ok) return null;
+    return parseIdentity(await response.json().catch(() => null));
+  } catch {
+    return null;
+  }
+}
+
+async function readSession(
   request: FastifyRequest,
   reply: FastifyReply,
   config: NeonAuthConfig,
-): Promise<{ id: string; name: string | null; email: string; emailVerified: boolean } | null> {
+): Promise<AuthenticatedIdentity | null> {
   const response = await handleAuthProxyRequest({
     request: toFetchRequest(request, undefined, 'GET'),
     path: 'get-session',
@@ -108,13 +158,19 @@ export async function getAuthenticatedIdentity(
   });
   copyProxyHeaders(reply, response);
   if (!response.ok) return null;
-  const body = await response.json().catch(() => null);
-  const parsed = sessionSchema.safeParse(body);
-  if (!parsed.success) return null;
-  return {
-    id: parsed.data.user.id,
-    name: parsed.data.user.name ?? null,
-    email: parsed.data.user.email,
-    emailVerified: parsed.data.user.emailVerified === true,
-  };
+  return parseIdentity(await response.json().catch(() => null));
+}
+
+/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
+export async function getAuthenticatedIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  config: NeonAuthConfig,
+): Promise<AuthenticatedIdentity | null> {
+  const identity = await readSession(request, reply, config);
+  if (!identity || identity.emailVerification !== 'unknown') return identity;
+
+  const authoritative = await readAuthoritativeIdentity(request, config);
+  if (authoritative && authoritative.id === identity.id) return authoritative;
+  return identity;
 }

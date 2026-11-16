@@ -1907,7 +1907,9 @@ export function App() {
 
       <main className="app-main" id={page}>
         {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
-        {session.scope === 'TENANT' ? <AlertBanners key={session.tenant.id} /> : null}
+        {session.scope === 'TENANT' && session.tenant.role === 'OWNER' ? (
+          <AlertBanners key={session.tenant.id} />
+        ) : null}
         {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
           <div className="support-banner" role="status">
             <div>

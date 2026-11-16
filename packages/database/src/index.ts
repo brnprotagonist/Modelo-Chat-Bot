@@ -40,6 +40,7 @@ export type {
   NewOperationalAlert,
   OperationalAlert,
   OperationalAlertKind,
+  PlatformOperationalAlert,
 } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
@@ -79,6 +80,7 @@ export type {
   KapsoAccountSecret,
   KapsoAccountStatus,
   KapsoAccountSummary,
+  KapsoCustomerCreation,
 } from './kapso-accounts.js';
 import {
   HANDOFF_RESUME_DELAY_MS,

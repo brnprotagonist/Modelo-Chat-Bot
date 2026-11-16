@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { isOwner, createTenantTransaction } from './tenant-transaction.js';
-import type { ActorScope } from './principal.js';
+import { setTenantPrincipal, type ActorScope } from './principal.js';
 
 export type KapsoAccountStatus = 'available' | 'in_use' | 'disabled';
 
@@ -29,6 +29,19 @@ export type KapsoAccountSecret = {
   kapsoProjectId: string | null;
   kapsoWebhookId: string | null;
   kapsoCustomerId: string | null;
+};
+
+/**
+ * Reserva da primeira conexão: lock por empresa enquanto o cliente Kapso é
+ * criado. `customerId` já vem preenchido quando outra requisição venceu.
+ */
+export type KapsoCustomerCreation = {
+  account: KapsoAccountSecret;
+  customerId: string | null;
+  /** Grava o cliente e encerra a transação; o vínculo persistido vence. */
+  complete(customerId: string): Promise<string | null>;
+  /** Encerra a transação sem gravar (rollback). Idempotente. */
+  release(): Promise<void>;
 };
 
 export type CreateKapsoAccountInput = {
@@ -268,6 +281,86 @@ export function createKapsoAccountStore(pool: Pool) {
           },
         };
       });
+    },
+
+    /**
+     * Serializa a primeira conexão da empresa numa transação por tenant. A
+     * segunda requisição espera o lock e relê o vínculo para reutilizar o
+     * cliente criado pela primeira; o lock dura só a criação do cliente.
+     */
+    async beginKapsoCustomerCreation(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<
+      { status: 'ok'; creation: KapsoCustomerCreation } | { status: 'forbidden' | 'unavailable' }
+    > {
+      const actor = tenantActor(authSubject, tenantId, scope);
+      const client = await pool.connect();
+      let finished = false;
+      const finish = async (commit: boolean) => {
+        if (finished) return;
+        finished = true;
+        try {
+          await client.query(commit ? 'COMMIT' : 'ROLLBACK');
+        } catch (error) {
+          try {
+            await client.query('ROLLBACK');
+          } catch {
+            // A conexão já saiu da transação.
+          }
+          client.release(error instanceof Error ? error : new Error('kapso finish failed'));
+          throw error;
+        }
+        client.release();
+      };
+
+      try {
+        await client.query('BEGIN');
+        await setTenantPrincipal(client, authSubject, tenantId, scope);
+        if (!(await isOwner(client, actor))) {
+          await finish(false);
+          return { status: 'forbidden' as const };
+        }
+        await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('kapso_customer_create'), hashtext($1))`,
+          [tenantId],
+        );
+        const account = await readTenantSecret(client, tenantId, false);
+        if (!account) {
+          await finish(false);
+          return { status: 'unavailable' as const };
+        }
+        return {
+          status: 'ok' as const,
+          creation: {
+            account,
+            customerId: account.kapsoCustomerId,
+            async complete(customerId) {
+              if (finished) return null;
+              try {
+                const updated = await client.query<{ kapso_customer_id: string | null }>(
+                  `UPDATE kapso_accounts
+                   SET kapso_customer_id = COALESCE(kapso_customer_id, $3), updated_at = now()
+                   WHERE id = $1 AND tenant_id = $2 AND status = 'in_use'
+                   RETURNING kapso_customer_id`,
+                  [account.id, tenantId, customerId],
+                );
+                await finish(true);
+                return updated.rows[0]?.kapso_customer_id ?? null;
+              } catch (error) {
+                await finish(false);
+                throw error;
+              }
+            },
+            release: () => finish(false),
+          },
+        };
+      } catch (error) {
+        await finish(false);
+        throw error;
+      }
     },
 
     /**
