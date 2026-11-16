@@ -50,6 +50,8 @@ Decisões, restrições, preferências do Brian e fatos operacionais datados fic
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` e `pnpm format:check` passam em toda mudança. Testes de banco usam `TEST_DATABASE_URL` apontando para um PostgreSQL 18 local.
 - Mudança observável no painel (login, painel, Meu Assistente, administração da plataforma) inclui o cenário Playwright correspondente em `e2e/`, rodando com `pnpm test:e2e`. Browsers: `pnpm exec playwright install chromium`.
 - Mudança de runtime, modelo ou prompt do Sales Brain roda `pnpm evals` no mesmo comportamento de produção.
+- O GitHub Actions não faz parte da prova. Antes do merge, rode `scripts/local-ci.sh <head>` no Git Bash, contra o PostgreSQL 18 local. O script replica o job `engineering` de `.github/workflows/preflight.yml`. Publique o resumo dele num comentário da PR.
+- Rode um arquivo de teste só com `pnpm exec vitest run <arquivo>`, na raiz. Use bancos separados para `pnpm test` e `pnpm test:e2e`.
 
 ## Autorização
 

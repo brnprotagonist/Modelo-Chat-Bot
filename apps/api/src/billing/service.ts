@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type { BillingSubscriptionSummary, createDatabase } from '@pulso/database';
+import type { BillingSubscriptionSummary, BillingTrial, createDatabase } from '@pulso/database';
 import type { ActorScope } from '@pulso/database';
 import { AmploPayError, type AmploPayClient, type AmploPayCustomer } from './amplopay-client.js';
 
@@ -15,6 +15,22 @@ export type BillingConfig = {
   webhookToken: string;
   callbackUrl?: string;
 };
+
+export type BillingTrialView = {
+  startedAt: string | null;
+  endsAt: string | null;
+  active: boolean;
+  expired: boolean;
+};
+
+export function billingTrialView(trial: BillingTrial): BillingTrialView {
+  return {
+    startedAt: trial.startedAt?.toISOString() ?? null,
+    endsAt: trial.endsAt?.toISOString() ?? null,
+    active: trial.active,
+    expired: trial.expired,
+  };
+}
 
 export type BillingAlert = {
   to: string;
@@ -160,14 +176,15 @@ export function parseBillingCustomer(input: unknown): BillingCustomerInput | nul
 
 export function createBillingService(options: {
   database: Database;
-  client: AmploPayClient;
-  config: BillingConfig;
+  client: AmploPayClient | null;
+  config: BillingConfig | null;
+  billingEnabled: boolean;
   alertEmail: BillingAlertEmailSender | null;
   releaseKapsoAccount: (tenantId: string) => Promise<KapsoReleaseResult>;
   clock?: () => Date;
   logger?: { error(bindings: Record<string, unknown>, message?: string): void };
 }) {
-  const { database, client, config, alertEmail, releaseKapsoAccount } = options;
+  const { database, client, config, billingEnabled, alertEmail, releaseKapsoAccount } = options;
   const clock = options.clock ?? (() => new Date());
 
   async function release(tenantId: string): Promise<void> {
@@ -204,12 +221,21 @@ export function createBillingService(options: {
           status: 'ok';
           subscription: BillingSubscriptionSummary | null;
           cardCheckoutAvailable: boolean;
+          billingEnabled: boolean;
+          trial: BillingTrialView;
         }
       | { status: 'forbidden' }
     > {
       const result = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
       if (result.status === 'forbidden') return result;
-      return { ...result, cardCheckoutAvailable: config.cardCheckoutEnabled };
+      const access = await database.getBillingAccess(authSubject, tenantId, scope, clock());
+      if (access.status === 'forbidden') return { status: 'forbidden' };
+      return {
+        ...result,
+        cardCheckoutAvailable: billingEnabled && (config?.cardCheckoutEnabled ?? false),
+        billingEnabled,
+        trial: billingTrialView(access.trial),
+      };
     },
 
     async createPixSubscription(
@@ -223,8 +249,9 @@ export function createBillingService(options: {
           subscription: BillingSubscriptionSummary;
           pix: { code: string; image: string | null };
         }
-      | { status: 'forbidden' | 'conflict' | 'provider_error' }
+      | { status: 'forbidden' | 'conflict' | 'provider_error' | 'disabled' }
     > {
+      if (!billingEnabled || !client || !config) return { status: 'disabled' };
       const current = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
       if (current.status === 'forbidden') return { status: 'forbidden' };
       if (current.subscription && current.subscription.status !== 'canceled') {
@@ -274,8 +301,9 @@ export function createBillingService(options: {
       scope: ActorScope = 'TENANT',
     ): Promise<
       | { status: 'ok'; checkoutUrl: string }
-      | { status: 'forbidden' | 'conflict' | 'provider_error' | 'not_available' }
+      | { status: 'forbidden' | 'conflict' | 'provider_error' | 'not_available' | 'disabled' }
     > {
+      if (!billingEnabled || !client || !config) return { status: 'disabled' };
       if (!config.cardCheckoutEnabled) return { status: 'not_available' };
       const current = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
       if (current.status === 'forbidden') return { status: 'forbidden' };
@@ -326,7 +354,9 @@ export function createBillingService(options: {
       | { status: 'forbidden' }
       | { status: 'not_found' }
       | { status: 'alert_unavailable' }
+      | { status: 'disabled' }
     > {
+      if (!billingEnabled) return { status: 'disabled' };
       const requested = await database.requestBillingCancellation(
         authSubject,
         tenantId,
@@ -336,7 +366,7 @@ export function createBillingService(options: {
       if (requested.status === 'forbidden') return { status: 'forbidden' };
       if (requested.status === 'not_found') return { status: 'not_found' };
       if (!requested.alertPending) return { status: 'ok', subscription: requested.subscription };
-      if (!alertEmail) return { status: 'alert_unavailable' };
+      if (!alertEmail || !config) return { status: 'alert_unavailable' };
       const claimed = await database.claimBillingCancelAlert(tenantId, clock());
       if (!claimed) return { status: 'ok', subscription: requested.subscription };
       try {
@@ -357,6 +387,7 @@ export function createBillingService(options: {
     async handleWebhook(
       payload: AmploPayWebhook,
     ): Promise<{ status: 'processed' | 'duplicate' | 'ignored' | 'not_found'; tenantId?: string }> {
+      if (!billingEnabled) return { status: 'ignored' };
       const now = clock();
       const effect = billingEffect(payload, now);
       if (effect.targetStatus === null) return { status: 'ignored' };

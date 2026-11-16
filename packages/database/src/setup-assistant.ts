@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { GRACE_PERIOD_MS, type SubscriptionState } from './billing.js';
+import {
+  billingAllowsAi,
+  billingTrial,
+  subscriptionPeriodAllowsAi,
+  type BillingTrial,
+  type SubscriptionState,
+} from './billing.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
 
@@ -11,6 +17,7 @@ export type SetupFacts = {
   simulatorTested: boolean;
   subscriptionActive: boolean;
   subscriptionAllowsAi: boolean;
+  trial: BillingTrial;
   whatsappConnected: boolean;
   aiEnabled: boolean;
 };
@@ -20,6 +27,7 @@ export type SetupProgress = {
   selfService: boolean;
   step: SetupStep;
   facts: SetupFacts;
+  billingEnabled: boolean;
 };
 
 export type EnableAiRefusal =
@@ -60,10 +68,12 @@ async function readProgress(
   client: PoolClient,
   tenantId: string,
   now: Date,
+  billingEnabled: boolean,
 ): Promise<SetupProgress | null> {
   const result = await client.query<{
     ai_enabled: boolean;
     self_service: boolean;
+    trial_started_at: Date | null;
     published: boolean;
     tested: boolean;
     connected: boolean;
@@ -72,6 +82,7 @@ async function readProgress(
   }>(
     `SELECT t.ai_enabled,
             t.created_by_auth_subject IS NOT NULL AS self_service,
+            t.trial_started_at,
             EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id) AS published,
             EXISTS (
               SELECT 1 FROM assistant_simulation_usage s
@@ -88,22 +99,36 @@ async function readProgress(
   const row = result.rows[0];
   if (!row) return null;
   const status = row.subscription_status;
+  const access = {
+    selfService: row.self_service,
+    trialStartedAt: row.trial_started_at,
+    status,
+    currentPeriodEnd: row.current_period_end,
+  };
   const facts: SetupFacts = {
     assistantPublished: row.published,
     simulatorTested: row.tested,
     subscriptionActive: status === 'active',
-    subscriptionAllowsAi:
-      (status === 'active' || status === 'pending') &&
-      row.current_period_end !== null &&
-      now.getTime() < row.current_period_end.getTime() + GRACE_PERIOD_MS,
+    subscriptionAllowsAi: billingAllowsAi(
+      access,
+      now,
+      subscriptionPeriodAllowsAi(status, row.current_period_end, now),
+    ),
+    trial: billingTrial(row.trial_started_at, now),
     whatsappConnected: row.connected,
     aiEnabled: row.ai_enabled,
   };
-  return { selfService: row.self_service, step: setupStepFromFacts(facts), facts };
+  return {
+    selfService: row.self_service,
+    step: setupStepFromFacts(facts),
+    facts,
+    billingEnabled,
+  };
 }
 
-export function createSetupAssistantStore(pool: Pool) {
+export function createSetupAssistantStore(pool: Pool, options: { billingEnabled?: boolean } = {}) {
   const transactions = createTenantTransaction(pool);
+  const billingEnabled = options.billingEnabled ?? false;
 
   return {
     /**
@@ -156,7 +181,7 @@ export function createSetupAssistantStore(pool: Pool) {
       const actor = { authSubject, tenantId, scope };
       return transactions.asTenantActor(actor, async (client) => {
         if (!(await isOwner(client, actor))) return { status: 'forbidden' as const };
-        const progress = await readProgress(client, tenantId, now);
+        const progress = await readProgress(client, tenantId, now, billingEnabled);
         if (!progress) return { status: 'forbidden' as const };
         return { status: 'ok' as const, progress };
       });
@@ -181,15 +206,17 @@ export function createSetupAssistantStore(pool: Pool) {
         if (scope !== 'TENANT' || !(await isOwner(client, actor))) {
           return { status: 'forbidden' as const };
         }
-        const progress = await readProgress(client, tenantId, now);
+        const progress = await readProgress(client, tenantId, now, billingEnabled);
         if (!progress) return { status: 'forbidden' as const };
         if (progress.facts.aiEnabled) return { status: 'already_enabled' as const };
         const reason = enableAiRefusal(progress.facts);
         if (reason) return { status: 'refused' as const, reason };
         const updated = await client.query(
-          `UPDATE tenants SET ai_enabled = true, ai_enabled_at = now()
+          `UPDATE tenants
+           SET ai_enabled = true, ai_enabled_at = now(),
+               trial_started_at = COALESCE(trial_started_at, $2)
            WHERE id = $1 AND NOT ai_enabled`,
-          [tenantId],
+          [tenantId, now],
         );
         if (updated.rowCount) return { status: 'enabled' as const };
         const current = await client.query<{ ai_enabled: boolean }>(

@@ -4379,10 +4379,20 @@ body:has(.assistant-panel[open]) {
 .subscription-current,
 .subscription-checkout,
 .subscription-pix,
-.subscription-actions {
+.subscription-actions,
+.subscription-trial {
   display: grid;
   min-width: 0;
   gap: 10px;
+}
+
+.subscription-trial p {
+  margin: 0;
+}
+
+.subscription-trial button {
+  justify-self: start;
+  min-height: 44px;
 }
 
 .subscription-facts {

@@ -670,17 +670,23 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     expect(simulation.json()).toMatchObject({ replyParts: [outboundReply] });
     expect(await progress(journeyCookie)).toMatchObject({
       step: 'subscribe_connect',
-      facts: { assistantPublished: true, simulatorTested: true, subscriptionActive: false },
+      facts: {
+        assistantPublished: true,
+        simulatorTested: true,
+        subscriptionActive: false,
+        subscriptionAllowsAi: true,
+        trial: { startedAt: null, active: false, expired: false },
+      },
     });
 
-    // Sem pagamento não liga a IA.
-    const blockedByPayment = await app.inject({
+    // Sem pagamento o teste grátis já libera; ainda falta conectar o WhatsApp.
+    const trialNeedsWhatsapp = await app.inject({
       method: 'POST',
       url: '/api/setup-assistant/enable-ai',
       headers: { cookie: journeyCookie },
     });
-    expect(blockedByPayment.statusCode).toBe(409);
-    expect(blockedByPayment.json()).toEqual({ error: 'subscription_required' });
+    expect(trialNeedsWhatsapp.statusCode).toBe(409);
+    expect(trialNeedsWhatsapp.json()).toEqual({ error: 'whatsapp_not_connected' });
 
     // Assinatura Pix criada na AmploPay simulada.
     const pix = await app.inject({

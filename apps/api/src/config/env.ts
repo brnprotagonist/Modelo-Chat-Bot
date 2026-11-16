@@ -38,6 +38,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  BILLING_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   KAPSO_KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
   KAPSO_WEBHOOK_URL: z.string().url().optional(),
   KAPSO_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().positive().default(2000),
@@ -210,6 +214,23 @@ export function parseAmploPayEnv(input: NodeJS.ProcessEnv = process.env): AmploP
       ? { AMPLOPAY_CALLBACK_URL: callbackUrl }
       : { AMPLOPAY_CALLBACK_URL: undefined }),
   });
+}
+
+/** Com a cobrança ligada, todas as variáveis da AmploPay são obrigatórias. */
+export function requireAmploPayEnv(
+  billingEnabled: boolean,
+  input: NodeJS.ProcessEnv = process.env,
+): AmploPayEnv | null {
+  if (!billingEnabled) return null;
+  const env = parseAmploPayEnv(input);
+  if (!env) {
+    throw new Error(
+      'BILLING_ENABLED=true requires AMPLOPAY_PUBLIC_KEY, AMPLOPAY_SECRET_KEY, ' +
+        'AMPLOPAY_WEBHOOK_TOKEN, AMPLOPAY_PLAN_ID, AMPLOPAY_PLAN_PRICE_CENTS and ' +
+        'PLATFORM_ALERT_EMAIL',
+    );
+  }
+  return env;
 }
 
 const configuratorEnvSchema = z.object({

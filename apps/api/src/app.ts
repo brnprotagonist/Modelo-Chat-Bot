@@ -109,6 +109,7 @@ export type BuildAppOptions = {
   kapsoWebhookUrl?: string;
   panelPublicUrl?: string;
   billingConfig?: BillingConfig;
+  billingEnabled?: boolean;
   amploPayClient?: AmploPayClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
@@ -158,7 +159,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         : randomUUID();
     },
   });
-  const database = createDatabase(options.databaseUrl);
+  const database = createDatabase(options.databaseUrl, {
+    billingEnabled:
+      options.billingEnabled ?? Boolean(options.billingConfig && options.amploPayClient),
+  });
   if (options.requireRestrictedDatabaseRole) {
     try {
       await database.assertRuntimeRole();
@@ -198,20 +202,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (!kapsoAccountService) return 'not_configured';
       return kapsoAccountService.releaseAccountForTenant(owner, tenantId);
     });
+  const billingEnabled =
+    options.billingEnabled ?? Boolean(options.billingConfig && options.amploPayClient);
   const billingService =
-    options.billingConfig && options.amploPayClient
+    options.billingConfig || options.billingEnabled !== undefined
       ? createBillingService({
           database,
-          client: options.amploPayClient,
-          config: options.billingConfig,
+          client: options.amploPayClient ?? null,
+          config: options.billingConfig ?? null,
+          billingEnabled,
           alertEmail: options.billingAlertEmail ?? null,
           releaseKapsoAccount: releaseKapsoAccountForBilling,
           logger: app.log,
         })
       : null;
-  const billingWorker = billingService
-    ? startBillingLifecycleWorker(billingService, app.log)
-    : null;
+  const billingWorker =
+    billingService && billingEnabled ? startBillingLifecycleWorker(billingService, app.log) : null;
   const operationalAlertsService = options.operationalAlerts
     ? createOperationalAlertsService({
         database,
@@ -629,10 +635,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     webhookPath: options.kapsoWebhookUrl ? new URL(options.kapsoWebhookUrl).pathname : null,
   });
 
-  if (billingService && options.billingConfig) {
+  if (billingService) {
     registerBillingRoutes(app, {
       service: billingService,
-      webhookToken: options.billingConfig.webhookToken,
+      webhookToken: options.billingConfig?.webhookToken ?? null,
       resolveActor: resolveTenantRequestActor,
     });
   }

@@ -15,7 +15,7 @@ type BillingActor = {
 
 export type BillingRouteOptions = {
   service: BillingService;
-  webhookToken: string;
+  webhookToken: string | null;
   resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<BillingActor | null>;
 };
 
@@ -23,6 +23,7 @@ const pixErrorStatus = {
   forbidden: [403, 'owner_required'],
   conflict: [409, 'subscription_already_exists'],
   provider_error: [502, 'amplopay_unavailable'],
+  disabled: [503, 'billing_disabled'],
 } as const;
 
 export function registerBillingRoutes(app: FastifyInstance, options: BillingRouteOptions) {
@@ -49,6 +50,8 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
     return {
       subscription: result.subscription,
       cardCheckoutAvailable: result.cardCheckoutAvailable,
+      billingEnabled: result.billingEnabled,
+      trial: result.trial,
     };
   });
 
@@ -110,13 +113,18 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
     if (result.status === 'alert_unavailable') {
       return reply.code(503).send({ error: 'billing_alert_unavailable' });
     }
+    if (result.status === 'disabled') {
+      return reply.code(503).send({ error: 'billing_disabled' });
+    }
     return { subscription: result.subscription };
   });
 
+  const webhookToken = options.webhookToken;
+  if (!webhookToken) return;
   app.post('/webhooks/amplopay', async (request, reply) => {
     const parsed = amploPayWebhookSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_amplopay_webhook' });
-    if (!validAmploPayToken(options.webhookToken, parsed.data.token)) {
+    if (!validAmploPayToken(webhookToken, parsed.data.token)) {
       return reply.code(401).send({ error: 'invalid_amplopay_token' });
     }
     const result = await options.service.handleWebhook(parsed.data);
