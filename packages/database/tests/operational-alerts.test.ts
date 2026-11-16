@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '../src/index.js';
+import { createTenantTransaction } from '../src/tenant-transaction.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -26,6 +27,8 @@ const displayNumber = '+55 11 98888 4321';
 describeWithDatabase('operational alerts store', () => {
   let admin: Pool;
   let database: ReturnType<typeof createDatabase>;
+  let workerPool: Pool;
+  let transactions: ReturnType<typeof createTenantTransaction>;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -102,6 +105,8 @@ describeWithDatabase('operational alerts store', () => {
     runtimeUrl.username = 'pulso_operational_alerts_test';
     runtimeUrl.password = password;
     database = createDatabase(runtimeUrl.toString());
+    workerPool = new Pool({ connectionString: runtimeUrl.toString() });
+    transactions = createTenantTransaction(workerPool);
   });
 
   beforeEach(async () => {
@@ -118,6 +123,7 @@ describeWithDatabase('operational alerts store', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
+    await workerPool?.end();
     await database?.close();
     if (admin) {
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -161,6 +167,84 @@ describeWithDatabase('operational alerts store', () => {
          tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at
        ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', 'mensagem', '2026-11-10T12:00:00.000Z')`,
       [input.tenantId, input.conversationId, input.externalId],
+    );
+  }
+
+  async function seedHumanAttempt(input: {
+    tenantId: string;
+    conversationId: string;
+    actor: string;
+    externalId: string;
+  }) {
+    await admin.query(
+      `INSERT INTO human_message_attempts (
+         tenant_id, conversation_id, idempotency_key, actor_auth_subject, body_sha256,
+         status, external_message_id
+       ) VALUES ($1, $2, gen_random_uuid(), $3, repeat('a', 64), 'SENT', $4)`,
+      [input.tenantId, input.conversationId, input.actor, input.externalId],
+    );
+  }
+
+  async function seedQuoteAndPayment(input: {
+    tenantId: string;
+    conversationId: string;
+    contactId: string;
+    actor: string;
+    prefix: string;
+  }) {
+    const sourceId = `${input.prefix}:source`;
+    await seedOneMessage({
+      tenantId: input.tenantId,
+      conversationId: input.conversationId,
+      externalId: sourceId,
+    });
+    const opportunity = await admin.query<{ id: string }>(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary
+       ) VALUES ($1, $2, $3, 'Orçamento', 'QUENTE', '[]', '[]', 'Pedido de orçamento',
+                 'Enviar orçamento', 'REQUEST_QUOTE', '{}')
+       RETURNING id`,
+      [input.tenantId, input.conversationId, input.contactId],
+    );
+    const quote = await admin.query<{ id: string }>(
+      `INSERT INTO quote_requests (
+         tenant_id, contact_id, conversation_id, opportunity_id, source_external_message_id,
+         scope_snapshot, scope_fingerprint, status
+       ) VALUES ($1, $2, $3, $4, $5, '{}', $6, 'SENT')
+       RETURNING id`,
+      [
+        input.tenantId,
+        input.contactId,
+        input.conversationId,
+        opportunity.rows[0]!.id,
+        sourceId,
+        `${input.prefix}-fingerprint`,
+      ],
+    );
+    await admin.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents,
+         approved_by_auth_subject, send_state, external_message_id
+       ) VALUES ($1, $2, 1, 'FINAL', 15000, $3, 'SENT', $4)`,
+      [input.tenantId, quote.rows[0]!.id, input.actor, `${input.prefix}:quote-sent`],
+    );
+    await admin.query(
+      `INSERT INTO payment_verifications (
+         tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
+         quote_version, source_external_message_id, receipt_received_at,
+         not_identified_message_id
+       ) VALUES ($1, $2, $3, $4, $5, 1, $6, now(), $7)`,
+      [
+        input.tenantId,
+        input.contactId,
+        input.conversationId,
+        opportunity.rows[0]!.id,
+        quote.rows[0]!.id,
+        sourceId,
+        `${input.prefix}:payment-sent`,
+      ],
     );
   }
 
@@ -251,6 +335,119 @@ describeWithDatabase('operational alerts store', () => {
 
     expect(await database.countBotMessages(tenantA, numberA, '2026-11')).toBe(1);
     expect(await database.countAccountMessages(tenantA, numberA, '2026-11')).toBe(3);
+  });
+
+  it('reads the bot count tables only for the alerts tenant fixed in the transaction', async () => {
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      count: 3,
+      prefix: 'scope-a',
+    });
+    await seedMessages({
+      tenantId: tenantB,
+      conversationId: conversationB,
+      count: 6,
+      prefix: 'scope-b',
+    });
+    await seedHumanAttempt({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      actor: ownerA,
+      externalId: 'scope-a:1',
+    });
+    await seedHumanAttempt({
+      tenantId: tenantB,
+      conversationId: conversationB,
+      actor: ownerB,
+      externalId: 'scope-b:1',
+    });
+    await seedHumanAttempt({
+      tenantId: tenantB,
+      conversationId: conversationB,
+      actor: ownerB,
+      externalId: 'scope-b:2',
+    });
+    await seedQuoteAndPayment({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      contactId: contactA,
+      actor: ownerA,
+      prefix: 'scope-a',
+    });
+    await seedQuoteAndPayment({
+      tenantId: tenantB,
+      conversationId: conversationB,
+      contactId: contactB,
+      actor: ownerB,
+      prefix: 'scope-b',
+    });
+
+    const visible = await transactions.asWorker('alerts', tenantA, async (client) => {
+      const result = await client.query<{
+        messages: number;
+        message_tenants: string[];
+        attempts: number;
+        quotes: number;
+        payments: number;
+      }>(
+        `SELECT
+           (SELECT count(*)::int FROM messages) AS messages,
+           (SELECT array_agg(DISTINCT tenant_id::text ORDER BY tenant_id::text)
+              FROM messages) AS message_tenants,
+           (SELECT count(*)::int FROM human_message_attempts) AS attempts,
+           (SELECT count(*)::int FROM quote_versions) AS quotes,
+           (SELECT count(*)::int FROM payment_verifications) AS payments`,
+      );
+      return result.rows[0]!;
+    });
+
+    expect(visible).toEqual({
+      messages: 4,
+      message_tenants: [tenantA],
+      attempts: 1,
+      quotes: 1,
+      payments: 1,
+    });
+  });
+
+  it('keeps the 800 bot count on the alerts worker instead of lifecycle', async () => {
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      count: 800,
+      prefix: 'policy-a',
+    });
+    await seedMessages({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      count: 2,
+      prefix: 'policy-human',
+      from: 801,
+    });
+    await admin.query(
+      `INSERT INTO human_message_attempts (
+         tenant_id, conversation_id, idempotency_key, actor_auth_subject, body_sha256,
+         status, external_message_id
+       )
+       SELECT $1, $2, gen_random_uuid(), $3, repeat('a', 64), 'SENT',
+         'policy-human:' || series
+       FROM generate_series(801, 802) AS series`,
+      [tenantA, conversationA, ownerA],
+    );
+
+    await admin.query(
+      `ALTER POLICY human_message_attempts_lifecycle_read ON human_message_attempts
+       USING (false)`,
+    );
+    try {
+      expect(await database.countBotMessages(tenantA, numberA, '2026-11')).toBe(800);
+    } finally {
+      await admin.query(
+        `ALTER POLICY human_message_attempts_lifecycle_read ON human_message_attempts
+         USING (current_setting('app.worker', true) = 'lifecycle')`,
+      );
+    }
   });
 
   it('names the company and shows only the phone last four on platform alerts', async () => {
