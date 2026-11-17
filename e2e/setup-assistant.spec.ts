@@ -11,6 +11,7 @@ test.use({ viewport: { width: 360, height: 740 } });
 
 const password = 'segredo-cadastro';
 const companyName = 'Padaria Cadastro E2E';
+const authUrl = 'http://localhost:4010';
 const connectionRoute = '**/api/onboarding/whatsapp/connection';
 
 let pool: Pool;
@@ -49,6 +50,18 @@ async function expectNoVendorName(page: Page) {
   expect(await page.locator('body').innerText()).not.toMatch(/kapso/i);
 }
 
+async function confirmSignupEmail(page: Page, email: string) {
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  const response = await page.request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  const body = (await response.json()) as { code: string | null };
+  if (!body.code) throw new Error(`signup code missing for ${email}`);
+  await page.getByLabel('Código').fill(body.code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+}
+
 /** The e2e API fixture has no billing client; this spec only runs with billing enabled. */
 async function forceBillingFlow(page: Page) {
   await page.route('**/api/setup-assistant', async (route) => {
@@ -74,7 +87,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Criar conta' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await confirmSignupEmail(page, accountEmail);
   await expect(page.locator('form input')).toHaveCount(1);
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).dblclick();

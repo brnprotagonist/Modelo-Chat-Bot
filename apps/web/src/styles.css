@@ -261,6 +261,25 @@ select {
   text-decoration: underline;
 }
 
+.login-card .signup-code {
+  font-size: 1.35rem;
+  letter-spacing: 0.35em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.login-card .signup-identity {
+  margin-top: 18px;
+  font-size: 0.95rem;
+}
+
+.login-card .signup-identity .auth-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
 .shell {
   min-height: 100vh;
   display: grid;
