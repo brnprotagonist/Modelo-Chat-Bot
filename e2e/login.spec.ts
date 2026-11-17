@@ -113,7 +113,7 @@ test('login de conta não confirmada pede um código novo e entra no painel', as
   await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
 
   const loginCode = await readVerificationCode(request, email);
-  expect(loginCode.sends).toBeGreaterThan(signupCode.sends);
+  expect(loginCode.code).not.toBe(signupCode.code);
 
   await confirmCode(page, '000000');
   await expect(page.getByRole('alert')).toHaveText('Código incorreto ou expirado');
