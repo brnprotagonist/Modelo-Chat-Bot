@@ -29,6 +29,7 @@ import { InvitePage } from './invite.js';
 import { accountNeedsCompany, SignupPage, type SignupStep } from './signup.js';
 import { SetupAssistant } from './setup-assistant.js';
 import { PlatformPage } from './platform.js';
+import { ProfileMenu, signOutOfPanel } from './profile-menu.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
 );
@@ -1609,6 +1610,18 @@ export function App() {
     }
   }
 
+  async function signOut() {
+    await signOutOfPanel();
+    setSupportTenantId(null);
+    clearPanelData();
+    setMobileMenuOpen(false);
+    setError('');
+    setAuthNotice('');
+    setAuthMode('login');
+    setPage('hoje');
+    commitSession(null);
+  }
+
   async function exitSupport() {
     if (
       !session ||
@@ -1835,7 +1848,7 @@ export function App() {
   }
 
   if (session.scope === 'PLATFORM') {
-    return <PlatformPage user={session.user} onEnterSupport={enterSupport} />;
+    return <PlatformPage user={session.user} onEnterSupport={enterSupport} onSignOut={signOut} />;
   }
 
   if (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') {
@@ -1977,10 +1990,7 @@ export function App() {
                 Administração
               </button>
             ) : null}
-            <span className="avatar" aria-hidden="true">
-              {(session.user.name ?? session.user.email).slice(0, 1).toUpperCase()}
-            </span>
-            <strong>{session.user.name ?? session.user.email}</strong>
+            <ProfileMenu user={session.user} onSignOut={signOut} />
           </div>
         </header>
 

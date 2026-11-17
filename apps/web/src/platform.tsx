@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 import { PlatformKapsoAccounts } from './platform-kapso-accounts.js';
+import { ProfileMenu } from './profile-menu.js';
 
 type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
 
@@ -23,9 +24,11 @@ type PlatformTenant = {
 export function PlatformPage({
   user,
   onEnterSupport,
+  onSignOut,
 }: {
   user: { name: string | null; email: string };
   onEnterSupport: (tenantId: string) => Promise<void>;
+  onSignOut: () => Promise<void>;
 }) {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
   const [loading, setLoading] = useState(true);
@@ -197,13 +200,7 @@ export function PlatformPage({
           />
           <span>Administração</span>
         </div>
-        <div className="platform-user">
-          <span className="avatar">{(user.name ?? user.email).slice(0, 1).toUpperCase()}</span>
-          <div>
-            <strong>{user.name ?? user.email}</strong>
-            <span>Administrador da Pulso</span>
-          </div>
-        </div>
+        <ProfileMenu user={user} role="Administrador da Pulso" onSignOut={onSignOut} />
       </header>
 
       <section className="platform-content">

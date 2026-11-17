@@ -237,6 +237,16 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       return;
     }
 
+    if (request.url === '/sign-out' && request.method === 'POST') {
+      response.setHeader(
+        'set-cookie',
+        '__Secure-neon-auth.session_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict',
+      );
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ success: true }));
+      return;
+    }
+
     if (request.url === '/get-session' && request.method === 'GET') {
       const user = userFromCookie(request.headers.cookie, users);
       if (!user) {
