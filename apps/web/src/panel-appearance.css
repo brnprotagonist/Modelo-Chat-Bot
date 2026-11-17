@@ -222,17 +222,10 @@ details[open] > :not(summary) {
   display: flex;
   gap: 8px;
 }
-.user-menu > strong {
-  font-size: 0.78rem;
-  font-weight: 600;
-}
 .today-bottom-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 @media (max-width: 760px) {
-  .user-menu > strong {
-    display: none;
-  }
   .user-menu > button {
     font-size: 0.7rem;
     padding-inline: 8px;
