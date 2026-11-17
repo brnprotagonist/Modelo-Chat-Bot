@@ -84,18 +84,28 @@ describeWithDatabase('free trial for the signup company', () => {
   });
 
   async function createCompany(label: string) {
+    const email = `trial-${label}-${randomUUID()}@example.test`;
     const signup = await app.inject({
       method: 'POST',
       url: '/api/auth/sign-up/email',
       headers: { origin: webOrigin, 'content-type': 'application/json' },
       payload: {
-        email: `trial-${label}-${randomUUID()}@example.test`,
+        email,
         password: 'segredo-teste',
         name: `Dona ${label}`,
       },
     });
     expect(signup.statusCode).toBe(200);
     const cookie = sessionCookie(signup.headers['set-cookie']);
+    const code = authServer.verificationCode(email);
+    if (!code) throw new Error('signup code missing');
+    const verification = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/verify-email',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { email, otp: code },
+    });
+    expect(verification.statusCode).toBe(200);
     const company = await app.inject({
       method: 'POST',
       url: '/api/companies',

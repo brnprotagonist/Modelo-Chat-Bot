@@ -26,7 +26,7 @@ import { usePanelResource } from './panel-resource.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
-import { accountNeedsCompany, SignupPage, type SignupStep } from './signup.js';
+import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
 import { SetupAssistant } from './setup-assistant.js';
 import { PlatformPage } from './platform.js';
 import { ProfileMenu, signOutOfPanel } from './profile-menu.js';
@@ -1258,8 +1258,8 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
 
-  const [signupStep, setSignupStep] = useState<SignupStep | null>(() =>
-    window.location.pathname === '/cadastro' ? 'account' : null,
+  const [signup, setSignup] = useState<SignupSession | null>(() =>
+    window.location.pathname === '/cadastro' ? { step: 'account', email: '' } : null,
   );
   const [setupDoneFor, setSetupDoneFor] = useState<string | null>(null);
   const finishSetup = useCallback(() => setSetupDoneFor(sessionContextRef.current), []);
@@ -1338,7 +1338,10 @@ export function App() {
     loadSession()
       .then(async (nextSession) => {
         commitSession(nextSession);
-        if (!nextSession && (await accountNeedsCompany())) setSignupStep('company');
+        if (!nextSession) {
+          const resume = await signupResume();
+          if (resume) setSignup(resume);
+        }
       })
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
@@ -1554,8 +1557,10 @@ export function App() {
       }
       const nextSession = await loadSession();
       if (!nextSession) {
-        if (await accountNeedsCompany()) {
-          setSignupStep('company');
+        const resume = await signupResume();
+        if (resume) {
+          if (resume.step === 'verify') await startSignupCode(resume.email);
+          setSignup(resume);
           return;
         }
         setError(
@@ -1703,16 +1708,16 @@ export function App() {
       </main>
     );
 
-  if (!session && signupStep) {
+  if (!session && signup) {
     const leaveSignup = () => {
       if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
       setError('');
-      setSignupStep(null);
+      setSignup(null);
     };
     return (
       <SignupPage
-        key={signupStep}
-        initialStep={signupStep}
+        initialStep={signup.step}
+        initialEmail={signup.email}
         onBackToLogin={leaveSignup}
         onCompanyCreated={async () => {
           const nextSession = await loadSession();
@@ -1834,7 +1839,7 @@ export function App() {
                   onClick={() => {
                     setError('');
                     setAuthNotice('');
-                    setSignupStep('account');
+                    setSignup({ step: 'account', email: '' });
                   }}
                 >
                   Criar conta
