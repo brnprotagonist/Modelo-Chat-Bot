@@ -16,6 +16,7 @@ export {
 } from './crm-policy.js';
 export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy.js';
 import { createInvitationStore } from './invitations.js';
+import { createAccessEmailEventStore } from './access-emails.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
 import type { ActorScope } from './principal.js';
@@ -285,6 +286,7 @@ export function createDatabase(
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
   const invitations = createInvitationStore(pool);
+  const accessEmails = createAccessEmailEventStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
@@ -1935,6 +1937,7 @@ export function createDatabase(
     },
     ...platform,
     ...invitations,
+    ...accessEmails,
     ...sales,
     ...notifications,
     ...media,

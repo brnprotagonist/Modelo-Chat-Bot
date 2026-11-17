@@ -48,6 +48,13 @@ import { startBillingLifecycleWorker } from './billing/worker.js';
 import type { AmploPayClient } from './billing/amplopay-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import type { AccessEmailSender } from './access-emails/sender.js';
+import {
+  createNeonAuthWebhookVerifier,
+  neonAuthJwksUrl,
+  type NeonAuthWebhookVerifier,
+} from './access-emails/signature.js';
+import { registerAccessEmailWebhookRoutes } from './access-emails/webhook.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -95,6 +102,8 @@ export type BuildAppOptions = {
     kapsoProxyBaseUrl?: string;
   };
   invitationEmailAdapter?: InvitationEmailAdapter;
+  accessEmailSender?: AccessEmailSender | null;
+  neonAuthWebhookVerifier?: NeonAuthWebhookVerifier;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantCatalogEnabled?: boolean;
@@ -506,6 +515,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const path = request.url.split('?')[0]?.replace(/^\/api\/auth\/?/, '') ?? '';
       return proxyNeonAuth(request, reply, authConfig, path, request.body as Buffer | undefined);
     });
+  });
+
+  await registerAccessEmailWebhookRoutes(app, {
+    database,
+    verify:
+      options.neonAuthWebhookVerifier ??
+      createNeonAuthWebhookVerifier({ jwksUrl: neonAuthJwksUrl(options.neonAuthBaseUrl) }),
+    sender: options.accessEmailSender ?? null,
   });
 
   async function resolveTenantRequestActor(
