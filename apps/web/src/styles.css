@@ -1478,7 +1478,7 @@ select {
     grid-template-columns: minmax(180px, 1fr) minmax(180px, 320px) auto;
   }
 
-  .user-menu > div {
+  .user-menu .profile-menu-identity {
     display: none;
   }
 
@@ -1587,7 +1587,7 @@ select {
     grid-row: 2;
   }
 
-  .user-menu > div {
+  .user-menu .profile-menu-identity {
     display: none;
   }
 
