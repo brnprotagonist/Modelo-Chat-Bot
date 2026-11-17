@@ -70,6 +70,25 @@ test('the profile menu signs out so another account can sign in', async ({ page 
   await signInPlatform(page);
 });
 
+test('the profile menu stays visible and usable on narrower screens', async ({ page }) => {
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+    ).toBeVisible();
+
+    const accountButton = page.getByRole('button', { name: /^Conta de / });
+    await expect(accountButton).toBeVisible();
+    await accountButton.click();
+    await page.getByRole('menuitem', { name: 'Sair da conta' }).click();
+    await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
+  }
+});
+
 test('founder switches to their own company with OWNER access and returns to platform', async ({
   page,
 }) => {
