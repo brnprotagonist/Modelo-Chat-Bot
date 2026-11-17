@@ -4,6 +4,15 @@ import type { InvitationEmailMessage } from '../src/invitations.js';
 const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('TEST_DATABASE_URL or DATABASE_URL is required');
 
+// O fake do Neon Auth só devolve EMAIL_NOT_VERIFIED quando o e2e liga o modo obrigatório.
+const fakeAuthBaseUrl = process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010';
+const verificationMode = await fetch(`${fakeAuthBaseUrl}/__e2e/auth-config`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ requireEmailVerification: true }),
+});
+if (!verificationMode.ok) throw new Error('fake auth did not enable required email verification');
+
 let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({

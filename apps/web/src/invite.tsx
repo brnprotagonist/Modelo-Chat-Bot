@@ -1,5 +1,11 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
+import {
+  EmailCodeForm,
+  RESEND_COOLDOWN_SECONDS,
+  sendVerificationCode,
+  signupResume,
+} from './signup.js';
 
 type InvitationView = {
   email: string;
@@ -34,6 +40,8 @@ export function InvitePage({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [existingAccount, setExistingAccount] = useState(false);
+  const [verification, setVerification] = useState<{ email: string } | null>(null);
+  const pendingPasswordRef = useRef('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -71,6 +79,29 @@ export function InvitePage({
     await onAccepted();
   }
 
+  async function startVerification(email: string, password: string) {
+    pendingPasswordRef.current = password;
+    setError('');
+    setVerification({ email });
+  }
+
+  async function completeVerification() {
+    if (!invitation) throw new Error('Este convite não está disponível.');
+    const password = pendingPasswordRef.current;
+    if (!password) throw new Error('Digite a senha novamente para entrar.');
+    const response = await apiFetch('/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: invitation.email, password }),
+    });
+    if (!response.ok) {
+      pendingPasswordRef.current = '';
+      setVerification(null);
+      throw new Error('Não foi possível entrar. Digite a senha novamente.');
+    }
+    await acceptInvitation();
+  }
+
   async function createAccess(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!invitation) return;
@@ -100,7 +131,12 @@ export function InvitePage({
             : 'Não foi possível criar o acesso.',
         );
       }
-      await acceptInvitation();
+      const session = await signupResume();
+      if (session?.step === 'company') {
+        await acceptInvitation();
+        return;
+      }
+      await startVerification(invitation.email, password);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível criar o acesso.');
     } finally {
@@ -112,14 +148,24 @@ export function InvitePage({
     event.preventDefault();
     if (!invitation) return;
     const form = new FormData(event.currentTarget);
+    const password = String(form.get('password') ?? '');
     setSubmitting(true);
     setError('');
     try {
       const response = await apiFetch('/api/auth/sign-in/email', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: invitation.email, password: form.get('password') }),
+        body: JSON.stringify({ email: invitation.email, password }),
       });
+      if (response.status === 403) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (body?.code === 'EMAIL_NOT_VERIFIED') {
+          if (!(await sendVerificationCode(invitation.email)))
+            throw new Error('Não foi possível enviar o código.');
+          await startVerification(invitation.email, password);
+          return;
+        }
+      }
       if (!response.ok) throw new Error('E-mail ou senha inválidos.');
       await acceptInvitation();
     } catch (reason) {
@@ -145,72 +191,100 @@ export function InvitePage({
         ) : (
           <>
             <span className="eyebrow">Convite de acesso</span>
-            <h1 id="invite-title">Você foi convidado para acessar {invitation.tenantName}</h1>
-            <p>
-              Entre como {invitation.role === 'OWNER' ? 'proprietário' : 'integrante'} usando{' '}
-              <strong>{invitation.email}</strong>. O convite vence em{' '}
-              {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}.
-            </p>
-            {error ? (
-              <p className="error invite-feedback" role="alert">
-                {error}
-              </p>
-            ) : null}
-            {existingAccount ? (
-              <form className="invite-form" onSubmit={signInAndAccept}>
-                <label>
-                  E-mail
-                  <input type="email" value={invitation.email} readOnly />
-                </label>
-                <label>
-                  Senha
-                  <input name="password" type="password" autoComplete="current-password" required />
-                </label>
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Entrando…' : 'Entrar e aceitar convite'}
-                </button>
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => setExistingAccount(false)}
-                >
-                  Criar uma conta nova
-                </button>
-              </form>
+            {verification ? (
+              <>
+                <h1 id="invite-title">Confirme seu e-mail</h1>
+                <p role="status">
+                  Enviamos um código para {verification.email} antes de entrar em{' '}
+                  {invitation.tenantName}.
+                </p>
+                <EmailCodeForm
+                  email={verification.email}
+                  formClassName="invite-form"
+                  initialResendSeconds={RESEND_COOLDOWN_SECONDS}
+                  onVerified={completeVerification}
+                />
+              </>
             ) : (
-              <form className="invite-form" onSubmit={createAccess}>
-                <label>
-                  E-mail
-                  <input type="email" value={invitation.email} readOnly />
-                </label>
-                <label>
-                  Nome
-                  <input
-                    name="name"
-                    defaultValue={invitation.inviteeName ?? ''}
-                    autoComplete="name"
-                    required
-                  />
-                </label>
-                <label>
-                  Criar senha
-                  <input name="password" type="password" autoComplete="new-password" required />
-                </label>
-                <label>
-                  Confirmar senha
-                  <input name="confirmation" type="password" autoComplete="new-password" required />
-                </label>
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Criando…' : 'Criar acesso'}
-                </button>
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => setExistingAccount(true)}
-                >
-                  Já tenho acesso
-                </button>
-              </form>
+              <>
+                <h1 id="invite-title">Você foi convidado para acessar {invitation.tenantName}</h1>
+                <p>
+                  Entre como {invitation.role === 'OWNER' ? 'proprietário' : 'integrante'} usando{' '}
+                  <strong>{invitation.email}</strong>. O convite vence em{' '}
+                  {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}.
+                </p>
+                {error ? (
+                  <p className="error invite-feedback" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {existingAccount ? (
+                  <form className="invite-form" onSubmit={signInAndAccept}>
+                    <label>
+                      E-mail
+                      <input type="email" value={invitation.email} readOnly />
+                    </label>
+                    <label>
+                      Senha
+                      <input
+                        name="password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                      />
+                    </label>
+                    <button type="submit" disabled={submitting}>
+                      {submitting ? 'Entrando…' : 'Entrar e aceitar convite'}
+                    </button>
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() => setExistingAccount(false)}
+                    >
+                      Criar uma conta nova
+                    </button>
+                  </form>
+                ) : (
+                  <form className="invite-form" onSubmit={createAccess}>
+                    <label>
+                      E-mail
+                      <input type="email" value={invitation.email} readOnly />
+                    </label>
+                    <label>
+                      Nome
+                      <input
+                        name="name"
+                        defaultValue={invitation.inviteeName ?? ''}
+                        autoComplete="name"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Criar senha
+                      <input name="password" type="password" autoComplete="new-password" required />
+                    </label>
+                    <label>
+                      Confirmar senha
+                      <input
+                        name="confirmation"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                      />
+                    </label>
+                    <button type="submit" disabled={submitting}>
+                      {submitting ? 'Criando…' : 'Criar acesso'}
+                    </button>
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() => setExistingAccount(true)}
+                    >
+                      Já tenho acesso
+                    </button>
+                  </form>
+                )}
+              </>
             )}
           </>
         )}

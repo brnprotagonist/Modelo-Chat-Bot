@@ -144,13 +144,23 @@ export function fakeNeonSessionCookie(subject: string): string {
   return `__Secure-neon-auth.session_token=${sessionToken(subject)}`;
 }
 
-export async function startFakeNeonAuth(port = 0): Promise<{
+export type FakeNeonAuthOptions = {
+  /** Espelha o "Verify at Sign-up" obrigatório do Neon Auth. */
+  requireEmailVerification?: boolean;
+};
+
+export async function startFakeNeonAuth(
+  port = 0,
+  options: FakeNeonAuthOptions = {},
+): Promise<{
   baseUrl: string;
   close: () => Promise<void>;
   /** Código OTP vigente de um e-mail; os testes de API vivem no mesmo processo do fake. */
   verificationCode: (email: string) => string | undefined;
 }> {
-  const users = [...fakeUsers];
+  // As contas semeadas espelham o estado real: todo mundo já confirmou, menos quem diz o contrário.
+  const users = fakeUsers.map((user) => ({ ...user, emailVerified: user.emailVerified ?? true }));
+  let requireEmailVerification = options.requireEmailVerification ?? false;
   const passwords = new Map(users.map((user) => [user.email, 'segredo-teste']));
   let passwordResetEmail: string | null = null;
   let otpSequence = 0;
@@ -245,6 +255,12 @@ export async function startFakeNeonAuth(port = 0): Promise<{
         response.end(JSON.stringify({ error: 'invalid credentials' }));
         return;
       }
+      if (requireEmailVerification && user.emailVerified !== true) {
+        // Mesmo status e código que o Better Auth devolve com requireEmailVerification.
+        response.writeHead(403, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }));
+        return;
+      }
       response.setHeader(
         'set-cookie',
         `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
@@ -307,6 +323,30 @@ export async function startFakeNeonAuth(port = 0): Promise<{
           user: { id: user.subject, email: user.email, name: user.name, emailVerified: true },
         }),
       );
+      return;
+    }
+
+    if (path === '/__e2e/auth-config' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { requireEmailVerification?: unknown };
+      if (typeof parsed.requireEmailVerification === 'boolean')
+        requireEmailVerification = parsed.requireEmailVerification;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ requireEmailVerification }));
+      return;
+    }
+
+    if (path === '/__e2e/email-verification' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email?: string; verified?: unknown };
+      const email = parsed.email?.trim().toLowerCase() ?? '';
+      const user = users.find((candidate) => candidate.email === email);
+      if (!user) {
+        response.writeHead(404, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'user_not_found' }));
+        return;
+      }
+      user.emailVerified = parsed.verified === true;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ email, verified: user.emailVerified }));
       return;
     }
 

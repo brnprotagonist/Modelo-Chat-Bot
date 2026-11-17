@@ -11,6 +11,18 @@ async function signInPlatform(page: import('@playwright/test').Page) {
   await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
 }
 
+const fakeAuthUrl = 'http://localhost:4010';
+
+async function readVerificationCode(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `${fakeAuthUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { code: string | null; verified: boolean };
+  expect(body.code).toMatch(/^\d{6}$/);
+  return body.code!;
+}
+
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
@@ -146,7 +158,7 @@ test('platform admin creates a tenant and the invited owner activates access', a
   page,
   request,
 }) => {
-  const ownerEmail = 'owner-invite-e2e@example.test';
+  const ownerEmail = `owner-invite-e2e-${Date.now()}@example.test`;
   await signInPlatform(page);
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
@@ -163,6 +175,9 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await page.getByLabel('Criar senha').fill('segredo-teste');
   await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await page.getByLabel('Código').fill(await readVerificationCode(request, ownerEmail));
+  await page.getByRole('button', { name: 'Confirmar' }).click();
 
   await expect(page.getByRole('heading', { name: 'Cliente Novo E2E' })).toBeVisible();
 });
