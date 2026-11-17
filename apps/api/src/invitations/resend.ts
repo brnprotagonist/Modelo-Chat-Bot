@@ -18,7 +18,7 @@ export function createResendInvitationEmailAdapter(input: {
           from: input.from,
           to: [message.to],
           subject: content.subject,
-          text: content.text,
+          text: message.text,
           html: content.html,
         }),
       });

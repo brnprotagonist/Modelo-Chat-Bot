@@ -283,7 +283,12 @@ describe('access e-mail templates', () => {
         tenantName: 'Tapeçaria Robinson',
         role: 'MEMBER',
         expiresAt: new Date('2026-11-24T12:00:00.000Z'),
-        text: '',
+        text: teamInviteEmail({
+          tenantName: 'Tapeçaria Robinson',
+          role: 'MEMBER',
+          expiresAt: new Date('2026-11-24T12:00:00.000Z'),
+          url: 'https://painel.example.test/#invite=token-de-teste',
+        }).text,
       });
     } finally {
       vi.unstubAllGlobals();
