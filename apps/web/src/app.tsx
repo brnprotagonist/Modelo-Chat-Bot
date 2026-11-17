@@ -1561,7 +1561,11 @@ export function App() {
 
   async function completeVerifiedLogin() {
     const pending = pendingLoginRef.current;
-    if (!pending) throw new Error('Digite a senha novamente para entrar.');
+    if (!pending) {
+      setLoginCodeEmail('');
+      setError('Digite a senha novamente para entrar.');
+      return;
+    }
     const response = await apiFetch('/api/auth/sign-in/email', {
       method: 'POST',
       credentials: 'include',
@@ -1571,13 +1575,22 @@ export function App() {
     if (!response.ok) {
       pendingLoginRef.current = null;
       setLoginCodeEmail('');
-      throw new Error('Não foi possível entrar. Digite a senha novamente.');
+      setError('Não foi possível entrar. Digite a senha novamente.');
+      return;
     }
     const nextSession = await loadSession();
     if (!nextSession) {
+      const resume = await signupResume();
+      if (resume) {
+        pendingLoginRef.current = null;
+        setLoginCodeEmail('');
+        setSignup(resume);
+        return;
+      }
       pendingLoginRef.current = null;
       setLoginCodeEmail('');
-      throw new Error('Login realizado, mas a sessão não foi mantida. Tente novamente.');
+      setError('Login realizado, mas a sessão não foi mantida. Tente novamente.');
+      return;
     }
     pendingLoginRef.current = null;
     setLoginCodeEmail('');

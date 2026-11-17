@@ -97,7 +97,8 @@ export function InvitePage({
     if (!response.ok) {
       pendingPasswordRef.current = '';
       setVerification(null);
-      throw new Error('Não foi possível entrar. Digite a senha novamente.');
+      setError('Não foi possível entrar. Digite a senha novamente.');
+      return;
     }
     await acceptInvitation();
   }
