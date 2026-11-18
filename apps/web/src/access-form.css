@@ -75,7 +75,8 @@
 
 .access-hint {
   color: var(--ui-muted);
-  font-size: var(--ui-text-2xs);
+  font-size: var(--ui-text-xs);
+  line-height: 1.5;
 }
 
 .access-error,
@@ -152,10 +153,12 @@
 
 .access-password-toggle {
   position: absolute;
-  right: 4px;
-  top: 50%;
-  translate: 0 -50%;
-  min-height: 36px;
+  right: 3px;
+  top: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 0 var(--ui-space-2);
   border: 0;
   border-radius: var(--ui-radius-xs);
@@ -243,5 +246,14 @@
   .access-card h1 {
     margin-top: var(--ui-space-3);
     font-size: 22px;
+  }
+
+  /* 16 px evita o zoom automático do iOS ao focar o campo. */
+  .access-form .ui-field-control {
+    font-size: 16px;
+  }
+
+  .access-form .access-code {
+    font-size: 20px;
   }
 }

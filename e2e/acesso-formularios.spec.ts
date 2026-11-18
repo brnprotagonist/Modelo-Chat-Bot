@@ -41,7 +41,10 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
   return url;
 }
 
-test('login: o olho mostra e esconde a senha e o campo começa com foco', async ({ page }) => {
+test('login: o olho mostra e esconde a senha e o fluxo inteiro passa em 390 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
   await expect(page.getByLabel('E-mail')).toBeFocused();
@@ -53,6 +56,9 @@ test('login: o olho mostra e esconde a senha e o campo começa com foco', async 
 
   const toggle = page.getByRole('button', { name: 'Mostrar senha' });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const passwordId = await password.getAttribute('id');
+  expect(passwordId).toBeTruthy();
+  await expect(toggle).toHaveAttribute('aria-controls', passwordId!);
   await toggle.click();
   await expect(page.getByLabel('Senha')).toHaveAttribute('type', 'text');
   await expect(page.getByRole('button', { name: 'Ocultar senha' })).toHaveAttribute(
@@ -69,7 +75,15 @@ test('login: o olho mostra e esconde a senha e o campo começa com foco', async 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: `${evidenceDir}/acesso-login-390.png`, fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expectNoHorizontalScroll(page);
   await page.screenshot({ path: `${evidenceDir}/acesso-login-1280.png`, fullPage: true });
+
+  // O fluxo de entrada termina no painel, ainda na largura do celular.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 });
 
 test('cadastro: senha curta é recusada, erro recebe foco e o e-mail vai em minúsculas', async ({
@@ -141,6 +155,7 @@ test('convite: senha com menos de 8 caracteres é recusada e o olho funciona', a
 });
 
 test('redefinir senha: olho na senha nova e erro de código anunciado', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
   await page.getByLabel('E-mail').fill('nao-existe-formulario@example.test');
@@ -154,9 +169,10 @@ test('redefinir senha: olho na senha nova e erro de código anunciado', async ({
   await page.getByLabel('Código').fill('000000');
   await newPassword.fill('segredo-novo-1A');
   await page.getByRole('button', { name: 'Redefinir senha' }).click();
-  await expect(page.getByRole('alert')).toContainText('Código incorreto ou expirado');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Código incorreto ou expirado');
+  await expect(alert).toBeFocused();
 
-  await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalScroll(page);
   await page.screenshot({ path: `${evidenceDir}/acesso-redefinir-390.png`, fullPage: true });
 });

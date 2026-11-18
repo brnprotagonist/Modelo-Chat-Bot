@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import {
+  authErrorMessage,
+  normalizeEmail,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  passwordProblem,
+  passwordStrength,
+} from '../src/access-form';
+
+describe('normalizeEmail', () => {
+  it('tira os espaços e passa para minúsculas antes de enviar', () => {
+    expect(normalizeEmail('  Maria.Silva@Example.TEST \n')).toBe('maria.silva@example.test');
+  });
+
+  it('trata campo vazio como string vazia', () => {
+    expect(normalizeEmail(null)).toBe('');
+  });
+});
+
+describe('passwordProblem', () => {
+  it('exige senha em todo lugar, convite incluído', () => {
+    expect(passwordProblem('')).toBe('Informe uma senha.');
+    expect(passwordProblem('a'.repeat(PASSWORD_MIN_LENGTH - 1))).toBe(
+      'A senha precisa ter pelo menos 8 caracteres.',
+    );
+  });
+
+  it('aceita de 8 a 128 caracteres', () => {
+    expect(passwordProblem('a'.repeat(PASSWORD_MIN_LENGTH))).toBeNull();
+    expect(passwordProblem('a'.repeat(PASSWORD_MAX_LENGTH))).toBeNull();
+    expect(passwordProblem('a'.repeat(PASSWORD_MAX_LENGTH + 1))).toBe(
+      'A senha pode ter no máximo 128 caracteres.',
+    );
+  });
+});
+
+describe('passwordStrength', () => {
+  it('indica fraca, média e forte por tamanho e variedade', () => {
+    expect(passwordStrength('curta')).toEqual({ score: 1, label: 'Fraca' });
+    expect(passwordStrength('segredo-teste')).toEqual({ score: 2, label: 'Média' });
+    expect(passwordStrength('senha-com-variedade-1A')).toEqual({ score: 3, label: 'Forte' });
+  });
+
+  it('senha longa de uma só variedade continua média', () => {
+    expect(passwordStrength('a'.repeat(20))).toEqual({ score: 2, label: 'Média' });
+  });
+});
+
+describe('authErrorMessage', () => {
+  it('traduz o código do Neon e nunca devolve o código técnico', () => {
+    expect(authErrorMessage('INVALID_EMAIL_OR_PASSWORD')).toBe('E-mail ou senha inválidos.');
+    expect(authErrorMessage('TOO_MANY_ATTEMPTS')).toBe(
+      'Muitas tentativas. Tente de novo em alguns minutos.',
+    );
+    expect(authErrorMessage('PASSWORD_TOO_SHORT')).toBe(
+      'A senha precisa ter pelo menos 8 caracteres.',
+    );
+  });
+
+  it('código desconhecido deixa o texto padrão da tela decidir', () => {
+    expect(authErrorMessage('SOMETHING_NEW_FROM_NEON')).toBeNull();
+    expect(authErrorMessage(undefined)).toBeNull();
+    expect(authErrorMessage(42)).toBeNull();
+  });
+});

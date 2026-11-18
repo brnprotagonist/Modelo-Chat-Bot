@@ -209,7 +209,7 @@ export function AccessPasswordField({
             <input
               {...props}
               aria-describedby={
-                showStrength && value
+                showStrength
                   ? [props['aria-describedby'], strengthId].filter(Boolean).join(' ')
                   : props['aria-describedby']
               }
@@ -227,6 +227,7 @@ export function AccessPasswordField({
               className="access-password-toggle"
               type="button"
               aria-pressed={visible}
+              aria-controls={fieldId}
               onClick={() => setVisible((current) => !current)}
             >
               {visible ? 'Ocultar senha' : 'Mostrar senha'}
