@@ -2746,7 +2746,7 @@ select {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--app-bg);
+  background: var(--page-bg);
 }
 
 .invite-card {
@@ -2918,7 +2918,7 @@ select {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--app-bg);
+  background: var(--page-bg);
 }
 
 .invite-card {
@@ -3090,7 +3090,7 @@ select {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--app-bg);
+  background: var(--page-bg);
 }
 
 .suspended-card {
@@ -3143,7 +3143,7 @@ select {
 
 /* Isolated simulator UI for an unpublished assistant draft. */
 .assistant-simulator {
-  border-top: 1px solid var(--border, #d9e1e8);
+  border-top: 1px solid var(--border);
   margin-top: 1rem;
   padding-top: 1rem;
   display: grid;
@@ -3170,7 +3170,7 @@ select {
   overflow-y: auto;
   padding: 0.75rem;
   background: var(--surface, #f5f7fb);
-  border: 1px solid var(--border, #d9e1e8);
+  border: 1px solid var(--border);
   border-radius: 0.7rem;
 }
 .assistant-simulator-message {
@@ -3182,12 +3182,12 @@ select {
 }
 .assistant-simulator-message.user {
   align-self: flex-end;
-  background: var(--accent-soft, #dcecff);
+  background: var(--blue-soft);
 }
 .assistant-simulator-message.assistant {
   align-self: flex-start;
-  background: var(--card, #fff);
-  border: 1px solid var(--border, #d9e1e8);
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 .assistant-simulator-message p {
   margin: 0.35rem 0 0;
