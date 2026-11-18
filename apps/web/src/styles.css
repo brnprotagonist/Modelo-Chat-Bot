@@ -412,9 +412,7 @@ select {
 .status-chip,
 .control-badge,
 .whatsapp-badge,
-.temperature-badge,
-.owner-badge,
-.source-list li {
+.temperature-badge {
   width: fit-content;
   border-radius: 999px;
   font-size: 0.68rem;
@@ -452,8 +450,7 @@ select {
   font-size: 0.76rem;
 }
 
-.metrics-page,
-.settings-page {
+.metrics-page {
   gap: 16px;
 }
 
@@ -526,11 +523,6 @@ select {
   padding: 10px 0;
   border-top: 1px solid var(--border);
   font-size: 0.78rem;
-}
-
-.settings-page {
-  display: grid;
-  margin-top: 0;
 }
 
 .settings-card {
@@ -627,49 +619,6 @@ select {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
-}
-
-.source-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin: 12px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.source-list li,
-.owner-badge {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-}
-
-.retention-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 16px 0 0;
-}
-
-.retention-grid > div {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--surface-soft);
-}
-
-.retention-grid dt {
-  font-size: 0.76rem;
-  font-weight: 800;
-}
-
-.retention-grid dd {
-  margin: 5px 0 0;
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.45;
 }
 
 .settings-section-heading {
@@ -781,10 +730,6 @@ select {
   .team-actions button,
   .permission-form label {
     min-height: 44px;
-  }
-
-  .retention-grid {
-    grid-template-columns: 1fr;
   }
 
   .permission-form fieldset {
@@ -1676,14 +1621,12 @@ select {
   color: var(--text);
 }
 
-.invite-form,
-.team-invite-form {
+.invite-form {
   display: grid;
   gap: 12px;
 }
 
-.invite-form label,
-.team-invite-form > label {
+.invite-form label {
   display: grid;
   gap: 6px;
 }
@@ -1692,102 +1635,6 @@ select {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--red-soft);
-}
-
-.team-invite-form {
-  width: min(560px, 100%);
-}
-
-.team-invite-form fieldset {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin: 0;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-}
-
-.team-invite-form legend {
-  padding: 0 5px;
-  font-size: 0.74rem;
-  font-weight: 750;
-}
-
-.team-invite-form fieldset label {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.76rem;
-}
-
-.team-invite-form input[type='checkbox'] {
-  width: 17px;
-  height: 17px;
-}
-
-.pending-invites {
-  display: grid;
-  gap: 12px;
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-}
-
-.pending-invites h3 {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-}
-
-.pending-invite-list {
-  display: grid;
-  gap: 10px;
-}
-
-.pending-invite {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface-soft);
-}
-
-.pending-invite-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.pending-invite-heading > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.pending-invite-heading strong {
-  overflow-wrap: anywhere;
-}
-
-.pending-invite-heading span,
-.pending-invite-permissions span {
-  color: var(--muted);
-  font-size: 0.72rem;
-}
-
-.pending-invite-permissions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.pending-invite-permissions span {
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
 }
 
 @media (max-width: 760px) {
@@ -1799,19 +1646,8 @@ select {
     padding: 20px;
   }
 
-  .invite-form button,
-  .team-invite-form button,
-  .team-invite-form fieldset label,
-  .pending-invite .team-actions button {
+  .invite-form button {
     min-height: 44px;
-  }
-
-  .team-invite-form fieldset {
-    grid-template-columns: 1fr;
-  }
-
-  .pending-invite-heading {
-    flex-direction: column;
   }
 }
 
@@ -1846,145 +1682,6 @@ select {
 
 .invite-card p strong {
   color: var(--text);
-}
-
-.invite-form,
-.team-invite-form {
-  display: grid;
-  gap: 12px;
-}
-
-.invite-form label,
-.team-invite-form > label {
-  display: grid;
-  gap: 6px;
-}
-
-.invite-feedback {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--red-soft);
-}
-
-.team-invite-form {
-  width: min(560px, 100%);
-}
-
-.team-invite-form fieldset {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin: 0;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-}
-
-.team-invite-form legend {
-  padding: 0 5px;
-  font-size: 0.74rem;
-  font-weight: 750;
-}
-
-.team-invite-form fieldset label {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.76rem;
-}
-
-.team-invite-form input[type='checkbox'] {
-  width: 17px;
-  height: 17px;
-}
-
-.pending-invites {
-  display: grid;
-  gap: 12px;
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-}
-
-.pending-invites h3 {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-}
-
-.pending-invite-list {
-  display: grid;
-  gap: 10px;
-}
-
-.pending-invite {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface-soft);
-}
-
-.pending-invite-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.pending-invite-heading > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.pending-invite-heading strong {
-  overflow-wrap: anywhere;
-}
-
-.pending-invite-heading span,
-.pending-invite-permissions span {
-  color: var(--muted);
-  font-size: 0.72rem;
-}
-
-.pending-invite-permissions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.pending-invite-permissions span {
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-}
-
-@media (max-width: 760px) {
-  .invite-page {
-    padding: 14px;
-  }
-
-  .invite-card {
-    padding: 20px;
-  }
-
-  .invite-form button,
-  .team-invite-form button,
-  .team-invite-form fieldset label,
-  .pending-invite .team-actions button {
-    min-height: 44px;
-  }
-
-  .team-invite-form fieldset {
-    grid-template-columns: 1fr;
-  }
-
-  .pending-invite-heading {
-    flex-direction: column;
-  }
 }
 
 .suspended-page {
