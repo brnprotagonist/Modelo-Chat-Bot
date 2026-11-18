@@ -155,6 +155,7 @@ test.describe('estudar o site da empresa', () => {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
     await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
     const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+    await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
     await expect(chat.getByLabel('Site da empresa')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
       false,
