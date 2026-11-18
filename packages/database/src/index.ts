@@ -177,6 +177,19 @@ export type IncomingWhatsAppContact = {
 
 export type ConversationControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 
+/**
+ * Estado de controle da conversa para o painel (#385): quem atende agora, desde
+ * quando e qual Pendência de Handoff está aberta. `controlUpdatedAt` é o
+ * horário da última ação humana que colocou a conversa em `HUMAN_ACTIVE`, ou
+ * seja, o início dos 15 minutos até a IA voltar (`HANDOFF_RESUME_DELAY_MS`).
+ */
+export type ConversationControlView = {
+  conversationId: string;
+  controlState: ConversationControlState;
+  controlUpdatedAt: Date;
+  openPendency: { kind: string; openedAt: Date } | null;
+};
+
 export type ConversationListItem = {
   id: string;
   controlState: ConversationControlState;
@@ -807,6 +820,49 @@ export function createDatabase(
                   nextBestAction: row.next_best_action,
                   summary: row.opportunity_summary,
                 }
+              : null,
+        }));
+      });
+    },
+    async listConversationControl(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<ConversationControlView[]> {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        const result = await client.query<{
+          id: string;
+          control_state: ConversationControlState;
+          control_updated_at: Date;
+          pendency_kind: string | null;
+          pendency_opened_at: Date | null;
+        }>(
+          `SELECT conversations.id,
+                  conversations.control_state,
+                  conversations.control_updated_at,
+                  pendency.kind AS pendency_kind,
+                  pendency.opened_at AS pendency_opened_at
+           FROM conversations
+           LEFT JOIN LATERAL (
+             SELECT actionable_pendencies.kind, actionable_pendencies.opened_at
+             FROM actionable_pendencies
+             WHERE actionable_pendencies.tenant_id = conversations.tenant_id
+               AND actionable_pendencies.conversation_id = conversations.id
+               AND ${OPEN_HANDOFF_PENDENCY_SQL}
+             ORDER BY actionable_pendencies.opened_at
+             LIMIT 1
+           ) AS pendency ON true
+           WHERE conversations.tenant_id = $1
+           ORDER BY conversations.control_updated_at DESC`,
+          [tenantId],
+        );
+        return result.rows.map((row) => ({
+          conversationId: row.id,
+          controlState: row.control_state,
+          controlUpdatedAt: row.control_updated_at,
+          openPendency:
+            row.pendency_kind && row.pendency_opened_at
+              ? { kind: row.pendency_kind, openedAt: row.pendency_opened_at }
               : null,
         }));
       });
