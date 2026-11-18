@@ -78,7 +78,7 @@ export function SetupAssistant({
 
   const reload = useCallback(async () => {
     // Falha de rede não pode virar "setup concluído": o cliente continua no tutorial.
-    let next: SetupProgressView | null = null;
+    let next: SetupProgressView | null;
     try {
       next = (await loadSetupProgress()) as SetupProgressView | null;
     } catch {

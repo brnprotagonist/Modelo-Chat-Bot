@@ -67,7 +67,7 @@ export function AlertBanners() {
       .catch(async () => {
         // Sem a rota de assinatura, o progresso do assistente traz o teste grátis.
         if (controller.signal.aborted) return;
-        let progress: TrialProgress | null = null;
+        let progress: TrialProgress | null;
         try {
           progress = (await loadSetupProgress()) as TrialProgress | null;
         } catch {

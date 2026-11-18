@@ -45,7 +45,9 @@ async function openAssistantForm(page: Page) {
   return form;
 }
 
-test('um erro ao salvar mostra a mensagem, mantém o cartão e o texto digitado', async ({ page }) => {
+test('um erro ao salvar mostra a mensagem, mantém o cartão e o texto digitado', async ({
+  page,
+}) => {
   await signIn(page);
   const form = await openAssistantForm(page);
 

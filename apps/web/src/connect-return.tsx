@@ -20,7 +20,7 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
     let active = true;
     const reportedSuccess = new URLSearchParams(window.location.search).get('status') === 'success';
     const check = async (attempt: number) => {
-      let progress: Awaited<ReturnType<typeof loadSetupProgress>> = null;
+      let progress: Awaited<ReturnType<typeof loadSetupProgress>>;
       try {
         progress = await loadSetupProgress();
       } catch {
