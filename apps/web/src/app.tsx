@@ -26,7 +26,13 @@ import { usePanelResource } from './panel-resource.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
-import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
+import {
+  EmailCodeStep,
+  SignupPage,
+  signupResume,
+  startSignupCode,
+  type SignupSession,
+} from './signup.js';
 import { SetupAssistant } from './setup-assistant.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -1216,6 +1222,11 @@ export function App() {
     resetToken ? 'reset' : 'login',
   );
   const [authNotice, setAuthNotice] = useState('');
+  // A senha só fica em memória até o código certo; nunca vai para storage.
+  const [loginVerification, setLoginVerification] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -1525,14 +1536,27 @@ export function App() {
     setSubmitting(true);
     setError('');
     const form = new FormData(event.currentTarget);
+    const email = String(form.get('email') ?? '')
+      .trim()
+      .toLowerCase();
+    const password = String(form.get('password') ?? '');
     try {
       const response = await apiFetch('/api/auth/sign-in/email', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+        body: JSON.stringify({ email, password }),
       });
       if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (response.status === 403 && body?.code === 'EMAIL_NOT_VERIFIED') {
+          if (!(await startSignupCode(email))) {
+            setError('Não foi possível enviar o código. Tente novamente.');
+            return;
+          }
+          setLoginVerification({ email, password });
+          return;
+        }
         setError('E-mail ou senha inválidos.');
         return;
       }
@@ -1555,6 +1579,40 @@ export function App() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  /** Depois do código certo, entra sozinho com a senha que ficou em memória. */
+  async function finishLoginVerification() {
+    if (!loginVerification) return;
+    const { email, password } = loginVerification;
+    const response = await apiFetch('/api/auth/sign-in/email', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!response.ok) {
+      throw new Error('E-mail confirmado, mas não foi possível entrar. Tente novamente.');
+    }
+    const nextSession = await loadSession();
+    if (!nextSession) {
+      const resume = await signupResume();
+      if (resume) {
+        setLoginVerification(null);
+        setSignup(resume);
+        return;
+      }
+      throw new Error('E-mail confirmado, mas a sessão não foi mantida. Atualize a página.');
+    }
+    setLoginVerification(null);
+    setError('');
+    commitSession(nextSession);
+  }
+
+  async function leaveLoginVerification() {
+    await signOutOfPanel();
+    setLoginVerification(null);
+    setError('');
   }
 
   async function enterSupport(tenantId: string) {
@@ -1713,6 +1771,22 @@ export function App() {
           leaveSignup();
         }}
       />
+    );
+  }
+
+  if (!session && loginVerification) {
+    return (
+      <main className="login-page">
+        <section className="login-card" aria-labelledby="email-code-title">
+          <span className="brand-wordmark" role="img" aria-label="Pulso" />
+          <EmailCodeStep
+            email={loginVerification.email}
+            initialResendSeconds={60}
+            onVerified={finishLoginVerification}
+            onSwitchEmail={leaveLoginVerification}
+          />
+        </section>
+      </main>
     );
   }
 

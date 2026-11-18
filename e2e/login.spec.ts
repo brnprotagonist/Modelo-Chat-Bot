@@ -1,13 +1,65 @@
 import { createHmac } from 'node:crypto';
+import { Pool } from 'pg';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
+
+async function verificationCode(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { code: string | null };
+  expect(body.code).toMatch(/^\d{6}$/);
+  return body.code!;
+}
+
+async function confirmEmailCode(page: import('@playwright/test').Page, code: string) {
+  await page.getByLabel('Código').fill(code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+}
+
+test('login de conta não confirmada abre o código e entra no painel', async ({ page, request }) => {
+  const email = 'login-unverified@example.test';
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await pool.query(
+    `INSERT INTO admin_identities (auth_subject, email, display_name)
+     VALUES ('auth-login-unverified', $1, 'Login Sem Confirmar')
+     ON CONFLICT (auth_subject) DO UPDATE
+     SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+    [email],
+  );
+  await pool.query(
+    `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+     VALUES ($1, 'auth-login-unverified', 'MEMBER', true)
+     ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+    [robinsonTenantId],
+  );
+  await pool.end();
+
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
+  // A senha digitada continua em memória: o código certo entra sem pedir de novo.
+  await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
+
+  await confirmEmailCode(page, await verificationCode(request, email));
+  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+});
 
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
     .poll(async () => {
-      const response = await request.get('http://localhost:3001/__e2e/invites');
+      const response = await request.get(`${apiUrl}/__e2e/invites`);
       if (!response.ok()) return '';
       const invitations = (await response.json()) as Array<{ to: string; url: string }>;
       url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
@@ -108,7 +160,7 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(`${apiUrl}/webhooks/meta/whatsapp`, {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -162,7 +214,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(`${apiUrl}/webhooks/meta/whatsapp`, {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -235,6 +287,10 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await page.getByLabel('Criar senha').fill('segredo-teste');
   await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${memberEmail}`)).toBeVisible();
+  await confirmEmailCode(page, await verificationCode(request, memberEmail));
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Atendimento' }).click();
@@ -242,18 +298,15 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
 
-  const paymentStatus = await page.evaluate(async () => {
-    const response = await fetch(
-      'http://localhost:3001/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision',
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ result: 'CONFIRMED', amountCents: 80000 }),
-      },
-    );
+  const paymentStatus = await page.evaluate(async (decisionUrl) => {
+    const response = await fetch(decisionUrl, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ result: 'CONFIRMED', amountCents: 80000 }),
+    });
     return response.status;
-  });
+  }, `${apiUrl}/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision`);
   expect(paymentStatus).toBe(403);
 
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();

@@ -75,6 +75,18 @@ const fakeUsers: FakeUser[] = [
     emailVerified: false,
   },
   {
+    subject: 'auth-login-unverified',
+    email: 'login-unverified@example.test',
+    name: 'Login Sem Confirmar',
+    emailVerified: false,
+  },
+  {
+    subject: 'auth-invite-unverified',
+    email: 'invite-unverified@example.test',
+    name: 'Convite Sem Confirmar',
+    emailVerified: false,
+  },
+  {
     subject: 'auth-notify-owner',
     email: 'notify-owner@example.test',
     name: 'Owner Notificações',
@@ -243,6 +255,12 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       if (passwords.get(email) !== parsed.password || !user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid credentials' }));
+        return;
+      }
+      // O Neon real recusa a sessão de conta não verificada com 403 EMAIL_NOT_VERIFIED.
+      if (user.emailVerified === false) {
+        response.writeHead(403, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }));
         return;
       }
       response.setHeader(
