@@ -90,6 +90,7 @@ export function AssistantSettingsCard() {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [sendingSuggestion, setSendingSuggestion] = useState(false);
@@ -288,6 +289,7 @@ export function AssistantSettingsCard() {
     setSaving(true);
     setError('');
     setNotice('');
+    setSaveFailed(false);
     try {
       const response = await apiFetch(endpoint, {
         method: 'PUT',
@@ -325,13 +327,18 @@ export function AssistantSettingsCard() {
         return;
       }
       if (response.status === 404) {
-        setSettings(null);
+        setSaveFailed(true);
+        setError(
+          'Não foi possível salvar: o assistente ainda não está disponível para esta empresa. Seu texto foi preservado.',
+        );
         return;
       }
       if (!response.ok) {
         const failure = (await response.json().catch(() => null)) as { message?: string } | null;
-        if (current())
+        if (current()) {
+          setSaveFailed(true);
           setError(failure?.message || 'Não foi possível salvar o rascunho. Tente novamente.');
+        }
         return;
       }
       const result = (await response.json()) as { draft: AssistantDraft };
@@ -346,14 +353,17 @@ export function AssistantSettingsCard() {
       setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
       setReviewed(null);
       setPublishApproved(false);
+      setSaveFailed(false);
       setNotice(
         'Rascunho salvo. A configuração completa já pode ser testada. O WhatsApp usa a versão publicada até você autorizar a atualização.',
       );
     } catch {
-      if (current())
+      if (current()) {
+        setSaveFailed(true);
         setError(
           'Não foi possível salvar. Verifique sua conexão e tente novamente. Seu texto foi preservado.',
         );
+      }
     } finally {
       if (current()) setSaving(false);
     }
@@ -544,7 +554,19 @@ export function AssistantSettingsCard() {
         <h2>Assistente</h2>
         <p>Carregando as configurações…</p>
       </section>
-    ) : !settings ? null : (
+    ) : !settings ? (
+      <div className="settings-feedback" role="alert">
+        <p>Não foi possível carregar as configurações do assistente.</p>
+        <button
+          className="secondary"
+          type="button"
+          disabled={loading}
+          onClick={() => controller.current && void load(controller.current.signal)}
+        >
+          Tentar de novo
+        </button>
+      </div>
+    ) : (
       <section className="settings-card" aria-label="Assistente">
         <h2>Assistente</h2>
         <p>Assistente indisponível para esta empresa.</p>
@@ -667,6 +689,16 @@ export function AssistantSettingsCard() {
         <p className="error settings-feedback" role="alert">
           {loadError}
         </p>
+      ) : null}
+      {saveFailed ? (
+        <button
+          className="secondary"
+          type="button"
+          disabled={saving || loading}
+          onClick={() => void save()}
+        >
+          {saving ? 'Salvando…' : 'Tentar de novo'}
+        </button>
       ) : null}
       {notice || saving ? (
         <p className="settings-feedback" role="status">
@@ -1331,6 +1363,16 @@ export function AssistantSettingsCard() {
                 <p role={error ? 'alert' : 'status'} className={error ? 'error' : ''}>
                   {error || notice}
                 </p>
+              ) : null}
+              {saveFailed ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  disabled={saving || loading}
+                  onClick={() => void save()}
+                >
+                  {saving ? 'Salvando…' : 'Tentar de novo'}
+                </button>
               ) : null}
               {settings.capabilities?.publishing ? (
                 publicationEditor

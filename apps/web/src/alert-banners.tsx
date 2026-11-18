@@ -37,18 +37,24 @@ const bannerStyles: Record<string, BannerStyle> = {
 export function AlertBanners() {
   const [alerts, setAlerts] = useState<TenantAlert[]>([]);
   const [trialExpired, setTrialExpired] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const generation = getSessionGeneration();
+    setLoadFailed(false);
     apiFetch('/api/alerts', { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error('alerts_unavailable');
         const body = (await response.json()) as { alerts: TenantAlert[] };
         if (controller.signal.aborted || generation !== getSessionGeneration()) return;
         setAlerts(body.alerts);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setLoadFailed(true);
+      });
     apiFetch('/api/billing/subscription', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('billing_unavailable');
@@ -61,20 +67,38 @@ export function AlertBanners() {
       .catch(async () => {
         // Sem a rota de assinatura, o progresso do assistente traz o teste grátis.
         if (controller.signal.aborted) return;
-        const progress = (await loadSetupProgress().catch(() => null)) as TrialProgress | null;
+        let progress: TrialProgress | null = null;
+        try {
+          progress = (await loadSetupProgress()) as TrialProgress | null;
+        } catch {
+          progress = null;
+        }
         if (controller.signal.aborted || generation !== getSessionGeneration()) return;
+        if (!progress) {
+          // Sem nenhuma das duas rotas não dá para saber se o teste acabou.
+          setLoadFailed(true);
+          return;
+        }
         setTrialExpired(
           progress?.facts.trial?.expired === true && !progress.facts.subscriptionAllowsAi,
         );
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   const banners = alerts.filter((alert) => bannerStyles[alert.kind]);
-  if (banners.length === 0 && !trialExpired) return null;
+  if (banners.length === 0 && !trialExpired && !loadFailed) return null;
 
   return (
     <div className="alert-banners" data-testid="alert-banners">
+      {loadFailed ? (
+        <div className="subscription-alert danger" role="alert" data-testid="alert-banners-error">
+          <span>Não foi possível carregar os avisos da empresa.</span>
+          <button className="secondary" type="button" onClick={() => setAttempt((n) => n + 1)}>
+            Tentar de novo
+          </button>
+        </div>
+      ) : null}
       {trialExpired ? (
         <div className="subscription-alert danger" role="status" data-alert-kind="trial_expired">
           <span>Seu teste grátis acabou e a IA está pausada.</span>

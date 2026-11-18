@@ -45,8 +45,8 @@
 }
 
 .setup-progress li.is-current {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .setup-progress li.is-complete {
@@ -89,7 +89,7 @@
 
 .setup-primary {
   border: 0;
-  background: var(--accent);
+  background: var(--green);
   color: #fff;
 }
 

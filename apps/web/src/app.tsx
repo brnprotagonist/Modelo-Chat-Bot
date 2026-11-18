@@ -28,6 +28,7 @@ import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
 import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
 import { SetupAssistant } from './setup-assistant.js';
+import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { ProfileMenu, signOutOfPanel } from './profile-menu.js';
 const SettingsPage = lazy(() =>
@@ -1878,7 +1879,13 @@ export function App() {
     setupDoneFor !== sessionContextKey(session)
   ) {
     return (
-      <SetupAssistant tenantName={session.tenant.name} owner={session.user} onDone={finishSetup} />
+      <ErrorBoundary resetKey={sessionContextKey(session)}>
+        <SetupAssistant
+          tenantName={session.tenant.name}
+          owner={session.user}
+          onDone={finishSetup}
+        />
+      </ErrorBoundary>
     );
   }
 
@@ -1999,7 +2006,7 @@ export function App() {
           </div>
         </header>
 
-        {panelError ? (
+        {panelError && page !== 'hoje' ? (
           <p className="page-feedback error" role="alert">
             {panelError}
           </p>
@@ -2031,57 +2038,59 @@ export function App() {
             </p>
           }
         >
-          {page === 'hoje' ? (
-            <TodayPage
-              actionCenter={actionCenter}
-              loading={panelLoading}
-              error=""
-              onOpenPendingConversation={openPendingConversation}
-              onRefresh={refreshCollections}
-            />
-          ) : page === 'conversas' ? (
-            <section className="standard-page">
-              <ConversationWorkspace
-                conversations={conversations}
-                selectedId={selectedId}
-                detail={detail}
-                tenantId={session.tenant.id}
-                initialMobileView={conversationEntryView}
-                pendingConversationIds={pendingConversationIds}
-                error={conversationError}
-                onOpen={openConversation}
+          <ErrorBoundary resetKey={page}>
+            {page === 'hoje' ? (
+              <TodayPage
+                actionCenter={actionCenter}
+                loading={panelLoading}
+                error={panelError}
+                onOpenPendingConversation={openPendingConversation}
+                onRefresh={refreshCollections}
               />
-            </section>
-          ) : page === 'crm' && session.crmEnabled ? (
-            <section className="standard-page">
-              <CrmPage
-                key={getSessionGeneration()}
-                onOpenConversation={(conversationId) => {
-                  void openConversation(conversationId);
-                  setPage('conversas');
-                }}
-              />
-            </section>
-          ) : page === 'assistente' ? (
-            <section className="standard-page">
-              <AssistantSettingsCard key={getSessionGeneration()} />
-            </section>
-          ) : (
-            <section className="standard-page">
-              <div className="page-title-row">
-                <div>
-                  <h2>Perfil da empresa</h2>
+            ) : page === 'conversas' ? (
+              <section className="standard-page">
+                <ConversationWorkspace
+                  conversations={conversations}
+                  selectedId={selectedId}
+                  detail={detail}
+                  tenantId={session.tenant.id}
+                  initialMobileView={conversationEntryView}
+                  pendingConversationIds={pendingConversationIds}
+                  error={conversationError}
+                  onOpen={openConversation}
+                />
+              </section>
+            ) : page === 'crm' && session.crmEnabled ? (
+              <section className="standard-page">
+                <CrmPage
+                  key={getSessionGeneration()}
+                  onOpenConversation={(conversationId) => {
+                    void openConversation(conversationId);
+                    setPage('conversas');
+                  }}
+                />
+              </section>
+            ) : page === 'assistente' ? (
+              <section className="standard-page">
+                <AssistantSettingsCard key={getSessionGeneration()} />
+              </section>
+            ) : (
+              <section className="standard-page">
+                <div className="page-title-row">
+                  <div>
+                    <h2>Perfil da empresa</h2>
+                  </div>
                 </div>
-              </div>
-              <SettingsPage
-                key={getSessionGeneration()}
-                tenantId={session.tenant.id}
-                isOwner={session.tenant.role === 'OWNER'}
-                ownerName={session.user.name}
-                ownerEmail={session.user.email}
-              />
-            </section>
-          )}
+                <SettingsPage
+                  key={getSessionGeneration()}
+                  tenantId={session.tenant.id}
+                  isOwner={session.tenant.role === 'OWNER'}
+                  ownerName={session.user.name}
+                  ownerEmail={session.user.email}
+                />
+              </section>
+            )}
+          </ErrorBoundary>
         </Suspense>
       </main>
       <nav className="mobile-navigation" aria-label="Navegação mobile">
