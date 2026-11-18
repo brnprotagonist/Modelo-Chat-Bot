@@ -89,10 +89,7 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
 test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
