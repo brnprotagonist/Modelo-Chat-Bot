@@ -61,6 +61,15 @@ async function fixture(page: Page, authenticated = true) {
         hotLeadsWithoutNextStep: empty,
         confirmedValueCents: 0,
       };
+    else if (path === '/api/today')
+      body = {
+        conversations: 0,
+        sales: 0,
+        conversionRate: null,
+        aiResponseSeconds: null,
+        humanResponseSeconds: null,
+        openPendencies: 0,
+      };
     else if (path === '/api/setup-assistant') body = { selfService: false, step: 'done' };
     else if (path === '/api/settings')
       body = {
@@ -315,7 +324,8 @@ test('approved navigation groups attendance and lets the contact sheet reopen', 
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+  await expect(page.getByTestId('today-metric')).toHaveCount(6);
+  await expect(page.getByText('Ainda sem conversas')).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });
 

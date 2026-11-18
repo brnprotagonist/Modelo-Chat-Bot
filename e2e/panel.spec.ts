@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const apiBaseUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+
 async function expectNoGlobalOverflow(page: import('@playwright/test').Page) {
   expect(
     await page.evaluate(
@@ -40,10 +42,7 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.app-header')).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
@@ -65,28 +64,24 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
   ).toBeVisible();
 
-  const pendingCards = page.getByTestId('pending-card');
-  await expect(pendingCards).toHaveText([
-    /Orçamentos aguardando valor/,
-    /Pagamentos para confirmar/,
-    /Atendimento humano/,
-    /Leads quentes sem próximo passo/,
-  ]);
+  await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible();
+  const metrics = page.getByTestId('today-metric');
+  await expect(metrics).toHaveCount(6);
+  await expect(page.locator('[data-metric="conversas"]')).toContainText('Conversas');
+  await expect(page.locator('[data-metric="vendas"]')).toContainText('Comprou');
+  await expect(page.locator('[data-metric="conversao"]')).toContainText('Comprou ÷ conversas');
+  await expect(page.locator('[data-metric="pendencias"]')).toContainText('Esperando você agora');
+  await expect(page.getByLabel('Período').getByRole('button', { name: '7 dias' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
-  const quickStats = page.getByTestId('quick-stat');
-  await expect(quickStats).toHaveCount(0);
-
-  await expect(page.getByRole('heading', { name: 'Orçamento' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Pagamento aguardando confirmação' }),
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Funil de oportunidades' })).toHaveCount(0);
-  await expect(page.getByLabel('Valor do orçamento')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Aprovar e enviar orçamento' })).toBeVisible();
-  await expect(page.getByLabel('Valor recebido')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirmar pagamento' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Registrar divergência' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Marcar não localizado' })).toBeVisible();
+  const queue = page.getByLabel('Pendências abertas');
+  await expect(queue.getByTestId('today-queue-item')).toHaveCount(4);
+  await expect(queue).toContainText('Orçamento aguardando valor');
+  await expect(queue).toContainText('Pagamento para confirmar');
+  await expect(page.getByLabel('Valor do orçamento')).toHaveCount(0);
+  await expect(page.getByLabel('Valor recebido')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Conversas', exact: true }).click();
   const list = page.getByLabel('Lista de conversas');
@@ -121,7 +116,8 @@ for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page);
 
-    await expect(page.getByTestId('pending-card')).toHaveCount(4);
+    await expect(page.getByTestId('today-metric')).toHaveCount(6);
+    await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
     await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 
     const navItems = page
@@ -140,18 +136,18 @@ for (const width of [320, 360, 390, 430]) {
   });
 }
 
-test('mobile pending card opens the target conversation directly', async ({ page }) => {
+test('mobile pending item opens the target conversation directly', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
 
   const quotePending = page
-    .getByTestId('pending-card')
-    .filter({ hasText: 'Orçamentos aguardando valor' });
-  await expect(quotePending.locator('strong')).toHaveText('1');
-  await quotePending.click();
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'Orçamento aguardando valor' });
+  await expect(quotePending).toContainText('Cliente Funil Orçamento');
+  await quotePending.getByRole('button', { name: /Definir valor/ }).click();
 
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Conversa aberta')).toBeVisible();
+  await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
   const back = page.getByRole('button', { name: 'Voltar para lista' });
   await expect(back).toBeVisible();
   const box = await back.boundingBox();
@@ -412,7 +408,7 @@ for (const width of [320, 360, 390, 430]) {
       await expectTouchTarget(item);
     }
 
-    await expect(page.getByRole('region', { name: 'Pendências' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
     await expectNoGlobalOverflow(page);
 
     await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();
@@ -471,21 +467,14 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     await fetched;
     await conversationLoaded;
     // The conversation is ready, but the initial pending request is deliberately still held.
-    await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    );
+    await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'true');
   } finally {
     release();
   }
-  const pendingCards = page.getByTestId('pending-card');
-  await expect(pendingCards).toHaveCount(4);
-  await expect(pendingCards.first().locator('strong')).toHaveText('1');
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
-  const firstCardCountBeforeRefresh = await pendingCards.first().locator('strong').innerText();
+  const queueItems = page.getByTestId('today-queue-item');
+  await expect(queueItems).toHaveCount(4);
+  await expect(queueItems.first()).toContainText('Orçamento aguardando valor');
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
   await page.unroute('**/api/action-center');
 
   await page.route('**/api/action-center', async (route) => {
@@ -494,12 +483,13 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
 
   await refreshVisiblePanel(page);
 
-  await expect(page.getByRole('alert')).toHaveText(
-    'Não foi possível atualizar os dados. Tente novamente.',
-    { timeout: 7_000 },
-  );
-  await expect(pendingCards).toHaveCount(4);
-  await expect(pendingCards.first().locator('strong')).toHaveText(firstCardCountBeforeRefresh);
+  await expect
+    .poll(() => page.getByRole('alert').filter({ hasText: 'Não foi possível atualizar' }).count(), {
+      timeout: 7_000,
+    })
+    .toBeGreaterThan(0);
+  await expect(queueItems).toHaveCount(4);
+  await expect(queueItems.first()).toContainText('Cliente Funil Orçamento');
   await expectNoGlobalOverflow(page);
 });
 
@@ -509,10 +499,9 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   });
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  await expect(page.getByRole('alert')).toHaveText(
-    'Não foi possível atualizar os dados. Tente novamente.',
-  );
-  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+  await expect(page.getByRole('alert')).toContainText('Não foi possível carregar as pendências');
+  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(0);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
@@ -524,12 +513,15 @@ test('late conversation detail cannot overwrite a newer selection', async ({ pag
   await signIn(page);
   await page.getByRole('link', { name: 'Atendimento' }).click();
 
-  const conversations = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/conversations', {
+  const conversations = (await page.evaluate(async (baseUrl) => {
+    const response = await fetch(baseUrl + '/api/conversations', {
       credentials: 'include',
     });
     return response.json();
-  })) as Array<{ id: string; contact: { name: string | null; whatsappUserId: string } }>;
+  }, apiBaseUrl)) as Array<{
+    id: string;
+    contact: { name: string | null; whatsappUserId: string };
+  }>;
   expect(conversations.length).toBeGreaterThanOrEqual(2);
   const first = conversations[0]!;
   const second = conversations[1]!;
@@ -575,51 +567,10 @@ test('late conversation detail cannot overwrite a newer selection', async ({ pag
   await expect(page.getByLabel('Conversa aberta')).not.toContainText(secondLabel);
 });
 
-test('quote and payment drafts stay with the pending item identity', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signIn(page);
-
-  const quoteValue = page.getByLabel('Valor do orçamento');
-  const paymentValue = page.getByLabel('Valor recebido');
-  await quoteValue.fill('321.45');
-  await paymentValue.fill('654.32');
-
-  await refreshVisiblePanel(page);
-  await expect(quoteValue).toHaveValue('321.45');
-  await expect(paymentValue).toHaveValue('654.32');
-
-  const currentCenter = (await page.evaluate(async () => {
-    const response = await fetch('http://localhost:3001/api/action-center', {
-      credentials: 'include',
-    });
-    return response.json();
-  })) as {
-    quotesAwaitingValue: { items: Array<{ id: string }> };
-    paymentsAwaitingVerification: { items: Array<{ id: string }> };
-  };
-
-  expect(currentCenter.quotesAwaitingValue.items[0]).toBeTruthy();
-  expect(currentCenter.paymentsAwaitingVerification.items[0]).toBeTruthy();
-  currentCenter.quotesAwaitingValue.items[0]!.id = 'f1000000-0000-4000-8000-000000000001';
-  currentCenter.paymentsAwaitingVerification.items[0]!.id = 'f2000000-0000-4000-8000-000000000001';
-
-  await page.route('**/api/action-center', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(currentCenter),
-    });
-  });
-
-  await refreshVisiblePanel(page);
-  await expect(quoteValue).toHaveValue('', { timeout: 7_000 });
-  await expect(paymentValue).not.toHaveValue('654.32', { timeout: 7_000 });
-});
-
 test('protected 401 clears loaded panel state and returns to login', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
 
   await page.route('**/api/action-center', async (route) => {
     await route.fulfill({
@@ -634,15 +585,15 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
     timeout: 7_000,
   });
   await expect(page.getByRole('alert')).toContainText('Sua sessão expirou. Entre novamente.');
-  await expect(page.getByTestId('pending-card')).toHaveCount(0);
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(0);
   await expect(page.getByText('Robinson & Robinson Tapeçaria', { exact: true })).toHaveCount(0);
 });
 
 test('protected 403 keeps the authenticated panel and loaded data visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  const pendingCards = page.getByTestId('pending-card');
-  await expect(pendingCards).toHaveCount(4);
+  const queueItems = page.getByTestId('today-queue-item');
+  await expect(queueItems).toHaveCount(4);
 
   await page.route('**/api/action-center', async (route) => {
     await route.fulfill({
@@ -653,14 +604,13 @@ test('protected 403 keeps the authenticated panel and loaded data visible', asyn
   });
 
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('alert')).toHaveText(
-    'Não foi possível atualizar os dados. Tente novamente.',
-    {
+  await expect
+    .poll(() => page.getByRole('alert').filter({ hasText: 'Não foi possível atualizar' }).count(), {
       timeout: 7_000,
-    },
-  );
+    })
+    .toBeGreaterThan(0);
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(pendingCards).toHaveCount(4);
+  await expect(queueItems).toHaveCount(4);
 });
 
 test('late 401 from an older session cannot expire a new login', async ({ page }) => {
