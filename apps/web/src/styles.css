@@ -185,7 +185,6 @@ button.text-button {
   color: var(--red);
 }
 
-.login-page,
 .center-card {
   min-height: 100vh;
   display: grid;
@@ -193,31 +192,6 @@ button.text-button {
   padding: 24px;
 }
 
-.login-card {
-  width: min(100%, 420px);
-  padding: 32px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.login-card h1 {
-  margin: 28px 0 8px;
-  font-size: 1.75rem;
-}
-
-.login-card p {
-  color: var(--muted);
-}
-
-.login-card form {
-  display: grid;
-  gap: 18px;
-  margin-top: 26px;
-}
-
-.login-card label,
 .theme-field,
 .add-member-form label,
 .period-field {
@@ -236,44 +210,11 @@ select {
   color: var(--text);
 }
 
-.login-card input,
 .theme-field select,
 .add-member-form input,
 .period-field select {
   min-height: 44px;
   padding: 11px 13px;
-}
-
-.login-card .auth-link {
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--green);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.login-card .auth-link:hover {
-  text-decoration: underline;
-}
-
-.login-card .signup-code {
-  font-size: 1.35rem;
-  letter-spacing: 0.35em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.login-card .signup-identity {
-  margin-top: 18px;
-  font-size: 0.95rem;
-}
-
-.login-card .signup-identity .auth-link {
-  display: inline;
-  min-height: 0;
-  padding: 0;
-  font-size: inherit;
 }
 
 .title-stack h1,
@@ -1643,55 +1584,14 @@ select {
   }
 }
 
-.invite-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--page-bg);
-}
-
-.invite-card {
-  width: min(520px, 100%);
-  display: grid;
-  gap: 14px;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.invite-card h1,
-.invite-card p {
-  margin: 0;
-}
-
-.invite-card p {
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.invite-card p strong {
-  color: var(--text);
-}
-
-.invite-form,
 .team-invite-form {
   display: grid;
   gap: 12px;
 }
 
-.invite-form label,
 .team-invite-form > label {
   display: grid;
   gap: 6px;
-}
-
-.invite-feedback {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--red-soft);
 }
 
 .team-invite-form {
@@ -1791,187 +1691,6 @@ select {
 }
 
 @media (max-width: 760px) {
-  .invite-page {
-    padding: 14px;
-  }
-
-  .invite-card {
-    padding: 20px;
-  }
-
-  .invite-form button,
-  .team-invite-form button,
-  .team-invite-form fieldset label,
-  .pending-invite .team-actions button {
-    min-height: 44px;
-  }
-
-  .team-invite-form fieldset {
-    grid-template-columns: 1fr;
-  }
-
-  .pending-invite-heading {
-    flex-direction: column;
-  }
-}
-
-.invite-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--page-bg);
-}
-
-.invite-card {
-  width: min(520px, 100%);
-  display: grid;
-  gap: 14px;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.invite-card h1,
-.invite-card p {
-  margin: 0;
-}
-
-.invite-card p {
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.invite-card p strong {
-  color: var(--text);
-}
-
-.invite-form,
-.team-invite-form {
-  display: grid;
-  gap: 12px;
-}
-
-.invite-form label,
-.team-invite-form > label {
-  display: grid;
-  gap: 6px;
-}
-
-.invite-feedback {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--red-soft);
-}
-
-.team-invite-form {
-  width: min(560px, 100%);
-}
-
-.team-invite-form fieldset {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin: 0;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-}
-
-.team-invite-form legend {
-  padding: 0 5px;
-  font-size: 0.74rem;
-  font-weight: 750;
-}
-
-.team-invite-form fieldset label {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.76rem;
-}
-
-.team-invite-form input[type='checkbox'] {
-  width: 17px;
-  height: 17px;
-}
-
-.pending-invites {
-  display: grid;
-  gap: 12px;
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-}
-
-.pending-invites h3 {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-}
-
-.pending-invite-list {
-  display: grid;
-  gap: 10px;
-}
-
-.pending-invite {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface-soft);
-}
-
-.pending-invite-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.pending-invite-heading > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.pending-invite-heading strong {
-  overflow-wrap: anywhere;
-}
-
-.pending-invite-heading span,
-.pending-invite-permissions span {
-  color: var(--muted);
-  font-size: 0.72rem;
-}
-
-.pending-invite-permissions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.pending-invite-permissions span {
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-}
-
-@media (max-width: 760px) {
-  .invite-page {
-    padding: 14px;
-  }
-
-  .invite-card {
-    padding: 20px;
-  }
-
-  .invite-form button,
   .team-invite-form button,
   .team-invite-form fieldset label,
   .pending-invite .team-actions button {

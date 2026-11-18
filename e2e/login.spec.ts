@@ -379,7 +379,6 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   ).toBeVisible();
   await page.getByLabel('Nome').fill('Membro Convidado E2E');
   await page.getByLabel('Criar senha').fill('segredo-teste');
-  await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
 
   await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();

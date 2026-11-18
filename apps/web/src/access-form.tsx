@@ -1,0 +1,492 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { apiFetch } from './api.js';
+import { Button, Field } from './ui/index.js';
+import './access-form.css';
+
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
+
+const RESEND_COOLDOWN_SECONDS = 60;
+
+/** E-mail sempre sem espaços e em minúsculas antes de sair do navegador. */
+export function normalizeEmail(value: FormDataEntryValue | null): string {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase();
+}
+
+export function passwordProblem(password: string): string | null {
+  if (!password) return 'Informe uma senha.';
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return `A senha precisa ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`;
+  }
+  if (password.length > PASSWORD_MAX_LENGTH) {
+    return `A senha pode ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`;
+  }
+  return null;
+}
+
+export type PasswordStrength = { score: 1 | 2 | 3; label: 'Fraca' | 'Média' | 'Forte' };
+
+/** Indicação simples por tamanho e variedade, sem biblioteca. */
+export function passwordStrength(password: string): PasswordStrength {
+  const variety = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
+    pattern.test(password),
+  ).length;
+  if (password.length < PASSWORD_MIN_LENGTH) return { score: 1, label: 'Fraca' };
+  if (password.length >= 12 && variety >= 3) return { score: 3, label: 'Forte' };
+  return { score: 2, label: 'Média' };
+}
+
+const authErrorMessages: Record<string, string> = {
+  INVALID_EMAIL_OR_PASSWORD: 'E-mail ou senha inválidos.',
+  INVALID_PASSWORD: 'E-mail ou senha inválidos.',
+  EMAIL_NOT_VERIFIED: 'Confirme seu e-mail para entrar.',
+  USER_ALREADY_EXISTS: 'Já existe uma conta com este e-mail. Entre ou redefina a senha.',
+  PASSWORD_TOO_SHORT: `A senha precisa ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`,
+  PASSWORD_TOO_LONG: `A senha pode ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`,
+  TOO_MANY_ATTEMPTS: 'Muitas tentativas. Tente de novo em alguns minutos.',
+  INVALID_OTP: 'Código incorreto ou expirado',
+  OTP_EXPIRED: 'Código incorreto ou expirado',
+};
+
+export function authErrorMessage(code: unknown): string | null {
+  return typeof code === 'string' ? (authErrorMessages[code] ?? null) : null;
+}
+
+/** Traduz o erro do Neon Auth; nenhum código técnico chega à tela. */
+export async function readAuthError(response: Response, fallback: string): Promise<string> {
+  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+  return authErrorMessage(body?.code) ?? fallback;
+}
+
+export async function sendVerificationCode(
+  email: string,
+  type: 'email-verification' | 'forget-password',
+): Promise<boolean> {
+  const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, type }),
+  });
+  return response.ok;
+}
+
+/** Moldura de todas as telas de acesso: marca, título e um único cartão. */
+export function AccessShell({
+  titleId,
+  eyebrow,
+  children,
+}: {
+  titleId: string;
+  eyebrow?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="access-page">
+      <section className="access-card" aria-labelledby={titleId}>
+        <span className="brand-wordmark" role="img" aria-label="Pulso" />
+        {eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}
+        {children}
+      </section>
+    </main>
+  );
+}
+
+/** Erro do formulário: anunciado e com o foco levado até ele. */
+export function AccessError({ message }: { message?: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (message) ref.current?.focus();
+  }, [message]);
+  if (!message) return null;
+  return (
+    <p className="access-error" role="alert" aria-live="assertive" tabIndex={-1} ref={ref}>
+      {message}
+    </p>
+  );
+}
+
+export function AccessNotice({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p className="access-notice" role="status" aria-live="polite">
+      {message}
+    </p>
+  );
+}
+
+type AccessTextFieldProps = {
+  name: string;
+  label: string;
+  autoComplete: string;
+  type?: 'text' | 'email';
+  hint?: string;
+  error?: string;
+  autoFocus?: boolean;
+  required?: boolean;
+  defaultValue?: string;
+  value?: string;
+  readOnly?: boolean;
+};
+
+export function AccessTextField({
+  name,
+  label,
+  autoComplete,
+  type = 'text',
+  hint,
+  error,
+  autoFocus,
+  required = true,
+  defaultValue,
+  value,
+  readOnly,
+}: AccessTextFieldProps) {
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      control={(props) => (
+        <input
+          {...props}
+          name={name}
+          type={type}
+          autoComplete={autoComplete}
+          autoCapitalize={type === 'email' ? 'none' : undefined}
+          spellCheck={type === 'email' ? false : undefined}
+          autoFocus={autoFocus}
+          required={required}
+          readOnly={readOnly}
+          defaultValue={defaultValue}
+          value={value}
+        />
+      )}
+    />
+  );
+}
+
+type AccessPasswordFieldProps = {
+  name: string;
+  label: string;
+  autoComplete: 'current-password' | 'new-password';
+  hint?: string;
+  error?: string;
+  autoFocus?: boolean;
+  required?: boolean;
+  defaultValue?: string;
+  /** Mostra a indicação de força para senhas novas. */
+  showStrength?: boolean;
+};
+
+export function AccessPasswordField({
+  name,
+  label,
+  autoComplete,
+  hint,
+  error,
+  autoFocus,
+  required = true,
+  defaultValue,
+  showStrength = false,
+}: AccessPasswordFieldProps) {
+  const fieldId = useId();
+  const strengthId = `${fieldId}-strength`;
+  const [visible, setVisible] = useState(false);
+  const [value, setValue] = useState(defaultValue ?? '');
+  const strength = passwordStrength(value);
+
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      id={fieldId}
+      control={(props) => (
+        <>
+          <div className="access-password">
+            <input
+              {...props}
+              aria-describedby={
+                showStrength && value
+                  ? [props['aria-describedby'], strengthId].filter(Boolean).join(' ')
+                  : props['aria-describedby']
+              }
+              name={name}
+              type={visible ? 'text' : 'password'}
+              autoComplete={autoComplete}
+              autoFocus={autoFocus}
+              required={required}
+              maxLength={PASSWORD_MAX_LENGTH}
+              defaultValue={defaultValue}
+              value={value}
+              onChange={(event) => setValue(event.currentTarget.value)}
+            />
+            <button
+              className="access-password-toggle"
+              type="button"
+              aria-pressed={visible}
+              aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
+              onClick={() => setVisible((current) => !current)}
+            >
+              {visible ? 'Ocultar' : 'Mostrar'}
+            </button>
+          </div>
+          {showStrength ? (
+            <p
+              className="access-strength"
+              id={strengthId}
+              data-strength={value ? strength.score : undefined}
+              aria-live="polite"
+            >
+              <span className="access-strength-bars" aria-hidden="true">
+                <span className="access-strength-bar" />
+                <span className="access-strength-bar" />
+                <span className="access-strength-bar" />
+              </span>
+              {value ? (
+                <>
+                  Força da senha: <strong>{strength.label}</strong>
+                </>
+              ) : (
+                `Use ${PASSWORD_MIN_LENGTH} caracteres ou mais.`
+              )}
+            </p>
+          ) : null}
+        </>
+      )}
+    />
+  );
+}
+
+export function AccessCodeField({
+  name = 'code',
+  label = 'Código',
+  hint = '6 dígitos',
+  autoFocus = true,
+}: {
+  name?: string;
+  label?: string;
+  hint?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      control={(props) => (
+        <input
+          {...props}
+          className={`${props.className} access-code`}
+          name={name}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          autoFocus={autoFocus}
+          required
+          onInput={(event) => {
+            const input = event.currentTarget;
+            const digits = input.value.replace(/\D/g, '').slice(0, 6);
+            if (input.value !== digits) input.value = digits;
+          }}
+        />
+      )}
+    />
+  );
+}
+
+/** Botão principal de cada tela, com o carregamento no próprio rótulo. */
+export function AccessSubmit({
+  busy,
+  label,
+  busyLabel,
+}: {
+  busy: boolean;
+  label: string;
+  busyLabel: string;
+}) {
+  return (
+    <Button type="submit" variant="primary" disabled={busy} aria-busy={busy || undefined}>
+      {busy ? busyLabel : label}
+    </Button>
+  );
+}
+
+/** Ação secundária da tela: reenviar código, trocar de e-mail, voltar. */
+export function AccessLink({
+  children,
+  onClick,
+  disabled,
+  inline = false,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  inline?: boolean;
+}) {
+  return (
+    <button
+      className={inline ? 'access-link access-link-inline' : 'access-link'}
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** "Entrando como <e-mail> · Usar outro e-mail" em toda etapa do cadastro. */
+export function AccessIdentity({
+  email,
+  onSwitch,
+  busy,
+  switchLabel = 'Usar outro e-mail',
+}: {
+  email: string;
+  onSwitch: () => void;
+  busy?: boolean;
+  switchLabel?: string;
+}) {
+  return (
+    <p className="access-identity">
+      Entrando como {email} ·{' '}
+      <AccessLink inline disabled={busy} onClick={onSwitch}>
+        {switchLabel}
+      </AccessLink>
+    </p>
+  );
+}
+
+/**
+ * Tela do código de 6 dígitos, compartilhada pelo cadastro (#369), pelo login de
+ * conta não confirmada e pelo convite (#370). O pai decide o que fazer depois do
+ * código certo — criar empresa, entrar no painel ou aceitar o convite.
+ */
+export function AccessCodeStep({
+  email,
+  initialResendSeconds = 0,
+  onVerified,
+  onSwitchEmail,
+  switchEmailLabel = 'Usar outro e-mail',
+}: {
+  email: string;
+  initialResendSeconds?: number;
+  onVerified: () => Promise<void> | void;
+  onSwitchEmail: () => Promise<void> | void;
+  switchEmailLabel?: string;
+}) {
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(initialResendSeconds);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
+
+  async function verifyEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (verifying) return;
+    setVerifying(true);
+    setError('');
+    try {
+      if (!confirmed) {
+        const form = new FormData(event.currentTarget);
+        const code = String(form.get('code') ?? '').replace(/\D/g, '');
+        if (code.length !== 6) {
+          setError('Digite os 6 dígitos do código.');
+          return;
+        }
+        const response = await apiFetch('/api/auth/email-otp/verify-email', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email, otp: code }),
+        });
+        if (!response.ok) {
+          setError(await readAuthError(response, 'Código incorreto ou expirado'));
+          return;
+        }
+        // A sessão em cache pode manter `emailVerified: false`; esta leitura ignora o cache.
+        await apiFetch('/api/auth/get-session?disableCookieCache=true');
+        setConfirmed(true);
+      }
+      await onVerified();
+      setNotice('');
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Não foi possível confirmar o código. Tente novamente.',
+      );
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function resendCode() {
+    if (!email || resendSeconds > 0 || resending) return;
+    setResending(true);
+    setError('');
+    try {
+      if (await sendVerificationCode(email, 'email-verification')) {
+        setConfirmed(false);
+        setNotice(`Enviamos um novo código para ${email}.`);
+        setResendSeconds(RESEND_COOLDOWN_SECONDS);
+      } else {
+        setError('Não foi possível enviar o código. Tente novamente.');
+      }
+    } catch {
+      setError('Não foi possível enviar o código. Tente novamente.');
+    } finally {
+      setResending(false);
+    }
+  }
+
+  async function switchEmail() {
+    setSwitching(true);
+    setError('');
+    try {
+      await onSwitchEmail();
+    } catch {
+      setError('Não foi possível sair. Tente novamente.');
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  return (
+    <>
+      <h1 id="email-code-title">Confirme seu e-mail</h1>
+      <p role="status">Enviamos um código para {email}.</p>
+      <form className="access-form" onSubmit={verifyEmail}>
+        <AccessCodeField />
+        <AccessError message={error} />
+        <AccessNotice message={notice} />
+        <AccessSubmit busy={verifying} label="Confirmar" busyLabel="Confirmando…" />
+        <AccessLink disabled={resendSeconds > 0 || resending} onClick={() => void resendCode()}>
+          {resending
+            ? 'Enviando…'
+            : resendSeconds > 0
+              ? `Reenviar código em ${resendSeconds} s`
+              : 'Reenviar código'}
+        </AccessLink>
+      </form>
+      <p className="access-hint">Não chegou? Veja o spam ou corrija o e-mail.</p>
+      <AccessIdentity
+        email={email}
+        onSwitch={() => void switchEmail()}
+        busy={switching}
+        switchLabel={switchEmailLabel}
+      />
+    </>
+  );
+}

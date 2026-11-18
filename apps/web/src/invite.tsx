@@ -1,6 +1,17 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
-import { EmailCodeStep, startSignupCode } from './signup.js';
+import {
+  AccessCodeStep,
+  AccessError,
+  AccessLink,
+  AccessPasswordField,
+  AccessShell,
+  AccessSubmit,
+  AccessTextField,
+  normalizeEmail,
+  passwordProblem,
+  sendVerificationCode,
+} from './access-form.js';
 
 type InvitationView = {
   email: string;
@@ -116,11 +127,12 @@ export function InvitePage({
 
   async function createAccess(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!invitation) return;
+    if (!invitation || submitting) return;
     const form = new FormData(event.currentTarget);
     const password = String(form.get('password') ?? '');
-    if (password !== String(form.get('confirmation') ?? '')) {
-      setError('As senhas precisam ser iguais.');
+    const problem = passwordProblem(password);
+    if (problem) {
+      setError(problem);
       return;
     }
     setSubmitting(true);
@@ -130,7 +142,7 @@ export function InvitePage({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          email: invitation.email,
+          email: normalizeEmail(invitation.email),
           name: String(form.get('name') ?? '').trim(),
           password,
         }),
@@ -154,7 +166,7 @@ export function InvitePage({
 
   async function signInAndAccept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!invitation) return;
+    if (!invitation || submitting) return;
     const form = new FormData(event.currentTarget);
     const password = String(form.get('password') ?? '');
     setSubmitting(true);
@@ -163,12 +175,12 @@ export function InvitePage({
       const response = await apiFetch('/api/auth/sign-in/email', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: invitation.email, password }),
+        body: JSON.stringify({ email: normalizeEmail(invitation.email), password }),
       });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
         if (response.status === 403 && body?.code === 'EMAIL_NOT_VERIFIED') {
-          if (!(await startSignupCode(invitation.email))) {
+          if (!(await sendVerificationCode(invitation.email, 'email-verification'))) {
             throw new Error('Não foi possível enviar o código. Tente novamente.');
           }
           setPendingPassword(password);
@@ -214,119 +226,99 @@ export function InvitePage({
     setError('');
   }
 
+  if (loading) {
+    return (
+      <AccessShell titleId="invite-title">
+        <h1 id="invite-title">Convite de acesso</h1>
+        <p role="status">Carregando convite…</p>
+      </AccessShell>
+    );
+  }
+
+  if (!invitation) {
+    return (
+      <AccessShell titleId="invite-title">
+        <h1 id="invite-title">Convite indisponível</h1>
+        <AccessError message={error || 'Este convite não pode mais ser usado.'} />
+      </AccessShell>
+    );
+  }
+
   return (
-    <main className="invite-page">
-      <section className="invite-card" aria-labelledby="invite-title">
-        <span className="brand-wordmark" role="img" aria-label="Pulso" />
-        {loading ? (
-          <p role="status">Carregando convite…</p>
-        ) : !invitation ? (
-          <>
-            <h1 id="invite-title">Convite indisponível</h1>
-            <p className="error" role="alert">
-              {error || 'Este convite não pode mais ser usado.'}
-            </p>
-          </>
-        ) : (
-          <>
-            <span className="eyebrow">Convite de acesso</span>
-            {step === 'verify' ? (
-              <EmailCodeStep
-                email={invitation.email}
-                onVerified={confirmInvitationCode}
-                onSwitchEmail={switchInvitee}
+    <AccessShell
+      titleId={step === 'verify' ? 'email-code-title' : 'invite-title'}
+      eyebrow="Convite de acesso"
+    >
+      {step === 'verify' ? (
+        <AccessCodeStep
+          email={invitation.email}
+          onVerified={confirmInvitationCode}
+          onSwitchEmail={switchInvitee}
+        />
+      ) : (
+        <>
+          <h1 id="invite-title">Você foi convidado para acessar {invitation.tenantName}</h1>
+          <p>
+            Entre como {invitation.role === 'OWNER' ? 'proprietário' : 'integrante'} usando{' '}
+            <strong>{invitation.email}</strong>. O convite vence em{' '}
+            {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}.
+          </p>
+          {existingAccount ? (
+            <form className="access-form" onSubmit={signInAndAccept}>
+              <AccessTextField
+                name="email"
+                label="E-mail"
+                type="email"
+                autoComplete="email"
+                value={invitation.email}
+                readOnly
               />
-            ) : (
-              <>
-                <h1 id="invite-title">Você foi convidado para acessar {invitation.tenantName}</h1>
-                <p>
-                  Entre como {invitation.role === 'OWNER' ? 'proprietário' : 'integrante'} usando{' '}
-                  <strong>{invitation.email}</strong>. O convite vence em{' '}
-                  {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}.
-                </p>
-                {error ? (
-                  <p className="error invite-feedback" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                {existingAccount ? (
-                  <form className="invite-form" onSubmit={signInAndAccept}>
-                    <label>
-                      E-mail
-                      <input type="email" value={invitation.email} readOnly />
-                    </label>
-                    <label>
-                      Senha
-                      <input
-                        name="password"
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                      />
-                    </label>
-                    <button type="submit" disabled={submitting}>
-                      {submitting ? 'Entrando…' : 'Entrar e aceitar convite'}
-                    </button>
-                    <button
-                      className="secondary"
-                      type="button"
-                      onClick={() => setExistingAccount(false)}
-                    >
-                      Criar uma conta nova
-                    </button>
-                  </form>
-                ) : (
-                  <form className="invite-form" onSubmit={createAccess}>
-                    <label>
-                      E-mail
-                      <input type="email" value={invitation.email} readOnly />
-                    </label>
-                    <label>
-                      Nome
-                      <input
-                        name="name"
-                        defaultValue={invitation.inviteeName ?? ''}
-                        autoComplete="name"
-                        required
-                      />
-                    </label>
-                    <label>
-                      Criar senha
-                      <input
-                        name="password"
-                        type="password"
-                        autoComplete="new-password"
-                        minLength={8}
-                        required
-                      />
-                    </label>
-                    <label>
-                      Confirmar senha
-                      <input
-                        name="confirmation"
-                        type="password"
-                        autoComplete="new-password"
-                        minLength={8}
-                        required
-                      />
-                    </label>
-                    <button type="submit" disabled={submitting}>
-                      {submitting ? 'Criando…' : 'Criar acesso'}
-                    </button>
-                    <button
-                      className="secondary"
-                      type="button"
-                      onClick={() => setExistingAccount(true)}
-                    >
-                      Já tenho acesso
-                    </button>
-                  </form>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </section>
-    </main>
+              <AccessPasswordField
+                name="password"
+                label="Senha"
+                autoComplete="current-password"
+                autoFocus
+              />
+              <AccessError message={error} />
+              <AccessSubmit
+                busy={submitting}
+                label="Entrar e aceitar convite"
+                busyLabel="Entrando…"
+              />
+              <AccessLink onClick={() => setExistingAccount(false)}>
+                Criar uma conta nova
+              </AccessLink>
+            </form>
+          ) : (
+            <form className="access-form" onSubmit={createAccess}>
+              <AccessTextField
+                name="email"
+                label="E-mail"
+                type="email"
+                autoComplete="email"
+                value={invitation.email}
+                readOnly
+              />
+              <AccessTextField
+                name="name"
+                label="Nome"
+                autoComplete="name"
+                defaultValue={invitation.inviteeName ?? ''}
+                autoFocus
+              />
+              <AccessPasswordField
+                name="password"
+                label="Criar senha"
+                autoComplete="new-password"
+                showStrength
+              />
+              <AccessError message={error} />
+              <AccessSubmit busy={submitting} label="Criar acesso" busyLabel="Criando…" />
+              <AccessLink onClick={() => setExistingAccount(true)}>Já tenho acesso</AccessLink>
+            </form>
+          )}
+        </>
+      )}
+    </AccessShell>
   );
 }
