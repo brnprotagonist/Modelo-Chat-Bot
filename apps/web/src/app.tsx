@@ -26,7 +26,7 @@ import {
   startSignupCode,
   type SignupSession,
 } from './signup.js';
-import { SetupAssistant } from './setup-assistant.js';
+import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { signOutOfPanel } from './profile-menu.js';
@@ -406,9 +406,6 @@ export function App() {
   const [signup, setSignup] = useState<SignupSession | null>(() =>
     window.location.pathname === '/cadastro' ? { step: 'account', email: '' } : null,
   );
-  const [setupDoneFor, setSetupDoneFor] = useState<string | null>(null);
-  const finishSetup = useCallback(() => setSetupDoneFor(sessionContextRef.current), []);
-
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
     sessionContextRef.current = sessionContextKey(nextSession);
@@ -1031,18 +1028,21 @@ export function App() {
     );
   }
 
-  if (
-    session.scope === 'TENANT' &&
-    session.tenant.role === 'OWNER' &&
-    setupDoneFor !== sessionContextKey(session)
-  ) {
+  // O assistente de configuração não é mais um portão: os passos abrem as
+  // páginas reais do painel. Estas duas rotas continuam de pé por serem
+  // destinos de ação (ligar a IA e voltar da conexão do WhatsApp).
+  const setupPath = window.location.pathname.replace(/\/+$/, '');
+  if (session.scope === 'TENANT' && setupPath === '/ligar-ia') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        <SetupAssistant
-          tenantName={session.tenant.name}
-          owner={session.user}
-          onDone={finishSetup}
-        />
+        <AiActivationPage onDone={() => window.location.assign('/#hoje')} />
+      </ErrorBoundary>
+    );
+  }
+  if (session.scope === 'TENANT' && setupPath === '/conectar/retorno') {
+    return (
+      <ErrorBoundary resetKey={sessionContextKey(session)}>
+        <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />
       </ErrorBoundary>
     );
   }

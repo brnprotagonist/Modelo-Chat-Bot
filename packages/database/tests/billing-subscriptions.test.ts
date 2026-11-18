@@ -435,6 +435,12 @@ describeWithDatabase('billing subscriptions', () => {
       [tenantC],
     );
     await admin.query(
+      `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+       SELECT $1, $2, 'ASSISTANT_SIMULATION_SUCCESS', 'ASSISTANT_DRAFT', gen_random_uuid()
+       FROM generate_series(1, 3)`,
+      [tenantC, ownerC],
+    );
+    await admin.query(
       `INSERT INTO whatsapp_integrations (phone_number_id, tenant_id) VALUES ($1, $2)`,
       [`trial-phone-${tenantC}`, tenantC],
     );

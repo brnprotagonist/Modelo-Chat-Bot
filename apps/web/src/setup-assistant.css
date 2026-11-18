@@ -7,6 +7,8 @@
   flex-direction: column;
   gap: 16px;
   box-sizing: border-box;
+  font-family: var(--ui-font);
+  color: var(--ui-text);
 }
 
 .setup-header {
@@ -16,41 +18,10 @@
   gap: 12px;
 }
 
-.setup-company {
-  font-weight: 700;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.setup-progress {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.setup-progress li {
-  min-height: 44px;
-  padding: 8px 10px;
-  display: flex;
+.setup-brand {
+  display: inline-flex;
   align-items: center;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 0.875rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.setup-progress li.is-current {
-  border-color: var(--green);
-  color: var(--green);
-}
-
-.setup-progress li.is-complete {
-  opacity: 0.7;
-  text-decoration: line-through;
+  border-radius: var(--ui-radius-xs);
 }
 
 .setup-step {
@@ -58,15 +29,19 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  max-width: 640px;
 }
 
 .setup-step h1 {
   margin: 0;
-  font-size: 1.375rem;
+  font-size: var(--ui-title-1);
+  letter-spacing: -0.03em;
 }
 
 .setup-step p {
   margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
 }
 
 .setup-walkthrough {
@@ -74,28 +49,51 @@
   padding-left: 20px;
   display: grid;
   gap: 8px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
 }
 
 .setup-primary,
 .setup-secondary {
-  min-height: 48px;
-  width: 100%;
+  min-height: 44px;
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: var(--ui-radius-sm);
+  font: inherit;
+  font-size: var(--ui-text-sm);
   font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .setup-primary {
   border: 0;
-  background: var(--green);
-  color: #fff;
+  background: var(--ui-brand);
+  color: var(--ui-surface);
+}
+
+.setup-primary:hover {
+  background: var(--ui-brand-strong);
 }
 
 .setup-secondary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--ui-line);
   background: transparent;
-  color: inherit;
+  color: var(--ui-text);
+}
+
+.setup-back {
+  width: auto;
+  min-height: 36px;
+}
+
+.setup-link {
+  width: auto;
+  align-self: flex-start;
 }
 
 .setup-primary:disabled,
@@ -107,15 +105,5 @@
 @media (min-width: 720px) {
   .setup-page {
     padding: 32px 24px;
-  }
-
-  .setup-progress {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .setup-primary,
-  .setup-secondary {
-    width: auto;
-    align-self: flex-start;
   }
 }

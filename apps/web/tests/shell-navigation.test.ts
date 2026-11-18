@@ -72,10 +72,11 @@ describe('menu lateral', () => {
     expect(markup).toContain('Perfil da empresa');
   });
 
-  it('reserva o slot dos Primeiros passos vazio', () => {
+  it('preenche o slot dos Primeiros passos com a lista', () => {
     const markup = sidebar();
     expect(markup).toContain('data-slot="primeiros-passos"');
-    expect(markup).toMatch(/data-slot="primeiros-passos"><\/div>/);
+    expect(markup).toContain('data-testid="first-steps-sidebar"');
+    expect(markup).toContain('Primeiros passos');
   });
 
   it('expõe o recolher como aria-expanded ligado ao menu', () => {

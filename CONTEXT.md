@@ -36,11 +36,11 @@ Pessoa da equipe interna da Pulso responsável por operações da plataforma que
 
 Vínculo entre uma identidade autenticada e um tenant. É por esse vínculo que o sistema resolve papel e permissões válidas.
 
-## Assistente de configuração
+## Primeiros passos
 
-Jornada guiada que coloca uma empresa nova em operação. Tem três passos: Explicar o negócio, Testar e Assinar e conectar. Depois do terceiro passo, o dono liga a IA.
+Lista fixa no menu lateral (no celular, um cartão em Hoje) que coloca uma empresa nova em operação. A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o terceiro passo vira Assinar e conectar.
 
-Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA.
+Cada passo abre a página real do painel, e o progresso é derivado dos fatos do banco, nunca de um estado de tour. Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA. A lista some quando tudo termina e pode ser reaberta pelo menu do perfil.
 
 ## Reserva de contas Kapso
 

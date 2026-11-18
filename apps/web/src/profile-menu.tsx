@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
+import { firstStepsReopenEvent } from './first-steps.js';
 
 export async function signOutOfPanel() {
   const response = await apiFetch('/api/auth/sign-out', {
@@ -78,6 +79,18 @@ export function ProfileMenu({
             role="menuitem"
             className="secondary"
             autoFocus
+            onClick={() => {
+              window.dispatchEvent(new Event(firstStepsReopenEvent));
+              setOpen(false);
+              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
+            }}
+          >
+            Primeiros passos
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
             disabled={signingOut}
             onClick={() => void signOut()}
           >
