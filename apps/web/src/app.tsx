@@ -19,13 +19,22 @@ import { usePanelResource } from './panel-resource.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
+import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
 import {
-  EmailCodeStep,
-  SignupPage,
-  signupResume,
-  startSignupCode,
-  type SignupSession,
-} from './signup.js';
+  AccessCodeField,
+  AccessCodeStep,
+  AccessError,
+  AccessIdentity,
+  AccessLink,
+  AccessNotice,
+  AccessPasswordField,
+  AccessShell,
+  AccessSubmit,
+  AccessTextField,
+  normalizeEmail,
+  passwordProblem,
+  readAuthError,
+} from './access-form.js';
 import { SetupAssistant } from './setup-assistant.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -248,8 +257,9 @@ function PasswordResetStep({
       setError('Digite os 6 dígitos do código.');
       return;
     }
-    if (password.length < 8) {
-      setError('A nova senha precisa ter pelo menos 8 caracteres.');
+    const problem = passwordProblem(password);
+    if (problem) {
+      setError(problem);
       return;
     }
     setSubmitting(true);
@@ -260,13 +270,8 @@ function PasswordResetStep({
         body: JSON.stringify({ email, otp: code, password }),
       });
       if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
         setError(
-          body?.code === 'TOO_MANY_ATTEMPTS'
-            ? 'Muitas tentativas. Peça um novo código.'
-            : body?.code === 'PASSWORD_TOO_SHORT'
-              ? 'A nova senha precisa ter pelo menos 8 caracteres.'
-              : 'Código incorreto ou expirado. Confira e tente de novo.',
+          await readAuthError(response, 'Código incorreto ou expirado. Confira e tente de novo.'),
         );
         return;
       }
@@ -302,59 +307,27 @@ function PasswordResetStep({
     <>
       <h1 id="login-title">Redefinir senha</h1>
       <p role="status">Se esse e-mail existir, você receberá um código de 6 dígitos.</p>
-      <form onSubmit={resetPassword}>
-        <label>
-          Código
-          <input
-            className="signup-code"
-            name="code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-          />
-        </label>
-        <label>
-          Nova senha
-          <input
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
-        </label>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? <p role="status">{notice}</p> : null}
-        <button type="submit" disabled={submitting}>
-          {submitting ? 'Salvando…' : 'Redefinir senha'}
-        </button>
-        <button
-          className="auth-link"
-          type="button"
-          disabled={resendSeconds > 0 || resending}
-          onClick={() => void resendCode()}
-        >
+      <form className="access-form" onSubmit={resetPassword}>
+        <AccessCodeField />
+        <AccessPasswordField
+          name="password"
+          label="Nova senha"
+          autoComplete="new-password"
+          showStrength
+        />
+        <AccessError message={error} />
+        <AccessNotice message={notice} />
+        <AccessSubmit busy={submitting} label="Redefinir senha" busyLabel="Salvando…" />
+        <AccessLink disabled={resendSeconds > 0 || resending} onClick={() => void resendCode()}>
           {resending
             ? 'Enviando…'
             : resendSeconds > 0
               ? `Reenviar código em ${resendSeconds} s`
               : 'Reenviar código'}
-        </button>
+        </AccessLink>
       </form>
-      <p>Não chegou? Veja o spam ou corrija o e-mail.</p>
-      <p className="signup-identity">
-        Entrando como {email} ·{' '}
-        <button className="auth-link" type="button" onClick={onSwitchEmail}>
-          Usar outro e-mail
-        </button>
-      </p>
+      <p className="access-hint">Não chegou? Veja o spam ou corrija o e-mail.</p>
+      <AccessIdentity email={email} onSwitch={onSwitchEmail} />
     </>
   );
 }
@@ -616,9 +589,7 @@ export function App() {
     setError('');
     setAuthNotice('');
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') ?? '')
-      .trim()
-      .toLowerCase();
+    const email = normalizeEmail(form.get('email'));
     try {
       const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
         method: 'POST',
@@ -644,9 +615,7 @@ export function App() {
     setSubmitting(true);
     setError('');
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') ?? '')
-      .trim()
-      .toLowerCase();
+    const email = normalizeEmail(form.get('email'));
     const password = String(form.get('password') ?? '');
     try {
       const response = await apiFetch('/api/auth/sign-in/email', {
@@ -885,129 +854,102 @@ export function App() {
 
   if (!session && loginVerification) {
     return (
-      <main className="login-page">
-        <section className="login-card" aria-labelledby="email-code-title">
-          <span className="brand-wordmark" role="img" aria-label="Pulso" />
-          <EmailCodeStep
-            email={loginVerification.email}
-            initialResendSeconds={60}
-            onVerified={finishLoginVerification}
-            onSwitchEmail={leaveLoginVerification}
-          />
-        </section>
-      </main>
+      <AccessShell titleId="email-code-title">
+        <AccessCodeStep
+          email={loginVerification.email}
+          initialResendSeconds={60}
+          onVerified={finishLoginVerification}
+          onSwitchEmail={leaveLoginVerification}
+        />
+      </AccessShell>
     );
   }
 
   if (!session) {
     return (
-      <main className="login-page">
-        <section className="login-card" aria-labelledby="login-title">
-          <span className="brand-wordmark" role="img" aria-label="Pulso" />
-          {authMode === 'forgot' ? (
-            passwordResetEmail ? (
-              <PasswordResetStep
-                email={passwordResetEmail}
-                onDone={() => {
-                  setPasswordResetEmail(null);
-                  setAuthMode('login');
-                  setError('');
-                  setAuthNotice('Senha redefinida. Entre com a nova senha.');
-                }}
-                onSwitchEmail={() => {
+      <AccessShell titleId="login-title">
+        {authMode === 'forgot' ? (
+          passwordResetEmail ? (
+            <PasswordResetStep
+              email={passwordResetEmail}
+              onDone={() => {
+                setPasswordResetEmail(null);
+                setAuthMode('login');
+                setError('');
+                setAuthNotice('Senha redefinida. Entre com a nova senha.');
+              }}
+              onSwitchEmail={() => {
+                setPasswordResetEmail(null);
+                setError('');
+                setAuthNotice('');
+              }}
+            />
+          ) : (
+            <>
+              <h1 id="login-title">Redefinir senha</h1>
+              <p>Informe seu e-mail e enviaremos um código de 6 dígitos.</p>
+              <form className="access-form" onSubmit={requestPasswordReset}>
+                <AccessTextField
+                  name="email"
+                  label="E-mail"
+                  type="email"
+                  autoComplete="email"
+                  autoFocus
+                />
+                <AccessError message={error} />
+                <AccessNotice message={authNotice} />
+                <AccessSubmit busy={submitting} label="Enviar código" busyLabel="Enviando…" />
+                <AccessLink
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                    setAuthNotice('');
+                  }}
+                >
+                  Voltar para login
+                </AccessLink>
+              </form>
+            </>
+          )
+        ) : (
+          <>
+            <h1 id="login-title">Entrar no painel</h1>
+            <p>Use o acesso administrativo da sua empresa.</p>
+            <form className="access-form" onSubmit={signIn}>
+              <AccessTextField
+                name="email"
+                label="E-mail"
+                type="email"
+                autoComplete="email"
+                autoFocus
+              />
+              <AccessPasswordField name="password" label="Senha" autoComplete="current-password" />
+              <AccessError message={error} />
+              <AccessNotice message={authNotice} />
+              <AccessSubmit busy={submitting} label="Entrar" busyLabel="Entrando…" />
+              <AccessLink
+                onClick={() => {
+                  setAuthMode('forgot');
                   setPasswordResetEmail(null);
                   setError('');
                   setAuthNotice('');
                 }}
-              />
-            ) : (
-              <>
-                <h1 id="login-title">Redefinir senha</h1>
-                <p>Informe seu e-mail e enviaremos um código de 6 dígitos.</p>
-                <form onSubmit={requestPasswordReset}>
-                  <label>
-                    E-mail
-                    <input
-                      name="email"
-                      type="email"
-                      autoComplete="email"
-                      autoCapitalize="none"
-                      required
-                    />
-                  </label>
-                  {error ? (
-                    <p className="error" role="alert">
-                      {error}
-                    </p>
-                  ) : null}
-                  {authNotice ? <p role="status">{authNotice}</p> : null}
-                  <button type="submit" disabled={submitting}>
-                    {submitting ? 'Enviando…' : 'Enviar código'}
-                  </button>
-                  <button
-                    className="auth-link"
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setError('');
-                      setAuthNotice('');
-                    }}
-                  >
-                    Voltar para login
-                  </button>
-                </form>
-              </>
-            )
-          ) : (
-            <>
-              <h1 id="login-title">Entrar no painel</h1>
-              <p>Use o acesso administrativo da sua empresa.</p>
-              <form onSubmit={signIn}>
-                <label>
-                  E-mail
-                  <input name="email" type="email" autoComplete="email" required />
-                </label>
-                <label>
-                  Senha
-                  <input name="password" type="password" autoComplete="current-password" required />
-                </label>
-                {error ? (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                {authNotice ? <p role="status">{authNotice}</p> : null}
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Entrando…' : 'Entrar'}
-                </button>
-                <button
-                  className="auth-link"
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('forgot');
-                    setPasswordResetEmail(null);
-                    setError('');
-                    setAuthNotice('');
-                  }}
-                >
-                  Esqueci ou quero definir minha senha
-                </button>
-                <button
-                  className="auth-link"
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setAuthNotice('');
-                    setSignup({ step: 'account', email: '' });
-                  }}
-                >
-                  Criar conta
-                </button>
-              </form>
-            </>
-          )}
-        </section>
-      </main>
+              >
+                Esqueci ou quero definir minha senha
+              </AccessLink>
+              <AccessLink
+                onClick={() => {
+                  setError('');
+                  setAuthNotice('');
+                  setSignup({ step: 'account', email: '' });
+                }}
+              >
+                Criar conta
+              </AccessLink>
+            </form>
+          </>
+        )}
+      </AccessShell>
     );
   }
 

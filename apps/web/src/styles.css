@@ -185,7 +185,6 @@ button.text-button {
   color: var(--red);
 }
 
-.login-page,
 .center-card {
   min-height: 100vh;
   display: grid;
@@ -193,31 +192,6 @@ button.text-button {
   padding: 24px;
 }
 
-.login-card {
-  width: min(100%, 420px);
-  padding: 32px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.login-card h1 {
-  margin: 28px 0 8px;
-  font-size: 1.75rem;
-}
-
-.login-card p {
-  color: var(--muted);
-}
-
-.login-card form {
-  display: grid;
-  gap: 18px;
-  margin-top: 26px;
-}
-
-.login-card label,
 .theme-field,
 .add-member-form label,
 .period-field {
@@ -236,44 +210,11 @@ select {
   color: var(--text);
 }
 
-.login-card input,
 .theme-field select,
 .add-member-form input,
 .period-field select {
   min-height: 44px;
   padding: 11px 13px;
-}
-
-.login-card .auth-link {
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--green);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.login-card .auth-link:hover {
-  text-decoration: underline;
-}
-
-.login-card .signup-code {
-  font-size: 1.35rem;
-  letter-spacing: 0.35em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.login-card .signup-identity {
-  margin-top: 18px;
-  font-size: 0.95rem;
-}
-
-.login-card .signup-identity .auth-link {
-  display: inline;
-  min-height: 0;
-  padding: 0;
-  font-size: inherit;
 }
 
 .title-stack h1,
@@ -1586,102 +1527,6 @@ select {
   .platform-tenant-actions button {
     width: 100%;
   }
-}
-
-.invite-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--page-bg);
-}
-
-.invite-card {
-  width: min(520px, 100%);
-  display: grid;
-  gap: 14px;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.invite-card h1,
-.invite-card p {
-  margin: 0;
-}
-
-.invite-card p {
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.invite-card p strong {
-  color: var(--text);
-}
-
-.invite-form {
-  display: grid;
-  gap: 12px;
-}
-
-.invite-form label {
-  display: grid;
-  gap: 6px;
-}
-
-.invite-feedback {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--red-soft);
-}
-
-@media (max-width: 760px) {
-  .invite-page {
-    padding: 14px;
-  }
-
-  .invite-card {
-    padding: 20px;
-  }
-
-  .invite-form button {
-    min-height: 44px;
-  }
-}
-
-.invite-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--page-bg);
-}
-
-.invite-card {
-  width: min(520px, 100%);
-  display: grid;
-  gap: 14px;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.invite-card h1,
-.invite-card p {
-  margin: 0;
-}
-
-.invite-card p {
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.invite-card p strong {
-  color: var(--text);
 }
 
 .suspended-page {

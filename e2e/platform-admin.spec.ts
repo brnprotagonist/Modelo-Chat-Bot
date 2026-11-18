@@ -110,7 +110,9 @@ test('founder switches to their own company with OWNER access and returns to pla
   await expect(page.locator('.support-banner')).toHaveCount(0);
   await expect(page.locator('.app-header')).toContainText('Empresa do fundador');
   await page.getByRole('link', { name: 'Assistente' }).click();
-  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
@@ -174,7 +176,6 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await expect(page.getByText('Você foi convidado para acessar Cliente Novo E2E')).toBeVisible();
   await page.getByLabel('Nome').fill('Maria Silva');
   await page.getByLabel('Criar senha').fill('segredo-teste');
-  await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
 
   await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
