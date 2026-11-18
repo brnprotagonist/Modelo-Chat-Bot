@@ -281,6 +281,65 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       return;
     }
 
+    if (path === '/update-user' && request.method === 'POST') {
+      const user = userFromCookie(request.headers.cookie, users, sessions, revokedLegacy);
+      if (!user) {
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'UNAUTHORIZED' }));
+        return;
+      }
+      const parsed = JSON.parse(body) as { name?: string };
+      const name = parsed.name?.trim() ?? '';
+      if (!name) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'INVALID_NAME' }));
+        return;
+      }
+      user.name = name;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ status: true, user: { id: user.subject, name, email: user.email } }),
+      );
+      return;
+    }
+
+    if (path === '/change-password' && request.method === 'POST') {
+      const user = userFromCookie(request.headers.cookie, users, sessions, revokedLegacy);
+      if (!user) {
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'UNAUTHORIZED' }));
+        return;
+      }
+      const parsed = JSON.parse(body) as {
+        currentPassword?: string;
+        newPassword?: string;
+        revokeOtherSessions?: boolean;
+      };
+      // A senha atual é conferida aqui, no provedor: a interface não é a autoridade.
+      if (passwords.get(user.email) !== parsed.currentPassword) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'INVALID_PASSWORD' }));
+        return;
+      }
+      if (!parsed.newPassword || parsed.newPassword.length < 8) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'PASSWORD_TOO_SHORT' }));
+        return;
+      }
+      passwords.set(user.email, parsed.newPassword);
+      if (parsed.revokeOtherSessions !== false) {
+        const currentToken = cookieToken(request.headers.cookie);
+        for (const [token, owner] of sessions) {
+          if (owner === user.subject && token !== currentToken) sessions.delete(token);
+        }
+        // O cookie determinístico de teste é "outra sessão" quando a atual é real.
+        if (currentToken !== sessionToken(user.subject)) revokedLegacy.add(user.subject);
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ status: true }));
+      return;
+    }
+
     if (path === '/sign-in/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string };
       const email = parsed.email.trim().toLowerCase();
