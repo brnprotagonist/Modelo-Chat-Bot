@@ -158,6 +158,28 @@ const app = await buildApp({
           async transcribe() {
             return { text: 'Quero chamar de Lia', inputTokens: 10, outputTokens: 10 };
           },
+          async summarizeSite() {
+            return {
+              inputTokens: 200,
+              outputTokens: 100,
+              output: {
+                businessSummary: 'Tapeçaria que reforma sofás e poltronas para famílias.',
+                objectiveText: 'Entender o móvel e agendar uma visita de orçamento.',
+                instructionsText: 'Atender de forma próxima e direta.',
+                requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+                handoffRules: 'Chamar uma pessoa quando o cliente pedir prazo fechado.',
+                proposedCatalogEntries: [
+                  {
+                    kind: 'SERVICE',
+                    name: 'Reforma de sofá',
+                    scope: 'Sofás de 2 e 3 lugares',
+                    durationDays: null,
+                  },
+                ],
+                priceNotes: ['R$ 150 por sessão de avaliação'],
+              },
+            };
+          },
         },
       }
     : {}),
@@ -165,6 +187,8 @@ const app = await buildApp({
   assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',
   // This fake model belongs only to the Playwright API fixture, never the production server.
   assistantSimulationEnabled: process.env.ASSISTANT_SIMULATION_ENABLED === 'true',
+  // Fixture do Playwright: o site de teste roda em 127.0.0.1 numa porta efêmera.
+  assistantSiteAllowPrivateNetwork: true,
   ...(process.env.ASSISTANT_SIMULATION_ENABLED === 'true'
     ? {
         assistantSimulationDecider: {

@@ -363,6 +363,120 @@
   font-size: var(--ui-text-2xs);
 }
 
+/* Site da empresa: leitura e marcas "Vindo do site" */
+.assistant-site-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.assistant-site-lookup label {
+  display: grid;
+  gap: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.assistant-site-lookup input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.assistant-site-lookup small {
+  grid-column: 1 / -1;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.assistant-site-result {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-brand-tint);
+}
+
+.assistant-site-result header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.assistant-site-result header strong {
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.assistant-site-result header small,
+.assistant-site-result > small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  overflow-wrap: anywhere;
+}
+
+.assistant-site-result ul {
+  margin: 0;
+  padding-left: 1.1em;
+  color: var(--ui-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.assistant-site-prices {
+  display: grid;
+  gap: var(--ui-space-1);
+}
+
+.assistant-site-prices h4 {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.assistant-site-prices p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.assistant-site-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.assistant-configurator-summary dd .assistant-site-mark {
+  margin-left: 6px;
+}
+
 .assistant-chat-feedback {
   color: var(--ui-muted);
   font-size: var(--ui-text-xs);
@@ -1101,6 +1215,14 @@ body:has(.assistant-panel[open]) {
 
   .assistant-steps small {
     display: none;
+  }
+
+  .assistant-site-lookup {
+    grid-template-columns: 1fr;
+  }
+
+  .assistant-site-lookup .ui-button {
+    width: 100%;
   }
 
   .ui-page-actions .assistant-toolbar {
