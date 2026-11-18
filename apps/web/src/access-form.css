@@ -57,7 +57,13 @@
 
 .access-form .ui-field-control {
   min-height: 44px;
+  border-color: var(--ui-line);
   font-size: 14px;
+}
+
+.access-form .ui-field-control[readonly] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
 }
 
 .access-form .ui-button[data-variant='primary'] {
@@ -141,7 +147,7 @@
 }
 
 .access-password .ui-field-control {
-  padding-right: 104px;
+  padding-right: 136px;
 }
 
 .access-password-toggle {
@@ -150,14 +156,14 @@
   top: 50%;
   translate: 0 -50%;
   min-height: 36px;
-  min-width: 88px;
   padding: 0 var(--ui-space-2);
   border: 0;
   border-radius: var(--ui-radius-xs);
   background: transparent;
   color: var(--ui-brand-strong);
-  font-size: var(--ui-text-xs);
+  font-size: var(--ui-text-2xs);
   font-weight: 650;
+  white-space: nowrap;
   cursor: pointer;
 }
 

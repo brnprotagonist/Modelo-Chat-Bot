@@ -227,10 +227,9 @@ export function AccessPasswordField({
               className="access-password-toggle"
               type="button"
               aria-pressed={visible}
-              aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
               onClick={() => setVisible((current) => !current)}
             >
-              {visible ? 'Ocultar' : 'Mostrar'}
+              {visible ? 'Ocultar senha' : 'Mostrar senha'}
             </button>
           </div>
           {showStrength ? (
