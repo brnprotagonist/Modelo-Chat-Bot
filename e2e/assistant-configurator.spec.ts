@@ -188,9 +188,7 @@ test('sent text appears immediately while a slow response is pending, without re
     await expect(
       chat.getByRole('status').filter({ hasText: 'Preparando sua resposta' }),
     ).toBeVisible();
-    await expect(
-      chat.getByRole('button', { name: 'Enviar mensagem', exact: true }),
-    ).toBeDisabled();
+    await expect(chat.getByRole('button', { name: 'Enviar mensagem', exact: true })).toBeDisabled();
     await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('');
     expect(calls).toBe(1);
     const response = page.waitForResponse(endpoint + '/messages');
