@@ -163,7 +163,7 @@ test('reduced motion removes animation throughout workspace and CRM contacts', a
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Buscar contatos', { exact: true })).toBeVisible();
   await expect(page.locator('.crm-contacts')).toHaveCSS('color-scheme', 'light');
-  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 251)');
+  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(246, 247, 249)');
 });
 
 test('mobile opens a preloaded hidden history at the latest message without hijacking refresh', async ({

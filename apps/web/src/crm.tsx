@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CrmPaymentCardSection } from './crm-payment-card.js';
 import { CrmQuoteCard, type CrmQuote } from './crm-quote-card.js';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './crm.css';
 
 type FieldValue = string | number | boolean;
@@ -107,6 +108,8 @@ const activity = (iso: string | null) =>
         minute: '2-digit',
       })
     : 'Sem atividade';
+const temperatureText = (temperature: Temperature) =>
+  temperature ? { FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[temperature] : null;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const raw: unknown = await apiFetch(path, {
@@ -121,6 +124,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     return raw.status === 204 ? (undefined as T) : ((await raw.json()) as T);
   }
   return raw as T;
+}
+
+/** Esqueleto do quadro: as mesmas colunas e cartões que vão chegar. */
+function BoardSkeleton() {
+  return (
+    <div className="crm-board-skeleton" aria-busy="true">
+      {Array.from({ length: 4 }, (_, column) => (
+        <div className="crm-column" key={column}>
+          <Skeleton width="55%" height="12px" />
+          <div className="crm-card crm-card-skeleton">
+            <Skeleton width="42px" height="10px" />
+            <SkeletonText lines={2} />
+            <Skeleton width="70%" height="10px" />
+          </div>
+          <div className="crm-card crm-card-skeleton">
+            <Skeleton width="48px" height="10px" />
+            <SkeletonText lines={2} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: string) => void }) {
@@ -143,7 +168,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newContactOpen, setNewContactOpen] = useState(false);
   const [error, setError] = useState('');
+  const [boardError, setBoardError] = useState('');
+  const [boardLoading, setBoardLoading] = useState(true);
   const [quotes, setQuotes] = useState<Record<string, CrmQuote>>({});
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [visibleStage, setVisibleStage] = useState('');
 
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);
@@ -152,11 +181,17 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     key: () => (view === 'kanban' && meta ? 'crm:board:' + boardSearch : null),
     load: (signal) => request(`/api/crm/board?q=${encodeURIComponent(boardSearch)}`, { signal }),
     wakeOnFocus: true,
-    onData: (data) => setColumns(data.columns),
-    onError: (message) => {
-      if (message) setError(message);
+    onData: (data) => {
+      setColumns(data.columns);
+      setVisibleStage((current) =>
+        data.columns.some((column) => column.stage === current)
+          ? current
+          : (data.columns[0]?.stage ?? ''),
+      );
     },
-    classifyError: (cause) => ({ message: errorText(cause) }),
+    onLoading: setBoardLoading,
+    onError: (message) => setBoardError(message ?? ''),
+    classifyError: () => ({ message: 'Não foi possível atualizar o funil agora.' }),
   });
   const quotesResource = usePanelResource<{ items: CrmQuote[] }>({
     key: () => (view === 'kanban' && meta?.canApproveQuotes ? 'crm:quotes' : null),
@@ -216,6 +251,30 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
       clearTimeout(timer);
     };
   }, [query, contactVersion, view]);
+
+  /** Troca de Etapa no celular: a coluna vem para a borda e a aba acompanha. */
+  const showStage = useCallback((stage: string) => {
+    const list = boardRef.current;
+    const target = list?.querySelector<HTMLElement>(`[data-stage="${CSS.escape(stage)}"]`);
+    if (!list || !target) return;
+    list.scrollTo({
+      left:
+        list.scrollLeft + target.getBoundingClientRect().left - list.getBoundingClientRect().left,
+      behavior: 'smooth',
+    });
+    setVisibleStage(stage);
+  }, []);
+
+  const syncVisibleStage = useCallback(() => {
+    const list = boardRef.current;
+    if (!list) return;
+    const left = list.getBoundingClientRect().left + 16;
+    let current = '';
+    list.querySelectorAll<HTMLElement>('[data-stage]').forEach((column) => {
+      if (column.getBoundingClientRect().left <= left) current = column.dataset.stage ?? '';
+    });
+    if (current) setVisibleStage(current);
+  }, []);
 
   async function run(action: () => Promise<void>, message: string) {
     if (busy) return;
@@ -349,15 +408,23 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           ? 'IA ativa'
           : 'Sem conversa';
     return (
-      <article className="card" key={card.contactId} data-card-id={card.contactId}>
+      <article
+        className="card crm-card"
+        key={card.contactId}
+        data-card-id={card.contactId}
+        data-pending={card.pending ? 'true' : undefined}
+      >
         <div className="crm-card-top">
           <span className="crm-avatar" aria-hidden="true">
             {name.slice(0, 2).toLocaleUpperCase('pt-BR')}
           </span>
-          <strong title={name}>{name}</strong>
+          <div className="crm-card-identity">
+            <strong title={name}>{name}</strong>
+            <span className="crm-card-phone">{card.phone}</span>
+          </div>
           {card.temperature && (
             <span className={'crm-temperature ' + card.temperature.toLowerCase()}>
-              {{ FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[card.temperature]}
+              {temperatureText(card.temperature)}
             </span>
           )}
         </div>
@@ -379,10 +446,8 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 {t.name}
               </span>
             ))}
-          {card.pending && <span className="crm-chip">Pendência aberta</span>}
-          <span className={'crm-chip ' + (status === 'IA ativa' ? 'crm-chip-ai' : '')}>
-            {status}
-          </span>
+          {card.pending && <Badge tone="warning">Pendência aberta</Badge>}
+          <Badge tone={status === 'IA ativa' ? 'success' : 'neutral'}>{status}</Badge>
         </div>
         <div className="crm-card-footer">
           <span>
@@ -406,494 +471,591 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     );
   }
 
+  const boardTotal = columns.reduce((sum, column) => sum + column.total, 0);
+  const description =
+    view === 'kanban'
+      ? 'O funil inteiro, uma coluna por Etapa. A IA move o contato; você resolve as pendências pelo card.'
+      : 'Cadastro dos contatos, etiquetas e campos personalizados.';
+
   return (
     <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
-      <header className="crm-heading">
-        <div>{view === 'kanban' ? <h1>CRM</h1> : <h2>Contatos</h2>}</div>
-        {view === 'kanban' ? (
-          <div className="crm-toolbar">
-            <button
-              className="crm-contacts-button"
-              type="button"
-              onClick={() => setView('contacts')}
-            >
-              Contatos
-            </button>
-            <label className="crm-search">
-              <span className="sr-only">Buscar no quadro</span>
-              <input
-                type="search"
-                placeholder="Nome ou telefone"
-                maxLength={120}
-                value={boardQuery}
-                onChange={(e) => setBoardQuery(e.target.value)}
-              />
-            </label>
-            {canConfigure && (
-              <button
-                className="crm-settings-button"
-                aria-label="Configurar CRM"
-                aria-expanded={settingsOpen}
-                aria-controls="crm-configuration"
-                onClick={() => setSettingsOpen((v) => !v)}
-              >
-                ⚙
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="crm-toolbar">
-            <button className="secondary" type="button" onClick={() => setView('kanban')}>
-              Voltar ao CRM
-            </button>
-            {canEdit && (
-              <button className="crm-primary" onClick={() => setNewContactOpen(true)}>
-                ＋ Novo contato
-              </button>
-            )}
-          </div>
+      <Page
+        title={view === 'kanban' ? 'CRM' : 'Contatos'}
+        description={description}
+        actions={
+          view === 'kanban' ? (
+            <>
+              <Button onClick={() => setView('contacts')}>Contatos</Button>
+              <label className="crm-search">
+                <span className="sr-only">Buscar no quadro</span>
+                <input
+                  type="search"
+                  placeholder="Nome ou telefone"
+                  maxLength={120}
+                  value={boardQuery}
+                  onChange={(e) => setBoardQuery(e.target.value)}
+                />
+              </label>
+              {canConfigure && (
+                <Button
+                  variant="ghost"
+                  aria-label="Configurar CRM"
+                  aria-expanded={settingsOpen}
+                  aria-controls="crm-configuration"
+                  onClick={() => setSettingsOpen((v) => !v)}
+                >
+                  ⚙
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={() => setView('kanban')}>
+                Voltar ao CRM
+              </Button>
+              {canEdit && (
+                <Button variant="primary" onClick={() => setNewContactOpen(true)}>
+                  ＋ Novo contato
+                </Button>
+              )}
+            </>
+          )
+        }
+      >
+        {view === 'contacts' && (
+          <label className="crm-search">
+            <span className="sr-only">Buscar contatos</span>
+            <input
+              type="search"
+              placeholder="Nome, telefone ou etiqueta"
+              maxLength={120}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
         )}
-      </header>
-      {view === 'contacts' && (
-        <label className="crm-search">
-          <span className="sr-only">Buscar contatos</span>
-          <input
-            type="search"
-            placeholder="Nome, telefone ou etiqueta"
-            maxLength={120}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-      )}
-      {Boolean(meta?.pendingAutomation) && (
-        <div className="status" role="status">
-          <p>{meta?.pendingAutomation} atualizações aguardam sincronização.</p>
-          {canEdit && (
-            <button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await request('/api/crm/automation/retry', { method: 'POST' });
-                  await reloadMeta();
-                  board.invalidate();
-                  setContactVersion((n) => n + 1);
-                }, 'Sincronização verificada.')
-              }
-            >
-              Tentar sincronizar
-            </button>
-          )}
-        </div>
-      )}
-      {error && (
-        <p className="status crm-error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p className={view === 'contacts' ? 'status' : 'sr-only'} role="status" aria-live="polite">
-          {notice}
-        </p>
-      )}
-
-      <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
-        <span id="contacts-title" className="sr-only">
-          Contatos
-        </span>
-        <div className="grid">
-          <div className="panel">
-            {!contacts.length && <p className="muted">Nenhum contato encontrado.</p>}
-            <ul className="list">
-              {contacts.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setSelected(clone(c));
-                    }}
-                  >
-                    {c.name} <small className="muted">{c.phone}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {cursor && (
-              <button
+        {Boolean(meta?.pendingAutomation) && (
+          <div className="crm-note" role="status">
+            <p>{meta?.pendingAutomation} atualizações aguardam sincronização.</p>
+            {canEdit && (
+              <Button
+                size="sm"
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    const data = await request<ContactPage>(contactUrl(cursor));
-                    setContacts((old) => [
-                      ...old,
-                      ...data.items.filter((c) => !old.some((x) => x.id === c.id)),
-                    ]);
-                    setCursor(data.nextCursor);
-                  }, 'Mais contatos carregados.')
+                    await request('/api/crm/automation/retry', { method: 'POST' });
+                    await reloadMeta();
+                    board.invalidate();
+                    setContactVersion((n) => n + 1);
+                  }, 'Sincronização verificada.')
                 }
               >
-                Carregar mais
-              </button>
+                Tentar sincronizar
+              </Button>
             )}
-            {canEdit && (
-              <details
-                open={newContactOpen}
-                onToggle={(e) => setNewContactOpen(e.currentTarget.open)}
+          </div>
+        )}
+        {error && (
+          <p className="crm-alert" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p
+            className={view === 'contacts' ? 'crm-alert crm-alert-ok' : 'sr-only'}
+            role="status"
+            aria-live="polite"
+          >
+            {notice}
+          </p>
+        )}
+
+        <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
+          <span id="contacts-title" className="sr-only">
+            Contatos
+          </span>
+          <div className="crm-contacts-grid">
+            <div className="crm-panel">
+              {!contacts.length && <p className="muted">Nenhum contato encontrado.</p>}
+              <ul className="list">
+                {contacts.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setSelected(clone(c));
+                      }}
+                    >
+                      {c.name} <small className="muted">{c.phone}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {cursor && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const data = await request<ContactPage>(contactUrl(cursor));
+                      setContacts((old) => [
+                        ...old,
+                        ...data.items.filter((c) => !old.some((x) => x.id === c.id)),
+                      ]);
+                      setCursor(data.nextCursor);
+                    }, 'Mais contatos carregados.')
+                  }
+                >
+                  Carregar mais
+                </Button>
+              )}
+              {canEdit && (
+                <details
+                  open={newContactOpen}
+                  onToggle={(e) => setNewContactOpen(e.currentTarget.open)}
+                >
+                  <summary>Cadastro manual</summary>
+                  <form onSubmit={createContact}>
+                    <label>
+                      Nome{' '}
+                      <input
+                        required
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Telefone{' '}
+                      <input
+                        type="tel"
+                        required
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                      />
+                    </label>
+                    <Button type="submit" disabled={busy}>
+                      Criar contato
+                    </Button>
+                  </form>
+                </details>
+              )}
+            </div>
+
+            <div className="crm-panel">
+              <h3>Contato</h3>
+              {!selected && <p className="muted">Selecione um contato.</p>}
+              {selected && (
+                <form onSubmit={saveContact}>
+                  <label>
+                    Nome do contato
+                    <input
+                      required
+                      maxLength={120}
+                      value={selected.name ?? ''}
+                      disabled={!canEdit || busy}
+                      onChange={(e) => setSelected((c) => c && { ...c, name: e.target.value })}
+                    />
+                  </label>
+                  <p>{selected.phone}</p>
+                  <p>
+                    Etapa: <strong>{selected.stage}</strong>
+                  </p>
+                  {Boolean(config?.tags.length) && (
+                    <fieldset disabled={!canEdit || busy}>
+                      <legend>Etiquetas</legend>
+                      {config?.tags
+                        .filter((t) => !t.archived || selected.tags.includes(t.id))
+                        .map((t) => (
+                          <label key={t.id}>
+                            <input
+                              type="checkbox"
+                              checked={selected.tags.includes(t.id)}
+                              disabled={t.archived && !selected.tags.includes(t.id)}
+                              onChange={(e) =>
+                                setSelected(
+                                  (c) =>
+                                    c && {
+                                      ...c,
+                                      tags: e.target.checked
+                                        ? [...new Set([...c.tags, t.id])]
+                                        : c.tags.filter((id) => id !== t.id),
+                                    },
+                                )
+                              }
+                            />
+                            {t.name}
+                            {t.archived ? ' (arquivada)' : ''}
+                          </label>
+                        ))}
+                    </fieldset>
+                  )}
+                  {Boolean(config?.fields.length) && (
+                    <fieldset disabled={!canEdit || busy}>
+                      <legend>Campos personalizados</legend>
+                      {config?.fields
+                        .filter((f) => !f.archived || f.id in selected.fields)
+                        .map((f) => {
+                          const value = selected.fields[f.id];
+                          return (
+                            <label key={f.id}>
+                              {f.name}
+                              {f.type === 'BOOLEAN' ? (
+                                <select
+                                  disabled={f.archived}
+                                  value={value === undefined ? '' : String(value)}
+                                  onChange={(e) => setContactField(f, e.target.value)}
+                                >
+                                  <option value="">Não informado</option>
+                                  <option value="true">Sim</option>
+                                  <option value="false">Não</option>
+                                </select>
+                              ) : (
+                                <input
+                                  disabled={f.archived}
+                                  type={
+                                    f.type === 'NUMBER'
+                                      ? 'number'
+                                      : f.type === 'DATE'
+                                        ? 'date'
+                                        : 'text'
+                                  }
+                                  value={value === undefined ? '' : String(value)}
+                                  onChange={(e) => setContactField(f, e.target.value)}
+                                />
+                              )}
+                            </label>
+                          );
+                        })}
+                    </fieldset>
+                  )}
+                  {canEdit && (
+                    <Button type="submit" disabled={busy}>
+                      Salvar contato
+                    </Button>
+                  )}
+                </form>
+              )}
+              {selected?.conversationId && (
+                <Button
+                  variant="ghost"
+                  onClick={() => onOpenConversation(selected.conversationId!)}
+                >
+                  Abrir conversa
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="board-title"
+          hidden={view !== 'kanban'}
+          className="crm-board-section"
+        >
+          <h2 id="board-title" className="sr-only">
+            Kanban
+          </h2>
+          <CrmPaymentCardSection
+            onChanged={() => void board.reload()}
+            onOpenConversation={onOpenConversation}
+          />
+          {boardError && columns.length > 0 && (
+            <div className="crm-alert crm-alert-row" role="alert">
+              <span>{boardError}</span>
+              <Button size="sm" onClick={() => void board.reload()}>
+                Tentar de novo
+              </Button>
+            </div>
+          )}
+          {boardError && columns.length === 0 ? (
+            <ErrorState
+              title="Não foi possível carregar o funil"
+              description="Tente de novo. Se continuar, recarregue a página."
+              onRetry={() => void board.reload()}
+            />
+          ) : boardLoading && columns.length === 0 ? (
+            <BoardSkeleton />
+          ) : boardTotal === 0 ? (
+            <EmptyState
+              symbol="◎"
+              title={
+                boardSearch ? 'Nenhum contato com essa busca' : 'Nenhum contato no funil ainda'
+              }
+              description={
+                boardSearch
+                  ? 'Tente outro nome ou telefone. A busca vale para todo o funil.'
+                  : 'Quando um cliente escrever para o WhatsApp da empresa, ele aparece aqui. A IA move a Etapa sozinha e as pendências chegam como cartões para você resolver.'
+              }
+              action={
+                boardSearch ? (
+                  <Button onClick={() => setBoardQuery('')}>Limpar busca</Button>
+                ) : (
+                  <Button onClick={() => setView('contacts')}>Ver contatos</Button>
+                )
+              }
+            />
+          ) : (
+            <>
+              <nav className="crm-stage-tabs" aria-label="Etapas do funil">
+                {columns.map((column) => (
+                  <button
+                    key={column.stage}
+                    type="button"
+                    aria-current={visibleStage === column.stage ? 'true' : undefined}
+                    onClick={() => showStage(column.stage)}
+                  >
+                    {column.stage}
+                    <small>{column.total}</small>
+                  </button>
+                ))}
+              </nav>
+              <div
+                className="board"
+                ref={boardRef}
+                onScroll={syncVisibleStage}
+                tabIndex={0}
+                role="region"
+                aria-label="Quadro de contatos por Etapa"
+                aria-busy={boardLoading || undefined}
               >
-                <summary>Cadastro manual</summary>
-                <form onSubmit={createContact}>
+                {columns.map((column) => (
+                  <section
+                    className="column"
+                    key={column.stage}
+                    data-stage={column.stage}
+                    aria-label={'Etapa ' + column.stage}
+                  >
+                    <h3>
+                      <span>{column.stage}</span>
+                      <small>{column.total}</small>
+                    </h3>
+                    {column.items.map(renderCard)}
+                    {column.items.length === 0 && (
+                      <p className="crm-column-empty">Nenhum contato nesta Etapa.</p>
+                    )}
+                    {column.total > column.items.length && (
+                      <p className="crm-column-note">
+                        Mostrando {column.items.length} de {column.total}. Use a busca para
+                        encontrar os demais.
+                      </p>
+                    )}
+                  </section>
+                ))}
+              </div>
+              <p className="crm-board-hint">Deslize para o lado para ver as outras Etapas.</p>
+            </>
+          )}
+        </section>
+
+        {view === 'kanban' && canConfigure && config && (
+          <section
+            aria-labelledby="config-title"
+            id="crm-configuration"
+            className="crm-configuration"
+            hidden={!settingsOpen}
+          >
+            <h2 id="config-title">Configurar CRM</h2>
+            <p className="muted">
+              As Etapas do funil são fixas e a IA move o contato entre elas. Aqui ficam as etiquetas
+              e os campos de cada contato.
+            </p>
+            <details>
+              <summary>Etiquetas</summary>
+              {config.tags.map((t) => (
+                <div className="row" key={t.id}>
                   <label>
                     Nome{' '}
                     <input
-                      required
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
+                      value={t.name}
+                      onChange={(e) => editTag(t.id, { name: e.target.value })}
                     />
                   </label>
                   <label>
-                    Telefone{' '}
+                    Cor{' '}
                     <input
-                      type="tel"
-                      required
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value)}
+                      value={t.color}
+                      onChange={(e) => editTag(t.id, { color: e.target.value })}
                     />
                   </label>
-                  <button disabled={busy}>Criar contato</button>
-                </form>
-              </details>
-            )}
-          </div>
-
-          <div className="panel">
-            <h3>Contato</h3>
-            {!selected && <p className="muted">Selecione um contato.</p>}
-            {selected && (
-              <form onSubmit={saveContact}>
-                <label>
-                  Nome do contato
-                  <input
-                    required
-                    maxLength={120}
-                    value={selected.name ?? ''}
-                    disabled={!canEdit || busy}
-                    onChange={(e) => setSelected((c) => c && { ...c, name: e.target.value })}
-                  />
-                </label>
-                <p>{selected.phone}</p>
-                <p>
-                  Etapa: <strong>{selected.stage}</strong>
-                </p>
-                {Boolean(config?.tags.length) && (
-                  <fieldset disabled={!canEdit || busy}>
-                    <legend>Etiquetas</legend>
-                    {config?.tags
-                      .filter((t) => !t.archived || selected.tags.includes(t.id))
-                      .map((t) => (
-                        <label key={t.id}>
-                          <input
-                            type="checkbox"
-                            checked={selected.tags.includes(t.id)}
-                            disabled={t.archived && !selected.tags.includes(t.id)}
-                            onChange={(e) =>
-                              setSelected(
-                                (c) =>
-                                  c && {
-                                    ...c,
-                                    tags: e.target.checked
-                                      ? [...new Set([...c.tags, t.id])]
-                                      : c.tags.filter((id) => id !== t.id),
-                                  },
-                              )
-                            }
-                          />
-                          {t.name}
-                          {t.archived ? ' (arquivada)' : ''}
-                        </label>
-                      ))}
-                  </fieldset>
-                )}
-                {Boolean(config?.fields.length) && (
-                  <fieldset disabled={!canEdit || busy}>
-                    <legend>Campos personalizados</legend>
-                    {config?.fields
-                      .filter((f) => !f.archived || f.id in selected.fields)
-                      .map((f) => {
-                        const value = selected.fields[f.id];
-                        return (
-                          <label key={f.id}>
-                            {f.name}
-                            {f.type === 'BOOLEAN' ? (
-                              <select
-                                disabled={f.archived}
-                                value={value === undefined ? '' : String(value)}
-                                onChange={(e) => setContactField(f, e.target.value)}
-                              >
-                                <option value="">Não informado</option>
-                                <option value="true">Sim</option>
-                                <option value="false">Não</option>
-                              </select>
-                            ) : (
-                              <input
-                                disabled={f.archived}
-                                type={
-                                  f.type === 'NUMBER'
-                                    ? 'number'
-                                    : f.type === 'DATE'
-                                      ? 'date'
-                                      : 'text'
-                                }
-                                value={value === undefined ? '' : String(value)}
-                                onChange={(e) => setContactField(f, e.target.value)}
-                              />
-                            )}
-                          </label>
-                        );
-                      })}
-                  </fieldset>
-                )}
-                {canEdit && <button disabled={busy}>Salvar contato</button>}
-              </form>
-            )}
-            {selected?.conversationId && (
-              <button type="button" onClick={() => onOpenConversation(selected.conversationId!)}>
-                Abrir conversa
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="board-title" hidden={view !== 'kanban'}>
-        <h2 id="board-title" className="sr-only">
-          Kanban
-        </h2>
-        <CrmPaymentCardSection
-          onChanged={() => void board.reload()}
-          onOpenConversation={onOpenConversation}
-        />
-        <div className="board" tabIndex={0} role="region" aria-label="Quadro de contatos por Etapa">
-          {columns.map((column) => (
-            <section className="column" key={column.stage} aria-label={'Etapa ' + column.stage}>
-              <h3>
-                <span>{column.stage}</span>
-                <small>{column.total}</small>
-              </h3>
-              {column.items.map(renderCard)}
-              {column.total > column.items.length && (
-                <p className="muted">
-                  Mostrando {column.items.length} de {column.total}. Use a busca para encontrar os
-                  demais.
-                </p>
-              )}
-            </section>
-          ))}
-        </div>
-      </section>
-
-      {view === 'kanban' && canConfigure && config && (
-        <section
-          aria-labelledby="config-title"
-          id="crm-configuration"
-          className="crm-configuration"
-          hidden={!settingsOpen}
-        >
-          <h2 id="config-title">Configurar CRM</h2>
-          <p className="muted">
-            As Etapas do funil são fixas e a IA move o contato entre elas. Aqui ficam as etiquetas e
-            os campos de cada contato.
-          </p>
-          <details>
-            <summary>Etiquetas</summary>
-            {config.tags.map((t) => (
-              <div className="row" key={t.id}>
-                <label>
-                  Nome{' '}
-                  <input value={t.name} onChange={(e) => editTag(t.id, { name: e.target.value })} />
-                </label>
-                <label>
-                  Cor{' '}
-                  <input
-                    value={t.color}
-                    onChange={(e) => editTag(t.id, { color: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Arquivada{' '}
-                  <input
-                    type="checkbox"
-                    checked={t.archived}
-                    onChange={(e) => editTag(t.id, { archived: e.target.checked })}
-                  />
-                </label>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() =>
-                modify((c) => ({
-                  ...c,
-                  tags: [...c.tags, { id: uid(), name: '', color: '#64748b', archived: false }],
-                }))
-              }
-            >
-              Adicionar etiqueta
-            </button>
-          </details>
-
-          <details>
-            <summary>Campos personalizados</summary>
-            {config.fields.map((f) => (
-              <div className="row" key={f.id}>
-                <label>
-                  Nome{' '}
-                  <input
-                    value={f.name}
-                    onChange={(e) => editField(f.id, { name: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Tipo{' '}
-                  <select
-                    disabled={meta?.configuration.fields.some((saved) => saved.id === f.id)}
-                    value={f.type}
-                    onChange={(e) => editField(f.id, { type: e.target.value as FieldType })}
-                  >
-                    {(['TEXT', 'NUMBER', 'BOOLEAN', 'DATE'] as const).map((t) => (
-                      <option key={t} value={t}>
-                        {
-                          { TEXT: 'Texto', NUMBER: 'Número', BOOLEAN: 'Sim ou não', DATE: 'Data' }[
-                            t
-                          ]
-                        }
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  IA habilitada{' '}
-                  <input
-                    type="checkbox"
-                    checked={f.aiEnabled}
-                    onChange={(e) => editField(f.id, { aiEnabled: e.target.checked })}
-                  />
-                </label>
-                <label>
-                  Arquivado{' '}
-                  <input
-                    type="checkbox"
-                    checked={f.archived}
-                    onChange={(e) => editField(f.id, { archived: e.target.checked })}
-                  />
-                </label>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() =>
-                modify((c) => ({
-                  ...c,
-                  fields: [
-                    ...c.fields,
-                    {
-                      id: uid(),
-                      key: `campo_${uid().slice(0, 8)}`,
-                      name: '',
-                      type: 'TEXT',
-                      archived: false,
-                      aiEnabled: false,
-                    },
-                  ],
-                }))
-              }
-            >
-              Adicionar campo
-            </button>
-          </details>
-
-          <details>
-            <summary>Automações</summary>
-            {(['tags', 'fields'] as const).map((key) => (
-              <label key={key}>
-                {
-                  {
-                    tags: 'Aplicar etiquetas',
-                    fields: 'Preencher campos informados pelo cliente',
-                  }[key]
+                  <label>
+                    Arquivada{' '}
+                    <input
+                      type="checkbox"
+                      checked={t.archived}
+                      onChange={(e) => editTag(t.id, { archived: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              ))}
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  modify((c) => ({
+                    ...c,
+                    tags: [...c.tags, { id: uid(), name: '', color: '#64748b', archived: false }],
+                  }))
                 }
-                <input
-                  type="checkbox"
-                  checked={config.automation[key]}
-                  onChange={(e) => editAutomation({ [key]: e.target.checked })}
-                />
-              </label>
-            ))}
-            <h3>Regras de etiquetas</h3>
-            {config.automation.tagRules.map((rule, i) => (
-              <div className="row" key={i}>
-                <label>
-                  Etiqueta
-                  <select
-                    value={rule.tagId}
-                    onChange={(e) => editRule(i, { tagId: e.target.value })}
-                  >
-                    <option value="">Selecione</option>
-                    {config.tags
-                      .filter((t) => !t.archived || t.id === rule.tagId)
-                      .map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
+              >
+                Adicionar etiqueta
+              </Button>
+            </details>
+
+            <details>
+              <summary>Campos personalizados</summary>
+              {config.fields.map((f) => (
+                <div className="row" key={f.id}>
+                  <label>
+                    Nome{' '}
+                    <input
+                      value={f.name}
+                      onChange={(e) => editField(f.id, { name: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Tipo{' '}
+                    <select
+                      disabled={meta?.configuration.fields.some((saved) => saved.id === f.id)}
+                      value={f.type}
+                      onChange={(e) => editField(f.id, { type: e.target.value as FieldType })}
+                    >
+                      {(['TEXT', 'NUMBER', 'BOOLEAN', 'DATE'] as const).map((t) => (
+                        <option key={t} value={t}>
+                          {
+                            {
+                              TEXT: 'Texto',
+                              NUMBER: 'Número',
+                              BOOLEAN: 'Sim ou não',
+                              DATE: 'Data',
+                            }[t]
+                          }
                         </option>
                       ))}
-                  </select>
+                    </select>
+                  </label>
+                  <label>
+                    IA habilitada{' '}
+                    <input
+                      type="checkbox"
+                      checked={f.aiEnabled}
+                      onChange={(e) => editField(f.id, { aiEnabled: e.target.checked })}
+                    />
+                  </label>
+                  <label>
+                    Arquivado{' '}
+                    <input
+                      type="checkbox"
+                      checked={f.archived}
+                      onChange={(e) => editField(f.id, { archived: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              ))}
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  modify((c) => ({
+                    ...c,
+                    fields: [
+                      ...c.fields,
+                      {
+                        id: uid(),
+                        key: `campo_${uid().slice(0, 8)}`,
+                        name: '',
+                        type: 'TEXT',
+                        archived: false,
+                        aiEnabled: false,
+                      },
+                    ],
+                  }))
+                }
+              >
+                Adicionar campo
+              </Button>
+            </details>
+
+            <details>
+              <summary>Automações</summary>
+              {(['tags', 'fields'] as const).map((key) => (
+                <label key={key}>
+                  {
+                    {
+                      tags: 'Aplicar etiquetas',
+                      fields: 'Preencher campos informados pelo cliente',
+                    }[key]
+                  }
+                  <input
+                    type="checkbox"
+                    checked={config.automation[key]}
+                    onChange={(e) => editAutomation({ [key]: e.target.checked })}
+                  />
                 </label>
-                <label>
-                  Temperatura
-                  <select
-                    value={rule.temperature ?? ''}
-                    onChange={(e) =>
-                      editRule(i, { temperature: (e.target.value || null) as Temperature })
+              ))}
+              <h3>Regras de etiquetas</h3>
+              {config.automation.tagRules.map((rule, i) => (
+                <div className="row" key={i}>
+                  <label>
+                    Etiqueta
+                    <select
+                      value={rule.tagId}
+                      onChange={(e) => editRule(i, { tagId: e.target.value })}
+                    >
+                      <option value="">Selecione</option>
+                      {config.tags
+                        .filter((t) => !t.archived || t.id === rule.tagId)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Temperatura
+                    <select
+                      value={rule.temperature ?? ''}
+                      onChange={(e) =>
+                        editRule(i, { temperature: (e.target.value || null) as Temperature })
+                      }
+                    >
+                      <option value="">Qualquer</option>
+                      <option value="FRIO">Frio</option>
+                      <option value="MORNO">Morno</option>
+                      <option value="QUENTE">Quente</option>
+                    </select>
+                  </label>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      editAutomation({
+                        tagRules: config.automation.tagRules.filter((_, j) => j !== i),
+                      })
                     }
                   >
-                    <option value="">Qualquer</option>
-                    <option value="FRIO">Frio</option>
-                    <option value="MORNO">Morno</option>
-                    <option value="QUENTE">Quente</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editAutomation({
-                      tagRules: config.automation.tagRules.filter((_, j) => j !== i),
-                    })
-                  }
-                >
-                  Remover regra
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() =>
-                editAutomation({
-                  tagRules: [
-                    ...config.automation.tagRules,
-                    { tagId: '', temperature: 'QUENTE', commercialStage: null },
-                  ],
-                })
-              }
-            >
-              Adicionar regra
-            </button>
-          </details>
-          <button type="button" disabled={busy || configLocked} onClick={saveConfiguration}>
-            Salvar configuração
-          </button>
-          {configLocked && <p className="muted">Recarregue para continuar configurando.</p>}
-        </section>
-      )}
+                    Remover regra
+                  </Button>
+                </div>
+              ))}
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  editAutomation({
+                    tagRules: [
+                      ...config.automation.tagRules,
+                      { tagId: '', temperature: 'QUENTE', commercialStage: null },
+                    ],
+                  })
+                }
+              >
+                Adicionar regra
+              </Button>
+            </details>
+            <Button variant="primary" disabled={busy || configLocked} onClick={saveConfiguration}>
+              Salvar configuração
+            </Button>
+            {configLocked && <p className="muted">Recarregue para continuar configurando.</p>}
+          </section>
+        )}
+      </Page>
     </section>
   );
 }

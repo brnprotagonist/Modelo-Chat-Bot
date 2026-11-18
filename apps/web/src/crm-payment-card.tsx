@@ -135,27 +135,30 @@ export function CrmPaymentCardSection({
   }
 
   return (
-    <section className="settings-card crm-payment-cards" aria-labelledby="payment-cards-title">
-      <div className="settings-section-heading">
+    <section className="crm-receipts" aria-labelledby="payment-cards-title">
+      <div className="crm-receipts-head">
         <div>
-          <span className="eyebrow">Comprovante enviado</span>
           <h2 id="payment-cards-title">Pagamentos para conferir</h2>
           <p>Receber comprovante não confirma pagamento. A decisão é humana.</p>
         </div>
       </div>
       {error ? (
-        <p className="error" role="alert">
+        <p className="crm-alert" role="alert">
           {error}
         </p>
       ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
-      <div className="team-list">
+      {notice ? (
+        <p className="crm-alert crm-alert-ok" role="status">
+          {notice}
+        </p>
+      ) : null}
+      <div className="crm-receipt-list">
         {data.items.map((item) => {
           const name = item.contactName || item.whatsappUserId;
           const amount = item.expectedAmountCents ?? item.quoteAmountCents;
           return (
-            <article className="team-member" key={item.id} aria-label={`Comprovante de ${name}`}>
-              <div>
+            <article className="crm-receipt" key={item.id} aria-label={`Comprovante de ${name}`}>
+              <div className="crm-receipt-copy">
                 <strong>{name}</strong>
                 <span>{item.whatsappUserId}</span>
                 <span>
@@ -164,8 +167,14 @@ export function CrmPaymentCardSection({
                 </span>
                 <span>Etapa: {item.contactStage}</span>
               </div>
-              <form className="team-actions" onSubmit={(event) => void decide(event, item)}>
-                <button type="submit" name="result" value="CONFIRMED" disabled={Boolean(busy)}>
+              <form className="crm-receipt-actions" onSubmit={(event) => void decide(event, item)}>
+                <button
+                  type="submit"
+                  className="crm-primary"
+                  name="result"
+                  value="CONFIRMED"
+                  disabled={Boolean(busy)}
+                >
                   Confirmar pagamento
                 </button>
                 <button
@@ -192,7 +201,7 @@ export function CrmPaymentCardSection({
               </form>
               {draft?.id === item.id ? (
                 <form
-                  className="operation-form"
+                  className="crm-receipt-form"
                   onSubmit={(event) => void sendNotIdentified(event)}
                 >
                   <label>
