@@ -1,121 +1,504 @@
-.profile-tabs {
-  display: flex;
-  gap: 4px;
+/* Perfil da empresa (#388) — página e 8 abas no visual novo.
+ *
+ * Só tokens `--ui-*` (apps/web/src/ui.css). Sem cor literal, sem borda de
+ * cartão em volta do conteúdo: as seções usam espaço, fundo suave e divisórias.
+ * Os nomes legados que os e2e usam (`company-data-form`, `team-invite-form`,
+ * `team-list`, `pending-invite`, `retention-grid`) continuam no DOM, mas o
+ * estilo deles mora aqui e vale só dentro do Perfil.
+ */
+
+/* O painel já desenha o título "Perfil da empresa" no `Page`; a linha antiga
+ * da página fica escondida para não existirem dois títulos iguais. */
+.standard-page > .page-title-row:has(+ .profile-page) {
+  display: none;
+}
+
+.profile-page {
+  display: block;
+}
+
+.ui-page .ui-tablist {
+  flex-wrap: wrap;
+  align-self: stretch;
   max-width: 100%;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border, #d8dee4);
-  scrollbar-width: thin;
 }
 
-.profile-tabs button {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 500;
-  white-space: nowrap;
+.ui-page .ui-tab {
+  min-height: 40px;
+  font-size: 13px;
 }
 
-.profile-tabs button.active {
-  border-bottom-color: currentColor;
-  font-weight: 700;
-}
-
-.profile-tab-panel {
-  display: grid;
-  gap: 16px;
+.ui-page .ui-tabpanel {
   min-width: 0;
 }
 
-.company-data-form {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
+/* Seções dentro do Perfil: sem cartão, com respiro entre os blocos. */
+.ui-page .ui-section {
+  max-width: 980px;
 }
 
-.company-data-form fieldset {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
+.ui-page .ui-section-head {
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.profile-text {
+  margin: var(--ui-space-2) 0 0;
+  color: var(--ui-text);
+}
+
+.profile-hint {
+  margin: var(--ui-space-1) 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.profile-subsection {
+  margin-top: var(--ui-space-5);
+}
+
+.profile-subtitle {
   margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.company-data-form legend {
-  padding: 0;
+  font-size: var(--ui-text-sm);
   font-weight: 700;
+  color: var(--ui-muted-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.company-data-form label {
+.profile-skeleton {
   display: grid;
-  gap: 4px;
+  gap: var(--ui-space-3);
+  max-width: 720px;
+  padding-block: var(--ui-space-2);
 }
 
-.company-data-form input:not([type='checkbox']):not([type='time']) {
+.profile-feedback {
+  margin: 0 0 var(--ui-space-3);
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-xs);
+  font-size: var(--ui-text-sm);
+}
+
+.profile-feedback[data-tone='error'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.profile-feedback[data-tone='success'] {
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+/* Formulários: grade fluida pela largura disponível, sem breakpoint de janela. */
+.profile-form,
+.company-data-form,
+.team-invite-form {
+  display: grid;
+  gap: var(--ui-space-4);
   width: 100%;
-  min-width: 0;
+  max-width: 760px;
+  margin-top: var(--ui-space-3);
 }
 
-.business-hours {
+.profile-form-grid {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--ui-space-3);
+}
+
+.profile-fieldset {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-width: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.profile-fieldset > legend {
+  padding: 0;
+  font-weight: 700;
+  color: var(--ui-muted-strong);
+}
+
+.profile-fieldset .ui-field {
+  max-width: 420px;
+}
+
+.profile-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
+}
+
+.profile-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--ui-space-2);
+  color: var(--ui-brand-ink);
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: var(--ui-radius-xs);
+}
+
+.profile-link:hover {
+  background: var(--ui-brand-soft);
+}
+
+.profile-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: 40px;
+  font-size: var(--ui-text-sm);
+}
+
+.profile-check input,
+.profile-permissions input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-brand);
+}
+
+.profile-permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--ui-space-1) var(--ui-space-3);
+}
+
+.profile-permissions > label {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: 36px;
+  font-size: var(--ui-text-sm);
+}
+
+/* Dados: horário de atendimento em lista, sem caixa. */
+.company-data-form .business-hours {
+  display: grid;
+  gap: 0;
+  max-width: 560px;
+  margin: var(--ui-space-2) 0 0;
   padding: 0;
   list-style: none;
 }
 
-.business-hours li {
+.company-data-form .business-hours li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
   min-height: 44px;
+  padding: var(--ui-space-1) 0;
+  border-bottom: 1px solid var(--ui-line-soft);
 }
 
 .company-data-form .business-hours-day {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
+  gap: var(--ui-space-2);
+  min-height: 40px;
+  font-weight: 600;
 }
 
-.business-hours-range {
+.company-data-form .business-hours-day input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-brand);
+}
+
+.company-data-form .business-hours-range {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted);
 }
 
-.business-hours-range input {
+.company-data-form .business-hours-range input {
   min-height: 40px;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
 }
 
-.whatsapp-status {
+.company-data-form .business-hours-closed {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+/* Fatos em linha: número, status, datas. */
+.profile-facts {
   display: grid;
-  gap: 12px;
-  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--ui-space-3);
+  margin: var(--ui-space-3) 0 0;
 }
 
-.whatsapp-status dt {
-  font-size: 0.8rem;
-  opacity: 0.75;
+.profile-facts > div {
+  display: grid;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
 }
 
-.whatsapp-status dd {
+.profile-facts dt {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.profile-facts dd {
   margin: 0;
-  font-weight: 600;
+  font-weight: 650;
   overflow-wrap: anywhere;
 }
 
-.profile-assistant-link {
-  display: inline-flex;
+/* Listas (chaves Pix, equipe, convites): linhas separadas por divisória. */
+.profile-list {
+  display: grid;
+  gap: 0;
+  margin-top: var(--ui-space-4);
+}
+
+.profile-list-item,
+.team-member {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: 44px;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.profile-list-copy {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.profile-list-copy > span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.owner-badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+}
+
+.profile-invite-link {
+  margin-top: var(--ui-space-4);
+  border: 0;
+  background: var(--ui-surface-soft);
+  border-radius: var(--ui-radius-sm);
+}
+
+.profile-invite-link label {
+  color: var(--ui-muted-strong);
+}
+
+/* Convites pendentes: sem cartão, com divisória. */
+.pending-invites {
+  display: grid;
+  gap: var(--ui-space-3);
+  margin-top: var(--ui-space-3);
+}
+
+.pending-invite-list {
+  display: grid;
+  gap: 0;
+}
+
+.pending-invite {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.pending-invite-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+}
+
+.pending-invite-heading > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pending-invite-heading strong {
+  overflow-wrap: anywhere;
+}
+
+.pending-invite-heading span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.pending-invite-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+}
+
+/* Privacidade: blocos de leitura em fundo suave. */
+.retention-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--ui-space-2);
+  margin: var(--ui-space-3) 0 0;
+}
+
+.retention-grid > div {
+  min-width: 0;
+  padding: var(--ui-space-3);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.retention-grid dt {
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+}
+
+.retention-grid dd {
+  margin: var(--ui-space-1) 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.45;
+}
+
+/* Meu Assistente: fontes publicadas e catálogo sem cartão em volta. */
+.ui-page .source-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+  margin: var(--ui-space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-page .source-list li {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+}
+
+.ui-page .assistant-catalog,
+.ui-page .settings-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.ui-page .assistant-catalog h3 {
+  margin: 0 0 var(--ui-space-1);
+  font-size: var(--ui-title-3);
+}
+
+.ui-page .assistant-catalog > p {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.ui-page .empty-state {
+  border: 0;
+  background: transparent;
+}
+
+@media (max-width: 760px) {
+  .ui-page .ui-tablist {
+    display: flex;
+    overflow-x: visible;
+    gap: var(--ui-space-1);
+    padding: var(--ui-space-1);
+  }
+
+  .ui-page .ui-tab {
+    flex: 1 1 auto;
+    min-height: 44px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .ui-page .ui-section-head {
+    align-items: flex-start;
+  }
+
+  .profile-form,
+  .company-data-form,
+  .team-invite-form {
+    max-width: none;
+  }
+
+  .profile-fieldset .ui-field {
+    max-width: none;
+  }
+
+  .profile-form-actions .ui-button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  .profile-list-item,
+  .team-member {
+    align-items: stretch;
+  }
+
+  .profile-actions .ui-button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .company-data-form .business-hours li {
+    align-items: flex-start;
+  }
 }
