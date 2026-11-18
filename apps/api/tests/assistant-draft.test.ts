@@ -644,7 +644,9 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       })),
     });
     const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
-    const ownerBefore = (await app.inject({ url: '/api/settings/assistant', headers: owner })).json();
+    const ownerBefore = (
+      await app.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
     const published = await app.inject({
       method: 'POST',
       url: '/api/settings/assistant/publish',
@@ -658,7 +660,9 @@ withDatabase('Meu Assistente draft API and persistence', () => {
     expect(published.statusCode).toBe(200);
     expect(published.json().version).toBe(current.publishedVersion + 1);
     // Publicar por um tenant nunca alcança o outro, mesmo com o catálogo geral ligado.
-    const ownerAfter = (await app.inject({ url: '/api/settings/assistant', headers: owner })).json();
+    const ownerAfter = (
+      await app.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
     expect(ownerAfter.publishedVersion).toBe(ownerBefore.publishedVersion);
     expect(ownerAfter.publishedProfile).toEqual(ownerBefore.publishedProfile);
     expect(ownerAfter.draft).toEqual(ownerBefore.draft);
@@ -710,7 +714,9 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       assistantDraftEnabled: true,
     });
     const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
-    const settings = (await catalogOff.inject({ url: '/api/settings/assistant', headers: owner })).json();
+    const settings = (
+      await catalogOff.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
     expect(settings.enabled).toBe(true);
     expect(settings.capabilities).toEqual({ simulation: false, publishing: false });
     const companyConfiguration = {
