@@ -66,6 +66,9 @@
   --ui-shadow-pop: 0 18px 50px rgba(23, 33, 43, 0.16);
   --ui-shadow-hover: 0 8px 22px rgba(23, 33, 43, 0.05);
 
+  /* véu atrás das folhas do celular (protótipo .mobile-more/backdrop) */
+  --ui-backdrop: rgb(23 33 43 / 42%);
+
   /* :root — raio e espaço (14px/10px do protótipo; escala de 4px) */
   --ui-radius: 14px;
   --ui-radius-sm: 10px;

@@ -30,7 +30,9 @@ import { SignupPage, signupResume, startSignupCode, type SignupSession } from '.
 import { SetupAssistant } from './setup-assistant.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
-import { ProfileMenu, signOutOfPanel } from './profile-menu.js';
+import { signOutOfPanel } from './profile-menu.js';
+import { AppShell } from './shell/shell.js';
+import type { PanelPage } from './shell/navigation.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
 );
@@ -62,7 +64,7 @@ type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
 type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-type Page = 'hoje' | 'conversas' | 'perfil' | 'assistente' | 'crm';
+type Page = PanelPage;
 type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
 
 type OpportunitySummary = {
@@ -370,17 +372,6 @@ function pageFromLocation(): Page {
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/perfil' || path === '/conectar') return 'perfil';
   return 'conversas';
-}
-
-function navTo(
-  event: React.MouseEvent<HTMLAnchorElement>,
-  page: Page,
-  setPage: (page: Page) => void,
-) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-    return;
-  event.preventDefault();
-  setPage(page);
 }
 
 function PendingCard({
@@ -1184,12 +1175,6 @@ function TodayPage({
   );
 }
 
-const navigation: Array<{ page: Page; label: string }> = [
-  { page: 'conversas', label: 'Atendimento' },
-  { page: 'crm', label: 'CRM' },
-  { page: 'assistente', label: 'Assistente' },
-];
-
 function consumeInviteTokenFromLocation() {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const token = params.get('invite');
@@ -1261,7 +1246,6 @@ export function App() {
   const supportTransitionRef = useRef(false);
   const [supportTransitioning, setSupportTransitioning] = useState(false);
   const [supportError, setSupportError] = useState('');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
 
   const [signup, setSignup] = useState<SignupSession | null>(() =>
@@ -1314,15 +1298,6 @@ export function App() {
     );
     return ids;
   }, [actionCenter]);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const expireSession = (event: Event) => {
@@ -1625,7 +1600,6 @@ export function App() {
     await signOutOfPanel();
     setSupportTenantId(null);
     clearPanelData();
-    setMobileMenuOpen(false);
     setError('');
     setAuthNotice('');
     setAuthMode('login');
@@ -1902,274 +1876,153 @@ export function App() {
   }
 
   return (
-    <div className="shell">
-      <aside className="desktop-sidebar">
-        <div className="brand-lockup">
-          <img
-            className="brand-logo brand-logo-sidebar"
-            src="/pulso-wordmark-light.svg"
-            alt="Pulso"
-          />
-          <span>Painel ADM</span>
-        </div>
-        <nav aria-label="Navegação principal">
-          {navigation
-            .filter((item) => item.page !== 'crm' || session.crmEnabled)
-            .map((item) => (
-              <a
-                key={item.page}
-                className={
-                  page === item.page || (item.page === 'conversas' && page === 'hoje')
-                    ? 'active'
-                    : undefined
-                }
-                href={`#${item.page}`}
-                onClick={(event) => navTo(event, item.page, setPage)}
-              >
-                {item.label}
-              </a>
-            ))}
-        </nav>
-        <div className="whatsapp-status" aria-label="Status do WhatsApp">
-          <span className="status-dot" />
-          <div>
-            <strong>
-              {settingsSummary?.whatsapp.integrationCount
-                ? 'WhatsApp aguardando verificação'
-                : 'WhatsApp não configurado'}
-            </strong>
-          </div>
-        </div>
-      </aside>
-
-      <main className="app-main" id={page}>
-        {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
-        {session.scope === 'TENANT' && session.tenant.role === 'OWNER' ? (
-          <AlertBanners key={session.tenant.id} />
-        ) : null}
-        {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
-          <div className="support-banner" role="status">
-            <div>
-              <strong>
-                {session.platformAdminAccess ? 'Minha empresa · Proprietário' : 'Admin Pulso'}
-              </strong>
-              <span>{session.tenant.name}</span>
-            </div>
-            <button
-              className="secondary"
-              type="button"
-              disabled={supportTransitioning}
-              onClick={() => void exitSupport()}
-            >
-              {supportTransitioning
-                ? 'Saindo…'
-                : session.platformAdminAccess
-                  ? 'Voltar à administração'
-                  : 'Sair do modo suporte'}
-            </button>
-          </div>
-        ) : null}
-        {(session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess) && supportError ? (
-          <p className="page-feedback error" role="alert">
-            {supportError}
-          </p>
-        ) : null}
-        <header className="app-header">
-          <div className="company-heading">
-            <h1>{session.tenant.name}</h1>
-            <button
-              className="icon-button secondary company-settings"
-              type="button"
-              aria-label="Perfil da empresa"
-              title="Perfil da empresa"
-              aria-pressed={page === 'perfil'}
-              onClick={() => {
-                setPage('perfil');
-                setMobileMenuOpen(false);
-              }}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                aria-hidden="true"
-              >
-                <path d="m9 3-.6 2.5-2 .9L4 5.7 2 9l1.8 1.8v2.4L2 15l2 3.3 2.4-.7 2 .9L9 21h4l.6-2.5 2-.9 2.4.7 2-3.3-1.8-1.8v-2.4L20 9l-2-3.3-2.4.7-2-.9L13 3Z" />
-                <circle cx="11" cy="12" r="3" />
-              </svg>
-            </button>
-          </div>
-          <div className="user-menu">
-            {session.platformAdminAccess ? (
+    <AppShell
+      page={page}
+      onNavigate={setPage}
+      companyName={session.tenant.name}
+      crmEnabled={Boolean(session.crmEnabled)}
+      whatsappWarning={
+        settingsSummary?.whatsapp.integrationCount
+          ? 'WhatsApp aguardando verificação'
+          : 'WhatsApp não configurado'
+      }
+      user={session.user}
+      onSignOut={signOut}
+      headerActions={
+        session.platformAdminAccess ? (
+          <button
+            className="secondary"
+            type="button"
+            disabled={supportTransitioning}
+            onClick={() => void exitSupport()}
+            aria-label="Voltar à administração"
+          >
+            Administração
+          </button>
+        ) : null
+      }
+      banners={
+        <>
+          {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
+          {session.scope === 'TENANT' && session.tenant.role === 'OWNER' ? (
+            <AlertBanners key={session.tenant.id} />
+          ) : null}
+          {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
+            <div className="support-banner" role="status">
+              <div>
+                <strong>
+                  {session.platformAdminAccess ? 'Minha empresa · Proprietário' : 'Admin Pulso'}
+                </strong>
+                <span>{session.tenant.name}</span>
+              </div>
               <button
                 className="secondary"
                 type="button"
                 disabled={supportTransitioning}
                 onClick={() => void exitSupport()}
-                aria-label="Voltar à administração"
               >
-                Administração
+                {supportTransitioning
+                  ? 'Saindo…'
+                  : session.platformAdminAccess
+                    ? 'Voltar à administração'
+                    : 'Sair do modo suporte'}
               </button>
-            ) : null}
-            <ProfileMenu user={session.user} onSignOut={signOut} />
-          </div>
-        </header>
-
-        {panelError && page !== 'hoje' ? (
-          <p className="page-feedback error" role="alert">
-            {panelError}
-          </p>
-        ) : null}
-        {page === 'hoje' || page === 'conversas' ? (
-          <div className="attendance-tabs" aria-label="Áreas de atendimento">
-            <button
-              className={page === 'conversas' ? 'active' : ''}
-              type="button"
-              aria-pressed={page === 'conversas'}
-              onClick={() => setPage('conversas')}
-            >
-              Conversas
-            </button>
-            <button
-              className={page === 'hoje' ? 'active' : ''}
-              type="button"
-              aria-pressed={page === 'hoje'}
-              onClick={() => setPage('hoje')}
-            >
-              Pendências
-            </button>
-          </div>
-        ) : null}
-        <Suspense
-          fallback={
-            <p className="workspace-loading" role="status">
-              Carregando…
+            </div>
+          ) : null}
+          {(session.scope === 'PLATFORM_SUPPORT' || session.platformAdminAccess) && supportError ? (
+            <p className="page-feedback error" role="alert">
+              {supportError}
             </p>
-          }
-        >
-          <ErrorBoundary resetKey={page}>
-            {page === 'hoje' ? (
-              <TodayPage
-                actionCenter={actionCenter}
-                loading={panelLoading}
-                error={panelError}
-                onOpenPendingConversation={openPendingConversation}
-                onRefresh={refreshCollections}
-              />
-            ) : page === 'conversas' ? (
-              <section className="standard-page">
-                <ConversationWorkspace
-                  conversations={conversations}
-                  selectedId={selectedId}
-                  detail={detail}
-                  tenantId={session.tenant.id}
-                  initialMobileView={conversationEntryView}
-                  pendingConversationIds={pendingConversationIds}
-                  error={conversationError}
-                  onOpen={openConversation}
-                />
-              </section>
-            ) : page === 'crm' && session.crmEnabled ? (
-              <section className="standard-page">
-                <CrmPage
-                  key={getSessionGeneration()}
-                  onOpenConversation={(conversationId) => {
-                    void openConversation(conversationId);
-                    setPage('conversas');
-                  }}
-                />
-              </section>
-            ) : page === 'assistente' ? (
-              <section className="standard-page">
-                <AssistantSettingsCard key={getSessionGeneration()} />
-              </section>
-            ) : (
-              <section className="standard-page">
-                <div className="page-title-row">
-                  <div>
-                    <h2>Perfil da empresa</h2>
-                  </div>
-                </div>
-                <SettingsPage
-                  key={getSessionGeneration()}
-                  tenantId={session.tenant.id}
-                  isOwner={session.tenant.role === 'OWNER'}
-                  ownerName={session.user.name}
-                  ownerEmail={session.user.email}
-                />
-              </section>
-            )}
-          </ErrorBoundary>
-        </Suspense>
-      </main>
-      <nav className="mobile-navigation" aria-label="Navegação mobile">
-        <button
-          className={page === 'conversas' || page === 'hoje' ? 'active' : ''}
-          type="button"
-          onClick={() => {
-            setPage('conversas');
-            setMobileMenuOpen(false);
-          }}
-        >
-          Atendimento
-        </button>
-        {session.crmEnabled ? (
+          ) : null}
+        </>
+      }
+    >
+      {panelError && page !== 'hoje' ? (
+        <p className="page-feedback error" role="alert">
+          {panelError}
+        </p>
+      ) : null}
+      {page === 'hoje' || page === 'conversas' ? (
+        <div className="attendance-tabs" aria-label="Áreas de atendimento">
           <button
-            className={page === 'crm' ? 'active' : ''}
+            className={page === 'conversas' ? 'active' : ''}
             type="button"
-            onClick={() => {
-              setPage('crm');
-              setMobileMenuOpen(false);
-            }}
+            aria-pressed={page === 'conversas'}
+            onClick={() => setPage('conversas')}
           >
-            CRM
+            Conversas
           </button>
-        ) : null}
-        <button
-          className={mobileMenuOpen ? 'active' : ''}
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-        >
-          Mais
-        </button>
-      </nav>
-      {mobileMenuOpen ? (
-        <div className="mobile-more-backdrop" onClick={() => setMobileMenuOpen(false)}>
-          <section
-            className="mobile-more"
-            role="dialog"
-            aria-label="Mais opções"
-            aria-modal="true"
-            onClick={(event) => event.stopPropagation()}
+          <button
+            className={page === 'hoje' ? 'active' : ''}
+            type="button"
+            aria-pressed={page === 'hoje'}
+            onClick={() => setPage('hoje')}
           >
-            <button
-              type="button"
-              autoFocus
-              onClick={() => {
-                setPage('assistente');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Assistente
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPage('perfil');
-                setMobileMenuOpen(false);
-              }}
-            >
-              Perfil da empresa
-            </button>
-            <button className="secondary" type="button" onClick={() => setMobileMenuOpen(false)}>
-              Fechar
-            </button>
-          </section>
+            Pendências
+          </button>
         </div>
       ) : null}
-    </div>
+      <Suspense
+        fallback={
+          <p className="workspace-loading" role="status">
+            Carregando…
+          </p>
+        }
+      >
+        <ErrorBoundary resetKey={page}>
+          {page === 'hoje' ? (
+            <TodayPage
+              actionCenter={actionCenter}
+              loading={panelLoading}
+              error={panelError}
+              onOpenPendingConversation={openPendingConversation}
+              onRefresh={refreshCollections}
+            />
+          ) : page === 'conversas' ? (
+            <section className="standard-page">
+              <ConversationWorkspace
+                conversations={conversations}
+                selectedId={selectedId}
+                detail={detail}
+                tenantId={session.tenant.id}
+                initialMobileView={conversationEntryView}
+                pendingConversationIds={pendingConversationIds}
+                error={conversationError}
+                onOpen={openConversation}
+              />
+            </section>
+          ) : page === 'crm' && session.crmEnabled ? (
+            <section className="standard-page">
+              <CrmPage
+                key={getSessionGeneration()}
+                onOpenConversation={(conversationId) => {
+                  void openConversation(conversationId);
+                  setPage('conversas');
+                }}
+              />
+            </section>
+          ) : page === 'assistente' ? (
+            <section className="standard-page">
+              <AssistantSettingsCard key={getSessionGeneration()} />
+            </section>
+          ) : (
+            <section className="standard-page">
+              <div className="page-title-row">
+                <div>
+                  <h2>Perfil da empresa</h2>
+                </div>
+              </div>
+              <SettingsPage
+                key={getSessionGeneration()}
+                tenantId={session.tenant.id}
+                isOwner={session.tenant.role === 'OWNER'}
+                ownerName={session.user.name}
+                ownerEmail={session.user.email}
+              />
+            </section>
+          )}
+        </ErrorBoundary>
+      </Suspense>
+    </AppShell>
   );
 }

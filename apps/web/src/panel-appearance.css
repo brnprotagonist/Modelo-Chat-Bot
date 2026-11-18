@@ -3,39 +3,6 @@
   --motion-enter: 200ms;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.desktop-sidebar {
-  border-right: 1px solid var(--border);
-}
-.brand-lockup {
-  align-items: center;
-  flex-wrap: wrap;
-}
-.brand-logo-sidebar {
-  width: 108px;
-}
-.brand-lockup > span {
-  display: none;
-}
-.desktop-sidebar nav a {
-  font-weight: 600;
-  border-radius: 8px;
-}
-.desktop-sidebar nav a.active {
-  color: var(--green-strong);
-  box-shadow: inset 2px 0 0 var(--green);
-}
-.whatsapp-status {
-  border-color: var(--border);
-  background: var(--surface-soft);
-}
-.app-header {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-.avatar {
-  background: var(--surface-strong);
-  color: var(--muted-strong);
-  font-weight: 650;
-}
 .conversation-list-panel,
 .conversation-detail,
 .commercial-context {
@@ -185,43 +152,6 @@ details[open] > :not(summary) {
   animation-name: pulso-message-enter;
 }
 
-.app-header {
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 58px;
-  padding-bottom: 14px;
-}
-.company-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.company-heading h1 {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-.company-settings {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  border-color: transparent !important;
-  background: transparent !important;
-  color: var(--muted) !important;
-}
-.company-settings:hover,
-.company-settings[aria-pressed='true'] {
-  color: var(--green-strong) !important;
-  background: var(--green-soft) !important;
-}
-.user-menu {
-  display: flex;
-  gap: 8px;
-}
 .today-bottom-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -254,25 +184,6 @@ details[open] > :not(summary) {
 }
 button {
   font-weight: 600;
-}
-.shell {
-  grid-template-columns: 202px minmax(0, 1fr);
-}
-.desktop-sidebar {
-  padding-top: 30px;
-}
-.brand-lockup {
-  padding-bottom: 38px;
-}
-.desktop-sidebar nav a {
-  font-weight: 500;
-  min-height: 46px;
-}
-.desktop-sidebar nav a.active {
-  box-shadow: none;
-}
-.app-main {
-  padding: 22px 26px 34px;
 }
 .attendance-tabs {
   display: flex;
@@ -385,12 +296,6 @@ button {
   }
 }
 @media (max-width: 760px) {
-  .shell {
-    display: block;
-  }
-  .app-main {
-    padding: 14px 12px 90px;
-  }
   .attendance-tabs {
     padding-bottom: 12px;
   }

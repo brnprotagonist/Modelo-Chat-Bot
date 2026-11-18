@@ -53,7 +53,13 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   const navigation = page
     .getByRole('navigation', { name: 'Navegação principal' })
     .getByRole('link');
-  await expect(navigation).toHaveText(['Atendimento', 'CRM', 'Assistente']);
+  await expect(navigation).toHaveText([
+    'Hoje',
+    'Atendimento',
+    'CRM',
+    'Meu Assistente',
+    'Perfil da empresa',
+  ]);
   await expect(navigation.filter({ hasText: /^(Contatos|Relatórios)$/ })).toHaveCount(0);
   await expect(page.getByText('Robinson & Robinson Tapeçaria', { exact: true })).toBeVisible();
 
@@ -372,7 +378,8 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
-  await expect(more.getByRole('button')).toHaveText(['Assistente', 'Perfil da empresa', 'Fechar']);
+  await expect(more.getByRole('button')).toHaveText(['Fechar']);
+  await expect(more.getByRole('link')).toHaveText(['Hoje', 'Meu Assistente', 'Perfil da empresa']);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('button', { name: 'Atendimento' }).click();
@@ -418,7 +425,7 @@ for (const width of [320, 360, 390, 430]) {
     await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
     await page
       .getByRole('dialog', { name: 'Mais opções' })
-      .getByRole('button', { name: 'Assistente' })
+      .getByRole('link', { name: 'Meu Assistente' })
       .click();
     await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
     await expectNoGlobalOverflow(page);

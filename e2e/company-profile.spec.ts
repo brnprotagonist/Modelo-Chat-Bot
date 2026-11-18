@@ -281,7 +281,7 @@ test('Produtos e serviços publishes the Meu Assistente list as a new version', 
     1,
   );
 
-  await page.getByRole('link', { name: 'Assistente', exact: true }).click();
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.locator('.assistant-catalog').first()).toContainText('Limpeza de tapete e2e');
 });
 

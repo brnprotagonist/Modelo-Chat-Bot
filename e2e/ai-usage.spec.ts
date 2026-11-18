@@ -54,7 +54,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     });
     expect(saved.status()).toBe(200);
     const before = await (await page.request.get(endpoint)).json();
-    await page.getByRole('link', { name: 'Assistente', exact: true }).click();
+    await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
     const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
     await simulator
       .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
@@ -72,7 +72,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     await resume.getByLabel('Sem limite mensal', { exact: true }).check();
     await resume.getByRole('button', { name: 'Salvar limite', exact: true }).click();
     await expect(resume.getByRole('status')).toContainText('sem limite mensal');
-    await page.getByRole('link', { name: 'Assistente', exact: true }).click();
+    await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
     await simulator
       .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
       .fill('Consulta explícita após retomar.');
