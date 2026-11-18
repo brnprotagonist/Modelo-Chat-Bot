@@ -155,8 +155,12 @@ export function UiCatalog() {
             </div>
             <div className="ui-catalog-group">
               <h2>Toast</h2>
-              <Toast message="Rascunho salvo" tone="success" />
-              <p className="ui-catalog-note">Fica fixo no rodapé da tela.</p>
+              <div className="ui-catalog-toast">
+                <Toast message="Rascunho salvo" tone="success" />
+              </div>
+              <p className="ui-catalog-note">
+                No painel fica fixo no rodapé da tela; aqui aparece na moldura para o print.
+              </p>
             </div>
           </div>
         </Section>

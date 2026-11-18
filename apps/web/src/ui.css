@@ -703,6 +703,20 @@ textarea.ui-field-control {
   gap: var(--ui-space-2);
 }
 
+/* O catálogo mostra o toast na moldura para ele não cobrir o resto do print. */
+.ui-catalog-toast {
+  position: relative;
+  min-height: 52px;
+}
+
+.ui-catalog-toast .ui-toast {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  translate: 0 0;
+  opacity: 1;
+}
+
 /* ---------- Movimento reduzido (protótipo: README, prefers-reduced-motion) ---------- */
 
 @media (prefers-reduced-motion: reduce) {

@@ -77,13 +77,13 @@ test('o catálogo em #ui mostra todos os componentes e não rola na horizontal',
   await expect(catalog.getByTestId('ui-error-state')).toBeVisible();
   await expect(catalog.getByTestId('ui-toast')).toHaveCount(1);
   await expect(catalog.getByTestId('ui-skeleton').first()).toBeVisible();
-  await expect(catalog.getByTestId('ui-field')).toHaveCount(3);
+  await expect(catalog.getByTestId('ui-field')).toHaveCount(4);
   await expect(catalog.getByTestId('ui-badge')).toHaveCount(7);
   await expect(catalog.getByTestId('ui-tabs')).toBeVisible();
   await expect(catalog.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
 
   // Erro honesto e vazio que ensina.
-  await expect(catalog.getByRole('alert')).toContainText('não carregou');
+  await expect(catalog.getByTestId('ui-error-state')).toContainText('não carregou');
   await expect(catalog.getByText('Nenhuma pendência aberta')).toBeVisible();
 
   // Abas trocam o painel.
