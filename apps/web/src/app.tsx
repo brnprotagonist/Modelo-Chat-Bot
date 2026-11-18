@@ -26,7 +26,13 @@ import { usePanelResource } from './panel-resource.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
-import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
+import {
+  EmailCodeForm,
+  SignupPage,
+  sendVerificationCode,
+  signupResume,
+  type SignupSession,
+} from './signup.js';
 import { SetupAssistant } from './setup-assistant.js';
 import { PlatformPage } from './platform.js';
 import { ProfileMenu, signOutOfPanel } from './profile-menu.js';
@@ -1261,6 +1267,9 @@ export function App() {
   const [signup, setSignup] = useState<SignupSession | null>(() =>
     window.location.pathname === '/cadastro' ? { step: 'account', email: '' } : null,
   );
+  const [loginCodeEmail, setLoginCodeEmail] = useState('');
+  // A senha do login não confirmado fica só aqui para entrar de novo depois do código.
+  const pendingLoginRef = useRef<{ email: string; password: string } | null>(null);
   const [setupDoneFor, setSetupDoneFor] = useState<string | null>(null);
   const finishSetup = useCallback(() => setSetupDoneFor(sessionContextRef.current), []);
 
@@ -1539,18 +1548,85 @@ export function App() {
     }
   }
 
+  async function startLoginVerification(email: string, password: string) {
+    if (!(await sendVerificationCode(email))) {
+      setError('Não foi possível enviar o código. Tente novamente.');
+      return;
+    }
+    pendingLoginRef.current = { email, password };
+    setError('');
+    setAuthNotice('');
+    setLoginCodeEmail(email);
+  }
+
+  async function completeVerifiedLogin() {
+    const pending = pendingLoginRef.current;
+    if (!pending) {
+      setLoginCodeEmail('');
+      setError('Digite a senha novamente para entrar.');
+      return;
+    }
+    const response = await apiFetch('/api/auth/sign-in/email', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(pending),
+    });
+    if (!response.ok) {
+      pendingLoginRef.current = null;
+      setLoginCodeEmail('');
+      setError('Não foi possível entrar. Digite a senha novamente.');
+      return;
+    }
+    const nextSession = await loadSession();
+    if (!nextSession) {
+      const resume = await signupResume();
+      if (resume) {
+        pendingLoginRef.current = null;
+        setLoginCodeEmail('');
+        setSignup(resume);
+        return;
+      }
+      pendingLoginRef.current = null;
+      setLoginCodeEmail('');
+      setError('Login realizado, mas a sessão não foi mantida. Tente novamente.');
+      return;
+    }
+    pendingLoginRef.current = null;
+    setLoginCodeEmail('');
+    commitSession(nextSession);
+  }
+
+  async function cancelLoginVerification() {
+    pendingLoginRef.current = null;
+    setLoginCodeEmail('');
+    setError('');
+    await signOutOfPanel();
+  }
+
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setError('');
     const form = new FormData(event.currentTarget);
+    const email = String(form.get('email') ?? '')
+      .trim()
+      .toLowerCase();
+    const password = String(form.get('password') ?? '');
     try {
       const response = await apiFetch('/api/auth/sign-in/email', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+        body: JSON.stringify({ email, password }),
       });
+      if (response.status === 403) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (body?.code === 'EMAIL_NOT_VERIFIED') {
+          await startLoginVerification(email, password);
+          return;
+        }
+      }
       if (!response.ok) {
         setError('E-mail ou senha inválidos.');
         return;
@@ -1559,7 +1635,7 @@ export function App() {
       if (!nextSession) {
         const resume = await signupResume();
         if (resume) {
-          if (resume.step === 'verify') await startSignupCode(resume.email);
+          if (resume.step === 'verify') await sendVerificationCode(resume.email);
           setSignup(resume);
           return;
         }
@@ -1707,6 +1783,24 @@ export function App() {
         Carregando painel…
       </main>
     );
+
+  if (!session && loginCodeEmail) {
+    return (
+      <main className="login-page">
+        <section className="login-card" aria-labelledby="login-verify-title">
+          <span className="brand-wordmark" role="img" aria-label="Pulso" />
+          <h1 id="login-verify-title">Confirme seu e-mail</h1>
+          <p role="status">Enviamos um código para {loginCodeEmail}.</p>
+          <EmailCodeForm
+            email={loginCodeEmail}
+            initialResendSeconds={60}
+            onVerified={completeVerifiedLogin}
+            onSwitchEmail={cancelLoginVerification}
+          />
+        </section>
+      </main>
+    );
+  }
 
   if (!session && signup) {
     const leaveSignup = () => {

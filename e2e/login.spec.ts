@@ -3,6 +3,8 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const fakeAuthUrl = 'http://localhost:4010';
+
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
@@ -15,6 +17,34 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
     })
     .not.toBe('');
   return url;
+}
+
+type VerificationCode = { code: string | null; sends: number; verified: boolean };
+
+async function readVerificationCode(
+  request: APIRequestContext,
+  email: string,
+): Promise<VerificationCode> {
+  const response = await request.get(
+    `${fakeAuthUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as VerificationCode;
+  expect(body.code).toMatch(/^\d{6}$/);
+  expect(body.verified).toBe(false);
+  return body;
+}
+
+async function markEmailUnverified(request: APIRequestContext, email: string) {
+  const response = await request.post(`${fakeAuthUrl}/__e2e/email-verification`, {
+    data: { email, verified: false },
+  });
+  expect(response.ok()).toBeTruthy();
+}
+
+async function confirmCode(page: import('@playwright/test').Page, code: string) {
+  await page.getByLabel('Código').fill(code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
 }
 
 async function signIn(page: import('@playwright/test').Page) {
@@ -47,6 +77,59 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
   await signIn(page);
   await expect(page.getByText('Daniel Prado')).toBeVisible();
   await expect(page.getByText('Outro Tenant')).toHaveCount(0);
+});
+
+test('login de conta não confirmada pede um código novo e entra no painel', async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const email = `login-nao-confirmado-${stamp}@example.test`;
+  const company = `Empresa Login ${stamp}`;
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Seu nome').fill('Dona Login');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+
+  const signupCode = await readVerificationCode(request, email);
+  await confirmCode(page, signupCode.code!);
+  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await page.getByLabel('Nome da empresa').fill(company);
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();
+
+  await page.context().clearCookies();
+  await markEmailUnverified(request, email);
+
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
+
+  const loginCode = await readVerificationCode(request, email);
+  expect(loginCode.code).not.toBe(signupCode.code);
+
+  await confirmCode(page, '000000');
+  await expect(page.getByRole('alert')).toHaveText('Código incorreto ou expirado');
+
+  await confirmCode(page, loginCode.code!);
+  await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();
+  await expect(page.locator('.setup-header')).toContainText(company);
+});
+
+test('conta já confirmada entra direto, sem tela de código', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toHaveCount(0);
 });
 
 test('an existing account can define a password from the login screen', async ({ page }) => {
@@ -199,7 +282,7 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   page,
   request,
 }) => {
-  const memberEmail = 'member-invite-e2e@example.test';
+  const memberEmail = `member-invite-e2e-${Date.now()}@example.test`;
   await signIn(page);
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
@@ -235,6 +318,9 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await page.getByLabel('Criar senha').fill('segredo-teste');
   await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  const memberCode = await readVerificationCode(request, memberEmail);
+  await confirmCode(page, memberCode.code!);
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Atendimento' }).click();
