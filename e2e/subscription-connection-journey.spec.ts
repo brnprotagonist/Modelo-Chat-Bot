@@ -9,6 +9,7 @@ const pixCode =
 const onePixelPng =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const apiUrl = 'http://localhost:3001';
+const authUrl = 'http://localhost:4010';
 const connectionRoute = '**/api/onboarding/whatsapp/connection';
 const connectionDownMessage = 'A conexão do WhatsApp caiu. Reconecte para a IA voltar a atender.';
 
@@ -64,6 +65,18 @@ function currentStage(page: Page) {
   return page.getByRole('list', { name: 'Progresso da configuração' }).locator('[aria-current]');
 }
 
+async function confirmSignupEmail(page: Page, email: string) {
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  const response = await page.request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  const body = (await response.json()) as { code: string | null };
+  if (!body.code) throw new Error(`signup code missing for ${email}`);
+  await page.getByLabel('Código').fill(body.code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+}
+
 async function expectNoVendorName(page: Page) {
   expect(await page.locator('body').innerText()).not.toMatch(/kapso/i);
 }
@@ -103,7 +116,7 @@ async function signUpAndCreateCompany(page: Page, label: string) {
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Criar conta' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await confirmSignupEmail(page, email);
   await expect(page.locator('form input')).toHaveCount(1);
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();

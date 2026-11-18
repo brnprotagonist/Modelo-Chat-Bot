@@ -5,6 +5,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 
 const password = 'segredo-teste-gratis';
 const apiUrl = 'http://localhost:3001';
+const authUrl = 'http://localhost:4010';
 const connectionRoute = '**/api/onboarding/whatsapp/connection';
 const seededTenantId = '60606060-6060-4060-8060-606060606060';
 const memberSubject = 'auth-e2e-team-member';
@@ -37,6 +38,18 @@ function currentStage(page: Page) {
   return page.getByRole('list', { name: 'Progresso da configuração' }).locator('[aria-current]');
 }
 
+async function confirmSignupEmail(page: Page, email: string) {
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  const response = await page.request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  const body = (await response.json()) as { code: string | null };
+  if (!body.code) throw new Error(`signup code missing for ${email}`);
+  await page.getByLabel('Código').fill(body.code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+}
+
 async function expectNoVendorName(page: Page) {
   expect(await page.locator('body').innerText()).not.toMatch(/kapso/i);
 }
@@ -52,7 +65,7 @@ async function signUpAndCreateCompany(page: Page, label: string) {
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Criar conta' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await confirmSignupEmail(page, email);
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();

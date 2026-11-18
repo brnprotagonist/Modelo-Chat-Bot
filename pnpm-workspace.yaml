@@ -22,3 +22,9 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/gateway@4.0.89'
   - ai@7.0.111
   - eve@0.64.0
+
+# picomatch <=4.0.7 (GHSA-fc5q-39xc-vjpf) chega pelo vite/vitest que o better-auth puxa
+# e não recebe entrada de usuário. Remova quando o picomatch 4.0.8 sair (decisão do Brian, 17/11/2026).
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fc5q-39xc-vjpf

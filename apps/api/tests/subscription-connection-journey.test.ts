@@ -572,12 +572,13 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
 
   it('takes one company from public signup to the first AI answer and the app reply pause', async () => {
     // Cadastro público real pela rota que a web usa.
+    const journeyEmail = `journey-${randomUUID()}@example.test`;
     const signup = await app.inject({
       method: 'POST',
       url: '/api/auth/sign-up/email',
       headers: { origin: webOrigin, 'content-type': 'application/json' },
       payload: {
-        email: `journey-${randomUUID()}@example.test`,
+        email: journeyEmail,
         password: 'segredo-teste',
         name: 'Dona Jornada',
       },
@@ -585,6 +586,16 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     expect(signup.statusCode).toBe(200);
     journeyCookie = sessionCookie(signup.headers['set-cookie']);
     expect(journeyCookie).toContain('session_token=');
+
+    const journeyCode = authServer.verificationCode(journeyEmail);
+    if (!journeyCode) throw new Error('signup code missing');
+    const verification = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/verify-email',
+      headers: { cookie: journeyCookie, 'content-type': 'application/json' },
+      payload: { email: journeyEmail, otp: journeyCode },
+    });
+    expect(verification.statusCode).toBe(200);
 
     // Empresa só com o nome.
     const company = await app.inject({
