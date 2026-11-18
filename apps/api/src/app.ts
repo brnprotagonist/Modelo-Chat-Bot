@@ -47,6 +47,9 @@ import { startBillingLifecycleWorker } from './billing/worker.js';
 import type { AmploPayClient } from './billing/amplopay-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import { registerAccessEmailWebhook } from './access-emails/routes.js';
+import type { NeonAuthWebhookVerifier } from './access-emails/neon-webhook.js';
+import type { AccessEmailService } from './access-emails/service.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -94,6 +97,10 @@ export type BuildAppOptions = {
     kapsoProxyBaseUrl?: string;
   };
   invitationEmailAdapter?: InvitationEmailAdapter;
+  accessEmails?: {
+    service: AccessEmailService;
+    verifier: NeonAuthWebhookVerifier;
+  };
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantCatalogEnabled?: boolean;
@@ -506,6 +513,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return proxyNeonAuth(request, reply, authConfig, path, request.body as Buffer | undefined);
     });
   });
+
+  if (options.accessEmails) {
+    await registerAccessEmailWebhook(app, options.accessEmails);
+  }
 
   async function resolveTenantRequestActor(
     request: FastifyRequest,
