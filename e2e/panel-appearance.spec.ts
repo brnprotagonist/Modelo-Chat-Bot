@@ -308,7 +308,7 @@ test('returning to an expired session in CRM signs out without unrelated collect
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
 });
 
-test('approved navigation groups attendance and lets the contact sheet reopen', async ({
+test('approved navigation groups attendance and lets the customer details reopen', async ({
   page,
 }) => {
   await fixture(page);
@@ -319,7 +319,7 @@ test('approved navigation groups attendance and lets the contact sheet reopen', 
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toBeVisible();
   await page.locator('.conversation-card').click();
-  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
   await expect(page.getByLabel('Contexto comercial')).toBeHidden();
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
@@ -329,17 +329,28 @@ test('approved navigation groups attendance and lets the contact sheet reopen', 
   await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });
 
-test('contact sheet spans both columns at intermediate desktop widths', async ({ page }) => {
+test('conversation pane fills the collapsed details column at intermediate desktop widths', async ({
+  page,
+}) => {
   await fixture(page);
   await page.setViewportSize({ width: 1100, height: 900 });
   await page.goto('/');
   await page.locator('.conversation-card').click();
-  const workspace = await page.locator('.conversation-workspace').boundingBox();
-  const sheet = await page.getByLabel('Contexto comercial').boundingBox();
-  expect(sheet!.width).toBeGreaterThan(workspace!.width - 5);
-  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  const workspace = await page.locator('.conv-workspace').boundingBox();
+  const chat = page.getByLabel('Conversa aberta');
+  const details = page.getByLabel('Contexto comercial');
+  const detailsBox = await details.boundingBox();
+  expect(detailsBox!.x + detailsBox!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
+  const before = await chat.boundingBox();
+  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+  await expect(details).toBeHidden();
+  await expect
+    .poll(async () => (await chat.boundingBox())!.width)
+    .toBeGreaterThan(before!.width + 200);
+  const collapsed = await chat.boundingBox();
+  expect(collapsed!.x + collapsed!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
-  await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+  await expect(details).toBeVisible();
 });
 
 test('mobile keeps the same names in the more menu', async ({ page }) => {
