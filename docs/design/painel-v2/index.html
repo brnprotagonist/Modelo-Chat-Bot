@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulso · protótipo do painel</title>
+    <link rel="icon" href="assets/pulso-mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body data-screen="hoje" data-menu="expanded">
+    <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-hoje" viewBox="0 0 24 24">
+        <path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1V9.5Z" />
+      </symbol>
+      <symbol id="i-conversas" viewBox="0 0 24 24">
+        <path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" />
+      </symbol>
+      <symbol id="i-assistente" viewBox="0 0 24 24">
+        <path d="m12 3 1.7 4.5L18 9.2l-4.3 1.7L12 15.4l-1.7-4.5L6 9.2l4.3-1.7L12 3Z" />
+        <path d="m18.5 15 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3Z" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h10" />
+      </symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M9 4v16" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5" />
+      </symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24">
+        <path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" />
+        <path d="M10 20h4" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 6.5" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-left" viewBox="0 0 24 24">
+        <path d="m14 6-6 6 6 6" />
+      </symbol>
+      <symbol id="i-right" viewBox="0 0 24 24">
+        <path d="m10 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-whatsapp" viewBox="0 0 24 24">
+        <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" />
+        <path d="M9 8.5c1.4 3.6 2.8 5 6 6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </symbol>
+      <symbol id="i-send" viewBox="0 0 24 24">
+        <path d="m4 12 16-7-6 16-2.5-6L4 12Z" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 6.2" />
+        <path d="M20 4v7h-7" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 3 2.8 20h18.4L12 3Z" />
+        <path d="M12 9v5M12 17.2v.3" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="m12 3 2 5.5L19.5 11 14 13.5 12 19l-2-5.5L4.5 11 10 8.5 12 3Z" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24">
+        <path d="M3 12V4h8l9 9-7 7-10-8Z" />
+        <circle cx="7.5" cy="7.5" r="1" />
+      </symbol>
+    </svg>
+
+    <div class="app">
+      <aside class="sidebar" id="sidebar" aria-label="Menu principal">
+        <div class="side-top">
+          <a class="brand" href="#hoje" aria-label="Pulso · ir para Hoje">
+            <img class="brand-mark" src="assets/pulso-mark.svg" alt="" width="26" height="26" />
+            <span class="brand-word">pulso</span>
+          </a>
+          <button
+            class="icon-btn side-collapse"
+            id="menuToggle"
+            aria-label="Recolher menu"
+            title="Recolher menu ([)"
+          >
+            <svg><use href="#i-panel" /></svg>
+          </button>
+        </div>
+
+        <div class="company-switch" title="Empresa de teste">
+          <span class="company-avatar">RR</span>
+          <span class="company-copy">
+            <strong>Robinson &amp; Robinson</strong>
+            <small>Portões e automação</small>
+          </span>
+          <svg class="company-chevron"><use href="#i-chevron" /></svg>
+        </div>
+
+        <nav class="nav" aria-label="Telas">
+          <a class="nav-item" href="#hoje" data-nav="hoje" title="Hoje">
+            <svg><use href="#i-hoje" /></svg><span class="nav-label">Hoje</span
+            ><span class="nav-count">3</span>
+          </a>
+          <a class="nav-item" href="#conversas" data-nav="conversas" title="Conversas">
+            <svg><use href="#i-conversas" /></svg><span class="nav-label">Conversas</span
+            ><span class="nav-count">38</span>
+          </a>
+          <a class="nav-item" href="#assistente" data-nav="assistente" title="Meu Assistente">
+            <svg><use href="#i-assistente" /></svg><span class="nav-label">Meu Assistente</span>
+          </a>
+        </nav>
+
+        <section class="steps" id="steps" aria-label="Primeiros passos">
+          <div class="steps-head">
+            <span class="steps-title"><span class="steps-dot"></span>Primeiros passos</span>
+            <span class="steps-count" id="stepsCount">2 de 6</span>
+          </div>
+          <div
+            class="steps-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="6"
+            aria-valuenow="2"
+            aria-label="Progresso dos primeiros passos"
+          >
+            <span class="steps-fill" id="stepsFill"></span>
+          </div>
+          <ol class="steps-list" id="stepsList">
+            <li class="step is-done" data-step="explicar">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Explicar o negócio</span>
+            </li>
+            <li class="step is-done" data-step="testar">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Testar a IA com 3 perguntas</span>
+            </li>
+            <li class="step is-current" data-step="publicar">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Publicar o assistente</span>
+            </li>
+            <li class="step" data-step="conectar">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Conectar o WhatsApp</span>
+            </li>
+            <li class="step" data-step="ligar">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Ligar a IA</span>
+            </li>
+            <li class="step" data-step="primeira">
+              <span class="step-check"
+                ><svg><use href="#i-check" /></svg
+              ></span>
+              <span class="step-text">Primeira conversa real</span>
+            </li>
+          </ol>
+          <div class="steps-celebration" id="stepsCelebration" aria-hidden="true">
+            <span class="celebration-text">Publicado! A IA já pode trabalhar.</span>
+          </div>
+        </section>
+
+        <div class="side-foot">
+          <div class="wa-status">
+            <span class="wa-icon"
+              ><svg><use href="#i-whatsapp" /></svg
+            ></span>
+            <span class="wa-copy">
+              <strong>WhatsApp conectado</strong>
+              <small>+55 13 99732-4724</small>
+            </span>
+            <span class="wa-dot" aria-label="Conectado"></span>
+          </div>
+          <div class="side-user">
+            <span class="avatar avatar-sm">DP</span>
+            <span class="side-user-copy"
+              ><strong>Daniel Prado</strong><small>Proprietário</small></span
+            >
+            <button class="icon-btn" aria-label="Menu da conta">
+              <svg><use href="#i-chevron" /></svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="scrim" id="drawerScrim" hidden></div>
+
+      <div class="main">
+        <header class="topbar">
+          <button class="icon-btn drawer-open" id="drawerOpen" aria-label="Abrir menu">
+            <svg><use href="#i-menu" /></svg>
+          </button>
+          <div class="topbar-title" id="topbarTitle">Hoje</div>
+          <div class="topbar-search">
+            <svg><use href="#i-search" /></svg>
+            <input
+              type="search"
+              placeholder="Buscar contato, conversa ou etiqueta"
+              aria-label="Buscar"
+            />
+            <kbd>⌘ K</kbd>
+          </div>
+          <div class="topbar-actions">
+            <button class="icon-btn" aria-label="Notificações" title="Notificações">
+              <svg><use href="#i-bell" /></svg><span class="notif-dot"></span>
+            </button>
+            <span class="topbar-divider"></span>
+            <span class="avatar avatar-sm top-avatar">DP</span>
+          </div>
+        </header>
+
+        <main class="content" id="content">
+          <!-- HOJE -->
+          <section class="screen" id="screen-hoje" data-screen="hoje" aria-labelledby="hoje-title">
+            <div class="screen-view">
+              <header class="page-head">
+                <div>
+                  <p class="eyebrow">Quarta-feira, 18 de novembro</p>
+                  <h1 id="hoje-title">Hoje</h1>
+                  <p class="page-sub">O que aconteceu e o que precisa de você agora.</p>
+                </div>
+                <div class="segmented" role="group" aria-label="Período">
+                  <button type="button" data-period="hoje" aria-pressed="false">Hoje</button>
+                  <button type="button" data-period="7" class="is-active" aria-pressed="true">
+                    7 dias
+                  </button>
+                  <button type="button" data-period="30" aria-pressed="false">30 dias</button>
+                </div>
+              </header>
+
+              <div class="metrics">
+                <article class="metric">
+                  <span class="metric-label">Conversas</span>
+                  <strong class="metric-value" data-metric="conversas">38</strong>
+                  <span class="metric-note"
+                    ><span class="trend-up">+6</span> vs. 7 dias anteriores</span
+                  >
+                </article>
+                <article class="metric">
+                  <span class="metric-label"
+                    >Vendas <span class="chip chip-green">Comprou</span></span
+                  >
+                  <strong class="metric-value" data-metric="vendas">6</strong>
+                  <span class="metric-note"
+                    ><span class="trend-up">+2</span> vs. 7 dias anteriores</span
+                  >
+                </article>
+                <article class="metric">
+                  <span class="metric-label">Conversão</span>
+                  <strong class="metric-value" data-metric="conversao">15,8%</strong>
+                  <span class="metric-note">Comprou ÷ conversas do período</span>
+                </article>
+                <article class="metric">
+                  <span class="metric-label">Resposta da IA</span>
+                  <strong class="metric-value" data-metric="ia">8 s</strong>
+                  <span class="metric-note">Média entre a mensagem e a resposta</span>
+                </article>
+                <article class="metric">
+                  <span class="metric-label">Resposta humana</span>
+                  <strong class="metric-value" data-metric="humano">24 min</strong>
+                  <span class="metric-note">Média das pendências resolvidas</span>
+                </article>
+                <article class="metric metric-alert">
+                  <span class="metric-label">Pendências abertas</span>
+                  <strong class="metric-value" data-metric="pendencias">3</strong>
+                  <span class="metric-note"
+                    ><span class="alert-dot"></span> Esperando você agora</span
+                  >
+                </article>
+              </div>
+
+              <section class="section" aria-labelledby="agora-title">
+                <div class="section-head">
+                  <h2 id="agora-title">O que precisa de você agora</h2>
+                  <a class="quiet-link" href="#conversas"
+                    >Abrir conversas <svg><use href="#i-arrow" /></svg
+                  ></a>
+                </div>
+                <div class="queue">
+                  <article class="queue-row">
+                    <span class="queue-icon queue-purple"
+                      ><svg><use href="#i-tag" /></svg
+                    ></span>
+                    <div class="queue-main">
+                      <div class="queue-title">
+                        Orçamento aguardando valor
+                        <span class="chip chip-purple">Aguardando orçamento</span>
+                      </div>
+                      <p class="queue-text">
+                        <strong>Carla Menezes</strong> · Portão basculante 3,20 m · Itaquaquecetuba
+                      </p>
+                    </div>
+                    <span class="queue-time">12 min</span>
+                    <button
+                      class="btn btn-soft"
+                      data-toast="Ação de orçamento demonstrada no protótipo."
+                    >
+                      Definir valor
+                    </button>
+                    <button
+                      class="icon-btn queue-go"
+                      aria-label="Abrir conversa de Carla Menezes"
+                      data-open-conversa
+                    >
+                      <svg><use href="#i-chevron" /></svg>
+                    </button>
+                  </article>
+                  <article class="queue-row">
+                    <span class="queue-icon queue-green"
+                      ><svg><use href="#i-check" /></svg
+                    ></span>
+                    <div class="queue-main">
+                      <div class="queue-title">
+                        Pagamento para confirmar
+                        <span class="chip chip-amber">Aguardando pagamento</span>
+                      </div>
+                      <p class="queue-text">
+                        <strong>Jonas Ribeiro</strong> · Comprovante recebido · R$ 1.450,00
+                      </p>
+                    </div>
+                    <span class="queue-time">26 min</span>
+                    <button
+                      class="btn btn-soft"
+                      data-toast="Pagamento só é confirmado no card do CRM."
+                    >
+                      Confirmar pagamento
+                    </button>
+                    <button
+                      class="icon-btn queue-go"
+                      aria-label="Abrir conversa de Jonas Ribeiro"
+                      data-open-conversa
+                    >
+                      <svg><use href="#i-chevron" /></svg>
+                    </button>
+                  </article>
+                  <article class="queue-row">
+                    <span class="queue-icon queue-amber"
+                      ><svg><use href="#i-alert" /></svg
+                    ></span>
+                    <div class="queue-main">
+                      <div class="queue-title">
+                        Pedido de atendimento humano <span class="chip chip-ghost">Pendência</span>
+                      </div>
+                      <p class="queue-text">
+                        <strong>Marina Alves</strong> · Quer falar sobre a garantia do motor
+                      </p>
+                    </div>
+                    <span class="queue-time">41 min</span>
+                    <button
+                      class="btn btn-soft"
+                      data-toast="Responda pelo WhatsApp Business. A IA volta 15 min depois."
+                    >
+                      Responder pelo WhatsApp
+                    </button>
+                    <button
+                      class="icon-btn queue-go"
+                      aria-label="Abrir conversa de Marina Alves"
+                      data-open-conversa
+                    >
+                      <svg><use href="#i-chevron" /></svg>
+                    </button>
+                  </article>
+                </div>
+                <p class="queue-foot">
+                  <svg><use href="#i-clock" /></svg> Responder dentro de 1 h mantém a conversa
+                  quente. Sem resposta, você recebe um lembrete a cada 30 min.
+                </p>
+              </section>
+
+              <section class="section funnel-section" aria-labelledby="funil-title">
+                <div class="section-head">
+                  <h2 id="funil-title">Funil do período</h2>
+                  <span class="section-meta">8 Etapas no total · resumo</span>
+                </div>
+                <div class="funnel">
+                  <div class="funnel-bar" aria-hidden="true">
+                    <span style="--w: 55%" class="funnel-a"></span>
+                    <span style="--w: 16%" class="funnel-b"></span>
+                    <span style="--w: 12%" class="funnel-c"></span>
+                    <span style="--w: 17%" class="funnel-d"></span>
+                  </div>
+                  <div class="funnel-legend">
+                    <div>
+                      <span class="legend-dot funnel-a"></span><strong>24</strong> Em atendimento
+                    </div>
+                    <div>
+                      <span class="legend-dot funnel-b"></span><strong>7</strong> Aguardando
+                      orçamento
+                    </div>
+                    <div>
+                      <span class="legend-dot funnel-c"></span><strong>5</strong> Aguardando
+                      pagamento
+                    </div>
+                    <div><span class="legend-dot funnel-d"></span><strong>6</strong> Comprou</div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <!-- CONVERSAS -->
+          <section
+            class="screen screen-conversas"
+            id="screen-conversas"
+            data-screen="conversas"
+            aria-labelledby="conversas-title"
+          >
+            <div class="screen-view conversas-view">
+              <header class="page-head page-head-compact">
+                <div>
+                  <h1 id="conversas-title">Conversas</h1>
+                  <p class="page-sub">
+                    38 conversas · 3 pendências abertas · <span class="live-dot"></span> IA
+                    atendendo 12
+                  </p>
+                </div>
+                <div class="head-actions">
+                  <button
+                    class="btn btn-ghost"
+                    id="cycleState"
+                    title="Demonstração: avançar o estado da conversa"
+                  >
+                    <svg><use href="#i-refresh" /></svg> Avançar estado
+                  </button>
+                  <button
+                    class="btn btn-ghost pane-toggle"
+                    id="toggleRight"
+                    title="Recolher detalhes (])"
+                  >
+                    <svg><use href="#i-panel" /></svg> Detalhes
+                  </button>
+                </div>
+              </header>
+
+              <div class="workspace" id="workspace" data-left="open" data-right="open">
+                <div class="pane pane-list" id="paneList">
+                  <div class="pane-head">
+                    <div class="filters" role="group" aria-label="Filtrar conversas">
+                      <button class="filter is-active" data-filter="todos">Todos</button>
+                      <button class="filter" data-filter="quentes">Quentes</button>
+                      <button class="filter" data-filter="adm">Aguardando ADM</button>
+                      <button class="filter" data-filter="humano">Humano</button>
+                      <button class="filter" data-filter="ia">IA</button>
+                    </div>
+                    <button
+                      class="icon-btn pane-collapse"
+                      id="collapseLeft"
+                      aria-label="Recolher lista de conversas ( [ )"
+                      title="Recolher lista ( [ )"
+                    >
+                      <svg><use href="#i-left" /></svg>
+                    </button>
+                  </div>
+                  <div class="search-row">
+                    <svg><use href="#i-search" /></svg>
+                    <input
+                      type="search"
+                      placeholder="Buscar conversa"
+                      aria-label="Buscar conversa"
+                      id="convSearch"
+                    />
+                  </div>
+                  <div class="conv-list" id="convList" role="list">
+                    <button class="conv-item is-active" role="listitem" data-conv="carla">
+                      <span class="avatar">CM</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Carla Menezes</strong><time>09:16</time></span
+                        >
+                        <span class="conv-preview">Tá bom, fico no aguardo.</span>
+                        <span class="conv-tags"
+                          ><span class="chip chip-purple">Aguardando orçamento</span
+                          ><span class="chip chip-amber">Pendência</span></span
+                        >
+                      </span>
+                      <span class="unread">2</span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="jonas">
+                      <span class="avatar avatar-green">JR</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Jonas Ribeiro</strong><time>08:54</time></span
+                        >
+                        <span class="conv-preview">Enviei o comprovante do Pix.</span>
+                        <span class="conv-tags"
+                          ><span class="chip chip-green">Comprovante enviado</span></span
+                        >
+                      </span>
+                      <span class="unread unread-muted">1</span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="marina">
+                      <span class="avatar avatar-amber">MA</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Marina Alves</strong><time>08:41</time></span
+                        >
+                        <span class="conv-preview">Preciso falar com uma pessoa.</span>
+                        <span class="conv-tags"><span class="chip chip-amber">Humano</span></span>
+                      </span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="rafael">
+                      <span class="avatar">RS</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Rafael Souza</strong><time>Ontem</time></span
+                        >
+                        <span class="conv-preview">A IA respondeu: consigo instalar na sexta.</span>
+                        <span class="conv-tags"
+                          ><span class="chip chip-ghost">IA atendendo</span
+                          ><span class="chip chip-blue">Em atendimento</span></span
+                        >
+                      </span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="lu">
+                      <span class="avatar avatar-blue">LS</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Luciana Serra</strong><time>Ontem</time></span
+                        >
+                        <span class="conv-preview">Fechado, obrigada!</span>
+                        <span class="conv-tags"><span class="chip chip-green">Comprou</span></span>
+                      </span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="pedro">
+                      <span class="avatar avatar-blue">PM</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"><strong>Pedro Matos</strong><time>Ontem</time></span>
+                        <span class="conv-preview">Vou pensar e te aviso.</span>
+                        <span class="conv-tags"
+                          ><span class="chip chip-ghost">Orçamento enviado</span></span
+                        >
+                      </span>
+                    </button>
+                    <button class="conv-item" role="listitem" data-conv="ana">
+                      <span class="avatar avatar-amber">AN</span>
+                      <span class="conv-copy">
+                        <span class="conv-top"
+                          ><strong>Ana Nogueira</strong><time>2 dias</time></span
+                        >
+                        <span class="conv-preview">Sem interesse no momento.</span>
+                        <span class="conv-tags"
+                          ><span class="chip chip-ghost">Sem interesse</span></span
+                        >
+                      </span>
+                    </button>
+                  </div>
+                  <p class="list-foot">Mostrando 7 de 38 · rolar para carregar mais</p>
+                </div>
+
+                <button
+                  class="rail rail-left"
+                  id="railLeft"
+                  aria-label="Abrir lista de conversas"
+                  title="Abrir lista ( [ )"
+                  hidden
+                >
+                  <svg><use href="#i-right" /></svg><span>Conversas</span>
+                </button>
+
+                <div class="pane pane-chat" id="paneChat">
+                  <header class="chat-head">
+                    <button
+                      class="icon-btn back-to-list"
+                      id="backToList"
+                      aria-label="Voltar para a lista de conversas"
+                    >
+                      <svg><use href="#i-left" /></svg>
+                    </button>
+                    <div class="chat-contact">
+                      <span class="avatar" id="chatAvatar">CM</span>
+                      <div>
+                        <strong id="chatName">Carla Menezes</strong>
+                        <span class="chat-sub"
+                          ><span id="chatPhone">+55 11 98812-4470</span> ·
+                          <span class="wa-badge"
+                            ><svg><use href="#i-whatsapp" /></svg> WhatsApp</span
+                          ></span
+                        >
+                      </div>
+                    </div>
+                    <div class="chat-tools">
+                      <span class="etapa-chip" id="chatEtapa">Aguardando orçamento</span>
+                      <button
+                        class="icon-btn"
+                        aria-label="Mais opções"
+                        data-toast="Histórico e auditoria ficam neste menu."
+                      >
+                        <svg><use href="#i-menu" /></svg>
+                      </button>
+                    </div>
+                  </header>
+
+                  <div class="state-banner" id="stateBanner" data-state="pendencia">
+                    <span class="state-pulse" aria-hidden="true"></span>
+                    <div class="state-copy">
+                      <strong id="stateTitle">Pendência aberta · responda pelo WhatsApp</strong>
+                      <span id="stateText"
+                        >A IA está em silêncio. Responda pelo app do WhatsApp Business.</span
+                      >
+                    </div>
+                    <span class="state-side" id="stateSide">Aguardando você há 12 min</span>
+                  </div>
+
+                  <div class="chat-scroll" id="chatScroll">
+                    <div class="day-divider"><span>Hoje</span></div>
+                    <div class="msg msg-in">
+                      <p>
+                        Oi! Vi o anúncio de vocês no Instagram. Vocês instalam portão basculante em
+                        Itaquaquecetuba?
+                      </p>
+                      <span class="msg-time">09:12</span>
+                    </div>
+                    <div class="msg msg-out">
+                      <p>
+                        Oi, Carla! Instalamos sim. Para eu te passar um valor certo, me conta a
+                        largura do vão e se o portão é para carro ou caminhonete?
+                      </p>
+                      <span class="msg-time">09:12 <span class="msg-check">✓✓</span></span>
+                    </div>
+                    <div class="msg msg-in">
+                      <p>O vão tem 3,20 m. É para um carro só.</p>
+                      <span class="msg-time">09:14</span>
+                    </div>
+                    <div class="msg msg-out">
+                      <p>
+                        Perfeito. Para esse modelo eu preciso confirmar o valor com o Daniel. Já
+                        avisei ele aqui e te respondo ainda hoje.
+                      </p>
+                      <span class="msg-time">09:14 <span class="msg-check">✓✓</span></span>
+                    </div>
+                    <div class="msg-system">
+                      <span class="chip chip-purple">Pendência aberta</span>
+                      <span>Orçamento aguardando valor · criada às 09:16</span>
+                    </div>
+                    <div class="msg msg-in">
+                      <p>Tá bom, fico no aguardo.</p>
+                      <span class="msg-time">09:16</span>
+                    </div>
+                  </div>
+
+                  <footer class="chat-foot">
+                    <svg><use href="#i-whatsapp" /></svg>
+                    <p>
+                      Você responde pelo WhatsApp Business. A IA volta sozinha 15 min depois da sua
+                      última mensagem.
+                    </p>
+                  </footer>
+                </div>
+
+                <button
+                  class="rail rail-right"
+                  id="railRight"
+                  aria-label="Abrir detalhes do cliente"
+                  title="Abrir detalhes ( ] )"
+                  hidden
+                >
+                  <svg><use href="#i-left" /></svg><span>Detalhes</span>
+                </button>
+
+                <aside class="pane pane-details" id="paneDetails" aria-label="Detalhes do cliente">
+                  <div class="pane-head details-head">
+                    <span class="pane-title">Cliente</span>
+                    <button
+                      class="icon-btn pane-collapse"
+                      id="collapseRight"
+                      aria-label="Recolher detalhes ( ] )"
+                      title="Recolher detalhes ( ] )"
+                    >
+                      <svg><use href="#i-right" /></svg>
+                    </button>
+                  </div>
+                  <div class="details-body">
+                    <div class="details-contact">
+                      <span class="avatar avatar-lg" id="detailsAvatar">CM</span>
+                      <strong id="detailsName">Carla Menezes</strong>
+                      <span class="details-phone" id="detailsPhone">+55 11 98812-4470</span>
+                      <span class="temp temp-hot"
+                        ><span></span> <span id="detailsTemp">Lead quente</span></span
+                      >
+                    </div>
+                    <div class="detail-block">
+                      <span class="detail-label">Interesse</span>
+                      <p id="detailsInterest">Portão basculante 3,20 m para garagem.</p>
+                    </div>
+                    <div class="detail-block">
+                      <span class="detail-label">Resumo</span>
+                      <p id="detailsResumo">
+                        Viu o anúncio no Instagram, tem o vão medido e quer instalação em
+                        Itaquaquecetuba. Pediu o valor e aguarda retorno.
+                      </p>
+                    </div>
+                    <div class="detail-block">
+                      <span class="detail-label">Por que está quente</span>
+                      <p id="detailsMotivo">
+                        Pediu preço, informou medida e aceitou esperar o retorno humano.
+                      </p>
+                    </div>
+                    <div class="detail-block next-action">
+                      <span class="detail-label">Próxima ação</span>
+                      <p id="detailsNext">
+                        <strong>Definir o valor do orçamento</strong> e enviar pelo card do CRM.
+                      </p>
+                    </div>
+                    <div class="detail-block">
+                      <span class="detail-label">Etapa</span>
+                      <div class="detail-tags" id="detailsTags">
+                        <span class="chip chip-purple">Aguardando orçamento</span>
+                        <span class="chip chip-ghost">Garagem</span>
+                        <span class="chip chip-ghost">Instagram</span>
+                      </div>
+                    </div>
+                    <div class="detail-block">
+                      <span class="detail-label">Estado da conversa</span>
+                      <div class="state-line">
+                        <span class="live-dot"></span>
+                        <span id="detailsState">HUMAN_ACTIVE · pendência aberta</span>
+                      </div>
+                      <p class="detail-hint">
+                        A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no
+                        app reinicia os 15 min.
+                      </p>
+                    </div>
+                    <button
+                      class="btn btn-soft details-action"
+                      data-toast="A conversa já está aberta no WhatsApp Business."
+                    >
+                      <svg><use href="#i-whatsapp" /></svg> Abrir no WhatsApp
+                    </button>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <!-- MEU ASSISTENTE -->
+          <section
+            class="screen screen-assistente"
+            id="screen-assistente"
+            data-screen="assistente"
+            aria-labelledby="assistente-title"
+          >
+            <div class="screen-view">
+              <header class="page-head assistente-head">
+                <div>
+                  <p class="eyebrow">Playbook · Robinson &amp; Robinson</p>
+                  <h1 id="assistente-title">Meu Assistente</h1>
+                  <p class="page-sub">
+                    Responda a entrevista, teste e publique quando estiver pronto.
+                  </p>
+                </div>
+                <div class="assistente-actions">
+                  <span class="save-state" id="saveState" data-state="saved"
+                    ><span class="save-dot"></span><span id="saveText">Salvo há 2 s</span></span
+                  >
+                  <button class="btn btn-ghost" id="tourStart" title="Rever o tour">
+                    <svg><use href="#i-spark" /></svg> Ver tour
+                  </button>
+                  <button class="btn btn-primary" id="publishOpen">Publicar</button>
+                </div>
+              </header>
+
+              <div class="assistente-grid">
+                <div class="interview" id="interviewPane">
+                  <div class="interview-meta">
+                    <div class="interview-progress">
+                      <span class="interview-count">Pergunta 4 de 12</span>
+                      <span class="mini-track"><span style="width: 33%"></span></span>
+                    </div>
+                    <span class="chip chip-green"
+                      ><svg><use href="#i-check" /></svg> Rascunho</span
+                    >
+                  </div>
+
+                  <div class="interview-question">
+                    <span class="question-kicker">Sobre o jeito de vender</span>
+                    <h2>Como você quer que a IA responda quando o cliente pede desconto?</h2>
+                    <p class="question-help">
+                      Explique o limite e o que ela deve oferecer no lugar. O que você escrever aqui
+                      vale para todas as conversas.
+                    </p>
+                    <label class="sr-only" for="answer">Sua resposta</label>
+                    <textarea id="answer" rows="5">
+Não dou desconto no portão, mas posso parcelar em até 3 vezes sem juros ou incluir o motor sem cobrar a instalação. Se o cliente insistir, digo que o valor é o mesmo e ofereço uma visita técnica gratuita para medir o vão.</textarea>
+                    <div class="answer-foot">
+                      <span class="hint"
+                        ><svg><use href="#i-spark" /></svg> A IA usa suas palavras como base, sem
+                        inventar preço.</span
+                      >
+                      <button class="btn btn-soft" id="useExample">Usar como base</button>
+                    </div>
+                    <div class="example" id="exampleBlock">
+                      <span class="example-label">Exemplo para este negócio</span>
+                      <p>
+                        “O valor do portão já está fechado, então não consigo reduzir. Mas posso
+                        dividir em até 3 vezes sem juros ou incluir o motor na instalação. Quer que
+                        eu agende uma medição gratuita?”
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="interview-next">
+                    <button class="btn btn-primary" id="nextQuestion">Salvar e continuar</button>
+                    <button
+                      class="btn btn-ghost"
+                      data-toast="Pergunta pulada. Você pode voltar a ela depois."
+                    >
+                      Pular por agora
+                    </button>
+                    <span class="interview-step"
+                      >Depois: horário de atendimento, formas de pagamento e quando chamar
+                      você.</span
+                    >
+                  </div>
+
+                  <div class="interview-note">
+                    <span class="note-icon"
+                      ><svg><use href="#i-whatsapp" /></svg
+                    ></span>
+                    <div>
+                      <strong>Seu site pode preencher parte disso</strong>
+                      <p>
+                        Informe o endereço público e o assistente lê as páginas principais. Preço e
+                        prazo do site entram como “Confirme este preço”.
+                      </p>
+                    </div>
+                    <button
+                      class="btn btn-ghost"
+                      data-toast="Leitura do site entra numa próxima etapa do protótipo."
+                    >
+                      Informar site
+                    </button>
+                  </div>
+                </div>
+
+                <aside class="test-panel" aria-labelledby="test-title">
+                  <header class="test-head">
+                    <div>
+                      <h2 id="test-title">Testar a IA</h2>
+                      <p>Simulação · nenhuma mensagem é enviada</p>
+                    </div>
+                    <button
+                      class="btn btn-ghost btn-sm"
+                      id="resetTest"
+                      title="Reiniciar a conversa de teste"
+                    >
+                      <svg><use href="#i-refresh" /></svg> Reiniciar
+                    </button>
+                  </header>
+                  <div class="wa-frame">
+                    <div class="wa-head">
+                      <span class="avatar avatar-sm wa-avatar">RR</span>
+                      <div class="wa-head-copy">
+                        <strong>Assistente · Robinson &amp; Robinson</strong>
+                        <span id="waStatus">online agora</span>
+                      </div>
+                      <svg class="wa-mark"><use href="#i-whatsapp" /></svg>
+                    </div>
+                    <div class="wa-chat" id="waChat" aria-live="polite">
+                      <div class="wa-day"><span>Hoje</span></div>
+                      <div class="wa-msg wa-in">
+                        <p>Boa tarde! Quanto custa um portão basculante de 3 metros?</p>
+                        <span class="wa-time">14:02</span>
+                      </div>
+                      <div class="wa-msg wa-out">
+                        <p>
+                          Oi! O portão basculante de 3 m com motor fica em R$ 4.890, com instalação
+                          inclusa em Itaquaquecetuba. Quer que eu reserve uma visita para medir o
+                          vão?
+                        </p>
+                        <span class="wa-time">14:02 <span class="wa-check">✓✓</span></span>
+                      </div>
+                      <div class="wa-msg wa-in">
+                        <p>Consegue fazer por 4 mil?</p>
+                        <span class="wa-time">14:03</span>
+                      </div>
+                      <div class="wa-msg wa-out">
+                        <p>
+                          O valor do portão já está fechado, então não consigo reduzir. Mas posso
+                          dividir em até 3 vezes sem juros ou incluir o motor na instalação. Quer
+                          que eu agende uma medição gratuita?
+                        </p>
+                        <span class="wa-time">14:03 <span class="wa-check">✓✓</span></span>
+                      </div>
+                      <div class="wa-typing" id="waTyping" hidden>
+                        <span class="typing-bubble"><i></i><i></i><i></i></span>
+                        <span class="typing-label">digitando…</span>
+                      </div>
+                    </div>
+                    <form class="wa-composer" id="testForm">
+                      <input
+                        id="testInput"
+                        type="text"
+                        placeholder="Teste uma pergunta como cliente"
+                        aria-label="Mensagem de teste"
+                        autocomplete="off"
+                      />
+                      <button
+                        class="btn btn-primary btn-icon"
+                        type="submit"
+                        aria-label="Enviar teste"
+                      >
+                        <svg><use href="#i-send" /></svg>
+                      </button>
+                    </form>
+                  </div>
+                  <p class="test-foot">
+                    <svg><use href="#i-check" /></svg> 3 perguntas testadas · a última foi há 2 min
+                  </p>
+                </aside>
+
+                <div class="mobile-tabs" role="tablist" aria-label="Seções do Meu Assistente">
+                  <button role="tab" data-tab="interview" aria-selected="true">Entrevista</button>
+                  <button role="tab" data-tab="test" aria-selected="false">Teste</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <nav class="mobilebar" aria-label="Navegação">
+      <a href="#hoje" data-nav="hoje" class="mobile-item">
+        <svg><use href="#i-hoje" /></svg><span>Hoje</span>
+      </a>
+      <a href="#conversas" data-nav="conversas" class="mobile-item">
+        <svg><use href="#i-conversas" /></svg><span>Conversas</span>
+      </a>
+      <a href="#assistente" data-nav="assistente" class="mobile-item">
+        <svg><use href="#i-assistente" /></svg><span>Assistente</span>
+      </a>
+      <button class="mobile-item" id="mobileMenu" aria-label="Mais opções e Primeiros passos">
+        <svg><use href="#i-menu" /></svg><span>Menu</span>
+      </button>
+    </nav>
+
+    <div class="proto-tools" id="protoTools">
+      <button
+        class="proto-toggle"
+        id="protoToggle"
+        aria-expanded="false"
+        aria-controls="protoPanel"
+      >
+        <span class="proto-dot"></span> Estados
+      </button>
+      <div class="proto-panel" id="protoPanel" hidden>
+        <p class="proto-title">Estados do protótipo</p>
+        <button data-proto-state="normal" class="is-active">Normal</button>
+        <button data-proto-state="vazio">Estado vazio</button>
+        <button data-proto-state="carregando">Carregando</button>
+        <button data-proto-state="erro">Erro</button>
+        <button data-proto-state="menu">Menu recolhido</button>
+        <button data-proto-state="tour">Tour guiado</button>
+        <p class="proto-hint">Atalhos: <kbd>[</kbd> <kbd>]</kbd> painéis · <kbd>?</kbd> tour</p>
+      </div>
+    </div>
+
+    <dialog class="dialog" id="publishDialog" aria-labelledby="publishTitle">
+      <form method="dialog" class="dialog-card">
+        <span class="dialog-icon"
+          ><svg><use href="#i-spark" /></svg
+        ></span>
+        <h2 id="publishTitle">Publicar nova versão?</h2>
+        <p>
+          A IA passa a usar este rascunho nas próximas conversas. O WhatsApp continua conectado e a
+          versão publicada hoje fica guardada.
+        </p>
+        <ul class="dialog-list">
+          <li>
+            <svg><use href="#i-check" /></svg> 12 respostas da entrevista
+          </li>
+          <li>
+            <svg><use href="#i-check" /></svg> 3 perguntas testadas
+          </li>
+          <li>
+            <svg><use href="#i-check" /></svg> Nenhum preço fora do Playbook
+          </li>
+        </ul>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" value="cancel" id="publishCancel">Cancelar</button>
+          <button class="btn btn-primary" value="confirm" id="publishConfirm">
+            Publicar agora
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <div class="tour" id="tour" hidden>
+      <div class="tour-target" id="tourTarget"></div>
+      <div class="tour-pop" id="tourPop" role="dialog" aria-labelledby="tourTitle">
+        <div class="tour-step">1 de 1 · tour guiado</div>
+        <h2 id="tourTitle">Publique quando estiver pronto</h2>
+        <p id="tourText">
+          Publicar coloca o rascunho em produção. O WhatsApp continua conectado e você pode voltar
+          ao tutorial quando quiser.
+        </p>
+        <div class="tour-actions">
+          <button class="btn btn-ghost" id="tourSkip">Pular</button>
+          <button class="btn btn-primary" id="tourNext">Entendi</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
