@@ -159,7 +159,7 @@ describe('Neon Auth access email webhook', () => {
 
   it('sends the password reset code with its own subject and copy', async () => {
     const { sender, sent } = fakeSender();
-    const { app } = await buildTestApp({ sender });
+    const { app, logs } = await buildTestApp({ sender });
     apps.push(app);
 
     const body = JSON.stringify(otpEvent({ eventId: 'event-reset-1', otpType: 'forget-password' }));
@@ -176,6 +176,8 @@ describe('Neon Auth access email webhook', () => {
     expect(sent[0]!.text).toBe(
       'Seu código para redefinir sua senha na Pulso: 123456. Ele vale por 15 minutos. Se você não pediu, ignore este e-mail.',
     );
+    expect(sent[0]!.html).toContain('Redefina sua senha');
+    expect(logs.join('\n')).not.toContain('123456');
   });
 
   it('treats a sign-in code as an access code', async () => {
