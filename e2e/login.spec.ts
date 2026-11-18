@@ -235,7 +235,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
   await expect(chat.getByRole('button', { name: /Enviar|Responder/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Ver contato' }).click();
-  await expect(page.getByLabel('Contexto comercial')).toContainText('Com assistente');
+  await expect(page.getByLabel('Contexto comercial')).toContainText('IA atendendo');
   await expect(page.getByRole('button', { name: 'Devolver para IA' })).toHaveCount(0);
 
   const hasHorizontalOverflow = await page.evaluate(
