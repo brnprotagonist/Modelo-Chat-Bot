@@ -19,7 +19,8 @@ export type TenantWorker =
   | 'kapso'
   | 'onboarding'
   | 'billing'
-  | 'alerts';
+  | 'alerts'
+  | 'access_emails';
 
 export const MEMBERSHIP_PERMISSIONS = [
   'ASSUMIR_CHAT',

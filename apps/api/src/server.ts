@@ -12,6 +12,7 @@ import {
 import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
 import { createConfiguratorProvider } from './assistant-configurator.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
+import { createResendAccessEmailSender } from './access-emails/sender.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
@@ -45,6 +46,12 @@ const agenticSalesRuntime = providerEnv
   : false;
 const invitationEmailAdapter = inviteEmailEnv
   ? createResendInvitationEmailAdapter({
+      apiKey: inviteEmailEnv.RESEND_API_KEY,
+      from: inviteEmailEnv.RESEND_FROM,
+    })
+  : null;
+const accessEmailSender = inviteEmailEnv
+  ? createResendAccessEmailSender({
       apiKey: inviteEmailEnv.RESEND_API_KEY,
       from: inviteEmailEnv.RESEND_FROM,
     })
@@ -191,6 +198,7 @@ const app = await buildApp({
       }
     : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
+  ...(accessEmailSender ? { accessEmailSender } : {}),
   ...(kapsoEnv
     ? {
         kapsoKeyEncryptionKey: kapsoEnv.KAPSO_KEY_ENCRYPTION_KEY,
