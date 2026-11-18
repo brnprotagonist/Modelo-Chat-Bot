@@ -858,7 +858,7 @@
 
 /* ---------- celular: lista → conversa → detalhes ---------- */
 
-@container painel (max-width: 900px) {
+@media (max-width: 900px) {
   .conv-workspace,
   .conv-workspace[data-left='closed'],
   .conv-workspace[data-right='closed'],

@@ -12,8 +12,8 @@ const aiConversation = 'c3850000-0000-4000-8000-000000000001';
 const humanConversation = 'c3850000-0000-4000-8000-000000000002';
 const pendencyConversation = 'c3850000-0000-4000-8000-000000000003';
 const foreignConversation = 'c3850000-0000-4000-8000-000000000004';
-const owner = { cookie: fakeNeonSessionCookie('auth-control-owner') };
-const foreign = { cookie: fakeNeonSessionCookie('auth-control-other') };
+const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
+const foreign = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
 
 withDatabase('Conversation control API (#385)', () => {
   let pool: Pool;
@@ -30,10 +30,11 @@ withDatabase('Conversation control API (#385)', () => {
       [tenant, other],
     );
     await pool.query(`INSERT INTO admin_identities(auth_subject,email) VALUES
-      ('auth-control-owner','control-owner@example.test'),('auth-control-other','control-other@example.test')`);
+      ('auth-assistant-owner','control-owner@example.test'),('auth-assistant-other','control-other@example.test')
+      ON CONFLICT (auth_subject) DO NOTHING`);
     await pool.query(
       `INSERT INTO memberships(tenant_id,auth_subject,role) VALUES
-      ($1,'auth-control-owner','OWNER'),($2,'auth-control-other','OWNER')`,
+      ($1,'auth-assistant-owner','OWNER'),($2,'auth-assistant-other','OWNER')`,
       [tenant, other],
     );
     for (const [index, conversation] of [

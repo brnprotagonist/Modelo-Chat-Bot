@@ -353,7 +353,7 @@ function ConversationList({
         <button
           className="conv-icon-button conv-collapse-left"
           type="button"
-          aria-label="Recolher lista de conversas ( [ )"
+          aria-label="Recolher painel de conversas ( [ )"
           title="Recolher lista ( [ )"
           onClick={onCollapse}
         >
@@ -509,8 +509,8 @@ function ConversationChat({
               <button
                 className="conv-icon-button conv-collapse-right"
                 type="button"
-                aria-label="Recolher detalhes ( ] )"
-                title="Recolher detalhes ( ] )"
+                aria-label="Recolher painel de detalhes ( ] )"
+                title="Recolher painel de detalhes ( ] )"
                 onClick={onCollapseDetails}
               >
                 <span aria-hidden="true">›</span>
@@ -693,8 +693,8 @@ function CustomerDetails({
         <button
           className="conv-icon-button conv-collapse-details"
           type="button"
-          aria-label="Recolher detalhes ( ] )"
-          title="Recolher detalhes ( ] )"
+          aria-label="Recolher painel de detalhes ( ] )"
+          title="Recolher painel de detalhes ( ] )"
           onClick={onClose}
         >
           <span aria-hidden="true">›</span>
@@ -1063,7 +1063,7 @@ export function ConversationsPage({
           <button
             className="conv-rail conv-rail-left"
             type="button"
-            aria-label="Abrir lista de conversas"
+            aria-label="Abrir painel de conversas"
             title="Abrir lista ( [ )"
             hidden={leftOpen}
             onClick={() => setLeftOpen(true)}
@@ -1085,7 +1085,7 @@ export function ConversationsPage({
           <button
             className="conv-rail conv-rail-right"
             type="button"
-            aria-label="Abrir detalhes do cliente"
+            aria-label="Abrir painel de detalhes"
             title="Abrir detalhes ( ] )"
             hidden={rightOpen}
             onClick={() => setRightOpen(true)}
