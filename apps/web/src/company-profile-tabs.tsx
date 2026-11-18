@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import {
   type BusinessHoursDay,
   type CompanyProfile,
@@ -8,6 +8,7 @@ import {
   requestWhatsAppConnection,
   saveCompanyProfile,
 } from './api.js';
+import { Badge, Button, ErrorState, Field, Section, Skeleton, SkeletonText } from './ui/index.js';
 import './company-profile.css';
 
 export const profileTabs = [
@@ -45,46 +46,45 @@ function weeklyHours(saved: BusinessHoursDay[]): BusinessHoursDay[] {
   );
 }
 
-export function ProfileTabList(props: {
-  active: ProfileTabId;
-  onSelect: (tab: ProfileTabId) => void;
-}) {
+/** Esqueleto de uma aba: as linhas seguem o tamanho real do conteúdo. */
+export function ProfileTabSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="profile-tabs" role="tablist" aria-label="Abas do Perfil da empresa">
-      {profileTabs.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          id={`profile-tab-${tab.id}`}
-          aria-selected={props.active === tab.id}
-          className={props.active === tab.id ? 'active' : ''}
-          onClick={() => props.onSelect(tab.id)}
-        >
-          {tab.label}
-        </button>
-      ))}
+    <div className="profile-skeleton" role="status" aria-label="Carregando">
+      <Skeleton width="220px" height="22px" radius="8px" />
+      <SkeletonText lines={rows} lineHeight="14px" />
+      <Skeleton width="160px" height="40px" radius="10px" />
     </div>
+  );
+}
+
+/** Feedback de uma aba, dentro do fluxo: nada de cartão em volta. */
+function Feedback({ children, tone }: { children: ReactNode; tone: 'error' | 'success' }) {
+  return (
+    <p className="profile-feedback" data-tone={tone} role={tone === 'error' ? 'alert' : 'status'}>
+      {children}
+    </p>
   );
 }
 
 function useCompanyProfile() {
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    setFailed(false);
     loadCompanyProfile(controller.signal)
       .then(setProfile)
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, []);
-  return { profile, setProfile, failed };
+  }, [attempt]);
+  return { profile, setProfile, failed, retry: () => setAttempt((value) => value + 1) };
 }
 
 export function CompanyDataTab() {
-  const { profile, setProfile, failed } = useCompanyProfile();
+  const { profile, setProfile, failed, retry } = useCompanyProfile();
   const [hours, setHours] = useState<BusinessHoursDay[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
@@ -92,12 +92,14 @@ export function CompanyDataTab() {
 
   if (failed) {
     return (
-      <p className="error settings-feedback" role="alert">
-        Não foi possível carregar os dados da empresa.
-      </p>
+      <ErrorState
+        title="Não foi possível carregar os dados da empresa."
+        description="Confira sua conexão e tente de novo."
+        onRetry={retry}
+      />
     );
   }
-  if (!profile) return <p className="empty-state">Carregando dados da empresa…</p>;
+  if (!profile) return <ProfileTabSkeleton rows={4} />;
 
   const days = hours ?? weeklyHours(profile.businessHours);
   const changeDay = (weekday: number, change: Partial<BusinessHoursDay>) =>
@@ -131,40 +133,57 @@ export function CompanyDataTab() {
   }
 
   return (
-    <section className="settings-card" aria-labelledby="company-data-title">
-      <div>
-        <span className="eyebrow">Dados</span>
-        <h2 id="company-data-title">Dados da empresa</h2>
-        <p>O horário de atendimento só informa. A IA continua respondendo 24 horas.</p>
-      </div>
-      {error ? (
-        <p className="error settings-feedback" role="alert">
-          {error}
+    <form className="company-data-form profile-form" onSubmit={save}>
+      <Section title="Identificação" meta={profile.canEdit ? undefined : 'Somente leitura'}>
+        <p className="profile-hint">
+          O horário de atendimento só informa. A IA continua respondendo 24 horas.
         </p>
-      ) : null}
-      {notice ? (
-        <p className="settings-feedback" role="status">
-          {notice}
-        </p>
-      ) : null}
-      <form className="company-data-form" onSubmit={save}>
-        <fieldset disabled={!profile.canEdit || saving}>
-          <legend>Identificação</legend>
-          <label>
-            Nome da empresa
-            <input name="name" defaultValue={profile.name} maxLength={120} required />
-          </label>
-          <label>
-            Endereço
-            <input name="address" defaultValue={profile.address} maxLength={300} />
-          </label>
-          <label>
-            Telefone
-            <input name="phone" type="tel" defaultValue={profile.phone} maxLength={40} />
-          </label>
+        <fieldset className="profile-fieldset" disabled={!profile.canEdit || saving}>
+          <Field
+            label="Nome da empresa"
+            id="company-name"
+            control={(fieldProps) => (
+              <input
+                {...fieldProps}
+                name="name"
+                defaultValue={profile.name}
+                maxLength={120}
+                required
+              />
+            )}
+          />
+          <Field
+            label="Endereço"
+            id="company-address"
+            optional
+            control={(fieldProps) => (
+              <input
+                {...fieldProps}
+                name="address"
+                defaultValue={profile.address}
+                maxLength={300}
+              />
+            )}
+          />
+          <Field
+            label="Telefone"
+            id="company-phone"
+            optional
+            control={(fieldProps) => (
+              <input
+                {...fieldProps}
+                name="phone"
+                type="tel"
+                defaultValue={profile.phone}
+                maxLength={40}
+              />
+            )}
+          />
         </fieldset>
-        <fieldset disabled={!profile.canEdit || saving}>
-          <legend>Horário de atendimento</legend>
+      </Section>
+
+      <Section title="Horário de atendimento">
+        <fieldset className="profile-fieldset" disabled={!profile.canEdit || saving}>
           <ul className="business-hours">
             {days.map((day) => (
               <li key={day.weekday}>
@@ -201,15 +220,20 @@ export function CompanyDataTab() {
             ))}
           </ul>
         </fieldset>
+      </Section>
+
+      {error ? <Feedback tone="error">{error}</Feedback> : null}
+      {notice ? <Feedback tone="success">{notice}</Feedback> : null}
+      <div className="profile-form-actions">
         {profile.canEdit ? (
-          <button type="submit" disabled={saving}>
-            Salvar dados
-          </button>
+          <Button variant="primary" type="submit" disabled={saving}>
+            {saving ? 'Salvando…' : 'Salvar dados'}
+          </Button>
         ) : (
-          <p>Somente o proprietário pode alterar os dados da empresa.</p>
+          <p className="profile-hint">Somente o proprietário pode alterar os dados da empresa.</p>
         )}
-      </form>
-    </section>
+      </div>
+    </form>
   );
 }
 
@@ -238,7 +262,7 @@ function connectionErrorMessage(code: string, setup: SetupBilling | null) {
 }
 
 export function WhatsAppTab() {
-  const { profile, failed } = useCompanyProfile();
+  const { profile, failed, retry } = useCompanyProfile();
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
   const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
@@ -267,12 +291,14 @@ export function WhatsAppTab() {
 
   if (failed) {
     return (
-      <p className="error settings-feedback" role="alert">
-        Não foi possível carregar o status do WhatsApp.
-      </p>
+      <ErrorState
+        title="Não foi possível carregar o status do WhatsApp."
+        description="Confira sua conexão e tente de novo."
+        onRetry={retry}
+      />
     );
   }
-  if (!profile) return <p className="empty-state">Carregando o status do WhatsApp…</p>;
+  if (!profile) return <ProfileTabSkeleton rows={3} />;
 
   async function reconnect() {
     setConnecting(true);
@@ -291,12 +317,8 @@ export function WhatsAppTab() {
 
   const { status, number } = profile.whatsapp;
   return (
-    <section className="settings-card" aria-labelledby="whatsapp-tab-title">
-      <div>
-        <span className="eyebrow">WhatsApp</span>
-        <h2 id="whatsapp-tab-title">Conexão do WhatsApp</h2>
-      </div>
-      <dl className="whatsapp-status">
+    <Section title="Conexão do WhatsApp" meta={connectionLabels[status]}>
+      <dl className="profile-facts">
         <div>
           <dt>Número</dt>
           <dd>{number ?? 'Nenhum número conectado'}</dd>
@@ -304,36 +326,34 @@ export function WhatsAppTab() {
         <div>
           <dt>Status</dt>
           <dd>
-            <span className={`status-chip ${status === 'connected' ? 'info' : 'warning'}`}>
+            <Badge tone={status === 'connected' ? 'success' : 'warning'}>
               {connectionLabels[status]}
-            </span>
+            </Badge>
           </dd>
         </div>
       </dl>
-      {error ? (
-        <p className="error settings-feedback" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {error ? <Feedback tone="error">{error}</Feedback> : null}
       {setupError ? (
-        <p className="error settings-feedback" role="alert">
+        <Feedback tone="error">
           {setupError}{' '}
-          <button className="secondary" type="button" onClick={() => setSetupAttempt((n) => n + 1)}>
+          <Button variant="ghost" size="sm" onClick={() => setSetupAttempt((n) => n + 1)}>
             Tentar de novo
-          </button>
-        </p>
+          </Button>
+        </Feedback>
       ) : null}
-      {profile.canEdit ? (
-        <button type="button" disabled={connecting} onClick={() => void reconnect()}>
-          Reconectar
-        </button>
-      ) : (
-        <p>Somente o proprietário pode reconectar o WhatsApp.</p>
-      )}
-      <p className="whatsapp-card-tip">
+      <div className="profile-form-actions">
+        {profile.canEdit ? (
+          <Button variant="primary" disabled={connecting} onClick={() => void reconnect()}>
+            {connecting ? 'Abrindo…' : 'Reconectar'}
+          </Button>
+        ) : (
+          <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
+        )}
+      </div>
+      <p className="profile-hint whatsapp-card-tip">
         Recomendado: cadastre um cartão no Gerenciador do WhatsApp da Meta. Assim o número continua
         enviando mensagens quando passar do limite gratuito.
       </p>
-    </section>
+    </Section>
   );
 }

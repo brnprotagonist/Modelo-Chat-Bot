@@ -350,3 +350,113 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
   await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
+
+test('every tab has a skeleton, an empty state and a retryable error', async ({ page }) => {
+  await signIn(page);
+  await openProfile(page);
+
+  await page.route('**/api/company-profile', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+  await openTab(page, 'Dados');
+  await expect(
+    page.getByRole('tabpanel').getByRole('status', { name: 'Carregando' }),
+  ).toBeVisible();
+  await page.unroute('**/api/company-profile');
+
+  await page.route('**/api/company-profile', (route) => route.fulfill({ status: 500, body: '' }));
+  await openTab(page, 'WhatsApp');
+  const tab = page.getByRole('tabpanel');
+  await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+  await tab.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+  await page.unroute('**/api/company-profile');
+
+  await page.route('**/api/settings', (route) => route.fulfill({ status: 500, body: '' }));
+  for (const name of ['Meu Assistente', 'Pagamento', 'Equipe', 'Privacidade']) {
+    await openTab(page, name);
+    await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  }
+  await page.unroute('**/api/settings');
+
+  await page.route('**/api/company-profile', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Robinson & Robinson Tapeçaria',
+        address: '',
+        phone: '',
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'not_connected', number: null },
+      }),
+    }),
+  );
+  await page.route('**/api/settings', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        canManageTeam: true,
+        canManagePaymentMethods: true,
+        canEditPaymentNotIdentifiedText: true,
+        canRequestPlaybookChange: true,
+        viewerPermissions: [],
+        whatsapp: { connected: false, integrationCount: 0 },
+        paymentMethods: [],
+        paymentNotIdentifiedText: '',
+        retention: {
+          rawMediaDaysAfterOpportunityClose: 0,
+          messagesDaysAfterOpportunityClose: 0,
+          commercialMemoryMonthsAfterLastActivity: 0,
+          technicalLogsDays: 0,
+          criticalAuditMonths: 0,
+        },
+        playbook: null,
+        team: [],
+        pendingInvites: [],
+      }),
+    }),
+  );
+  await openTab(page, 'Dados');
+  await expect(tab.getByText('Fechado')).toHaveCount(7);
+  await openTab(page, 'WhatsApp');
+  await expect(tab).toContainText('Nenhum número conectado');
+  await openTab(page, 'Meu Assistente');
+  await expect(tab.getByTestId('ui-empty-state')).toContainText('Nenhuma versão publicada ainda');
+  await openTab(page, 'Pagamento');
+  await expect(tab.getByTestId('ui-empty-state')).toContainText('Nenhuma chave Pix cadastrada');
+  await openTab(page, 'Equipe');
+  await expect(tab).toContainText('Nenhum convite pendente.');
+});
+
+test('prints every tab at 390 and 1440 and never scrolls sideways', async ({ page }) => {
+  await signIn(page);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openProfile(page);
+    for (const name of tabNames) {
+      await openTab(page, name);
+      await expectNoHorizontalOverflow(page);
+      await page.screenshot({
+        path: `docs/engineering/evidence/perfil-${name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z]+/g, '-')}-${width}.png`,
+        fullPage: true,
+      });
+    }
+  }
+  for (const width of [320, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openProfile(page);
+    for (const name of tabNames) {
+      await openTab(page, name);
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+});
