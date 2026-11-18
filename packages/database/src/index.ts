@@ -23,6 +23,7 @@ export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
+import { createTodayStore } from './today.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
@@ -288,6 +289,7 @@ export function createDatabase(
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
+  const today = createTodayStore(tenantTransaction);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(tenantTransaction);
   const crm = createCrmStore(tenantTransaction);
@@ -1940,6 +1942,7 @@ export function createDatabase(
     ...media,
     ...privacy,
     ...metrics,
+    ...today,
     ...settings,
     ...assistant,
     ...crm,
@@ -2028,6 +2031,7 @@ export type {
 } from './invitations.js';
 export type { PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
+export type { TodayPeriod, TodaySummary } from './today.js';
 export { TEAM_PERMISSIONS } from './settings.js';
 export type {
   PaymentMethodInput,

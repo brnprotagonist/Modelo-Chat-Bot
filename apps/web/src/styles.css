@@ -280,7 +280,6 @@ select {
 .title-stack h2,
 .page-title-row h2,
 .panel-heading h2,
-.operation-card h2,
 .context-profile h2,
 .conversation-detail-header h2,
 .settings-card h2,
@@ -364,7 +363,6 @@ select {
   font-size: 0.92rem;
 }
 
-.today-page,
 .standard-page,
 .metrics-page {
   display: grid;
@@ -405,85 +403,6 @@ select {
   font-size: 0.8rem;
 }
 
-.pending-grid,
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 11px;
-}
-
-.pending-card {
-  min-height: 110px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 1fr;
-  gap: 6px 12px;
-  align-items: start;
-  padding: 15px;
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  color: var(--text);
-  text-align: left;
-  box-shadow: none;
-}
-
-.pending-card.quote {
-  background: var(--yellow-soft);
-}
-
-.pending-card.payment {
-  background: var(--blue-soft);
-}
-
-.pending-card.human {
-  background: var(--purple-soft);
-}
-
-.pending-card.hot {
-  background: var(--orange-soft);
-}
-
-.pending-card > span {
-  max-width: 22ch;
-  font-size: 0.78rem;
-  font-weight: 760;
-  line-height: 1.35;
-}
-
-.pending-card strong {
-  grid-row: 1 / span 2;
-  grid-column: 2;
-  font-size: 1.75rem;
-  line-height: 1;
-}
-
-.pending-card small {
-  align-self: end;
-  color: var(--muted-strong);
-  font-size: 0.68rem;
-}
-
-.quick-stat {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 58px;
-  padding: 12px 15px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface);
-}
-
-.quick-stat span {
-  color: var(--muted);
-  font-size: 0.74rem;
-  font-weight: 700;
-}
-
-.quick-stat strong {
-  font-size: 1.25rem;
-}
-
 .conversation-workspace {
   min-width: 0;
   display: grid;
@@ -495,7 +414,6 @@ select {
 .conversation-list-panel,
 .conversation-detail,
 .commercial-context,
-.operation-card,
 .metric-card,
 .loss-card,
 .settings-card,
@@ -910,8 +828,7 @@ select {
   color: var(--blue);
 }
 
-.context-list,
-.compact-data {
+.context-list {
   display: grid;
   gap: 0;
   margin: 0;
@@ -921,8 +838,7 @@ select {
   padding: 6px 0 12px;
 }
 
-.context-list > div,
-.compact-data > div {
+.context-list > div {
   display: grid;
   gap: 4px;
   padding: 11px 0;
@@ -969,15 +885,13 @@ select {
   color: var(--green-strong);
 }
 
-.context-list dt,
-.compact-data dt {
+.context-list dt {
   color: var(--muted);
   font-size: 0.65rem;
   font-weight: 750;
 }
 
-.context-list dd,
-.compact-data dd {
+.context-list dd {
   margin: 0;
   font-size: 0.73rem;
   line-height: 1.42;
@@ -989,39 +903,12 @@ select {
   margin-top: 6px;
 }
 
-.today-bottom-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.operation-card,
 .metric-card,
 .loss-card,
 .settings-card,
 .team-member,
 .empty-state {
   border-radius: 15px;
-}
-
-.operation-card {
-  min-width: 0;
-  padding: 16px;
-  box-shadow: var(--shadow);
-}
-
-.operation-card-header {
-  min-width: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.operation-card h2 {
-  margin-top: 3px;
-  font-size: 0.98rem;
 }
 
 .status-chip.warning {
@@ -1032,61 +919,6 @@ select {
 .status-chip.info {
   background: var(--blue-soft);
   color: var(--blue);
-}
-
-.compact-data {
-  margin-top: 8px;
-}
-
-.operation-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-}
-
-.operation-actions button {
-  flex: 1 1 130px;
-  font-size: 0.7rem;
-}
-
-.funnel-mini {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.funnel-mini > div {
-  min-width: 0;
-  display: grid;
-  gap: 7px;
-  padding: 10px 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
-}
-
-.funnel-mini span {
-  color: var(--muted);
-  font-size: 0.62rem;
-  line-height: 1.25;
-}
-
-.funnel-mini strong {
-  font-size: 1.1rem;
-}
-
-.empty-state {
-  margin: 0;
-  padding: 18px;
-  color: var(--muted);
-}
-
-.compact-empty {
-  padding: 12px;
-  border: 0;
-  background: transparent;
-  font-size: 0.76rem;
 }
 
 .metrics-page,
@@ -1378,18 +1210,9 @@ select {
     grid-template-columns: minmax(210px, 0.8fr) minmax(340px, 1.4fr) minmax(210px, 0.78fr);
   }
 
-  .today-bottom-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .funnel-card {
-    grid-column: 1 / -1;
-  }
 }
 
 @media (max-width: 980px) {
-  .pending-grid,
-  .quick-grid,
   .metric-main-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1424,17 +1247,10 @@ select {
     display: none;
   }
 
-  .pending-grid,
-  .quick-grid,
   .metric-main-grid,
   .metric-secondary-grid,
-  .settings-status-grid,
-  .today-bottom-grid {
+  .settings-status-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .pending-card {
-    min-height: 100px;
   }
 
   .conversation-workspace {
@@ -1459,10 +1275,6 @@ select {
 
   .context-list {
     grid-template-columns: 1fr;
-  }
-
-  .funnel-card {
-    grid-column: 1 / -1;
   }
 
   .page-title-row,
@@ -1493,29 +1305,10 @@ select {
 }
 
 @media (max-width: 430px) {
-  .pending-grid,
-  .quick-grid,
   .metric-main-grid,
   .metric-secondary-grid,
-  .settings-status-grid,
-  .today-bottom-grid {
+  .settings-status-grid {
     grid-template-columns: 1fr;
-  }
-
-  .pending-card {
-    min-height: 86px;
-  }
-
-  .funnel-card {
-    grid-column: auto;
-  }
-
-  .funnel-mini {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .operation-actions {
-    display: grid;
   }
 
   .message-composer {
@@ -1953,9 +1746,6 @@ select {
     min-width: 0;
   }
 
-  .today-page,
-  .today-bottom-grid,
-  .operation-card,
   .conversation-workspace {
     min-width: 0;
   }
@@ -1963,14 +1753,12 @@ select {
   .operation-form input,
   .operation-form select,
   .operation-form textarea,
-  .operation-form button,
-  .operation-actions button {
+  .operation-form button {
     min-width: 0;
     width: 100%;
   }
 
-  .operation-form button,
-  .operation-actions button {
+  .operation-form button {
     min-height: 44px;
   }
 
@@ -2007,10 +1795,6 @@ select {
   }
 }
 
-.operation-feedback {
-  grid-column: 1 / -1;
-}
-
 .operation-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2039,31 +1823,9 @@ select {
   resize: vertical;
 }
 
-.operation-form-wide {
-  grid-column: 1 / -1;
-}
-
-.operation-decision-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.operation-decision-actions button {
-  min-width: 0;
-  min-height: 38px;
-  padding: 7px 8px;
-  font-size: 0.64rem;
-}
-
 @media (max-width: 430px) {
-  .operation-form,
-  .operation-decision-actions {
+  .operation-form {
     grid-template-columns: 1fr;
-  }
-
-  .operation-form-wide {
-    grid-column: auto;
   }
 }
 
