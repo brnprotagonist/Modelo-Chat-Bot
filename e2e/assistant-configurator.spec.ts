@@ -63,7 +63,7 @@ test('studio starts with the essential brief and keeps editors behind accessible
     );
   await page.waitForTimeout(1100);
   const response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(page.locator('[aria-current="step"]')).toContainText('Personalização');
   await expect(chat).toContainText('qual tom prefere');
@@ -139,7 +139,7 @@ test('partial company answers lead only to the remaining detail and survive relo
     .fill('Limites: Não prometer resolução completa; buscar a melhor solução possível.');
   await page.waitForTimeout(1100);
   let response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(chat.getByRole('log')).toContainText('Quando devemos chamar uma pessoa da equipe?');
   await expect(chat.getByRole('log')).not.toContainText('e o que o assistente não pode prometer?');
@@ -151,7 +151,7 @@ test('partial company answers lead only to the remaining detail and survive relo
     .fill('Encaminhar: quando pedir orçamento ou falar com uma pessoa.');
   await page.waitForTimeout(1100);
   response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   const completed = await response;
   expect(completed.status()).toBe(200);
   const state = await completed.json();
@@ -181,7 +181,7 @@ test('sent text appears immediately while a slow response is pending, without re
       .getByLabel('Mensagem para a configuradora')
       .fill('Mensagem com resposta controladamente lenta');
     await page.waitForTimeout(1100);
-    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
     await expect(chat.getByRole('log')).toContainText(
       'Mensagem com resposta controladamente lenta',
     );
@@ -189,7 +189,7 @@ test('sent text appears immediately while a slow response is pending, without re
       chat.getByRole('status').filter({ hasText: 'Preparando sua resposta' }),
     ).toBeVisible();
     await expect(
-      chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }),
+      chat.getByRole('button', { name: 'Enviar mensagem', exact: true }),
     ).toBeDisabled();
     await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('');
     expect(calls).toBe(1);
@@ -216,7 +216,7 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
     .fill('O nome do assistente deve ser Clara');
   await page.waitForTimeout(1100);
   const response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(chat).toContainText('Sua edição manual foi preservada');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
@@ -283,7 +283,7 @@ test('one message creates a resumable proposal and a correction without publishi
   });
   await chat.getByLabel('Mensagem para a configuradora').fill('Quero chamar de Lia');
   const sent = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await sent).status()).toBe(200);
   await expect(chat).toContainText('Lia');
   expect(calls).toHaveLength(1);
@@ -296,7 +296,7 @@ test('one message creates a resumable proposal and a correction without publishi
   // Respect the persistent one-second tenant throttle before this second inference.
   await page.waitForTimeout(1100);
   const corrected = page.waitForResponse(endpoint + '/messages');
-  await resumed.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await resumed.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await corrected).status()).toBe(200);
   expect((await (await page.request.get(endpoint)).json()).configuration.assistantName).toBe(
     'Clara',
@@ -326,7 +326,7 @@ test('conflict preserves the unsent message and never retries automatically', as
   });
   const message = chat.getByLabel('Mensagem para a configuradora');
   await message.fill('Minha correção ainda não enviada');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   await expect(chat.getByRole('alert')).toBeVisible();
   await expect(message).toHaveValue('Minha correção ainda não enviada');
   expect(requests).toBe(1);
@@ -384,7 +384,7 @@ test('quota error keeps the message and does not retry a paid request', async ({
     });
   });
   await chat.getByLabel('Mensagem para a configuradora').fill('Texto preservado ao atingir a cota');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   await expect(chat.getByRole('alert')).toContainText('Limite');
   await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(
     'Texto preservado ao atingir a cota',
@@ -485,7 +485,7 @@ test('reset discards pending price proposals while preserving the published cata
   await chat.getByLabel('Mensagem para a configuradora').fill('Tenho um serviço com preço fixo');
   await page.waitForTimeout(1100);
   const proposed = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');

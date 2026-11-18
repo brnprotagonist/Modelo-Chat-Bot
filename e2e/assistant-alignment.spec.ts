@@ -23,7 +23,7 @@ test('saved business, prices and course scope reach the test before one coherent
       'Alinhamento empresarial: consultoria por R$ 150 por unidade e treinamento empresarial completo por R$ 550 por curso de três dias. Assistente Blessing, profissional e objetiva.',
     );
   const configured = page.waitForResponse(endpoint + '/configurator/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await configured).status()).toBe(200);
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   const saved = page.waitForResponse(

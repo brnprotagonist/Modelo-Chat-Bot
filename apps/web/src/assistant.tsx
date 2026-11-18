@@ -136,7 +136,11 @@ export function AssistantSettingsCard() {
   }, []);
   const simulatorRef = useRef<HTMLElement>(null);
   const configuratorRef = useRef<HTMLDivElement>(null);
+  // `manualTouched` libera o salvamento automático e é limpo quando ele conclui.
+  // `manualEdits` guarda a edição do dono até ele aplicar uma proposta: um rascunho
+  // salvo automaticamente continua sendo uma edição manual e não pode ser sobrescrito.
   const manualTouched = useRef(false);
+  const manualEdits = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
   const [proposalNeedsReview, setProposalNeedsReview] = useState(false);
@@ -155,7 +159,7 @@ export function AssistantSettingsCard() {
       latestDraft.current &&
       Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
     ) {
-      if (manualTouched.current) setProposalNeedsReview(true);
+      if (manualEdits.current) setProposalNeedsReview(true);
       else if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
         setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
         setNotice(
@@ -164,7 +168,7 @@ export function AssistantSettingsCard() {
       }
       return;
     }
-    if (manualTouched.current) {
+    if (manualEdits.current) {
       setProposalNeedsReview(true);
       return;
     }
@@ -177,6 +181,7 @@ export function AssistantSettingsCard() {
     setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
     setConfigurationGaps(missing);
     setPublishApproved(false);
+    // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
     manualTouched.current = true;
     setNotice(
       'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
@@ -624,6 +629,7 @@ export function AssistantSettingsCard() {
       id="assistant-draft-form"
       onInputCapture={() => {
         manualTouched.current = true;
+        manualEdits.current = true;
       }}
       className="assistant-form"
       aria-label="Rascunho do assistente"
@@ -716,6 +722,7 @@ export function AssistantSettingsCard() {
               className="secondary"
               onClick={() => {
                 manualTouched.current = true;
+                manualEdits.current = true;
                 setObjectiveText(item.text);
                 setNotice('');
               }}
@@ -1140,7 +1147,7 @@ export function AssistantSettingsCard() {
                 onBusyChange={setConfiguratorBusy}
                 onReset={() => {
                   setProposalNeedsReview(false);
-                  if (manualTouched.current) return;
+                  if (manualEdits.current) return;
                   setAssistantName(settings.draft?.assistantName ?? '');
                   setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
                   setObjectiveText(settings.draft?.objectiveText ?? '');
@@ -1222,6 +1229,7 @@ export function AssistantSettingsCard() {
                       entries: ConfiguratorConfiguration['proposedCatalogEntries'],
                     ) => {
                       manualTouched.current = true;
+                      manualEdits.current = true;
                       setCompanyConfiguration((previous) => ({
                         businessSummary:
                           previous?.businessSummary ??
@@ -1269,6 +1277,7 @@ export function AssistantSettingsCard() {
                   <button
                     type="button"
                     onClick={() => {
+                      manualEdits.current = false;
                       manualTouched.current = false;
                       applyConfiguration(
                         configuratorState.configuration,
@@ -1352,6 +1361,7 @@ export function AssistantSettingsCard() {
                                 }
                                 onClick={() => {
                                   manualTouched.current = true;
+                                  manualEdits.current = true;
                                   setInstructionsText((old) =>
                                     [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
                                   );
