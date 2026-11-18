@@ -81,6 +81,31 @@ function copyProxyHeaders(reply: FastifyReply, response: Response): void {
   if (cookies.length > 0) reply.header('set-cookie', cookies);
 }
 
+export async function requestNeonAuth(
+  request: FastifyRequest,
+  config: NeonAuthConfig,
+  path: string,
+  body?: Buffer,
+): Promise<Response> {
+  return handleAuthProxyRequest({
+    request: toFetchRequest(request, body),
+    path,
+    baseUrl: config.baseUrl,
+    cookieSecret: config.cookieSecret,
+    sameSite: config.sameSite ?? 'strict',
+  });
+}
+
+export async function sendNeonAuthResponse(
+  reply: FastifyReply,
+  response: Response,
+  rawBody?: Buffer,
+): Promise<FastifyReply> {
+  copyProxyHeaders(reply, response);
+  reply.code(response.status);
+  return reply.send(rawBody ?? Buffer.from(await response.arrayBuffer()));
+}
+
 export async function proxyNeonAuth(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -88,16 +113,7 @@ export async function proxyNeonAuth(
   path: string,
   body?: Buffer,
 ): Promise<FastifyReply> {
-  const response = await handleAuthProxyRequest({
-    request: toFetchRequest(request, body),
-    path,
-    baseUrl: config.baseUrl,
-    cookieSecret: config.cookieSecret,
-    sameSite: config.sameSite ?? 'strict',
-  });
-  copyProxyHeaders(reply, response);
-  reply.code(response.status);
-  return reply.send(Buffer.from(await response.arrayBuffer()));
+  return sendNeonAuthResponse(reply, await requestNeonAuth(request, config, path, body));
 }
 
 export async function getAuthenticatedUser(

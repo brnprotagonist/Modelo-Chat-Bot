@@ -139,3 +139,28 @@ test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, re
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
 });
+
+test('o 6º cadastro em uma hora mostra a espera em minutos', async ({ page, request }) => {
+  const email = uniqueEmail('limite');
+  const origin = { origin: 'http://localhost:5173', 'content-type': 'application/json' };
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await request.post('http://localhost:3001/api/auth/sign-up/email', {
+      headers: origin,
+      data: { name: 'Limite Cadastro', email, password: password },
+    });
+    expect(response.status()).toBe(200);
+  }
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Seu nome').fill('Limite Cadastro');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText(
+    /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
+  );
+  await expect(page.getByRole('button', { name: 'Criar conta' })).toBeEnabled();
+});

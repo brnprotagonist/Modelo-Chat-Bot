@@ -46,6 +46,7 @@ const authErrorMessages: Record<string, string> = {
   PASSWORD_TOO_SHORT: `A senha precisa ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`,
   PASSWORD_TOO_LONG: `A senha pode ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`,
   TOO_MANY_ATTEMPTS: 'Muitas tentativas. Tente de novo em alguns minutos.',
+  TURNSTILE_FAILED: 'Não foi possível confirmar que você não é um robô. Tente de novo.',
   INVALID_OTP: 'Código incorreto ou expirado',
   OTP_EXPIRED: 'Código incorreto ou expirado',
 };
@@ -54,9 +55,24 @@ export function authErrorMessage(code: unknown): string | null {
   return typeof code === 'string' ? (authErrorMessages[code] ?? null) : null;
 }
 
+function waitMessage(retryAfterSeconds: unknown): string | null {
+  if (typeof retryAfterSeconds !== 'number' || !Number.isFinite(retryAfterSeconds)) return null;
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return `Muitas tentativas. Tente de novo em ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+}
+
 /** Traduz o erro do Neon Auth; nenhum código técnico chega à tela. */
 export async function readAuthError(response: Response, fallback: string): Promise<string> {
-  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+  const body = (await response.json().catch(() => null)) as {
+    code?: unknown;
+    retryAfterSeconds?: unknown;
+  } | null;
+  if (body?.code === 'TOO_MANY_ATTEMPTS') {
+    const retryAfter =
+      waitMessage(body.retryAfterSeconds) ??
+      waitMessage(Number(response.headers.get('retry-after')) || null);
+    if (retryAfter) return retryAfter;
+  }
   return authErrorMessage(body?.code) ?? fallback;
 }
 
@@ -93,16 +109,35 @@ export function AccessShell({
   );
 }
 
+/** Espera publicada pelo 429 da API; expira junto com o bloqueio. */
+function waitFromCookie(): number | null {
+  if (typeof document === 'undefined') return null;
+  const entry = document.cookie
+    .split(';')
+    .map((item) => item.trim())
+    .find((item) => item.startsWith('pulso_auth_wait='));
+  if (!entry) return null;
+  const seconds = Number(entry.slice('pulso_auth_wait='.length));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
 /** Erro do formulário: anunciado e com o foco levado até ele. */
 export function AccessError({ message }: { message?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
+  const waited = message === 'E-mail ou senha inválidos.' ? waitFromCookie() : null;
+  const shown =
+    waited === null
+      ? message
+      : `Muitas tentativas. Tente de novo em ${Math.max(1, Math.ceil(waited / 60))} ${
+          Math.ceil(waited / 60) === 1 ? 'minuto' : 'minutos'
+        }.`;
   useEffect(() => {
-    if (message) ref.current?.focus();
-  }, [message]);
-  if (!message) return null;
+    if (shown) ref.current?.focus();
+  }, [shown]);
+  if (!shown) return null;
   return (
     <p className="access-error" role="alert" aria-live="assertive" tabIndex={-1} ref={ref}>
-      {message}
+      {shown}
     </p>
   );
 }
@@ -303,16 +338,121 @@ export function AccessSubmit({
   busy,
   label,
   busyLabel,
+  disabled = false,
 }: {
   busy: boolean;
   label: string;
   busyLabel: string;
+  disabled?: boolean;
 }) {
   return (
-    <Button type="submit" variant="primary" disabled={busy} aria-busy={busy || undefined}>
+    <Button
+      type="submit"
+      variant="primary"
+      disabled={busy || disabled}
+      aria-busy={busy || undefined}
+    >
       {busy ? busyLabel : label}
     </Button>
   );
+}
+
+const TURNSTILE_SCRIPT_ID = 'cf-turnstile-script';
+
+type TurnstileApi = {
+  render: (
+    container: HTMLElement,
+    options: {
+      sitekey: string;
+      action?: string;
+      callback?: (token: string) => void;
+      'expired-callback'?: () => void;
+      'error-callback'?: () => void;
+    },
+  ) => string;
+  remove: (widgetId: string) => void;
+  reset: (widgetId: string) => void;
+};
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+/** Chave pública do Turnstile; sem ela o widget não aparece (#368). */
+export const turnstileSiteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim();
+
+let turnstileLoader: Promise<TurnstileApi | null> | null = null;
+
+function loadTurnstile(): Promise<TurnstileApi | null> {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  turnstileLoader ??= new Promise((resolve) => {
+    const existing = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+    const script = existing ?? document.createElement('script');
+    const done = () => resolve(window.turnstile ?? null);
+    script.addEventListener('load', done, { once: true });
+    script.addEventListener('error', () => resolve(null), { once: true });
+    if (!existing) {
+      script.id = TURNSTILE_SCRIPT_ID;
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+  });
+  return turnstileLoader;
+}
+
+/**
+ * Widget do Turnstile no cadastro. Sem `VITE_TURNSTILE_SITE_KEY` nada é
+ * renderizado, então o fluxo continua igual ao de hoje.
+ */
+export function TurnstileWidget({
+  action = 'signup',
+  siteKey = turnstileSiteKey,
+  onToken,
+  onError,
+}: {
+  action?: string;
+  siteKey?: string;
+  onToken: (token: string) => void;
+  onError?: () => void;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const tokenHandler = useRef(onToken);
+  const errorHandler = useRef(onError);
+  tokenHandler.current = onToken;
+  errorHandler.current = onError;
+
+  useEffect(() => {
+    if (!siteKey) return;
+    let cancelled = false;
+    let widgetId: string | null = null;
+    void loadTurnstile().then((turnstile) => {
+      if (cancelled || !turnstile || !container.current) {
+        if (!cancelled && !turnstile) errorHandler.current?.();
+        return;
+      }
+      widgetId = turnstile.render(container.current, {
+        sitekey: siteKey,
+        action,
+        callback: (token) => tokenHandler.current(token),
+        'expired-callback': () => tokenHandler.current(''),
+        'error-callback': () => {
+          tokenHandler.current('');
+          errorHandler.current?.();
+        },
+      });
+    });
+    return () => {
+      cancelled = true;
+      if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
+    };
+  }, [action, siteKey]);
+
+  if (!siteKey) return null;
+  return <div ref={container} data-testid="turnstile-widget" />;
 }
 
 /** Ação secundária da tela: reenviar código, trocar de e-mail, voltar. */

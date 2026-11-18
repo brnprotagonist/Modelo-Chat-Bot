@@ -9,10 +9,12 @@ import {
   AccessShell,
   AccessSubmit,
   AccessTextField,
+  TurnstileWidget,
   normalizeEmail,
   passwordProblem,
   readAuthError,
   sendVerificationCode,
+  turnstileSiteKey,
 } from './access-form.js';
 import { signOutOfPanel } from './profile-menu.js';
 
@@ -55,6 +57,8 @@ export function SignupPage({
   const [switching, setSwitching] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
   const [error, setError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRequired = turnstileSiteKey !== '';
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,15 +81,14 @@ export function SignupPage({
           name: String(form.get('name') ?? '').trim(),
           email: accountEmail,
           password,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
       if (!response.ok) {
         setError(
           await readAuthError(
             response,
-            response.status === 409 || response.status === 422
-              ? 'Já existe uma conta com este e-mail. Entre para continuar.'
-              : 'Não foi possível criar a conta. Confira os dados e tente de novo.',
+            'Não foi possível criar a conta. Confira os dados e tente de novo.',
           ),
         );
         return;
@@ -169,8 +172,19 @@ export function SignupPage({
               autoComplete="new-password"
               showStrength
             />
+            <TurnstileWidget
+              onToken={setTurnstileToken}
+              onError={() =>
+                setError('Não foi possível carregar a verificação. Recarregue a página.')
+              }
+            />
             <AccessError message={error} />
-            <AccessSubmit busy={submitting} label="Criar conta" busyLabel="Criando…" />
+            <AccessSubmit
+              busy={submitting}
+              label="Criar conta"
+              busyLabel="Criando…"
+              disabled={turnstileRequired && !turnstileToken}
+            />
             <AccessLink onClick={onBackToLogin}>Já tenho conta</AccessLink>
           </form>
         </>

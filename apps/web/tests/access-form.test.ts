@@ -6,6 +6,7 @@ import {
   PASSWORD_MIN_LENGTH,
   passwordProblem,
   passwordStrength,
+  readAuthError,
 } from '../src/access-form';
 
 describe('normalizeEmail', () => {
@@ -62,5 +63,25 @@ describe('authErrorMessage', () => {
     expect(authErrorMessage('SOMETHING_NEW_FROM_NEON')).toBeNull();
     expect(authErrorMessage(undefined)).toBeNull();
     expect(authErrorMessage(42)).toBeNull();
+  });
+
+  it('mostra quanto tempo falta quando a API responde 429', async () => {
+    const response = new Response(
+      JSON.stringify({ code: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 600 }),
+      { status: 429, headers: { 'content-type': 'application/json' } },
+    );
+    await expect(readAuthError(response, 'padrão')).resolves.toBe(
+      'Muitas tentativas. Tente de novo em 10 minutos.',
+    );
+  });
+
+  it('explica a falha do captcha no cadastro', async () => {
+    const response = new Response(JSON.stringify({ code: 'TURNSTILE_FAILED' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+    await expect(readAuthError(response, 'padrão')).resolves.toBe(
+      'Não foi possível confirmar que você não é um robô. Tente de novo.',
+    );
   });
 });

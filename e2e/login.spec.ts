@@ -417,6 +417,48 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   }
 });
 
+test('o 6º login errado em 15 min mostra a espera e o login certo volta depois da janela', async ({
+  page,
+  request,
+}) => {
+  const email = 'rate-limit@example.test';
+  const origin = { origin: webOrigin, 'content-type': 'application/json' };
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await pool.query(`DELETE FROM access_rate_limits WHERE key LIKE 'sign-in:%'`);
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const response = await request.post(`${apiUrl}/api/auth/sign-in/email`, {
+        headers: origin,
+        data: { email, password: 'senha-errada' },
+      });
+      expect(response.status()).toBe(401);
+    }
+
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha').fill('senha-errada');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
+    );
+
+    // Vencida a janela, a credencial certa entra normalmente.
+    await pool.query(
+      `UPDATE access_rate_limits SET window_start = window_start - interval '16 minutes'
+       WHERE key LIKE 'sign-in:%'`,
+    );
+    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+    ).toBeVisible();
+  } finally {
+    await pool.query(`DELETE FROM access_rate_limits WHERE key LIKE 'sign-in:%'`);
+    await pool.end();
+  }
+});
+
 test('aborted login request restores the submit control with a recoverable error', async ({
   page,
 }) => {
