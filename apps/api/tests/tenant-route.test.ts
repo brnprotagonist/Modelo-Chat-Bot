@@ -231,7 +231,6 @@ withDatabase('tenant route helper keeps panel authorization and tenant isolation
       ...base,
       crmEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: '*',
     });
     disabledApp = await buildApp({ ...base, crmEnabled: true });
   });

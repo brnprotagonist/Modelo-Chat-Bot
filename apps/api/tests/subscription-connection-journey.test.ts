@@ -357,7 +357,6 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       billingAlertEmail: async () => undefined,
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: '*',
       assistantSimulationEnabled: true,
       assistantSimulationDecider: {
         model: 'fake:journey-simulation',

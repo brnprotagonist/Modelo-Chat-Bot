@@ -153,7 +153,6 @@ const app = await buildApp({
   ...(env.BACKUP_STATUS_FILE ? { backupStatusFile: env.BACKUP_STATUS_FILE } : {}),
   requireRestrictedDatabaseRole: env.NODE_ENV === 'production',
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
-  assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
   assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,
   assistantConfiguratorEnabled: env.ASSISTANT_CONFIGURATOR_ENABLED,
   ...(configuratorProvider ? { assistantConfiguratorProvider: configuratorProvider } : {}),

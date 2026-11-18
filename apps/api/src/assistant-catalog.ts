@@ -2,16 +2,11 @@ import { z } from 'zod';
 
 export type CatalogAvailability = {
   assistantCatalogEnabled?: boolean;
-  assistantCatalogTenantSlug?: string;
 };
 
-export function catalogAvailable(tenantSlug: string, options: CatalogAvailability): boolean {
-  return (
-    options.assistantCatalogEnabled === true &&
-    options.assistantCatalogTenantSlug !== undefined &&
-    (options.assistantCatalogTenantSlug === '*' ||
-      options.assistantCatalogTenantSlug === tenantSlug)
-  );
+/** O catálogo é liberado para toda empresa; a sessão e o tenant de cada rota seguem isolados. */
+export function catalogAvailable(options: CatalogAvailability): boolean {
+  return options.assistantCatalogEnabled === true;
 }
 
 export const catalogEntrySchema = z

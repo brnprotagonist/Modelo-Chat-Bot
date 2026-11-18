@@ -8,7 +8,6 @@ import { getAuthenticatedIdentity, getAuthenticatedUser, proxyNeonAuth } from '.
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
-import { catalogAvailable } from './assistant-catalog.js';
 import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
 import type { SimulationDecider } from './assistant-simulation.js';
@@ -98,7 +97,6 @@ export type BuildAppOptions = {
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantCatalogEnabled?: boolean;
-  assistantCatalogTenantSlug?: string;
   assistantDraftEnabled?: boolean;
   assistantSimulationEnabled?: boolean;
   assistantSimulationDecider?: SimulationDecider;
@@ -283,7 +281,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesFirstContactSince,
         app.log,
         () => notificationWorker?.wake(),
-        options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
+        // Catálogo publicado vale para toda empresa; o job já carrega só o tenant dele.
+        options.assistantCatalogEnabled ? '*' : undefined,
         options.crmEnabled,
       )
     : null;
@@ -315,7 +314,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     database,
     resolveActor: resolveTenantRequestActor,
     draftEnabled: options.assistantDraftEnabled === true,
-    catalogEnabled: (slug) => catalogAvailable(slug, options),
+    catalogEnabled: options.assistantCatalogEnabled === true,
     configuratorEnabled: options.assistantConfiguratorEnabled === true,
     simulationEnabled: options.assistantSimulationEnabled === true,
     simulationDecider: options.assistantSimulationDecider,
