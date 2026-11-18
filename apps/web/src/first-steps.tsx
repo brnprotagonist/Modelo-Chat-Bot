@@ -86,6 +86,11 @@ export async function refreshFirstSteps() {
   inFlight = true;
   try {
     const progress = await loadProgress();
+    if (!progress.selfService) {
+      publish({ status: 'hidden', error: '', progress: null });
+      stopPolling();
+      return;
+    }
     let celebration = state.celebration;
     if (previousFacts) {
       if (!previousFacts.assistantPublished && progress.facts.assistantPublished) {
