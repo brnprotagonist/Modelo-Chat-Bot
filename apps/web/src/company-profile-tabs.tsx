@@ -242,18 +242,28 @@ export function WhatsAppTab() {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
   const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
+  const [setupError, setSetupError] = useState('');
+  const [setupAttempt, setSetupAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setSetupError('');
     loadSetupProgress()
       .then((progress) => {
-        if (active && progress) setSetupBilling(progress as SetupBilling);
+        if (!active) return;
+        if (!progress) {
+          setSetupError('Não foi possível carregar o status do teste grátis.');
+          return;
+        }
+        setSetupBilling(progress as SetupBilling);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setSetupError('Não foi possível carregar o status do teste grátis.');
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [setupAttempt]);
 
   if (failed) {
     return (
@@ -303,6 +313,14 @@ export function WhatsAppTab() {
       {error ? (
         <p className="error settings-feedback" role="alert">
           {error}
+        </p>
+      ) : null}
+      {setupError ? (
+        <p className="error settings-feedback" role="alert">
+          {setupError}{' '}
+          <button className="secondary" type="button" onClick={() => setSetupAttempt((n) => n + 1)}>
+            Tentar de novo
+          </button>
         </p>
       ) : null}
       {profile.canEdit ? (

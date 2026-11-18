@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   apiFetch,
+  getSessionGeneration,
   loadSetupProgress,
   readApiError,
   startWhatsAppConnection,
@@ -68,6 +69,7 @@ export function SetupAssistant({
   const [returning, setReturning] = useState(onReturnPath);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const leaveReturnPath = useCallback(() => {
     if (onReturnPath()) window.history.replaceState(null, '', '/');
@@ -75,8 +77,19 @@ export function SetupAssistant({
   }, []);
 
   const reload = useCallback(async () => {
-    const next = (await loadSetupProgress().catch(() => null)) as SetupProgressView | null;
-    if (!next || !next.selfService || next.step === 'done') {
+    // Falha de rede não pode virar "setup concluído": o cliente continua no tutorial.
+    let next: SetupProgressView | null;
+    try {
+      next = (await loadSetupProgress()) as SetupProgressView | null;
+    } catch {
+      next = null;
+    }
+    if (!next) {
+      setLoadError('Não foi possível carregar o seu progresso. Verifique sua conexão.');
+      return null;
+    }
+    setLoadError('');
+    if (!next.selfService || next.step === 'done') {
       leaveReturnPath();
       onDone();
       return null;
@@ -93,7 +106,14 @@ export function SetupAssistant({
   }, [reload]);
 
   if (!progress)
-    return (
+    return loadError ? (
+      <main className="center-card" role="alert">
+        <p>{loadError}</p>
+        <button className="setup-primary" type="button" onClick={() => void reload()}>
+          Tentar de novo
+        </button>
+      </main>
+    ) : (
       <main className="center-card" role="status">
         Carregando painel…
       </main>
@@ -109,7 +129,8 @@ export function SetupAssistant({
     setNotice('');
     const next = await reload();
     setBusy(false);
-    if (next && next.step === step) setNotice(pendingHint);
+    if (!next) setNotice('Não foi possível atualizar o progresso. Tente de novo.');
+    else if (next.step === step) setNotice(pendingHint);
   }
 
   async function connect() {
@@ -190,7 +211,7 @@ export function SetupAssistant({
               : 'Converse com o assistente no simulador, como se fosse um cliente. Aqui é o teste: nada é enviado pelo WhatsApp.'}
           </p>
           <Suspense fallback={<p role="status">Carregando o Meu Assistente…</p>}>
-            <AssistantSettingsCard />
+            <AssistantSettingsCard key={getSessionGeneration()} />
           </Suspense>
           {notice ? <p role="status">{notice}</p> : null}
           <button

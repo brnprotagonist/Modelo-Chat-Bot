@@ -12,7 +12,7 @@ const confirmationIntervalMs = 1500;
  * confirma a conexão é o backend.
  */
 export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
-  const [outcome, setOutcome] = useState<'checking' | 'connected' | 'failed'>('checking');
+  const [outcome, setOutcome] = useState<'checking' | 'connected' | 'failed' | 'error'>('checking');
   const [retrying, setRetrying] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -20,7 +20,13 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
     let active = true;
     const reportedSuccess = new URLSearchParams(window.location.search).get('status') === 'success';
     const check = async (attempt: number) => {
-      const progress = await loadSetupProgress().catch(() => null);
+      let progress: Awaited<ReturnType<typeof loadSetupProgress>>;
+      try {
+        progress = await loadSetupProgress();
+      } catch {
+        if (active) setOutcome('error');
+        return;
+      }
       if (!active) return;
       if (progress?.facts.whatsappConnected) return setOutcome('connected');
       if (!reportedSuccess || attempt >= confirmationAttempts) return setOutcome('failed');
@@ -31,6 +37,19 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
       active = false;
     };
   }, []);
+
+  function checkAgain() {
+    setNotice('');
+    setOutcome('checking');
+    void (async () => {
+      try {
+        const progress = await loadSetupProgress();
+        setOutcome(progress?.facts.whatsappConnected ? 'connected' : 'failed');
+      } catch {
+        setOutcome('error');
+      }
+    })();
+  }
 
   async function retry() {
     setRetrying(true);
@@ -59,6 +78,17 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
           <p>Seu WhatsApp está conectado. Falta só ligar a IA.</p>
           <button className="setup-primary" type="button" onClick={onContinue}>
             Continuar
+          </button>
+        </>
+      ) : outcome === 'error' ? (
+        <>
+          <h1 id="connect-return-title">Não foi possível conferir a conexão</h1>
+          <p>Verifique sua conexão e tente de novo. Nada foi perdido.</p>
+          <button className="setup-primary" type="button" onClick={checkAgain}>
+            Tentar de novo
+          </button>
+          <button className="setup-secondary" type="button" onClick={onContinue}>
+            Voltar ao passo a passo
           </button>
         </>
       ) : (

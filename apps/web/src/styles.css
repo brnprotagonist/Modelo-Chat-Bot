@@ -252,7 +252,7 @@ select {
   min-height: 44px;
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--green);
   font-weight: 700;
   cursor: pointer;
 }
@@ -959,7 +959,7 @@ select {
 }
 
 .media-preview a {
-  color: var(--accent);
+  color: var(--green);
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -4571,4 +4571,26 @@ body:has(.assistant-panel[open]) {
   .subscription-alert {
     justify-content: flex-start;
   }
+}
+
+.error-boundary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--red) 32%, var(--border));
+  border-radius: 12px;
+  background: var(--red-soft);
+  color: var(--text);
+}
+
+.error-boundary h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.error-boundary p {
+  margin: 0;
 }
