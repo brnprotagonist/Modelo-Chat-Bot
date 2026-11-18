@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
-import { getAuthenticatedIdentity, getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
@@ -539,11 +539,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return actor;
     };
 
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) {
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) {
       reply.code(401).send({ error: 'unauthenticated' });
       return null;
     }
+    if (identity.emailVerification === 'unverified') {
+      reply.code(403).send({ error: 'email_not_verified' });
+      return null;
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
 
     const supportTenant = request.headers['x-pulso-support-tenant'];
     if (supportTenant !== undefined) {
@@ -594,11 +599,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply) {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) {
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) {
       reply.code(401).send({ error: 'unauthenticated' });
       return null;
     }
+    if (identity.emailVerification === 'unverified') {
+      reply.code(403).send({ error: 'email_not_verified' });
+      return null;
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     if (!(await database.isPlatformAdmin(user.id))) {
       reply.code(403).send({ error: 'platform_admin_required' });
       return null;
@@ -654,8 +664,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   app.get('/api/me', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) return reply.code(401).send({ error: 'unauthenticated' });
+    if (identity.emailVerification === 'unverified') {
+      return reply.code(403).send({ error: 'email_not_verified' });
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     await database.syncAdminIdentity(user.id, user.email, user.name);
 
     const supportTenant = request.headers['x-pulso-support-tenant'];
@@ -735,8 +749,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.post('/api/invitations/accept', async (request, reply) => {
     const parsed = invitationTokenSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) return reply.code(401).send({ error: 'unauthenticated' });
+    if (identity.emailVerification === 'unverified') {
+      return reply.code(403).send({ error: 'email_not_verified' });
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     await database.syncAdminIdentity(user.id, user.email, user.name);
     const accepted = await invitationService.accept(parsed.data.token, {
       authSubject: user.id,

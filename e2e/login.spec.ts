@@ -1,7 +1,58 @@
 import { createHmac } from 'node:crypto';
+import { Pool } from 'pg';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const authUrl = 'http://localhost:4010';
+const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
+
+async function verificationCode(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { code: string | null };
+  expect(body.code).toMatch(/^\d{6}$/);
+  return body.code!;
+}
+
+async function confirmEmailCode(page: import('@playwright/test').Page, code: string) {
+  await page.getByLabel('Código').fill(code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+}
+
+test('login de conta não confirmada abre o código e entra no painel', async ({ page, request }) => {
+  const email = 'login-unverified@example.test';
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await pool.query(
+    `INSERT INTO admin_identities (auth_subject, email, display_name)
+     VALUES ('auth-login-unverified', $1, 'Login Sem Confirmar')
+     ON CONFLICT (auth_subject) DO UPDATE
+     SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+    [email],
+  );
+  await pool.query(
+    `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+     VALUES ($1, 'auth-login-unverified', 'MEMBER', true)
+     ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+    [robinsonTenantId],
+  );
+  await pool.end();
+
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
+  // A senha digitada continua em memória: o código certo entra sem pedir de novo.
+  await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
+
+  await confirmEmailCode(page, await verificationCode(request, email));
+  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+});
 
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
@@ -47,6 +98,60 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
   await signIn(page);
   await expect(page.getByText('Daniel Prado')).toBeVisible();
   await expect(page.getByText('Outro Tenant')).toHaveCount(0);
+});
+
+test('a new WhatsApp message appears when the operator reopens Conversas', async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
+
+  const body = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-e2e',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: {
+                display_phone_number: '5513000000000',
+                phone_number_id: 'phone-robinson-e2e',
+              },
+              contacts: [{ profile: { name: 'Ana E2E' }, wa_id: '5513777777777' }],
+              messages: [
+                {
+                  from: '5513777777777',
+                  id: 'wamid.e2e.ticket48',
+                  timestamp: '1725000200',
+                  type: 'text',
+                  text: { body: 'Mensagem nova sem recarregar a página' },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
+  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+    data: body,
+    headers: {
+      'content-type': 'application/json',
+      'x-hub-signature-256': `sha256=${signature}`,
+    },
+  });
+  expect(webhook.ok()).toBeTruthy();
+
+  await page.getByRole('button', { name: 'Pendências' }).click();
+  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await expect(page.getByText('Ana E2E')).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
 
 test('an existing account can define a password from the login screen', async ({ page }) => {
@@ -235,6 +340,10 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await page.getByLabel('Criar senha').fill('segredo-teste');
   await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${memberEmail}`)).toBeVisible();
+  await confirmEmailCode(page, await verificationCode(request, memberEmail));
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Atendimento' }).click();

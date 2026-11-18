@@ -29,6 +29,164 @@ export async function startSignupCode(email: string): Promise<boolean> {
   return response.ok;
 }
 
+/**
+ * Tela do código de 6 dígitos, compartilhada pelo cadastro (#369), pelo login de
+ * conta não confirmada e pelo convite (#370). O pai decide o que fazer depois do
+ * código certo — criar empresa, entrar no painel ou aceitar o convite.
+ */
+export function EmailCodeStep({
+  email,
+  initialResendSeconds = 0,
+  onVerified,
+  onSwitchEmail,
+  switchEmailLabel = 'Usar outro e-mail',
+}: {
+  email: string;
+  initialResendSeconds?: number;
+  onVerified: () => Promise<void> | void;
+  onSwitchEmail: () => Promise<void> | void;
+  switchEmailLabel?: string;
+}) {
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(initialResendSeconds);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
+
+  async function verifyEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (verifying) return;
+    setVerifying(true);
+    setError('');
+    try {
+      if (!confirmed) {
+        const form = new FormData(event.currentTarget);
+        const code = String(form.get('code') ?? '').replace(/\D/g, '');
+        if (code.length !== 6) {
+          setError('Digite os 6 dígitos do código.');
+          return;
+        }
+        const response = await apiFetch('/api/auth/email-otp/verify-email', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email, otp: code }),
+        });
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+          setError(
+            body?.code === 'TOO_MANY_ATTEMPTS'
+              ? 'Muitas tentativas. Reenvie o código.'
+              : 'Código incorreto ou expirado',
+          );
+          return;
+        }
+        // A sessão em cache pode manter `emailVerified: false`; esta leitura ignora o cache.
+        await apiFetch('/api/auth/get-session?disableCookieCache=true');
+        setConfirmed(true);
+      }
+      await onVerified();
+      setNotice('');
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Não foi possível confirmar o código. Tente novamente.',
+      );
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function resendCode() {
+    if (!email || resendSeconds > 0 || resending) return;
+    setResending(true);
+    setError('');
+    try {
+      if (await startSignupCode(email)) {
+        setConfirmed(false);
+        setNotice(`Enviamos um novo código para ${email}.`);
+        setResendSeconds(RESEND_COOLDOWN_SECONDS);
+      } else {
+        setError('Não foi possível enviar o código. Tente novamente.');
+      }
+    } catch {
+      setError('Não foi possível enviar o código. Tente novamente.');
+    } finally {
+      setResending(false);
+    }
+  }
+
+  async function switchEmail() {
+    setSwitching(true);
+    setError('');
+    try {
+      await onSwitchEmail();
+    } catch {
+      setError('Não foi possível sair. Tente novamente.');
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  return (
+    <>
+      <h1 id="email-code-title">Confirme seu e-mail</h1>
+      <p role="status">Enviamos um código para {email}.</p>
+      <form onSubmit={verifyEmail}>
+        <label>
+          Código
+          <input
+            className="signup-code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+          />
+        </label>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p role="status">{notice}</p> : null}
+        <button type="submit" disabled={verifying}>
+          {verifying ? 'Confirmando…' : 'Confirmar'}
+        </button>
+        <button
+          className="auth-link"
+          type="button"
+          disabled={resendSeconds > 0 || resending}
+          onClick={() => void resendCode()}
+        >
+          {resending
+            ? 'Enviando…'
+            : resendSeconds > 0
+              ? `Reenviar código em ${resendSeconds} s`
+              : 'Reenviar código'}
+        </button>
+      </form>
+      <p>Não chegou? Veja o spam ou corrija o e-mail.</p>
+      <p className="signup-identity">
+        Entrando como {email} ·{' '}
+        <button className="auth-link" type="button" disabled={switching} onClick={switchEmail}>
+          {switchEmailLabel}
+        </button>
+      </p>
+    </>
+  );
+}
+
 export function SignupPage({
   initialStep,
   initialEmail,
@@ -43,18 +201,9 @@ export function SignupPage({
   const [step, setStep] = useState<SignupStep>(initialStep);
   const [email, setEmail] = useState(initialEmail);
   const [submitting, setSubmitting] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [resending, setResending] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  useEffect(() => {
-    if (resendSeconds <= 0) return;
-    const timer = window.setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [resendSeconds]);
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,68 +238,12 @@ export function SignupPage({
         return;
       }
       setEmail(session?.email ?? accountEmail);
-      setNotice('');
       setResendSeconds(RESEND_COOLDOWN_SECONDS);
       setStep('verify');
     } catch {
       setError('Não foi possível conectar. Tente novamente.');
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  async function verifyEmail(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (verifying) return;
-    const form = new FormData(event.currentTarget);
-    const code = String(form.get('code') ?? '').replace(/\D/g, '');
-    if (code.length !== 6) {
-      setError('Digite os 6 dígitos do código.');
-      return;
-    }
-    setVerifying(true);
-    setError('');
-    try {
-      const response = await apiFetch('/api/auth/email-otp/verify-email', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, otp: code }),
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-        setError(
-          body?.code === 'TOO_MANY_ATTEMPTS'
-            ? 'Muitas tentativas. Reenvie o código.'
-            : 'Código incorreto ou expirado',
-        );
-        return;
-      }
-      // A sessão em cache pode manter `emailVerified: false`; esta leitura ignora o cache.
-      await apiFetch('/api/auth/get-session?disableCookieCache=true');
-      setNotice('');
-      setStep('company');
-    } catch {
-      setError('Não foi possível confirmar o código. Tente novamente.');
-    } finally {
-      setVerifying(false);
-    }
-  }
-
-  async function resendCode() {
-    if (!email || resendSeconds > 0 || resending) return;
-    setResending(true);
-    setError('');
-    try {
-      if (await startSignupCode(email)) {
-        setNotice(`Enviamos um novo código para ${email}.`);
-        setResendSeconds(RESEND_COOLDOWN_SECONDS);
-      } else {
-        setError('Não foi possível enviar o código. Tente novamente.');
-      }
-    } catch {
-      setError('Não foi possível enviar o código. Tente novamente.');
-    } finally {
-      setResending(false);
     }
   }
 
@@ -166,7 +259,6 @@ export function SignupPage({
     }
     if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
     setEmail('');
-    setNotice('');
     setResendSeconds(0);
     setStep('account');
     setSwitching(false);
@@ -253,48 +345,15 @@ export function SignupPage({
             </form>
           </>
         ) : step === 'verify' ? (
-          <>
-            <h1 id="signup-title">Confirme seu e-mail</h1>
-            <p role="status">Enviamos um código para {email}.</p>
-            <form onSubmit={verifyEmail}>
-              <label>
-                Código
-                <input
-                  className="signup-code"
-                  name="code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                />
-              </label>
-              {error ? (
-                <p className="error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              {notice ? <p role="status">{notice}</p> : null}
-              <button type="submit" disabled={verifying}>
-                {verifying ? 'Confirmando…' : 'Confirmar'}
-              </button>
-              <button
-                className="auth-link"
-                type="button"
-                disabled={resendSeconds > 0 || resending}
-                onClick={() => void resendCode()}
-              >
-                {resending
-                  ? 'Enviando…'
-                  : resendSeconds > 0
-                    ? `Reenviar código em ${resendSeconds} s`
-                    : 'Reenviar código'}
-              </button>
-            </form>
-            <p>Não chegou? Veja o spam ou corrija o e-mail.</p>
-            {identity}
-          </>
+          <EmailCodeStep
+            email={email}
+            initialResendSeconds={resendSeconds}
+            onSwitchEmail={switchEmail}
+            onVerified={() => {
+              setError('');
+              setStep('company');
+            }}
+          />
         ) : (
           <>
             <h1 id="signup-title">Criar empresa</h1>

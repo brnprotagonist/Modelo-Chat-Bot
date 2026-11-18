@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { createInvitationService } from '../src/invitations.js';
-import { startFakeNeonAuth } from './fake-neon-auth.js';
+import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
@@ -233,10 +233,11 @@ describeWithDatabase('secure email invitations', () => {
         },
       },
     });
+    const invitedEmail = 'route-member-accept@example.test';
     await service.createInvitation({
       manager: manager(),
       tenantName: 'Invitation Engine',
-      email: 'route-member-accept@example.test',
+      email: invitedEmail,
       inviteeName: 'Route Member',
       role: 'MEMBER',
       permissions: ['ASSUMIR_CHAT'],
@@ -260,7 +261,7 @@ describeWithDatabase('secure email invitations', () => {
     });
     expect(inspected.statusCode).toBe(200);
     expect(inspected.json()).toEqual({
-      email: 'route-member-accept@example.test',
+      email: invitedEmail,
       inviteeName: 'Route Member',
       tenantName: 'Invitation Engine',
       role: 'MEMBER',
@@ -272,7 +273,7 @@ describeWithDatabase('secure email invitations', () => {
       url: '/api/auth/sign-up/email',
       headers: { origin: 'http://127.0.0.1:5173', 'content-type': 'application/json' },
       payload: {
-        email: 'route-member-accept@example.test',
+        email: invitedEmail,
         password: 'segredo-teste',
         name: 'Route Member',
       },
@@ -283,6 +284,43 @@ describeWithDatabase('secure email invitations', () => {
       .filter(Boolean)
       .map((value) => String(value).split(';')[0])
       .join('; ');
+
+    // Sem o código, o backend recusa mesmo que a tela de convite seja contornada.
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/invitations/accept',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { token },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: 'email_not_verified' });
+    const beforeCode = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM memberships
+       JOIN admin_identities USING (auth_subject)
+       WHERE memberships.tenant_id = $1
+         AND lower(admin_identities.email) = lower($2)
+         AND memberships.is_active`,
+      [tenantId, invitedEmail],
+    );
+    expect(Number(beforeCode.rows[0]!.count)).toBe(0);
+
+    const sent = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/send-verification-otp',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { email: invitedEmail, type: 'email-verification' },
+    });
+    expect(sent.statusCode).toBe(200);
+    const code = authServer.verificationCode(invitedEmail);
+    expect(code).toMatch(/^\d{6}$/);
+    const verified = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/verify-email',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { email: invitedEmail, otp: code },
+    });
+    expect(verified.statusCode).toBe(200);
+
     const accepted = await app.inject({
       method: 'POST',
       url: '/api/invitations/accept',
@@ -297,6 +335,67 @@ describeWithDatabase('secure email invitations', () => {
     await app.close();
     await authServer.close();
     await database.close();
+  });
+
+  it('refuses the panel for an unverified account even with a membership', async () => {
+    const email = 'invite-unverified@example.test';
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ('auth-invite-unverified', $1, 'Convite Sem Confirmar')
+       ON CONFLICT (auth_subject) DO UPDATE
+       SET email = EXCLUDED.email, display_name = EXCLUDED.display_name`,
+      [email],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+       VALUES ($1, 'auth-invite-unverified', 'MEMBER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+      [tenantId],
+    );
+
+    const authServer = await startFakeNeonAuth();
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
+    });
+    const cookie = fakeNeonSessionCookie('auth-invite-unverified');
+
+    const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect(me.statusCode).toBe(403);
+    expect(me.json()).toEqual({ error: 'email_not_verified' });
+    const panel = await app.inject({ method: 'GET', url: '/api/settings', headers: { cookie } });
+    expect(panel.statusCode).toBe(403);
+    expect(panel.json()).toEqual({ error: 'email_not_verified' });
+
+    const sent = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/send-verification-otp',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { email, type: 'email-verification' },
+    });
+    expect(sent.statusCode).toBe(200);
+    const verified = await app.inject({
+      method: 'POST',
+      url: '/api/auth/email-otp/verify-email',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: { email, otp: authServer.verificationCode(email) },
+    });
+    expect(verified.statusCode).toBe(200);
+
+    const after = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect(after.statusCode).toBe(200);
+    expect(after.json()).toMatchObject({
+      scope: 'TENANT',
+      tenant: { id: tenantId, role: 'MEMBER' },
+    });
+
+    await app.close();
+    await authServer.close();
+    await pool.query(`DELETE FROM memberships WHERE auth_subject = 'auth-invite-unverified'`);
   });
 
   it('marks delivery failure and never creates a membership', async () => {

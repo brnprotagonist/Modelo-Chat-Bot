@@ -161,14 +161,18 @@ async function readSession(
   return parseIdentity(await response.json().catch(() => null));
 }
 
-/** Identidade com a confirmação do e-mail, exigida de quem vira OWNER pelo cadastro público. */
+/**
+ * Identidade com a confirmação do e-mail. O cache de sessão do proxy pode estar
+ * desatualizado (por exemplo, logo após confirmar o código), então qualquer
+ * resposta que não seja `verified` é conferida direto no Neon Auth.
+ */
 export async function getAuthenticatedIdentity(
   request: FastifyRequest,
   reply: FastifyReply,
   config: NeonAuthConfig,
 ): Promise<AuthenticatedIdentity | null> {
   const identity = await readSession(request, reply, config);
-  if (!identity || identity.emailVerification !== 'unknown') return identity;
+  if (!identity || identity.emailVerification === 'verified') return identity;
 
   const authoritative = await readAuthoritativeIdentity(request, config);
   if (authoritative && authoritative.id === identity.id) return authoritative;

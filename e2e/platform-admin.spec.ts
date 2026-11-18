@@ -25,6 +25,16 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
   return url;
 }
 
+async function verificationCode(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `http://localhost:4010/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { code: string | null };
+  expect(body.code).toMatch(/^\d{6}$/);
+  return body.code!;
+}
+
 test('platform admin enters one tenant in audited support mode', async ({ page }) => {
   await signInPlatform(page);
   await expect(page.getByText('Robinson & Robinson Tapeçaria')).toBeVisible();
@@ -163,6 +173,11 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await page.getByLabel('Criar senha').fill('segredo-teste');
   await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${ownerEmail}`)).toBeVisible();
+  await page.getByLabel('Código').fill(await verificationCode(request, ownerEmail));
+  await page.getByRole('button', { name: 'Confirmar' }).click();
 
   await expect(page.getByRole('heading', { name: 'Cliente Novo E2E' })).toBeVisible();
 });
