@@ -5,11 +5,12 @@ const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('TEST_DATABASE_URL or DATABASE_URL is required');
 
 // O fake do Neon Auth só devolve EMAIL_NOT_VERIFIED quando o e2e liga o modo obrigatório.
+// O reset por OTP encerra as sessões do usuário, como o interruptor do Neon Console.
 const fakeAuthBaseUrl = process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010';
 const verificationMode = await fetch(`${fakeAuthBaseUrl}/__e2e/auth-config`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ requireEmailVerification: true }),
+  body: JSON.stringify({ requireEmailVerification: true, revokeSessionsOnPasswordReset: true }),
 });
 if (!verificationMode.ok) throw new Error('fake auth did not enable required email verification');
 

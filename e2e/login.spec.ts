@@ -132,24 +132,11 @@ test('conta já confirmada entra direto, sem tela de código', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toHaveCount(0);
 });
 
-test('an existing account can define a password from the login screen', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
-  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByRole('button', { name: 'Enviar link para definir senha' }).click();
-  await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
-
+test('o link antigo de redefinição de senha não abre mais a tela de senha', async ({ page }) => {
   await page.goto('/?reset=1&token=reset-token-e2e');
-  await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible();
-  await page.getByLabel('Nova senha', { exact: true }).fill('segredo-teste');
-  await page.getByLabel('Confirmar nova senha', { exact: true }).fill('segredo-teste');
-  await page.getByRole('button', { name: 'Salvar senha' }).click();
-  await expect(page.getByRole('status')).toContainText('Senha definida');
-
-  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toHaveCount(0);
+  await expect(page.getByLabel('Nova senha')).toHaveCount(0);
 });
 
 test('a new WhatsApp message appears when the operator reopens Conversas', async ({

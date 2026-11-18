@@ -28,6 +28,7 @@ import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
 import {
   EmailCodeForm,
+  RESEND_COOLDOWN_SECONDS,
   SignupPage,
   sendVerificationCode,
   signupResume,
@@ -1199,19 +1200,160 @@ function consumeInviteTokenFromLocation() {
   return token;
 }
 
-function consumeResetTokenFromLocation() {
-  const params = new URLSearchParams(window.location.search);
-  const token = params.get('token');
-  if (!token || params.get('reset') !== '1') return null;
-  params.delete('token');
-  params.delete('reset');
-  const query = params.toString();
-  window.history.replaceState(
-    null,
-    '',
-    `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+async function sendPasswordResetCode(email: string): Promise<boolean> {
+  const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, type: 'forget-password' }),
+  });
+  return response.ok;
+}
+
+/** Código e nova senha na mesma tela; o reset por OTP do Neon Auth encerra as outras sessões. */
+function PasswordResetForm({
+  email,
+  onDone,
+  onSwitchEmail,
+  onBackToLogin,
+}: {
+  email: string;
+  onDone: () => void;
+  onSwitchEmail: () => void;
+  onBackToLogin: () => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(RESEND_COOLDOWN_SECONDS);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
+
+  async function submitReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const form = new FormData(event.currentTarget);
+    const code = String(form.get('code') ?? '').replace(/\D/g, '');
+    const password = String(form.get('password') ?? '');
+    if (code.length !== 6) {
+      setError('Digite os 6 dígitos do código.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('A senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/auth/email-otp/reset-password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, otp: code, password }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        setError(
+          body?.code === 'TOO_MANY_ATTEMPTS'
+            ? 'Muitas tentativas. Peça um novo código.'
+            : 'Código incorreto ou expirado. Peça um novo código.',
+        );
+        return;
+      }
+      onDone();
+    } catch {
+      setError('Não foi possível conectar para salvar a nova senha. Tente novamente.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendCode() {
+    if (resendSeconds > 0 || resending) return;
+    setResending(true);
+    setError('');
+    try {
+      if (await sendPasswordResetCode(email)) {
+        setNotice(`Enviamos um novo código para ${email}.`);
+        setResendSeconds(RESEND_COOLDOWN_SECONDS);
+      } else {
+        setError('Não foi possível enviar o código. Tente novamente.');
+      }
+    } catch {
+      setError('Não foi possível enviar o código. Tente novamente.');
+    } finally {
+      setResending(false);
+    }
+  }
+
+  return (
+    <>
+      <h1 id="login-title">Redefinir senha</h1>
+      <p role="status">Se esse e-mail existir, enviamos um código para {email}.</p>
+      <form onSubmit={submitReset}>
+        <label>
+          Código
+          <input
+            className="signup-code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+          />
+        </label>
+        <label>
+          Nova senha
+          <input
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </label>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p>{notice}</p> : null}
+        <button type="submit" disabled={submitting}>
+          {submitting ? 'Salvando…' : 'Salvar nova senha'}
+        </button>
+        <button
+          className="auth-link"
+          type="button"
+          disabled={resendSeconds > 0 || resending}
+          onClick={() => void resendCode()}
+        >
+          {resending
+            ? 'Enviando…'
+            : resendSeconds > 0
+              ? `Reenviar código em ${resendSeconds} s`
+              : 'Reenviar código'}
+        </button>
+        <button className="auth-link" type="button" onClick={onBackToLogin}>
+          Voltar para login
+        </button>
+      </form>
+      <p>Não chegou? Veja o spam ou corrija o e-mail.</p>
+      <p className="signup-identity">
+        Redefinindo a senha de {email}
+        {' · '}
+        <button className="auth-link" type="button" onClick={onSwitchEmail}>
+          Usar outro e-mail
+        </button>
+      </p>
+    </>
   );
-  return token;
 }
 
 function formatFreshnessTime(value: number | null) {
@@ -1226,10 +1368,8 @@ function formatFreshnessTime(value: number | null) {
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
-  const [resetToken, setResetToken] = useState<string | null>(consumeResetTokenFromLocation);
-  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() =>
-    resetToken ? 'reset' : 'login',
-  );
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>('login');
+  const [resetEmail, setResetEmail] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -1484,68 +1624,35 @@ export function App() {
 
   async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError('');
     setAuthNotice('');
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') ?? '').trim();
+    const email = String(form.get('email') ?? '')
+      .trim()
+      .toLowerCase();
     try {
-      const response = await apiFetch('/api/auth/request-password-reset', {
+      // A resposta é ignorada de propósito: e-mail inexistente vê a mesma tela do existente.
+      await apiFetch('/api/auth/email-otp/send-verification-otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          redirectTo: `${window.location.origin}/?reset=1`,
-        }),
+        body: JSON.stringify({ email, type: 'forget-password' }),
       });
-      if (!response.ok) {
-        setError('Não foi possível enviar o link para definir sua senha.');
-        return;
-      }
-      setAuthNotice(
-        'Se esse e-mail existir, você receberá um link para definir ou redefinir sua senha.',
-      );
+      setResetEmail(email);
+      setAuthMode('reset');
     } catch {
-      setError('Não foi possível conectar para enviar o link. Tente novamente.');
+      setError('Não foi possível conectar. Tente novamente.');
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function resetPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!resetToken) {
-      setError('Este link de definição de senha não é mais válido.');
-      return;
-    }
-    const form = new FormData(event.currentTarget);
-    const newPassword = String(form.get('password') ?? '');
-    const confirmation = String(form.get('confirmation') ?? '');
-    if (newPassword !== confirmation) {
-      setError('As senhas precisam ser iguais.');
-      return;
-    }
-    setSubmitting(true);
+  function finishPasswordReset() {
+    setAuthMode('login');
+    setResetEmail('');
     setError('');
-    setAuthNotice('');
-    try {
-      const response = await apiFetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ newPassword, token: resetToken }),
-      });
-      if (!response.ok) {
-        setError('Este link expirou ou não é mais válido. Solicite um novo link.');
-        return;
-      }
-      setResetToken(null);
-      setAuthMode('login');
-      setAuthNotice('Senha definida. Agora você já pode entrar no painel.');
-    } catch {
-      setError('Não foi possível conectar para salvar a nova senha. Tente novamente.');
-    } finally {
-      setSubmitting(false);
-    }
+    setAuthNotice('Senha redefinida. Entre com a nova senha.');
   }
 
   async function startLoginVerification(email: string, password: string) {
@@ -1829,44 +1936,27 @@ export function App() {
         <section className="login-card" aria-labelledby="login-title">
           <span className="brand-wordmark" role="img" aria-label="Pulso" />
           {authMode === 'reset' ? (
-            <>
-              <h1 id="login-title">Definir nova senha</h1>
-              <p>Escolha uma senha para o seu acesso administrativo.</p>
-              <form onSubmit={resetPassword}>
-                <label>
-                  Nova senha
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-                <label>
-                  Confirmar nova senha
-                  <input
-                    name="confirmation"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-                {error ? (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Salvando…' : 'Salvar senha'}
-                </button>
-              </form>
-            </>
+            <PasswordResetForm
+              email={resetEmail}
+              onDone={finishPasswordReset}
+              onSwitchEmail={() => {
+                setAuthMode('forgot');
+                setResetEmail('');
+                setError('');
+                setAuthNotice('');
+              }}
+              onBackToLogin={() => {
+                setAuthMode('login');
+                setError('');
+                setAuthNotice('');
+              }}
+            />
           ) : authMode === 'forgot' ? (
             <>
-              <h1 id="login-title">Definir ou recuperar senha</h1>
-              <p>Informe seu e-mail e enviaremos um link seguro para criar uma nova senha.</p>
+              <h1 id="login-title">Recuperar senha</h1>
+              <p>
+                Informe seu e-mail e enviaremos um código de 6 dígitos para criar uma nova senha.
+              </p>
               <form onSubmit={requestPasswordReset}>
                 <label>
                   E-mail
@@ -1877,9 +1967,8 @@ export function App() {
                     {error}
                   </p>
                 ) : null}
-                {authNotice ? <p role="status">{authNotice}</p> : null}
                 <button type="submit" disabled={submitting}>
-                  {submitting ? 'Enviando…' : 'Enviar link para definir senha'}
+                  {submitting ? 'Enviando…' : 'Enviar código'}
                 </button>
                 <button
                   className="auth-link"
