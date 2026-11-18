@@ -48,12 +48,7 @@ export function registerTodayRoutes(
       invalid: 'invalid_today_period',
       handle: ({ actor, query }) => {
         const period = todayPeriodBounds(query.period);
-        return database.getTodaySummary(
-          actor.user.id,
-          actor.tenant.id,
-          period,
-          actor.scope,
-        );
+        return database.getTodaySummary(actor.user.id, actor.tenant.id, period, actor.scope);
       },
     }),
   );

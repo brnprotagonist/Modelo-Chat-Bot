@@ -3,6 +3,16 @@
   gap: var(--ui-space-5);
   font-family: var(--ui-font);
   color: var(--ui-text);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.today-metrics,
+.today > .ui-section,
+.today-queue,
+.today-queue-row {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .today-period {
@@ -278,13 +288,24 @@
     font-size: 23px;
   }
 
-  .today-queue-action {
+  .today-queue-action.ui-button {
     width: 100%;
     min-height: 44px;
   }
 
   .today-queue-time {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .today-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .today-queue-action.ui-button {
+    font-size: var(--ui-text-2xs);
+    white-space: normal;
   }
 }
 

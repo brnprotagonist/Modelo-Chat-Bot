@@ -1,15 +1,7 @@
 import { useState } from 'react';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
-import {
-  Badge,
-  Button,
-  EmptyState,
-  ErrorState,
-  Page,
-  Section,
-  Skeleton,
-} from './ui/index.js';
+import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
 import './today.css';
 
 export type TodayPeriod = 'hoje' | '7' | '30';
@@ -161,7 +153,9 @@ function buildQueue(
       conversationId: payment.conversationId,
     })),
     ...actionCenter.humanAttention.items
-      .filter((item): item is HumanItem & { conversationId: string } => Boolean(item.conversationId))
+      .filter((item): item is HumanItem & { conversationId: string } =>
+        Boolean(item.conversationId),
+      )
       .map((item) => ({
         key: `human:${item.id}`,
         kind: 'human' as const,
@@ -251,7 +245,9 @@ function QueueRow({ item, onOpen }: { item: QueueItem; onOpen: (id: string) => v
       <div className="today-queue-main">
         <div className="today-queue-title">
           {item.title}
-          <Badge tone={item.kind === 'quote' ? 'brand' : item.kind === 'payment' ? 'warning' : 'neutral'}>
+          <Badge
+            tone={item.kind === 'quote' ? 'brand' : item.kind === 'payment' ? 'warning' : 'neutral'}
+          >
             {item.badge}
           </Badge>
         </div>
@@ -313,7 +309,7 @@ export function TodayView({
         <section className="today-metrics" aria-label="Métricas do período">
           {metricsLoading ? (
             Array.from({ length: 6 }, (_, index) => (
-              <div className="today-metric" key={index}>
+              <div className="today-metric" data-testid="today-metric" key={index}>
                 <Skeleton width="70%" height="12px" label="Carregando métrica" />
                 <Skeleton width="46%" height="28px" radius="6px" label="Carregando valor" />
                 <Skeleton width="88%" height="10px" label="Carregando legenda" />
@@ -397,7 +393,11 @@ export function TodayView({
 
         <Section
           title="O que precisa de você agora"
-          meta={totalPendencies ? `${totalPendencies} ${totalPendencies === 1 ? 'pendência' : 'pendências'}` : undefined}
+          meta={
+            totalPendencies
+              ? `${totalPendencies} ${totalPendencies === 1 ? 'pendência' : 'pendências'}`
+              : undefined
+          }
           action={
             <Button variant="ghost" onClick={onOpenConversations}>
               Abrir conversas

@@ -3,11 +3,13 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const apiBaseUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
     .poll(async () => {
-      const response = await request.get('http://localhost:3001/__e2e/invites');
+      const response = await request.get(apiBaseUrl + '/__e2e/invites');
       if (!response.ok()) return '';
       const invitations = (await response.json()) as Array<{ to: string; url: string }>;
       url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
@@ -37,10 +39,7 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
 test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
@@ -108,7 +107,7 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(apiBaseUrl + '/webhooks/meta/whatsapp', {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -162,7 +161,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(apiBaseUrl + '/webhooks/meta/whatsapp', {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -242,9 +241,9 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
 
-  const paymentStatus = await page.evaluate(async () => {
+  const paymentStatus = await page.evaluate(async (baseUrl) => {
     const response = await fetch(
-      'http://localhost:3001/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision',
+      baseUrl + '/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision',
       {
         method: 'POST',
         credentials: 'include',
@@ -253,7 +252,7 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
       },
     );
     return response.status;
-  });
+  }, apiBaseUrl);
   expect(paymentStatus).toBe(403);
 
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();

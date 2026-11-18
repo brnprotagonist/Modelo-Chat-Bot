@@ -80,9 +80,21 @@ withDatabase('today summary', () => {
       ['a1-in', tenantA, tenantConversations[0][0], 'INBOUND', seconds(0)],
       ['a1-out', tenantA, tenantConversations[0][0], 'OUTBOUND', new Date(Date.now() + 1_000)],
       ['a2-in', tenantA, tenantConversations[1][0], 'INBOUND', days(2)],
-      ['a2-out', tenantA, tenantConversations[1][0], 'OUTBOUND', new Date(days(2).getTime() + 30_000)],
+      [
+        'a2-out',
+        tenantA,
+        tenantConversations[1][0],
+        'OUTBOUND',
+        new Date(days(2).getTime() + 30_000),
+      ],
       ['a3-in', tenantA, tenantConversations[2][0], 'INBOUND', days(10)],
-      ['a3-out', tenantA, tenantConversations[2][0], 'OUTBOUND', new Date(days(10).getTime() + 90_000)],
+      [
+        'a3-out',
+        tenantA,
+        tenantConversations[2][0],
+        'OUTBOUND',
+        new Date(days(10).getTime() + 90_000),
+      ],
       ['a3-receipt', tenantA, tenantConversations[2][0], 'INBOUND', days(9)],
       ['a4-in', tenantA, tenantConversations[3][0], 'INBOUND', days(40)],
       ['b1-in', tenantB, tenantConversations[4][0], 'INBOUND', seconds(1)],
@@ -163,12 +175,7 @@ withDatabase('today summary', () => {
          'c3844000-0000-4000-8000-000000000001', $1, $2, $3, $4,
          'a2-in', '{"facts":[],"updates":[]}'::jsonb, 'today-pending', 'PENDING'
        )`,
-      [
-        tenantA,
-        tenantContacts[1][0],
-        tenantConversations[1][0],
-        opportunities[2][0],
-      ],
+      [tenantA, tenantContacts[1][0], tenantConversations[1][0], opportunities[2][0]],
     );
     await pool.query(
       `INSERT INTO quote_requests (
@@ -178,12 +185,7 @@ withDatabase('today summary', () => {
          'c3844000-0000-4000-8000-000000000002', $1, $2, $3, $4,
          'a3-in', '{"facts":[],"updates":[]}'::jsonb, 'today-sent', 'SENT'
        )`,
-      [
-        tenantA,
-        tenantContacts[2][0],
-        tenantConversations[2][0],
-        opportunities[1][0],
-      ],
+      [tenantA, tenantContacts[2][0], tenantConversations[2][0], opportunities[1][0]],
     );
     await pool.query(
       `INSERT INTO quote_versions (
@@ -202,13 +204,7 @@ withDatabase('today summary', () => {
          'c3844000-0000-4000-8000-000000000002', 1, 'a3-receipt',
          'PENDING_VERIFICATION', $5
        )`,
-      [
-        tenantA,
-        tenantContacts[2][0],
-        tenantConversations[2][0],
-        opportunities[1][0],
-        days(9),
-      ],
+      [tenantA, tenantContacts[2][0], tenantConversations[2][0], opportunities[1][0], days(9)],
     );
     await pool.query(
       `INSERT INTO actionable_pendencies (
