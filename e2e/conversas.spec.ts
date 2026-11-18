@@ -1,0 +1,298 @@
+import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
+
+const tenant = '60606060-6060-4060-8060-606060606060';
+
+type Seeded = {
+  ai: { conversation: string; name: string };
+  human: { conversation: string; name: string };
+  pendency: { conversation: string; name: string };
+  contacts: string[];
+};
+
+async function seed(pool: Pool): Promise<Seeded> {
+  const suffix = randomUUID().slice(0, 6);
+  const seeded: Seeded = {
+    ai: { conversation: randomUUID(), name: `ContatoA ${suffix}` },
+    human: { conversation: randomUUID(), name: `ContatoB ${suffix}` },
+    pendency: { conversation: randomUUID(), name: `ContatoC ${suffix}` },
+    contacts: [],
+  };
+  for (const [index, entry] of [seeded.ai, seeded.human, seeded.pendency].entries()) {
+    const contact = randomUUID();
+    seeded.contacts.push(contact);
+    await pool.query(
+      'INSERT INTO contacts(id,tenant_id,whatsapp_user_id,display_name,stage) VALUES($1,$2,$3,$4,$5)',
+      [contact, tenant, `fixture-385-${suffix}-${index}`, entry.name, 'Em atendimento'],
+    );
+    await pool.query(
+      `INSERT INTO conversations(id,tenant_id,contact_id,control_state) VALUES($1,$2,$3,$4)`,
+      [entry.conversation, tenant, contact, entry === seeded.ai ? 'AI_ACTIVE' : 'HUMAN_ACTIVE'],
+    );
+    await pool.query(
+      `INSERT INTO messages(tenant_id,conversation_id,external_message_id,direction,message_type,text_body,sent_at)
+       VALUES($1,$2,$3,'INBOUND','text',$4, now())`,
+      [tenant, entry.conversation, `wamid.385.${entry.conversation}`, `Mensagem de ${entry.name}`],
+    );
+  }
+  await pool.query(
+    `UPDATE conversations SET control_updated_at = now() - interval '12 minutes'
+     WHERE id = ANY($1::uuid[])`,
+    [[seeded.human.conversation, seeded.pendency.conversation]],
+  );
+  await pool.query(
+    `INSERT INTO actionable_pendencies (
+       tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+       required_permission, opened_at
+     ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$3,$3,'ASSUMIR_CHAT', now() - interval '4 minutes')`,
+    [tenant, `fixture-385-${suffix}`, seeded.pendency.conversation],
+  );
+  return seeded;
+}
+
+async function cleanup(pool: Pool, seeded: Seeded) {
+  await pool.query('DELETE FROM actionable_pendencies WHERE tenant_id=$1 AND conversation_id=$2', [
+    tenant,
+    seeded.pendency.conversation,
+  ]);
+  await pool.query('DELETE FROM contacts WHERE tenant_id=$1 AND id=ANY($2::uuid[])', [
+    tenant,
+    seeded.contacts,
+  ]);
+}
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function openConversations(page: Page) {
+  await page.getByRole('button', { name: 'Conversas', exact: true }).click();
+  await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+}
+
+async function openConversation(page: Page, name: string) {
+  await page
+    .getByLabel('Lista de conversas')
+    .locator('.conversation-card')
+    .filter({ hasText: name })
+    .click();
+  await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(name);
+}
+
+async function expectNoOverflow(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+}
+
+test('shows the three conversation states for seeded conversations', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seed(pool);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openConversations(page);
+
+    await openConversation(page, seeded.ai.name);
+    await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
+    await expect(page.locator('[data-testid="conversation-state-title"]')).toBeVisible();
+
+    await openConversation(page, seeded.human.name);
+    await expect(page.getByTestId('conversation-state-title')).toContainText(
+      'Você está atendendo · a IA volta em 3 min',
+    );
+    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^3:\d{2}$/);
+
+    await openConversation(page, seeded.pendency.name);
+    await expect(page.getByTestId('conversation-state-title')).toHaveText(
+      'Pendência aberta · responda pelo WhatsApp',
+    );
+    await expect(page.getByTestId('conversation-state-side')).toContainText(
+      'Aguardando você há 4 min',
+    );
+    await expectNoOverflow(page);
+
+    await page.screenshot({
+      path: 'docs/engineering/evidence/conversas-1440.png',
+      fullPage: true,
+    });
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
+test('the countdown drops by itself and turns into IA atendendo without reload', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seed(pool);
+  try {
+    await page.clock.install({ time: new Date() });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openConversations(page);
+    await openConversation(page, seeded.human.name);
+
+    await expect(page.getByTestId('conversation-state-title')).toContainText(
+      'Você está atendendo · a IA volta em 3 min',
+    );
+    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^3:\d{2}$/);
+    await page.clock.fastForward(61_000);
+    await expect(page.getByTestId('conversation-state-title')).toContainText('a IA volta em 2 min');
+    await page.clock.fastForward(130_000);
+    await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
+    await expect(page.getByTestId('conversation-state-side')).toHaveText('IA no controle');
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
+test('shortcuts and collapse buttons open and close both side panes', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seed(pool);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openConversations(page);
+    await openConversation(page, seeded.ai.name);
+
+    const workspace = page.locator('.conv-workspace');
+    await expect(workspace).toHaveAttribute('data-left', 'open');
+    await expect(workspace).toHaveAttribute('data-right', 'open');
+
+    await page.keyboard.press('[');
+    await expect(workspace).toHaveAttribute('data-left', 'closed');
+    await page.getByRole('button', { name: 'Abrir painel de conversas' }).click();
+    await expect(workspace).toHaveAttribute('data-left', 'open');
+
+    await page.getByRole('button', { name: 'Recolher painel de conversas ( [ )' }).click();
+    await expect(workspace).toHaveAttribute('data-left', 'closed');
+    await page.keyboard.press('[');
+    await expect(workspace).toHaveAttribute('data-left', 'open');
+
+    await page.keyboard.press(']');
+    await expect(workspace).toHaveAttribute('data-right', 'closed');
+    await expect(page.getByLabel('Contexto comercial')).toBeHidden();
+    await page.getByRole('button', { name: 'Abrir painel de detalhes' }).click();
+    await expect(workspace).toHaveAttribute('data-right', 'open');
+    await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+    await expect(workspace).toHaveAttribute('data-right', 'closed');
+    await page.keyboard.press(']');
+    await expect(workspace).toHaveAttribute('data-right', 'open');
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
+test('shows the state, never a send box and never assumir/devolver', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seed(pool);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openConversations(page);
+    await openConversation(page, seeded.pendency.name);
+
+    const chat = page.getByRole('region', { name: 'Conversa aberta' });
+    await expect(chat.getByRole('textbox')).toHaveCount(0);
+    await expect(chat.locator('textarea')).toHaveCount(0);
+    await expect(chat.getByRole('button', { name: /assumir|devolver/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /assumir|devolver/i })).toHaveCount(0);
+    await expect(chat).toContainText('Você responde pelo WhatsApp Business.');
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
+test('stacks list, conversation and details with back navigation at 320px', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seed(pool);
+  try {
+    await page.setViewportSize({ width: 320, height: 812 });
+    await signIn(page);
+    await page
+      .getByRole('navigation', { name: 'Navegação mobile' })
+      .getByRole('link', { name: 'Atendimento' })
+      .click();
+    await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+    await expectNoOverflow(page);
+
+    const item = page
+      .getByLabel('Lista de conversas')
+      .locator('.conversation-card')
+      .filter({ hasText: seeded.human.name });
+    const itemBox = await item.boundingBox();
+    expect(itemBox).not.toBeNull();
+    expect(itemBox!.height).toBeGreaterThanOrEqual(44);
+    await item.click();
+
+    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeVisible();
+    await expect(page.getByTestId('conversation-state-title')).toContainText('Você está atendendo');
+    await expect(page.getByLabel('Lista de conversas')).toBeHidden();
+    await expectNoOverflow(page);
+
+    await page.getByRole('button', { name: 'Ver contato' }).click();
+    await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeHidden();
+    await expectNoOverflow(page);
+
+    await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Voltar para lista' }).click();
+    await expect(page.getByLabel('Lista de conversas')).toBeVisible();
+
+    for (const control of [
+      page.getByLabel('Buscar conversas'),
+      page.getByLabel('Filtros de conversas').getByRole('button').first(),
+    ]) {
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: 'docs/engineering/evidence/conversas-390.png',
+      fullPage: true,
+    });
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
+test('keeps the page usable when the conversations request fails', async ({ page }) => {
+  await page.route('**/api/conversations', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"test"}',
+    });
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await openConversations(page).catch(() => undefined);
+  await expect(page.getByRole('button', { name: 'Tentar de novo' }).first()).toBeVisible();
+  await expectNoOverflow(page);
+  await page.unrouteAll({ behavior: 'wait' });
+});
