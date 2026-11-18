@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { FirstSteps } from '../first-steps.js';
 import { ProfileMenu } from '../profile-menu.js';
 import {
   MOBILE_BAR_PAGES,
@@ -149,8 +150,9 @@ export function SideMenu({
         })}
       </nav>
 
-      {/* Reservado para a lista "Primeiros passos" (#389). Não remover o slot. */}
-      <div className="app-sidebar-steps" data-slot="primeiros-passos" />
+      <div className="app-sidebar-steps" data-slot="primeiros-passos">
+        <FirstSteps variant="sidebar" />
+      </div>
 
       {whatsappWarning ? (
         <div className="app-sidebar-status">

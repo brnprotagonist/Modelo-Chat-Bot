@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiFetch } from './api.js';
+import { FirstSteps } from './first-steps.js';
 import { usePanelResource } from './panel-resource.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
 import './today.css';
@@ -306,6 +307,9 @@ export function TodayView({
         aria-busy={metricsLoading || actionLoading}
         data-testid="today-page"
       >
+        <div className="first-steps-slot">
+          <FirstSteps variant="card" />
+        </div>
         <section className="today-metrics" aria-label="Métricas do período">
           {metricsLoading ? (
             Array.from({ length: 6 }, (_, index) => (

@@ -1,0 +1,168 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const password = 'segredo-primeiros-passos';
+const authUrl = 'http://localhost:4010';
+const evidence = 'docs/engineering/evidence';
+
+let pool: Pool;
+const createdTenantIds: string[] = [];
+let sequence = 0;
+
+test.beforeAll(async () => {
+  pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+});
+
+test.afterAll(async () => {
+  if (createdTenantIds.length) {
+    await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1)`, [
+      createdTenantIds,
+    ]);
+    await pool.query(`DELETE FROM tenants WHERE id = ANY($1)`, [createdTenantIds]);
+  }
+  await pool.end();
+});
+
+function firstSteps(page: Page) {
+  return page.locator('[data-testid^="first-steps"]:visible');
+}
+
+function step(page: Page, key: string) {
+  return firstSteps(page).locator(`li[data-step="${key}"]`);
+}
+
+async function expectNoOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+async function signUp(page: Page, label: string) {
+  sequence += 1;
+  const email = `primeiros-${label}-${Date.now()}-${sequence}@example.test`;
+  const companyName = `Primeiros ${label} ${Date.now()} ${sequence}`;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Seu nome').fill('Dona Primeiros Passos');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  const response = await page.request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  const body = (await response.json()) as { code: string | null };
+  if (!body.code) throw new Error(`signup code missing for ${email}`);
+  await page.getByLabel('Código').fill(body.code);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await page.getByLabel('Nome da empresa').fill(companyName);
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+
+  const created = await pool.query<{ id: string }>(`SELECT id FROM tenants WHERE name = $1`, [
+    companyName,
+  ]);
+  createdTenantIds.push(created.rows[0]!.id);
+}
+
+async function saveTestPublish(page: Page) {
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  let panel = page.getByRole('dialog', { name: 'Mais ajustes' });
+  const form = panel.getByRole('form', { name: 'Rascunho do assistente' });
+  await form.getByLabel('Nome do assistente').fill('Aurora Primeiros Passos');
+  await form
+    .getByLabel('Objetivo do assistente')
+    .fill('Entender o pedido e encaminhar os valores à equipe.');
+  await form
+    .getByLabel('Orientações de atendimento (opcional)')
+    .fill('Faça uma pergunta por vez e nunca invente preço.');
+  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(form.getByRole('status')).toContainText('Rascunho salvo');
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+
+  if ((page.viewportSize()?.width ?? 1440) <= 980) {
+    await page.getByRole('button', { name: 'Testar', exact: true }).click();
+  }
+  const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
+  const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
+  for (const question of ['Oi!', 'Qual o prazo?', 'Como pago?']) {
+    await input.fill(question);
+    const response = page.waitForResponse('**/api/settings/assistant/simulations');
+    await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
+    expect((await response).status()).toBe(200);
+  }
+
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  panel = page.getByRole('dialog', { name: 'Mais ajustes' });
+  const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(publication).toContainText(/\d+ publicada para o atendimento/);
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+}
+
+test.describe('desktop 1440', () => {
+  test.use({ viewport: { width: 1440, height: 960 } });
+
+  test('a lista fixa mostra os seis passos e comemora a publicação', async ({ page }) => {
+    await signUp(page, 'desktop');
+    const list = firstSteps(page);
+    await expect(list).toBeVisible();
+    await expect(list.getByRole('list', { name: 'Lista dos Primeiros passos' })).toBeVisible();
+    await expect(list.locator('li')).toHaveText([
+      /Explicar o negócio/,
+      /Testar a IA com 3 perguntas/,
+      /Publicar o assistente/,
+      /Conectar o WhatsApp/,
+      /Ligar a IA/,
+      /Primeira conversa real/,
+    ]);
+    await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+    await expectNoOverflow(page);
+    await page.screenshot({ path: `${evidence}/primeiros-passos-1440.png` });
+
+    await step(page, 'explain').getByRole('link').click();
+    await saveTestPublish(page);
+    await page.goto('/#hoje');
+    await expect(step(page, 'test')).toHaveAttribute('data-done', 'true');
+    await expect(step(page, 'publish')).toHaveAttribute('data-done', 'true');
+    await expect(firstSteps(page).getByRole('status')).toContainText('Publicado!');
+    await expectNoOverflow(page);
+    await page.screenshot({ path: `${evidence}/primeiros-passos-publicado-1440.png` });
+  });
+});
+
+test.describe('celular 390', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('o cartão do Hoje mostra a lista sem rolar de lado', async ({ page }) => {
+    await signUp(page, 'celular');
+    await page.goto('/#hoje');
+    await expect(firstSteps(page)).toBeVisible();
+    await expect(firstSteps(page)).toHaveAttribute('data-variant', 'card');
+    await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+    await expectNoOverflow(page);
+    await page.screenshot({ path: `${evidence}/primeiros-passos-390.png` });
+  });
+});
+
+test.describe('movimento reduzido', () => {
+  test.use({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
+
+  test('a barra de progresso não anima', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signUp(page, 'reduzido');
+    const transition = await firstSteps(page)
+      .locator('.first-steps-fill')
+      .evaluate((element) => getComputedStyle(element).transitionDuration);
+    expect(transition).toBe('0s');
+    const itemTransition = await step(page, 'explain')
+      .locator('.first-steps-check')
+      .evaluate((element) => getComputedStyle(element).transitionDuration);
+    expect(itemTransition).toBe('0s');
+  });
+});

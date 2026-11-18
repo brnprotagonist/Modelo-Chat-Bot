@@ -1,0 +1,390 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { apiFetch } from './api.js';
+import { subscriptionUpdatedEvent } from './subscription-panel.js';
+import { Badge, Button, Skeleton } from './ui/index.js';
+import './first-steps.css';
+
+export const firstStepsReopenEvent = 'pulso:first-steps-reopen';
+const testedQuestionsRequired = 3;
+
+type SetupStep =
+  | 'explain'
+  | 'test'
+  | 'publish'
+  | 'subscribe_connect'
+  | 'enable_ai'
+  | 'first_conversation'
+  | 'done';
+
+type Facts = {
+  assistantExplained: boolean;
+  assistantPublished: boolean;
+  questionsTested: number;
+  simulatorTested: boolean;
+  subscriptionActive: boolean;
+  subscriptionAllowsAi: boolean;
+  whatsappConnected: boolean;
+  aiEnabled: boolean;
+  firstConversation: boolean;
+};
+
+type Progress = {
+  selfService: boolean;
+  step: SetupStep;
+  facts: Facts;
+  billingEnabled: boolean;
+};
+
+type Celebration = { kind: 'publish' | 'conversation'; message: string };
+
+type StoreState = {
+  status: 'loading' | 'ready' | 'hidden' | 'error';
+  progress: Progress | null;
+  error: string;
+  celebration: Celebration | null;
+  reopened: boolean;
+};
+
+type Listener = () => void;
+
+const listeners = new Set<Listener>();
+let state: StoreState = {
+  status: 'loading',
+  progress: null,
+  error: '',
+  celebration: null,
+  reopened: false,
+};
+let previousFacts: Facts | null = null;
+let inFlight = false;
+let timer: number | null = null;
+let celebrationTimer: number | null = null;
+
+function publish(next: Partial<StoreState>) {
+  state = { ...state, ...next };
+  listeners.forEach((listener) => listener());
+}
+
+function loadProgress(): Promise<Progress> {
+  return apiFetch('/api/setup-assistant').then(async (response) => {
+    if (response.status === 403) throw Object.assign(new Error('forbidden'), { forbidden: true });
+    if (!response.ok) throw new Error('setup_progress_unavailable');
+    return (await response.json()) as Progress;
+  });
+}
+
+function scheduleCelebrationClear() {
+  if (celebrationTimer !== null) window.clearTimeout(celebrationTimer);
+  celebrationTimer = window.setTimeout(() => {
+    celebrationTimer = null;
+    publish({ celebration: null });
+  }, 6000);
+}
+
+export async function refreshFirstSteps() {
+  if (inFlight || state.status === 'hidden') return;
+  inFlight = true;
+  try {
+    const progress = await loadProgress();
+    let celebration = state.celebration;
+    if (previousFacts) {
+      if (!previousFacts.assistantPublished && progress.facts.assistantPublished) {
+        celebration = { kind: 'publish', message: 'Publicado! A IA já pode trabalhar.' };
+        scheduleCelebrationClear();
+      } else if (!previousFacts.firstConversation && progress.facts.firstConversation) {
+        celebration = {
+          kind: 'conversation',
+          message: 'Primeira conversa real! A IA está atendendo.',
+        };
+        scheduleCelebrationClear();
+      }
+    }
+    previousFacts = progress.facts;
+    publish({ status: 'ready', progress, error: '', celebration });
+  } catch (error) {
+    if ((error as { forbidden?: boolean }).forbidden) {
+      publish({ status: 'hidden', error: '', progress: null });
+      stopPolling();
+      return;
+    }
+    // Um erro nunca pula o tutorial: o progresso anterior continua na tela.
+    publish({
+      status: state.progress ? 'ready' : 'error',
+      error: 'Não foi possível carregar os seus Primeiros passos.',
+    });
+  } finally {
+    inFlight = false;
+  }
+}
+
+function onExternalChange() {
+  void refreshFirstSteps();
+}
+
+function startPolling() {
+  if (timer !== null) return;
+  void refreshFirstSteps();
+  timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') void refreshFirstSteps();
+  }, 5000);
+  window.addEventListener('hashchange', onExternalChange);
+  window.addEventListener('popstate', onExternalChange);
+  window.addEventListener('focus', onExternalChange);
+  window.addEventListener(subscriptionUpdatedEvent, onExternalChange);
+  window.addEventListener(firstStepsReopenEvent, reopenFirstSteps);
+}
+
+function stopPolling() {
+  if (timer === null) return;
+  window.clearInterval(timer);
+  timer = null;
+  window.removeEventListener('hashchange', onExternalChange);
+  window.removeEventListener('popstate', onExternalChange);
+  window.removeEventListener('focus', onExternalChange);
+  window.removeEventListener(subscriptionUpdatedEvent, onExternalChange);
+  window.removeEventListener(firstStepsReopenEvent, reopenFirstSteps);
+}
+
+function subscribe(listener: Listener) {
+  listeners.add(listener);
+  startPolling();
+  listener();
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) stopPolling();
+  };
+}
+
+export function reopenFirstSteps() {
+  if (celebrationTimer !== null) {
+    window.clearTimeout(celebrationTimer);
+    celebrationTimer = null;
+  }
+  publish({ reopened: true, celebration: null });
+}
+
+function dismissFirstSteps() {
+  publish({ reopened: false });
+}
+
+type StepView = {
+  key: string;
+  label: string;
+  hint?: string;
+  done: boolean;
+  href: string;
+};
+
+function stepsFromProgress(progress: Progress): StepView[] {
+  const facts = progress.facts;
+  const questions = Math.min(facts.questionsTested, testedQuestionsRequired);
+  return [
+    {
+      key: 'explain',
+      label: 'Explicar o negócio',
+      done: facts.assistantExplained,
+      href: '#assistente',
+    },
+    {
+      key: 'test',
+      label: 'Testar a IA com 3 perguntas',
+      hint: questions < testedQuestionsRequired ? `${questions} de 3 perguntas` : undefined,
+      done: questions >= testedQuestionsRequired,
+      href: '#assistente',
+    },
+    {
+      key: 'publish',
+      label: 'Publicar o assistente',
+      done: facts.assistantPublished,
+      href: '#assistente',
+    },
+    {
+      key: 'connect',
+      label: progress.billingEnabled ? 'Assinar e conectar' : 'Conectar o WhatsApp',
+      done: facts.whatsappConnected && facts.subscriptionAllowsAi,
+      href:
+        progress.billingEnabled && !facts.subscriptionAllowsAi
+          ? '#perfil/assinatura'
+          : '#perfil/whatsapp',
+    },
+    {
+      key: 'enable',
+      label: 'Ligar a IA',
+      done: facts.aiEnabled,
+      href: '/ligar-ia',
+    },
+    {
+      key: 'conversation',
+      label: 'Primeira conversa real',
+      done: facts.firstConversation,
+      href: '#conversas',
+    },
+  ];
+}
+
+function CheckIcon() {
+  return (
+    <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path
+        d="m2 6.2 2.6 2.6L10 3.4"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function Confetti() {
+  return (
+    <span className="first-steps-confetti" aria-hidden="true">
+      {Array.from({ length: 14 }, (_, index) => (
+        <i
+          key={index}
+          style={
+            {
+              left: `${5 + ((index * 7) % 90)}%`,
+              '--dx': `${(index % 5) * 16 - 32}px`,
+              '--rot': `${(index * 53) % 360}deg`,
+              animationDelay: `${(index % 7) * 55}ms`,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </span>
+  );
+}
+
+function CelebrationBanner({ celebration }: { celebration: Celebration }) {
+  return (
+    <>
+      <div className="first-steps-celebration" role="status" data-kind={celebration.kind}>
+        {celebration.message}
+      </div>
+      <Confetti />
+    </>
+  );
+}
+
+function ErrorBanner({ error }: { error: string }) {
+  return (
+    <p className="first-steps-error" role="alert">
+      {error}
+      <Button size="sm" variant="soft" onClick={() => void refreshFirstSteps()}>
+        Tentar de novo
+      </Button>
+    </p>
+  );
+}
+
+export function FirstSteps({ variant }: { variant: 'sidebar' | 'card' }): ReactNode {
+  const [view, setView] = useState(state);
+
+  useEffect(() => subscribe(() => setView(state)), []);
+
+  if (view.status === 'hidden') return null;
+  if (!view.progress) {
+    if (view.status === 'error') {
+      return (
+        <section
+          className="first-steps"
+          data-variant={variant}
+          data-testid={`first-steps-${variant}`}
+          aria-label="Primeiros passos"
+        >
+          <ErrorBanner error={view.error} />
+        </section>
+      );
+    }
+    return (
+      <section
+        className="first-steps"
+        data-variant={variant}
+        data-testid={`first-steps-${variant}`}
+        aria-label="Primeiros passos"
+        aria-busy="true"
+      >
+        <Skeleton width="62%" height="12px" label="Carregando Primeiros passos" />
+        <Skeleton width="100%" height="5px" radius="99px" label="Carregando progresso" />
+        <Skeleton width="86%" height="12px" label="Carregando Primeiros passos" />
+      </section>
+    );
+  }
+
+  const steps = stepsFromProgress(view.progress);
+  const done = steps.filter((step) => step.done).length;
+  const complete = done === steps.length;
+  if (complete && !view.reopened && !view.celebration) return null;
+
+  const current = steps.find((step) => !step.done)?.key;
+
+  return (
+    <section
+      className="first-steps"
+      data-variant={variant}
+      data-testid={`first-steps-${variant}`}
+      data-complete={complete ? 'true' : undefined}
+      aria-label="Primeiros passos"
+      aria-busy={view.status === 'loading'}
+    >
+      <div className="first-steps-head">
+        <span className="first-steps-title">
+          <span className="first-steps-dot" aria-hidden="true" />
+          Primeiros passos
+        </span>
+        {complete ? (
+          <Badge tone="success">Tudo pronto</Badge>
+        ) : (
+          <span className="first-steps-count">
+            {done} de {steps.length}
+          </span>
+        )}
+      </div>
+      <div
+        className="first-steps-track"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={steps.length}
+        aria-valuenow={done}
+        aria-label="Progresso dos Primeiros passos"
+      >
+        <span className="first-steps-fill" style={{ width: `${(done / steps.length) * 100}%` }} />
+      </div>
+      <ol className="first-steps-list" aria-label="Lista dos Primeiros passos">
+        {steps.map((step) => (
+          <li
+            key={step.key}
+            className={
+              step.done
+                ? 'first-steps-item is-done'
+                : step.key === current
+                  ? 'first-steps-item is-current'
+                  : 'first-steps-item'
+            }
+            data-step={step.key}
+            data-done={step.done ? 'true' : 'false'}
+            aria-current={step.key === current ? 'step' : undefined}
+          >
+            <a href={step.href}>
+              <span className="first-steps-check" aria-hidden="true">
+                {step.done ? <CheckIcon /> : null}
+              </span>
+              <span className="first-steps-copy">
+                <span className="first-steps-label">{step.label}</span>
+                {step.hint ? <span className="first-steps-hint">{step.hint}</span> : null}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ol>
+      {view.error ? <ErrorBanner error={view.error} /> : null}
+      {view.celebration ? <CelebrationBanner celebration={view.celebration} /> : null}
+      {complete ? (
+        <Button size="sm" variant="ghost" onClick={dismissFirstSteps}>
+          Ocultar
+        </Button>
+      ) : null}
+    </section>
+  );
+}

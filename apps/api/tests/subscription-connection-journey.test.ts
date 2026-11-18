@@ -666,22 +666,29 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     expect(published.json()).toEqual({ version: 1 });
     expect(await progress(journeyCookie)).toMatchObject({ step: 'test' });
 
-    // Teste no simulador com o modelo falso.
-    const simulation = await app.inject({
-      method: 'POST',
-      url: '/api/settings/assistant/simulations',
-      headers: { cookie: journeyCookie, 'content-type': 'application/json' },
-      payload: {
-        revision: draftRevision,
-        messages: [{ role: 'user', content: 'Bom dia! Vocês entregam pão hoje?' }],
-      },
-    });
-    expect(simulation.statusCode, JSON.stringify(simulation.json())).toBe(200);
-    expect(simulation.json()).toMatchObject({ replyParts: [outboundReply] });
+    // Teste no simulador com o modelo falso: três perguntas completam o passo.
+    for (const question of [
+      'Bom dia! Vocês entregam pão hoje?',
+      'Qual é o prazo de entrega?',
+      'Como faço o pagamento?',
+    ]) {
+      const simulation = await app.inject({
+        method: 'POST',
+        url: '/api/settings/assistant/simulations',
+        headers: { cookie: journeyCookie, 'content-type': 'application/json' },
+        payload: {
+          revision: draftRevision,
+          messages: [{ role: 'user', content: question }],
+        },
+      });
+      expect(simulation.statusCode, JSON.stringify(simulation.json())).toBe(200);
+      expect(simulation.json()).toMatchObject({ replyParts: [outboundReply] });
+    }
     expect(await progress(journeyCookie)).toMatchObject({
       step: 'subscribe_connect',
       facts: {
         assistantPublished: true,
+        questionsTested: 3,
         simulatorTested: true,
         subscriptionActive: false,
         subscriptionAllowsAi: true,
@@ -851,7 +858,7 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     );
     expect(enabledRow.rows[0]!.ai_enabled).toBe(true);
     expect(enabledRow.rows[0]!.ai_enabled_at).not.toBeNull();
-    expect(await progress(journeyCookie)).toMatchObject({ step: 'done' });
+    expect(await progress(journeyCookie)).toMatchObject({ step: 'first_conversation' });
 
     // Mensagem nova do cliente entra assinada pela Kapso.
     const inbound = messagePayload(journeyNumber.phoneNumberId, {
@@ -885,6 +892,7 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       `SELECT tenant_id, direction FROM messages WHERE external_message_id = 'wamid.journey.in.1'`,
     );
     expect(storedInbound.rows).toEqual([{ tenant_id: journeyTenantId, direction: 'INBOUND' }]);
+    expect(await progress(journeyCookie)).toMatchObject({ step: 'done' });
 
     // A IA responde pelo proxy da Kapso com a chave da própria empresa.
     const job = await claimJob(conversationId);
