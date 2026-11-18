@@ -6,6 +6,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 
 const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+const webOrigin = process.env.E2E_WEB_URL ?? 'http://localhost:5173';
 const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
 
 async function verificationCode(request: APIRequestContext, email: string) {
@@ -40,7 +41,7 @@ async function resetCode(request: APIRequestContext, email: string) {
 }
 
 async function resetPasswordViaApi(request: APIRequestContext, email: string, password: string) {
-  const origin = { origin: 'http://localhost:5173', 'content-type': 'application/json' };
+  const origin = { origin: webOrigin, 'content-type': 'application/json' };
   const sent = await request.post(`${apiUrl}/api/auth/email-otp/send-verification-otp`, {
     headers: origin,
     data: { email, type: 'forget-password' },
