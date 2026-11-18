@@ -123,8 +123,12 @@ export function SettingsPage(props: {
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   const setTab = (next: ProfileTabId) => {
-    setError('');
-    setNotice('');
+    // Um erro de carregamento precisa sobreviver à troca de aba, senão a aba
+    // nova mostra esqueleto para sempre. Erros de ação somem porque há dados.
+    if (settings) {
+      setError('');
+      setNotice('');
+    }
     setTabState(next);
     window.history.replaceState(
       null,
@@ -853,10 +857,11 @@ export function SettingsPage(props: {
   }));
 
   return (
-    <Page
-      title="Perfil da empresa"
-      description="Dados, canais e permissões da empresa em um só lugar."
-    >
+    <section className="profile-page" aria-label="Perfil da empresa">
+      <Page
+        title="Perfil da empresa"
+        description="Dados, canais e permissões da empresa em um só lugar."
+      >
       {error && settings ? (
         <p className="profile-feedback" data-tone="error" role="alert">
           {error}
@@ -875,6 +880,7 @@ export function SettingsPage(props: {
         tabs={tabs}
         onChange={(id) => setTab(id as ProfileTabId)}
       />
-    </Page>
+      </Page>
+    </section>
   );
 }

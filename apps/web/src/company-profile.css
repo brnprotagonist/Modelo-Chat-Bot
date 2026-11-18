@@ -9,8 +9,12 @@
 
 /* O painel já desenha o título "Perfil da empresa" no `Page`; a linha antiga
  * da página fica escondida para não existirem dois títulos iguais. */
-.standard-page > .page-title-row:has(+ .ui-page) {
+.standard-page > .page-title-row:has(+ .profile-page) {
   display: none;
+}
+
+.profile-page {
+  display: block;
 }
 
 .ui-page .ui-tablist {
