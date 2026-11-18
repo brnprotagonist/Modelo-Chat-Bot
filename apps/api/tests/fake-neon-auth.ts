@@ -139,15 +139,29 @@ function sessionToken(subject: string) {
   return `session-token-${subject}`;
 }
 
+function cookieToken(cookie: string | undefined): string | null {
+  if (!cookie) return null;
+  const match = cookie.match(/__Secure-neon-auth\.session_token=([^;]+)/);
+  return match?.[1] ?? null;
+}
+
+/**
+ * Sessões são tokens opacos, como no Neon; o reset de senha apaga todos os tokens
+ * do usuário, então o cookie que já estava aberto em outro navegador deixa de valer.
+ * O token determinístico continua aceito para testes de API que forjam o cookie.
+ */
 function userFromCookie(
   cookie: string | undefined,
   users: FakeUser[] = fakeUsers,
+  sessions?: Map<string, string>,
+  revokedLegacy?: Set<string>,
 ): FakeUser | null {
-  if (!cookie) return null;
+  const token = cookieToken(cookie);
+  if (!token) return null;
+  const subject = sessions?.get(token);
+  if (subject) return users.find((user) => user.subject === subject) ?? null;
   for (const user of users) {
-    if (cookie.includes(`__Secure-neon-auth.session_token=${sessionToken(user.subject)}`)) {
-      return user;
-    }
+    if (token === sessionToken(user.subject) && !revokedLegacy?.has(user.subject)) return user;
   }
   return null;
 }
@@ -161,17 +175,33 @@ export async function startFakeNeonAuth(port = 0): Promise<{
   close: () => Promise<void>;
   /** Código OTP vigente de um e-mail; os testes de API vivem no mesmo processo do fake. */
   verificationCode: (email: string) => string | undefined;
+  /** Código de redefinir senha (`forget-password`). */
+  resetCode: (email: string) => string | undefined;
 }> {
   const users = [...fakeUsers];
   const passwords = new Map(users.map((user) => [user.email, 'segredo-teste']));
-  let passwordResetEmail: string | null = null;
+  const sessions = new Map<string, string>();
+  const revokedLegacy = new Set<string>();
   let otpSequence = 0;
   const otps = new Map<string, { code: string; attempts: number; sends: number }>();
-  const issueOtp = (email: string, sends: number) => {
+  const otpKey = (email: string, type: string) => `${type}:${email}`;
+  const issueOtp = (email: string, sends: number, type = 'email-verification') => {
     otpSequence += 1;
     const record = { code: String(100000 + (otpSequence % 900000)), attempts: 0, sends };
-    otps.set(email, record);
+    otps.set(otpKey(email, type), record);
     return record.code;
+  };
+  const newSessionToken = (subject: string) => {
+    const token = `${sessionToken(subject)}-${randomUUID()}`;
+    sessions.set(token, subject);
+    return token;
+  };
+  const revokeSessions = (subject: string) => {
+    for (const [token, owner] of sessions) {
+      if (owner === subject) sessions.delete(token);
+    }
+    // Um cookie determinístico forjado antes do reset também deixa de valer.
+    revokedLegacy.add(subject);
   };
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -211,7 +241,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       issueOtp(email, 1);
       response.setHeader(
         'set-cookie',
-        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+        `__Secure-neon-auth.session_token=${newSessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
       );
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
@@ -220,29 +250,32 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       return;
     }
 
-    if (path === '/request-password-reset' && request.method === 'POST') {
-      const parsed = JSON.parse(body) as { email: string };
-      const email = parsed.email.trim().toLowerCase();
-      passwordResetEmail = users.some((candidate) => candidate.email === email) ? email : null;
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          status: true,
-          message: 'If this email exists in our system, check your email for the reset link',
-        }),
-      );
-      return;
-    }
-
-    if (path === '/reset-password' && request.method === 'POST') {
-      const parsed = JSON.parse(body) as { newPassword: string; token?: string };
-      if (parsed.token !== 'reset-token-e2e' || !passwordResetEmail || !parsed.newPassword) {
+    if (path === '/email-otp/reset-password' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { email?: string; otp?: string; password?: string };
+      const email = parsed.email?.trim().toLowerCase() ?? '';
+      const user = users.find((candidate) => candidate.email === email);
+      const otp = otps.get(otpKey(email, 'forget-password'));
+      if (!user || !otp) {
         response.writeHead(400, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ error: 'invalid reset token' }));
+        response.end(JSON.stringify({ code: 'INVALID_OTP' }));
         return;
       }
-      passwords.set(passwordResetEmail, parsed.newPassword);
-      passwordResetEmail = null;
+      if (otp.code !== parsed.otp) {
+        otp.attempts += 1;
+        const exhausted = otp.attempts > 5;
+        response.writeHead(exhausted ? 403 : 400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: exhausted ? 'TOO_MANY_ATTEMPTS' : 'INVALID_OTP' }));
+        return;
+      }
+      if (!parsed.password || parsed.password.length < 8) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'PASSWORD_TOO_SHORT' }));
+        return;
+      }
+      passwords.set(email, parsed.password);
+      otps.delete(otpKey(email, 'forget-password'));
+      // O Neon faz o mesmo quando "Revoke sessions on password reset" está ligado.
+      revokeSessions(user.subject);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ status: true }));
       return;
@@ -265,7 +298,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       }
       response.setHeader(
         'set-cookie',
-        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+        `__Secure-neon-auth.session_token=${newSessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
       );
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ ok: true }));
@@ -273,6 +306,8 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (path === '/sign-out' && request.method === 'POST') {
+      const token = cookieToken(request.headers.cookie);
+      if (token) sessions.delete(token);
       response.setHeader(
         'set-cookie',
         '__Secure-neon-auth.session_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict',
@@ -285,8 +320,9 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     if (path === '/email-otp/send-verification-otp' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email?: string; type?: string };
       const email = parsed.email?.trim().toLowerCase() ?? '';
+      const type = parsed.type ?? 'email-verification';
       if (users.some((candidate) => candidate.email === email)) {
-        issueOtp(email, (otps.get(email)?.sends ?? 0) + 1);
+        issueOtp(email, (otps.get(otpKey(email, type))?.sends ?? 0) + 1, type);
       }
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ success: true }));
@@ -297,7 +333,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       const parsed = JSON.parse(body) as { email?: string; otp?: string };
       const email = parsed.email?.trim().toLowerCase() ?? '';
       const user = users.find((candidate) => candidate.email === email);
-      const otp = otps.get(email);
+      const otp = otps.get(otpKey(email, 'email-verification'));
       if (!user || !otp) {
         response.writeHead(400, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ code: 'INVALID_OTP' }));
@@ -311,11 +347,11 @@ export async function startFakeNeonAuth(port = 0): Promise<{
         return;
       }
       user.emailVerified = true;
-      otps.delete(email);
+      otps.delete(otpKey(email, 'email-verification'));
       // O Neon Auth renova o cookie de sessão ao confirmar; o proxy usa isso para refazer o cache.
       response.setHeader(
         'set-cookie',
-        `__Secure-neon-auth.session_token=${sessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+        `__Secure-neon-auth.session_token=${newSessionToken(user.subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`,
       );
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
@@ -330,13 +366,15 @@ export async function startFakeNeonAuth(port = 0): Promise<{
 
     if (path === '/__e2e/email-otp' && request.method === 'GET') {
       const email = url.searchParams.get('email')?.trim().toLowerCase() ?? '';
-      const otp = otps.get(email);
+      const otp = otps.get(otpKey(email, 'email-verification'));
+      const reset = otps.get(otpKey(email, 'forget-password'));
       const user = users.find((candidate) => candidate.email === email);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
         JSON.stringify({
           email,
           code: otp?.code ?? null,
+          resetCode: reset?.code ?? null,
           sends: otp?.sends ?? 0,
           verified: user?.emailVerified === true,
         }),
@@ -345,7 +383,7 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (path === '/get-session' && request.method === 'GET') {
-      const user = userFromCookie(request.headers.cookie, users);
+      const user = userFromCookie(request.headers.cookie, users, sessions, revokedLegacy);
       if (!user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'unauthenticated' }));
@@ -389,6 +427,8 @@ export async function startFakeNeonAuth(port = 0): Promise<{
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       ),
-    verificationCode: (email) => otps.get(email.trim().toLowerCase())?.code,
+    verificationCode: (email) =>
+      otps.get(otpKey(email.trim().toLowerCase(), 'email-verification'))?.code,
+    resetCode: (email) => otps.get(otpKey(email.trim().toLowerCase(), 'forget-password'))?.code,
   };
 }

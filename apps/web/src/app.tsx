@@ -193,21 +193,6 @@ function consumeInviteTokenFromLocation() {
   return token;
 }
 
-function consumeResetTokenFromLocation() {
-  const params = new URLSearchParams(window.location.search);
-  const token = params.get('token');
-  if (!token || params.get('reset') !== '1') return null;
-  params.delete('token');
-  params.delete('reset');
-  const query = params.toString();
-  window.history.replaceState(
-    null,
-    '',
-    `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
-  );
-  return token;
-}
-
 function formatFreshnessTime(value: number | null) {
   if (value === null) return 'ainda não sincronizado';
   return new Date(value).toLocaleTimeString('pt-BR', {
@@ -217,13 +202,169 @@ function formatFreshnessTime(value: number | null) {
   });
 }
 
+async function startPasswordResetCode(email: string): Promise<boolean> {
+  const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, type: 'forget-password' }),
+  });
+  return response.ok;
+}
+
+/**
+ * Redefinição de senha por código de 6 dígitos (#372). O código e a nova senha
+ * ficam na mesma tela; redefinir encerra as outras sessões no Neon Auth.
+ */
+function PasswordResetStep({
+  email,
+  onDone,
+  onSwitchEmail,
+}: {
+  email: string;
+  onDone: () => void;
+  onSwitchEmail: () => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(60);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
+
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const form = new FormData(event.currentTarget);
+    const code = String(form.get('code') ?? '').replace(/\D/g, '');
+    const password = String(form.get('password') ?? '');
+    setError('');
+    setNotice('');
+    if (code.length !== 6) {
+      setError('Digite os 6 dígitos do código.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('A nova senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const response = await apiFetch('/api/auth/email-otp/reset-password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, otp: code, password }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        setError(
+          body?.code === 'TOO_MANY_ATTEMPTS'
+            ? 'Muitas tentativas. Peça um novo código.'
+            : body?.code === 'PASSWORD_TOO_SHORT'
+              ? 'A nova senha precisa ter pelo menos 8 caracteres.'
+              : 'Código incorreto ou expirado. Confira e tente de novo.',
+        );
+        return;
+      }
+      // O reset pode autenticar o navegador; a entrada continua explícita, com a senha nova.
+      await signOutOfPanel().catch(() => undefined);
+      onDone();
+    } catch {
+      setError('Não foi possível conectar para redefinir a senha. Tente novamente.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendCode() {
+    if (resendSeconds > 0 || resending) return;
+    setResending(true);
+    setError('');
+    try {
+      if (await startPasswordResetCode(email)) {
+        setNotice(`Enviamos um novo código para ${email}.`);
+        setResendSeconds(60);
+      } else {
+        setError('Não foi possível enviar o código. Tente novamente.');
+      }
+    } catch {
+      setError('Não foi possível enviar o código. Tente novamente.');
+    } finally {
+      setResending(false);
+    }
+  }
+
+  return (
+    <>
+      <h1 id="login-title">Redefinir senha</h1>
+      <p role="status">Se esse e-mail existir, você receberá um código de 6 dígitos.</p>
+      <form onSubmit={resetPassword}>
+        <label>
+          Código
+          <input
+            className="signup-code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+          />
+        </label>
+        <label>
+          Nova senha
+          <input
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </label>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p role="status">{notice}</p> : null}
+        <button type="submit" disabled={submitting}>
+          {submitting ? 'Salvando…' : 'Redefinir senha'}
+        </button>
+        <button
+          className="auth-link"
+          type="button"
+          disabled={resendSeconds > 0 || resending}
+          onClick={() => void resendCode()}
+        >
+          {resending
+            ? 'Enviando…'
+            : resendSeconds > 0
+              ? `Reenviar código em ${resendSeconds} s`
+              : 'Reenviar código'}
+        </button>
+      </form>
+      <p>Não chegou? Veja o spam ou corrija o e-mail.</p>
+      <p className="signup-identity">
+        Entrando como {email} ·{' '}
+        <button className="auth-link" type="button" onClick={onSwitchEmail}>
+          Usar outro e-mail
+        </button>
+      </p>
+    </>
+  );
+}
+
 export function App() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
-  const [resetToken, setResetToken] = useState<string | null>(consumeResetTokenFromLocation);
-  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() =>
-    resetToken ? 'reset' : 'login',
-  );
+  const [authMode, setAuthMode] = useState<'login' | 'forgot'>('login');
+  // E-mail que já recebeu o código; com ele a tela mostra código + nova senha.
+  const [passwordResetEmail, setPasswordResetEmail] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState('');
   // A senha só fica em memória até o código certo; nunca vai para storage.
   const [loginVerification, setLoginVerification] = useState<{
@@ -470,65 +611,29 @@ export function App() {
 
   async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError('');
     setAuthNotice('');
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') ?? '').trim();
+    const email = String(form.get('email') ?? '')
+      .trim()
+      .toLowerCase();
     try {
-      const response = await apiFetch('/api/auth/request-password-reset', {
+      const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          redirectTo: `${window.location.origin}/?reset=1`,
-        }),
+        body: JSON.stringify({ email, type: 'forget-password' }),
       });
-      if (!response.ok) {
-        setError('Não foi possível enviar o link para definir sua senha.');
+      if (response.status >= 500) {
+        setError('Não foi possível enviar o código. Tente novamente.');
         return;
       }
-      setAuthNotice(
-        'Se esse e-mail existir, você receberá um link para definir ou redefinir sua senha.',
-      );
+      // Resposta neutra sempre: existência de conta não vaza pelo texto da tela.
+      setAuthNotice('Se esse e-mail existir, você receberá um código de 6 dígitos.');
+      setPasswordResetEmail(email);
     } catch {
-      setError('Não foi possível conectar para enviar o link. Tente novamente.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function resetPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!resetToken) {
-      setError('Este link de definição de senha não é mais válido.');
-      return;
-    }
-    const form = new FormData(event.currentTarget);
-    const newPassword = String(form.get('password') ?? '');
-    const confirmation = String(form.get('confirmation') ?? '');
-    if (newPassword !== confirmation) {
-      setError('As senhas precisam ser iguais.');
-      return;
-    }
-    setSubmitting(true);
-    setError('');
-    setAuthNotice('');
-    try {
-      const response = await apiFetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ newPassword, token: resetToken }),
-      });
-      if (!response.ok) {
-        setError('Este link expirou ou não é mais válido. Solicite um novo link.');
-        return;
-      }
-      setResetToken(null);
-      setAuthMode('login');
-      setAuthNotice('Senha definida. Agora você já pode entrar no painel.');
-    } catch {
-      setError('Não foi possível conectar para salvar a nova senha. Tente novamente.');
+      setError('Não foi possível conectar para enviar o código. Tente novamente.');
     } finally {
       setSubmitting(false);
     }
@@ -664,6 +769,7 @@ export function App() {
     setError('');
     setAuthNotice('');
     setAuthMode('login');
+    setPasswordResetEmail(null);
     setPage('hoje');
     commitSession(null);
   }
@@ -798,72 +904,60 @@ export function App() {
       <main className="login-page">
         <section className="login-card" aria-labelledby="login-title">
           <span className="brand-wordmark" role="img" aria-label="Pulso" />
-          {authMode === 'reset' ? (
-            <>
-              <h1 id="login-title">Definir nova senha</h1>
-              <p>Escolha uma senha para o seu acesso administrativo.</p>
-              <form onSubmit={resetPassword}>
-                <label>
-                  Nova senha
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-                <label>
-                  Confirmar nova senha
-                  <input
-                    name="confirmation"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-                {error ? (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Salvando…' : 'Salvar senha'}
-                </button>
-              </form>
-            </>
-          ) : authMode === 'forgot' ? (
-            <>
-              <h1 id="login-title">Definir ou recuperar senha</h1>
-              <p>Informe seu e-mail e enviaremos um link seguro para criar uma nova senha.</p>
-              <form onSubmit={requestPasswordReset}>
-                <label>
-                  E-mail
-                  <input name="email" type="email" autoComplete="email" required />
-                </label>
-                {error ? (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                {authNotice ? <p role="status">{authNotice}</p> : null}
-                <button type="submit" disabled={submitting}>
-                  {submitting ? 'Enviando…' : 'Enviar link para definir senha'}
-                </button>
-                <button
-                  className="auth-link"
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setError('');
-                    setAuthNotice('');
-                  }}
-                >
-                  Voltar para login
-                </button>
-              </form>
-            </>
+          {authMode === 'forgot' ? (
+            passwordResetEmail ? (
+              <PasswordResetStep
+                email={passwordResetEmail}
+                onDone={() => {
+                  setPasswordResetEmail(null);
+                  setAuthMode('login');
+                  setError('');
+                  setAuthNotice('Senha redefinida. Entre com a nova senha.');
+                }}
+                onSwitchEmail={() => {
+                  setPasswordResetEmail(null);
+                  setError('');
+                  setAuthNotice('');
+                }}
+              />
+            ) : (
+              <>
+                <h1 id="login-title">Redefinir senha</h1>
+                <p>Informe seu e-mail e enviaremos um código de 6 dígitos.</p>
+                <form onSubmit={requestPasswordReset}>
+                  <label>
+                    E-mail
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      required
+                    />
+                  </label>
+                  {error ? (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  ) : null}
+                  {authNotice ? <p role="status">{authNotice}</p> : null}
+                  <button type="submit" disabled={submitting}>
+                    {submitting ? 'Enviando…' : 'Enviar código'}
+                  </button>
+                  <button
+                    className="auth-link"
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setError('');
+                      setAuthNotice('');
+                    }}
+                  >
+                    Voltar para login
+                  </button>
+                </form>
+              </>
+            )
           ) : (
             <>
               <h1 id="login-title">Entrar no painel</h1>
@@ -891,6 +985,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setAuthMode('forgot');
+                    setPasswordResetEmail(null);
                     setError('');
                     setAuthNotice('');
                   }}

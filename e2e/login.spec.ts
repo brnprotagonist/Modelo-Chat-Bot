@@ -6,6 +6,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 
 const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+const webOrigin = process.env.E2E_WEB_URL ?? 'http://localhost:5173';
 const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
 
 async function verificationCode(request: APIRequestContext, email: string) {
@@ -21,6 +22,46 @@ async function verificationCode(request: APIRequestContext, email: string) {
 async function confirmEmailCode(page: import('@playwright/test').Page, code: string) {
   await page.getByLabel('Código').fill(code);
   await page.getByRole('button', { name: 'Confirmar' }).click();
+}
+
+async function resetCode(request: APIRequestContext, email: string) {
+  let code = '';
+  await expect
+    .poll(async () => {
+      const response = await request.get(
+        `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+      );
+      if (!response.ok()) return '';
+      const body = (await response.json()) as { resetCode?: string | null };
+      code = body.resetCode ?? '';
+      return code;
+    })
+    .toMatch(/^\d{6}$/);
+  return code;
+}
+
+async function resetPasswordViaApi(request: APIRequestContext, email: string, password: string) {
+  const origin = { origin: webOrigin, 'content-type': 'application/json' };
+  const sent = await request.post(`${apiUrl}/api/auth/email-otp/send-verification-otp`, {
+    headers: origin,
+    data: { email, type: 'forget-password' },
+  });
+  expect(sent.ok()).toBeTruthy();
+  const code = await resetCode(request, email);
+  const reset = await request.post(`${apiUrl}/api/auth/email-otp/reset-password`, {
+    headers: origin,
+    data: { email, otp: code, password },
+  });
+  expect(reset.ok()).toBeTruthy();
+}
+
+async function openPasswordReset(page: import('@playwright/test').Page, email: string) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
+  await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByRole('button', { name: 'Enviar código' }).click();
+  await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
 }
 
 test('login de conta não confirmada abre o código e entra no painel', async ({ page, request }) => {
@@ -98,24 +139,80 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
   await expect(page.getByText('Outro Tenant')).toHaveCount(0);
 });
 
-test('an existing account can define a password from the login screen', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
-  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByRole('button', { name: 'Enviar link para definir senha' }).click();
-  await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
+test('redefine a senha por código na mesma tela e entra com a nova senha', async ({
+  page,
+  request,
+}) => {
+  const email = 'platform-e2e@example.test';
+  await openPasswordReset(page, email);
+  await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
 
-  await page.goto('/?reset=1&token=reset-token-e2e');
-  await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible();
-  await page.getByLabel('Nova senha', { exact: true }).fill('segredo-teste');
-  await page.getByLabel('Confirmar nova senha', { exact: true }).fill('segredo-teste');
-  await page.getByRole('button', { name: 'Salvar senha' }).click();
-  await expect(page.getByRole('status')).toContainText('Senha definida');
+  await page.getByLabel('Código').fill(await resetCode(request, email));
+  await page.getByLabel('Nova senha').fill('segredo-novo-372');
+  await page.getByRole('button', { name: 'Redefinir senha' }).click();
+  await expect(page.getByRole('status')).toContainText('Senha redefinida');
 
-  await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+
+  await resetPasswordViaApi(request, email, 'segredo-teste');
+});
+
+test('a session opened before the reset is refused by the backend afterwards', async ({
+  browser,
+  request,
+}) => {
+  const email = 'daniel-e2e@example.test';
+  await resetPasswordViaApi(request, email, 'segredo-teste');
+
+  const first = await browser.newContext();
+  const firstPage = await first.newPage();
+  await firstPage.goto('/');
+  await firstPage.getByLabel('E-mail').fill(email);
+  await firstPage.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await firstPage.getByRole('button', { name: 'Entrar' }).click();
+  await expect(
+    firstPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+  ).toBeVisible();
+  expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(200);
+
+  const second = await browser.newContext();
+  const secondPage = await second.newPage();
+  await openPasswordReset(secondPage, email);
+  await secondPage.getByLabel('Código').fill('000000');
+  await secondPage.getByLabel('Nova senha').fill('segredo-novo-372');
+  await secondPage.getByRole('button', { name: 'Redefinir senha' }).click();
+  await expect(secondPage.getByRole('alert')).toContainText('Código incorreto ou expirado');
+
+  await secondPage.getByLabel('Código').fill(await resetCode(request, email));
+  await secondPage.getByLabel('Nova senha').fill('segredo-novo-372');
+  await secondPage.getByRole('button', { name: 'Redefinir senha' }).click();
+  await expect(secondPage.getByRole('status')).toContainText('Senha redefinida');
+
+  // A sessão da primeira janela morre no Neon Auth, não apenas na interface.
+  expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
+  await firstPage.reload();
+  await expect(firstPage.getByRole('button', { name: 'Entrar' })).toBeVisible();
+
+  await secondPage.getByLabel('E-mail').fill(email);
+  await secondPage.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
+  await secondPage.getByRole('button', { name: 'Entrar' }).click();
+  await expect(
+    secondPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+  ).toBeVisible();
+
+  await resetPasswordViaApi(request, email, 'segredo-teste');
+  await first.close();
+  await second.close();
+});
+
+test('e-mail inexistente mostra a mesma mensagem neutra', async ({ page }) => {
+  await openPasswordReset(page, 'nao-existe-372@example.test');
+  await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
+  await expect(page.getByLabel('Código')).toBeVisible();
+  await expect(page.getByLabel('Nova senha')).toBeVisible();
 });
 
 test('a new WhatsApp message appears when the operator reopens Conversas', async ({

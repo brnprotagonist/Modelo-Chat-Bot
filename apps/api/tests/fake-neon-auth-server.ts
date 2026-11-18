@@ -1,3 +1,3 @@
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 
-await startFakeNeonAuth(4010);
+await startFakeNeonAuth(Number(process.env.FAKE_AUTH_PORT ?? 4010));

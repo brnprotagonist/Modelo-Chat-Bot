@@ -48,6 +48,7 @@ function toFetchRequest(
   request: FastifyRequest,
   body?: Buffer,
   method: string = request.method,
+  disableSessionCache = false,
 ): Request {
   const proto = request.headers['x-forwarded-proto'] ?? 'http';
   const host = request.headers.host ?? 'localhost';
@@ -55,6 +56,9 @@ function toFetchRequest(
     request.raw.url ?? '/',
     `${Array.isArray(proto) ? proto[0] : proto}://${host}`,
   );
+  // O proxy do Neon responde `get-session` do cookie assinado `session_data` por até
+  // 5 minutos. Uma sessão revogada (reset de senha) não pode sobreviver a esse cache.
+  if (disableSessionCache) url.searchParams.set('disableCookieCache', 'true');
   const init: RequestInit & { duplex?: 'half' } = {
     method,
     headers: requestHeaders(request),
@@ -123,8 +127,10 @@ function parseIdentity(body: unknown): AuthenticatedIdentity | null {
   };
 }
 
+const SESSION_DATA_COOKIE = '__Secure-neon-auth.local.session_data';
+
 /**
- * Lê a sessão direto do Neon Auth, sem o cache de sessão do proxy.
+ * Lê a sessão direto do Neon Auth, sem o cookie de cache do proxy.
  * É a fonte autoritativa de `emailVerified`; usada só quando o cache omite o campo.
  */
 async function readAuthoritativeIdentity(
@@ -149,8 +155,9 @@ async function readSession(
   reply: FastifyReply,
   config: NeonAuthConfig,
 ): Promise<AuthenticatedIdentity | null> {
+  const hasCachedSession = String(request.headers.cookie ?? '').includes(`${SESSION_DATA_COOKIE}=`);
   const response = await handleAuthProxyRequest({
-    request: toFetchRequest(request, undefined, 'GET'),
+    request: toFetchRequest(request, undefined, 'GET', hasCachedSession),
     path: 'get-session',
     baseUrl: config.baseUrl,
     cookieSecret: config.cookieSecret,
