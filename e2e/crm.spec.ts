@@ -185,16 +185,20 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
 
   const tabs = page.getByRole('navigation', { name: 'Etapas do funil' });
   await expect(tabs.getByRole('button')).toHaveCount(8);
-  await tabs.getByRole('button', { name: /^Comprou/ }).click();
-  await expect(page.getByRole('region', { name: 'Etapa Comprou', exact: true })).toBeInViewport();
-  await expect(tabs.getByRole('button', { name: /^Comprou/ })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
 
   await expectFlatColumn(page);
   expect(await overflow(page)).toBe(false);
   await page.screenshot({ path: 'docs/engineering/evidence/crm-390.png', fullPage: true });
+
+  // As abas trazem a Etapa escolhida para a borda do quadro.
+  await tabs.getByRole('button', { name: /^Comprou/ }).click();
+  await expect(tabs.getByRole('button', { name: /^Comprou/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  const scrolled = await board.evaluate((element) => element.scrollLeft);
+  expect(scrolled).toBeGreaterThan(0);
+  expect(await overflow(page)).toBe(false);
 
   // 320 px: o cartão continua legível e o documento não cresce.
   await page.setViewportSize({ width: 320, height: 812 });

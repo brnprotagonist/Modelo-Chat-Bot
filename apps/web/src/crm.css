@@ -22,6 +22,16 @@
   display: none !important;
 }
 
+/* O título cede a largura; as ações ficam na mesma linha do título. */
+.crm .ui-page-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.crm .ui-page-actions {
+  flex: 0 0 auto;
+}
+
 .crm h1,
 .crm h2,
 .crm h3 {
