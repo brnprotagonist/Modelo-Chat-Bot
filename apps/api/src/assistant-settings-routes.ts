@@ -49,7 +49,7 @@ export function registerAssistantSettingsRoutes(
     database: ReturnType<typeof createDatabase>;
     resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>;
     draftEnabled: boolean;
-    catalogEnabled: (slug: string) => boolean;
+    catalogEnabled: boolean;
     configuratorEnabled: boolean;
     simulationEnabled: boolean;
     simulationDecider: SimulationDecider | undefined;
@@ -73,7 +73,7 @@ export function registerAssistantSettingsRoutes(
         const result = await input.database.getAssistantDraft(actor.authSubject, actor.tenant.id);
         if (result.status === 'forbidden')
           throw new TenantRouteError(403, { error: 'missing_permission' });
-        const profilePublishingEnabled = input.catalogEnabled(actor.tenant.slug);
+        const profilePublishingEnabled = input.catalogEnabled;
         const published = profilePublishingEnabled
           ? await input.database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id)
           : null;
@@ -105,7 +105,7 @@ export function registerAssistantSettingsRoutes(
       `/api/settings/assistant/${action}`,
       tenantRoute({
         gate: (actor) => {
-          if (!input.draftEnabled || !input.catalogEnabled(actor.tenant.slug))
+          if (!input.draftEnabled || !input.catalogEnabled)
             return { status: 404, body: { error: 'assistant_profile_disabled' } };
           return ownerGate(actor);
         },
@@ -208,14 +208,12 @@ export function registerAssistantSettingsRoutes(
             tenant: actor.tenant,
             draft: {
               ...reservation.draft,
-              companyConfiguration: input.catalogEnabled(actor.tenant.slug)
+              companyConfiguration: input.catalogEnabled
                 ? reservation.draft.companyConfiguration
                 : null,
             },
             playbook: reservation.playbook,
-            approvedCatalog: input.catalogEnabled(actor.tenant.slug)
-              ? (reservation.catalog?.entries ?? [])
-              : [],
+            approvedCatalog: input.catalogEnabled ? (reservation.catalog?.entries ?? []) : [],
             messages: body.messages,
             decider: {
               ...simulationDecider,
@@ -312,7 +310,7 @@ export function registerAssistantSettingsRoutes(
           'Informe nome de 1 a 60 caracteres, uma das três personalidades, objetivo de 1 a 2000 caracteres e a revisão atual. Campos extras não são permitidos.',
       },
       handle: async ({ request, actor, body }) => {
-        if (body.companyConfiguration && !input.catalogEnabled(actor.tenant.slug))
+        if (body.companyConfiguration && !input.catalogEnabled)
           throw new TenantRouteError(404, { error: 'assistant_company_configuration_disabled' });
         const issue = assistantObjectiveIssue(
           `${body.assistantName}. ${body.objectiveText}. ${body.instructionsText ?? ''}. ${body.companyConfiguration?.handoffRules ?? ''}`,

@@ -28,11 +28,11 @@ export function registerAssistantCatalogRoutes(
   const disabled = { status: 404, body: { error: 'assistant_catalog_disabled' } };
   const forbidden = { status: 403, body: { error: 'missing_permission' } };
   const canRead = (actor: TenantActor) => {
-    if (!catalogAvailable(actor.tenant.slug, availability)) return disabled;
+    if (!catalogAvailable(availability)) return disabled;
     return actor.scope === 'TENANT' ? null : forbidden;
   };
   const canWrite = (actor: TenantActor) => {
-    if (!catalogAvailable(actor.tenant.slug, availability)) return disabled;
+    if (!catalogAvailable(availability)) return disabled;
     return actor.scope === 'TENANT' && actor.tenant.role === 'OWNER' ? null : forbidden;
   };
   app.get(

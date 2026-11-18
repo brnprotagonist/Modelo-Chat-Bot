@@ -42,7 +42,6 @@ export default defineConfig({
             CRM_ENABLED: 'true',
             ASSISTANT_DRAFT_ENABLED: 'true',
             ASSISTANT_CATALOG_ENABLED: 'true',
-            ASSISTANT_CATALOG_TENANT_SLUG: '*',
             ASSISTANT_SIMULATION_ENABLED: 'true',
             ASSISTANT_CONFIGURATOR_ENABLED: 'true',
             BILLING_ENABLED: process.env.E2E_BILLING_ENABLED === '1' ? 'true' : 'false',

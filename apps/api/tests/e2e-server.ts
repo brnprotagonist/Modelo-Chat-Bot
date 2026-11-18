@@ -162,7 +162,6 @@ const app = await buildApp({
       }
     : {}),
   assistantCatalogEnabled: process.env.ASSISTANT_CATALOG_ENABLED === 'true',
-  assistantCatalogTenantSlug: process.env.ASSISTANT_CATALOG_TENANT_SLUG ?? '',
   assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',
   // This fake model belongs only to the Playwright API fixture, never the production server.
   assistantSimulationEnabled: process.env.ASSISTANT_SIMULATION_ENABLED === 'true',

@@ -135,7 +135,6 @@ withDatabase('saved configuration aligns isolated test and WhatsApp worker', () 
       metaWebhookVerifyToken: 'test',
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: 'alignment-280',
       assistantSimulationEnabled: true,
       assistantSimulationDecider: {
         model: 'fixture-only',

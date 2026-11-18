@@ -65,7 +65,6 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       metaWebhookVerifyToken: 'test',
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: 'config-276',
       assistantConfiguratorEnabled: true,
       assistantConfiguratorProvider: { configure, transcribe },
       logger: { write: (s) => logs.push(s) },
