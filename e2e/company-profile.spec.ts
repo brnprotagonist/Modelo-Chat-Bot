@@ -87,11 +87,9 @@ test('Perfil da empresa replaces Configurações with eight tabs at 360px', asyn
   }
 
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
-    'Assistente',
-    'Perfil da empresa',
-    'Fechar',
-  ]);
+  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  await expect(more.getByRole('button')).toHaveText(['Fechar']);
+  await expect(more.getByRole('link')).toHaveText(['Hoje', 'Meu Assistente', 'Perfil da empresa']);
 });
 
 test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
@@ -281,7 +279,7 @@ test('Produtos e serviços publishes the Meu Assistente list as a new version', 
     1,
   );
 
-  await page.getByRole('link', { name: 'Assistente', exact: true }).click();
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.locator('.assistant-catalog').first()).toContainText('Limpeza de tapete e2e');
 });
 

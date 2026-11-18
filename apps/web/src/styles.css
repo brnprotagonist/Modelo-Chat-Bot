@@ -19,10 +19,6 @@
   --muted-strong: #4f5e6b;
   --border: #dfe6ea;
   --border-strong: #cbd5db;
-  --sidebar: #ffffff;
-  --sidebar-soft: #eaf4ef;
-  --sidebar-text: #17212b;
-  --sidebar-muted: #596773;
   --green: #147d64;
   --green-strong: #176b47;
   --green-soft: #e5f4ec;
@@ -280,114 +276,6 @@ select {
   font-size: inherit;
 }
 
-.shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 226px minmax(0, 1fr);
-}
-
-.desktop-sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: 24px 16px 18px;
-  background: var(--sidebar);
-  color: var(--sidebar-text);
-}
-
-.brand-lockup {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 4px 10px 22px;
-}
-
-.brand-lockup > span {
-  color: var(--sidebar-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.desktop-sidebar nav {
-  display: grid;
-  gap: 5px;
-}
-
-.desktop-sidebar nav a {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  padding: 9px 12px;
-  border-radius: 10px;
-  color: var(--sidebar-muted);
-  text-decoration: none;
-  font-size: 0.92rem;
-  font-weight: 690;
-}
-
-.desktop-sidebar nav a:hover,
-.desktop-sidebar nav a.active {
-  background: var(--sidebar-soft);
-  color: var(--sidebar-text);
-}
-
-.whatsapp-status {
-  margin-top: auto;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  padding: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.whatsapp-status > div {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.whatsapp-status strong {
-  font-size: 0.77rem;
-}
-
-.whatsapp-status span:not(.status-dot) {
-  color: var(--sidebar-muted);
-  font-size: 0.69rem;
-  line-height: 1.35;
-}
-
-.status-dot {
-  width: 9px;
-  height: 9px;
-  margin-top: 4px;
-  border-radius: 50%;
-  background: var(--red);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
-}
-
-.status-dot.connected {
-  background: #49c684;
-}
-
-.app-main {
-  min-width: 0;
-  padding: 20px 24px 34px;
-}
-
-.app-header {
-  min-height: 68px;
-  display: grid;
-  grid-template-columns: minmax(190px, 1fr) minmax(240px, 420px) auto auto;
-  gap: 14px;
-  align-items: center;
-  padding: 0 2px 18px;
-}
-
 .title-stack h1,
 .title-stack h2,
 .page-title-row h2,
@@ -440,13 +328,6 @@ select {
   background: var(--red);
   color: white;
   font-size: 0.66rem;
-}
-
-.user-menu {
-  display: grid;
-  grid-template-columns: auto auto auto;
-  gap: 9px;
-  align-items: center;
 }
 
 .user-menu > div {
@@ -1493,14 +1374,6 @@ select {
 }
 
 @media (max-width: 1180px) {
-  .app-header {
-    grid-template-columns: minmax(180px, 1fr) minmax(180px, 320px) auto;
-  }
-
-  .user-menu .profile-menu-identity {
-    display: none;
-  }
-
   .conversation-workspace {
     grid-template-columns: minmax(210px, 0.8fr) minmax(340px, 1.4fr) minmax(210px, 0.78fr);
   }
@@ -1515,18 +1388,6 @@ select {
 }
 
 @media (max-width: 980px) {
-  .shell {
-    grid-template-columns: 190px minmax(0, 1fr);
-  }
-
-  .desktop-sidebar {
-    padding-inline: 12px;
-  }
-
-  .app-main {
-    padding-inline: 16px;
-  }
-
   .pending-grid,
   .quick-grid,
   .metric-main-grid {
@@ -1554,53 +1415,6 @@ select {
 }
 
 @media (max-width: 760px) {
-  .shell {
-    grid-template-columns: 1fr;
-  }
-
-  .desktop-sidebar {
-    position: static;
-    width: 100%;
-    height: auto;
-    padding: 12px 12px 10px;
-  }
-
-  .brand-lockup {
-    padding: 2px 4px 9px;
-  }
-
-  .desktop-sidebar nav {
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .desktop-sidebar nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .desktop-sidebar nav a {
-    flex: 0 0 auto;
-    min-height: 36px;
-    padding: 7px 10px;
-    font-size: 0.78rem;
-  }
-
-  .whatsapp-status {
-    display: none;
-  }
-
-  .app-main {
-    padding: 13px 12px 24px;
-  }
-
-  .app-header {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 8px;
-    padding-bottom: 12px;
-  }
-
   .header-search {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -1679,10 +1493,6 @@ select {
 }
 
 @media (max-width: 430px) {
-  .app-main {
-    padding-inline: 10px;
-  }
-
   .pending-grid,
   .quick-grid,
   .metric-main-grid,
@@ -2101,27 +1911,11 @@ select {
   display: contents;
 }
 
-.mobile-workspace-toolbar,
-.mobile-navigation,
-.mobile-more-backdrop {
+.mobile-workspace-toolbar {
   display: none;
 }
 
 @media (max-width: 760px) {
-  .desktop-sidebar {
-    display: none;
-  }
-
-  .app-main {
-    width: 100%;
-    min-width: 0;
-    padding-bottom: 86px;
-  }
-
-  .conversation-workspace {
-    display: block;
-  }
-
   .mobile-workspace-toolbar {
     display: flex;
     justify-content: space-between;
@@ -2201,92 +1995,15 @@ select {
   .new-opportunity-form button {
     min-height: 44px;
   }
-
-  .mobile-navigation {
-    position: fixed;
-    z-index: 40;
-    right: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: 8px;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
-    padding: 6px;
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    box-shadow: 0 12px 35px rgba(7, 23, 35, 0.22);
-    backdrop-filter: blur(14px);
-  }
-
-  .mobile-navigation button {
-    min-width: 0;
-    min-height: 48px;
-    padding: 6px 3px;
-    border: 0;
-    border-radius: 11px;
-    background: transparent;
-    color: var(--muted-strong);
-    font-size: 0.64rem;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile-navigation button.active {
-    background: var(--green-soft);
-    color: var(--green-strong);
-  }
-
-  .mobile-more-backdrop {
-    position: fixed;
-    z-index: 50;
-    inset: 0;
-    display: grid;
-    align-items: end;
-    padding: 12px 12px calc(82px + env(safe-area-inset-bottom));
-    background: rgba(4, 14, 22, 0.42);
-  }
-
-  .mobile-more {
-    width: min(100%, 420px);
-    justify-self: center;
-    display: grid;
-    gap: 7px;
-    padding: 11px;
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    background: var(--surface);
-    box-shadow: var(--shadow);
-  }
-
-  .mobile-more button {
-    width: 100%;
-    min-height: 44px;
-    background: var(--surface-soft);
-    color: var(--text);
-    text-align: left;
-  }
-
-  .mobile-more button:last-child {
-    text-align: center;
-  }
 }
 
 @media (max-width: 360px) {
-  .app-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
   .notification-button {
     display: none;
   }
 
   .header-search {
     grid-column: 1 / -1;
-  }
-
-  .mobile-navigation button {
-    font-size: 0.6rem;
   }
 }
 

@@ -174,7 +174,7 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   await expect(error).toContainText('Não foi possível carregar o seu progresso');
   expect(setupFailures).toBe(1);
   // Continua no tutorial: o painel normal não abriu.
-  await expect(page.locator('.shell')).toHaveCount(0);
+  await expect(page.locator('.app-shell')).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
 
   await error.getByRole('button', { name: 'Tentar de novo' }).click();
