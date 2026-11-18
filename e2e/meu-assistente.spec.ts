@@ -17,7 +17,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 async function settings(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Assistente' }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
   } else {
     await page.getByRole('link', { name: 'Assistente' }).click();
   }

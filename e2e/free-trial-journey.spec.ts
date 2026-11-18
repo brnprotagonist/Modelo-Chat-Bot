@@ -189,7 +189,7 @@ test('o cadastro chega à IA ligada sem pagamento e a aba Assinatura mostra o fi
   await expect(page.getByText('Ao ligar a IA, começa seu teste grátis de 7 dias.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Ligar a IA' }).click();
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
 
   const tenant = await pool.query<{ ai_enabled: boolean; trial_started_at: Date | null }>(
@@ -223,7 +223,7 @@ test('com o teste acabado, o proprietário vê a faixa e a aba, e o membro não 
     [tenantId],
   );
   await page.goto('/');
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 
   const banner = page.locator('[data-alert-kind="trial_expired"]');
   await expect(banner).toContainText('Seu teste grátis acabou e a IA está pausada.');
@@ -264,7 +264,7 @@ test('com o teste acabado, o proprietário vê a faixa e a aba, e o membro não 
     await page.getByLabel('E-mail').fill('e2e-team-member@example.test');
     await page.getByLabel('Senha').fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar' }).click();
-    await expect(page.locator('.shell')).toBeVisible();
+    await expect(page.locator('.app-shell')).toBeVisible();
 
     await expect(page.getByTestId('alert-banners')).toHaveCount(0);
     await expect(page.locator('[data-alert-kind="trial_expired"]')).toHaveCount(0);

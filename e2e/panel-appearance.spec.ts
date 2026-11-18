@@ -61,6 +61,7 @@ async function fixture(page: Page, authenticated = true) {
         hotLeadsWithoutNextStep: empty,
         confirmedValueCents: 0,
       };
+    else if (path === '/api/setup-assistant') body = { selfService: false, step: 'done' };
     else if (path === '/api/settings')
       body = {
         whatsapp: { connected: true, integrationCount: 1 },
@@ -183,7 +184,7 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   await page.goto('/');
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Atendimento', exact: true })
+    .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   // The detail has loaded while only the conversation list is visible.
   await expect(page.getByLabel('Histórico da conversa')).toBeAttached();

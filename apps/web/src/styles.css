@@ -19,10 +19,6 @@
   --muted-strong: #4f5e6b;
   --border: #dfe6ea;
   --border-strong: #cbd5db;
-  --sidebar: #ffffff;
-  --sidebar-soft: #eaf4ef;
-  --sidebar-text: #17212b;
-  --sidebar-muted: #596773;
   --green: #147d64;
   --green-strong: #176b47;
   --green-soft: #e5f4ec;
@@ -332,12 +328,6 @@ select {
   background: var(--red);
   color: white;
   font-size: 0.66rem;
-}
-
-.user-menu {
-  display: flex;
-  align-items: center;
-  gap: 9px;
 }
 
 .user-menu > div {
@@ -1384,10 +1374,6 @@ select {
 }
 
 @media (max-width: 1180px) {
-  .user-menu .profile-menu-identity {
-    display: none;
-  }
-
   .conversation-workspace {
     grid-template-columns: minmax(210px, 0.8fr) minmax(340px, 1.4fr) minmax(210px, 0.78fr);
   }
