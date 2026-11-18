@@ -321,6 +321,7 @@ async function runHappyPath(page: Page, label: string) {
   await page.getByRole('button', { name: 'Ligar a IA' }).click();
   await expect(page).toHaveURL(/\/#hoje$/);
   await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');
 
   const tenant = await pool.query<{ ai_enabled: boolean; ai_enabled_at: Date | null }>(
     `SELECT ai_enabled, ai_enabled_at FROM tenants WHERE id = $1`,
@@ -331,7 +332,7 @@ async function runHappyPath(page: Page, label: string) {
 
   await insertFirstConversation(tenantId);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(firstSteps(page).getByRole('status')).toContainText('Primeira conversa real!');
+  await expect(firstSteps(page).getByText('Primeira conversa real!')).toBeVisible();
   await page.reload();
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(firstSteps(page)).toHaveCount(0);

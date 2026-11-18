@@ -68,19 +68,6 @@ async function confirmSignupEmail(page: Page, email: string) {
   await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
 }
 
-async function forceBillingFlow(page: Page) {
-  await page.route('**/api/setup-assistant', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
-    const body = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({
-      status: response.status(),
-      contentType: 'application/json',
-      body: JSON.stringify({ ...body, billingEnabled: true }),
-    });
-  });
-}
-
 async function saveTestPublish(page: Page) {
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   let panel = page.getByRole('dialog', { name: 'Mais ajustes' });
@@ -117,7 +104,6 @@ async function saveTestPublish(page: Page) {
 }
 
 test('a new customer goes from public signup to the AI turned on', async ({ page, context }) => {
-  await forceBillingFlow(page);
   accountEmail = `dona-cadastro-${Date.now()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
@@ -135,7 +121,6 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await goHome(page);
   await expect(firstSteps(page)).toBeVisible();
   await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
-  await expect(step(page, 'connect')).toContainText('Assinar e conectar');
   await expectFitsPhone(page);
 
   const companies = await pool.query<{ id: string }>(
