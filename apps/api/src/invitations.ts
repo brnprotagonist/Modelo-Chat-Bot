@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { createDatabase } from '@pulso/database';
 import type { InvitationManager, InvitationRole } from '@pulso/database';
+import { teamInvitationText } from './access-emails/templates.js';
 
 export type InvitationEmailMessage = {
   to: string;
@@ -34,16 +35,6 @@ function invitationUrl(webOrigin: string, token: string) {
   return url.toString();
 }
 
-function invitationText(input: {
-  tenantName: string;
-  role: InvitationRole;
-  expiresAt: Date;
-  url: string;
-}) {
-  const role = input.role === 'OWNER' ? 'proprietário' : 'integrante';
-  return `Você foi convidado como ${role} para acessar ${input.tenantName} na Pulso. O convite expira em ${input.expiresAt.toLocaleDateString('pt-BR')}. Acesse: ${input.url}`;
-}
-
 export function createInvitationService(input: {
   database: Database;
   webOrigin: string;
@@ -64,7 +55,7 @@ export function createInvitationService(input: {
         tenantName,
         role: invitation.role,
         expiresAt: invitation.expiresAt,
-        text: invitationText({
+        text: teamInvitationText({
           tenantName,
           role: invitation.role,
           expiresAt: invitation.expiresAt,
