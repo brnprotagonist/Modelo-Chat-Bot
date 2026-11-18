@@ -2,6 +2,9 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+
 async function signInPlatform(page: import('@playwright/test').Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
@@ -15,7 +18,7 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
     .poll(async () => {
-      const response = await request.get('http://localhost:3001/__e2e/invites');
+      const response = await request.get(`${apiUrl}/__e2e/invites`);
       if (!response.ok()) return '';
       const invitations = (await response.json()) as Array<{ to: string; url: string }>;
       url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
@@ -27,7 +30,7 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
 
 async function verificationCode(request: APIRequestContext, email: string) {
   const response = await request.get(
-    `http://localhost:4010/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
   );
   expect(response.ok()).toBeTruthy();
   const body = (await response.json()) as { code: string | null };

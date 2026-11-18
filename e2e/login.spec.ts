@@ -4,7 +4,8 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
-const authUrl = 'http://localhost:4010';
+const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
 const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
 
 async function verificationCode(request: APIRequestContext, email: string) {
@@ -58,7 +59,7 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
     .poll(async () => {
-      const response = await request.get('http://localhost:3001/__e2e/invites');
+      const response = await request.get(`${apiUrl}/__e2e/invites`);
       if (!response.ok()) return '';
       const invitations = (await response.json()) as Array<{ to: string; url: string }>;
       url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
@@ -98,60 +99,6 @@ test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
   await signIn(page);
   await expect(page.getByText('Daniel Prado')).toBeVisible();
   await expect(page.getByText('Outro Tenant')).toHaveCount(0);
-});
-
-test('a new WhatsApp message appears when the operator reopens Conversas', async ({
-  page,
-  request,
-}) => {
-  await signIn(page);
-  await page.getByRole('link', { name: 'Atendimento' }).click();
-  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
-
-  const body = JSON.stringify({
-    object: 'whatsapp_business_account',
-    entry: [
-      {
-        id: 'waba-e2e',
-        changes: [
-          {
-            field: 'messages',
-            value: {
-              messaging_product: 'whatsapp',
-              metadata: {
-                display_phone_number: '5513000000000',
-                phone_number_id: 'phone-robinson-e2e',
-              },
-              contacts: [{ profile: { name: 'Ana E2E' }, wa_id: '5513777777777' }],
-              messages: [
-                {
-                  from: '5513777777777',
-                  id: 'wamid.e2e.ticket48',
-                  timestamp: '1725000200',
-                  type: 'text',
-                  text: { body: 'Mensagem nova sem recarregar a página' },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ],
-  });
-  const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
-    data: body,
-    headers: {
-      'content-type': 'application/json',
-      'x-hub-signature-256': `sha256=${signature}`,
-    },
-  });
-  expect(webhook.ok()).toBeTruthy();
-
-  await page.getByRole('button', { name: 'Pendências' }).click();
-  await page.getByRole('link', { name: 'Atendimento' }).click();
-  await expect(page.getByText('Ana E2E')).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
 
 test('an existing account can define a password from the login screen', async ({ page }) => {
@@ -213,7 +160,7 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(`${apiUrl}/webhooks/meta/whatsapp`, {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -267,7 +214,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
     ],
   });
   const signature = createHmac('sha256', 'e2e-meta-app-secret').update(body).digest('hex');
-  const webhook = await request.post('http://localhost:3001/webhooks/meta/whatsapp', {
+  const webhook = await request.post(`${apiUrl}/webhooks/meta/whatsapp`, {
     data: body,
     headers: {
       'content-type': 'application/json',
@@ -351,18 +298,15 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
 
-  const paymentStatus = await page.evaluate(async () => {
-    const response = await fetch(
-      'http://localhost:3001/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision',
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ result: 'CONFIRMED', amountCents: 80000 }),
-      },
-    );
+  const paymentStatus = await page.evaluate(async (decisionUrl) => {
+    const response = await fetch(decisionUrl, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ result: 'CONFIRMED', amountCents: 80000 }),
+    });
     return response.status;
-  });
+  }, `${apiUrl}/api/payment-verifications/a5000000-0000-4000-8000-000000000002/decision`);
   expect(paymentStatus).toBe(403);
 
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
