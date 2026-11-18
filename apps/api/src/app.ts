@@ -9,7 +9,10 @@ import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
 import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
+import { registerAssistantSiteRoutes } from './assistant-site-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
+import type { SiteReader } from './site-reader/index.js';
+import { siteReaderAllowPrivateNetwork } from './config/env.js';
 import type { SimulationDecider } from './assistant-simulation.js';
 import { registerConversationRoutes } from './conversation-routes.js';
 import { registerConversationControlRoutes } from './conversation-control-routes.js';
@@ -111,6 +114,9 @@ export type BuildAppOptions = {
   assistantSimulationDecider?: SimulationDecider;
   assistantConfiguratorEnabled?: boolean;
   assistantConfiguratorProvider?: ConfiguratorProvider;
+  assistantSiteReader?: SiteReader;
+  /** Só a fixture e2e usa: leitor de site contra um servidor local (ver config/env.ts). */
+  assistantSiteAllowPrivateNetwork?: boolean;
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
@@ -336,6 +342,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       options.assistantDraftEnabled === true && options.assistantConfiguratorEnabled === true,
     provider: options.assistantConfiguratorProvider,
     resolveActor: resolveTenantRequestActor,
+  });
+  registerAssistantSiteRoutes(app, {
+    database,
+    enabled:
+      options.assistantDraftEnabled === true && options.assistantConfiguratorEnabled === true,
+    provider: options.assistantConfiguratorProvider,
+    resolveActor: resolveTenantRequestActor,
+    ...(options.assistantSiteReader ? { reader: options.assistantSiteReader } : {}),
+    allowPrivateNetwork:
+      options.assistantSiteAllowPrivateNetwork === true || siteReaderAllowPrivateNetwork(),
   });
 
   await app.register(cors, {

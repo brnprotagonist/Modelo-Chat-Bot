@@ -248,6 +248,21 @@ export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return envSchema.parse(input);
 }
 
+/**
+ * Flag exclusiva de teste para o leitor de site aceitar loopback/rede privada.
+ * Em produção é impossível habilitar: fora de NODE_ENV=test, defini-la derruba a
+ * inicialização em vez de relaxar o bloqueio de SSRF.
+ */
+export function siteReaderAllowPrivateNetwork(input: NodeJS.ProcessEnv = process.env): boolean {
+  const value = input.ASSISTANT_SITE_READER_ALLOW_PRIVATE_NETWORK?.trim();
+  if (!value || value === 'false') return false;
+  if (value !== 'true' || input.NODE_ENV !== 'test')
+    throw new Error(
+      'ASSISTANT_SITE_READER_ALLOW_PRIVATE_NETWORK is a test-only flag and requires NODE_ENV=test',
+    );
+  return true;
+}
+
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {
   return salesProviderEnvSchema.parse(input);
 }
