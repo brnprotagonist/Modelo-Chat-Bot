@@ -94,7 +94,6 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     (response) =>
       response.url() === `${api}/api/settings/assistant` && response.request().method() === 'PUT',
   );
-  await simulator.getByRole('button', { name: 'Salvar rascunho para testar' }).click();
   const savedResponse = await saved;
   expect(savedResponse.status()).toBe(200);
   const payload = savedResponse.request().postDataJSON() as {
