@@ -174,7 +174,6 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await expect(page.getByText('Você foi convidado para acessar Cliente Novo E2E')).toBeVisible();
   await page.getByLabel('Nome').fill('Maria Silva');
   await page.getByLabel('Criar senha').fill('segredo-teste');
-  await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
 
   await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();

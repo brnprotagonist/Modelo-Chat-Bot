@@ -1,0 +1,247 @@
+/*
+ * Formulários de acesso (login, cadastro, convite, código e redefinir senha).
+ * Um só padrão visual para as cinco telas; só tokens `--ui-*` de ui.css aqui.
+ */
+
+.access-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-4);
+  background: var(--ui-page-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+}
+
+.access-card {
+  width: min(100%, 430px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-6);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.access-card h1 {
+  margin: var(--ui-space-4) 0 0;
+  font-size: var(--ui-title-1);
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+
+.access-card p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+}
+
+.access-card p strong {
+  color: var(--ui-text);
+}
+
+.access-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  margin-top: var(--ui-space-4);
+}
+
+.access-form .ui-field {
+  max-width: none;
+  font-size: var(--ui-text-sm);
+}
+
+.access-form .ui-field-control {
+  min-height: 44px;
+  border-color: var(--ui-line);
+  font-size: 14px;
+}
+
+.access-form .ui-field-control[readonly] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.access-form .ui-button[data-variant='primary'] {
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.access-hint {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+.access-error,
+.access-notice {
+  margin: 0;
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.access-error {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.access-notice {
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.access-error:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.access-link {
+  min-height: 44px;
+  padding: 0 var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-brand-strong);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.access-link:hover:not(:disabled) {
+  background: var(--ui-brand-tint);
+  text-decoration: underline;
+}
+
+.access-link:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.access-link-inline {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  background: transparent;
+}
+
+.access-link-inline:hover:not(:disabled) {
+  background: transparent;
+}
+
+.access-password {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.access-password .ui-field-control {
+  padding-right: 136px;
+}
+
+.access-password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  min-height: 36px;
+  padding: 0 var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-brand-strong);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.access-password-toggle:hover {
+  background: var(--ui-brand-soft);
+}
+
+.access-password-toggle:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 1px;
+}
+
+.access-strength {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+.access-strength strong {
+  color: var(--ui-muted-strong);
+}
+
+.access-strength-bars {
+  display: flex;
+  gap: 4px;
+}
+
+.access-strength-bar {
+  width: 26px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-line);
+}
+
+.access-strength[data-strength='1'] .access-strength-bar:nth-child(1) {
+  background: var(--ui-danger);
+}
+
+.access-strength[data-strength='2'] .access-strength-bar:nth-child(-n + 2) {
+  background: var(--ui-warning);
+}
+
+.access-strength[data-strength='3'] .access-strength-bar {
+  background: var(--ui-success);
+}
+
+.access-code {
+  font-size: 20px;
+  letter-spacing: 0.32em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  min-height: 48px;
+}
+
+.access-identity {
+  margin-top: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 430px) {
+  .access-page {
+    padding: var(--ui-space-2);
+    place-items: start center;
+  }
+
+  .access-card {
+    margin-top: var(--ui-space-2);
+    padding: var(--ui-space-4);
+    gap: var(--ui-space-2);
+  }
+
+  .access-card h1 {
+    margin-top: var(--ui-space-3);
+    font-size: 22px;
+  }
+}
