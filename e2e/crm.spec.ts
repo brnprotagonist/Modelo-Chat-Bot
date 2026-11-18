@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
 import { createDatabase } from '@pulso/database';
 test.describe.configure({ retries: 0 });
@@ -103,4 +103,132 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
     await database.close();
     await pool.end();
   }
+});
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function openCrm(page: Page) {
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
+  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+}
+
+function overflow(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+}
+
+/** A coluna é faixa de fundo: sem borda, sem sombra e sem branco de cartão. */
+async function expectFlatColumn(page: Page) {
+  const style = await page
+    .locator('.crm .column')
+    .first()
+    .evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return {
+        border: computed.borderTopWidth,
+        shadow: computed.boxShadow,
+        background: computed.backgroundColor,
+      };
+    });
+  expect(style.border).toBe('0px');
+  expect(style.shadow).toBe('none');
+  expect(style.background).not.toBe('rgb(255, 255, 255)');
+  const nested = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll('.crm .card')).filter(
+        (card) => card.parentElement?.closest('.card, .crm-panel, .crm-receipts') != null,
+      ).length,
+  );
+  expect(nested).toBe(0);
+}
+
+test('o funil ocupa a largura toda e não tem cartão dentro de cartão em 1440 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await openCrm(page);
+
+  const pageBox = await page.locator('.crm .ui-page').boundingBox();
+  const mainBox = await page.locator('.app-main-inner').boundingBox();
+  expect(pageBox).not.toBeNull();
+  expect(mainBox).not.toBeNull();
+  expect(pageBox!.width).toBeGreaterThan(mainBox!.width - 60);
+
+  await expectFlatColumn(page);
+  expect(await overflow(page)).toBe(false);
+  await page.screenshot({ path: 'docs/engineering/evidence/crm-1440.png', fullPage: true });
+});
+
+test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da página', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await openCrm(page);
+
+  // A coluna ocupa a largura do quadro: uma Etapa por tela, com as abas por cima.
+  const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
+  const boardBox = await board.boundingBox();
+  const columnBox = await page.locator('.crm .column').first().boundingBox();
+  expect(boardBox).not.toBeNull();
+  expect(columnBox).not.toBeNull();
+  expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
+
+  const tabs = page.getByRole('navigation', { name: 'Etapas do funil' });
+  await expect(tabs.getByRole('button')).toHaveCount(8);
+  await tabs.getByRole('button', { name: /^Comprou/ }).click();
+  await expect(page.getByRole('region', { name: 'Etapa Comprou', exact: true })).toBeInViewport();
+  await expect(tabs.getByRole('button', { name: /^Comprou/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+
+  await expectFlatColumn(page);
+  expect(await overflow(page)).toBe(false);
+  await page.screenshot({ path: 'docs/engineering/evidence/crm-390.png', fullPage: true });
+
+  // 320 px: o cartão continua legível e o documento não cresce.
+  await page.setViewportSize({ width: 320, height: 812 });
+  await expect(page.locator('.crm .card').first()).toBeVisible();
+  expect(await overflow(page)).toBe(false);
+});
+
+test('o funil mostra esqueleto, vazio que ensina e erro com Tentar de novo', async ({ page }) => {
+  let fail = false;
+  await page.route('**/api/crm/board**', async (route) => {
+    if (fail) return route.fulfill({ status: 500, json: {} });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.getByTestId('ui-skeleton').first()).toBeVisible();
+  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+
+  // Vazio que ensina: a busca sem resultado explica o que fazer.
+  await page.getByLabel('Buscar no quadro').fill('busca-sem-resultado');
+  await expect(page.getByTestId('ui-empty-state')).toContainText('Nenhum contato com essa busca');
+  await page.getByRole('button', { name: 'Limpar busca', exact: true }).click();
+  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+
+  // Erro honesto com Tentar de novo, e o quadro volta ao pedir de novo.
+  fail = true;
+  await page.getByLabel('Buscar no quadro').fill('erro-de-rede');
+  await expect(page.getByTestId('ui-error-state')).toContainText(
+    'Não foi possível carregar o funil',
+  );
+  fail = false;
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
+  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+  await page.unrouteAll({ behavior: 'wait' });
 });
