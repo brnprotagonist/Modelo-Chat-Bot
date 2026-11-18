@@ -56,6 +56,7 @@ test.afterAll(async () => {
 test('empresa do cadastro salva a configuração e publica o assistente pelo painel', async ({
   page,
 }) => {
+  page.on('dialog', (dialog) => dialog.accept());
   await createSignupCompany(page);
 
   const companies = await pool.query<{ id: string; slug: string }>(
@@ -94,7 +95,6 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     (response) =>
       response.url() === `${api}/api/settings/assistant` && response.request().method() === 'PUT',
   );
-  await simulator.getByRole('button', { name: 'Salvar rascunho para testar' }).click();
   const savedResponse = await saved;
   expect(savedResponse.status()).toBe(200);
   const payload = savedResponse.request().postDataJSON() as {

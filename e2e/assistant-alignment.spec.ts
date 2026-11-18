@@ -7,6 +7,7 @@ test('saved business, prices and course scope reach the test before one coherent
   page,
 }) => {
   // Dedicated existing secondary tenant keeps the primary catalog/publication scenarios isolated.
+  page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
@@ -22,13 +23,12 @@ test('saved business, prices and course scope reach the test before one coherent
       'Alinhamento empresarial: consultoria por R$ 150 por unidade e treinamento empresarial completo por R$ 550 por curso de três dias. Assistente Blessing, profissional e objetiva.',
     );
   const configured = page.waitForResponse(endpoint + '/configurator/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await configured).status()).toBe(200);
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
-  await simulator.getByRole('button', { name: 'Salvar rascunho para testar' }).click();
   const saveResponse = await saved;
   expect(saveResponse.status()).toBe(200);
   const draft = (await saveResponse.json()).draft;
@@ -56,7 +56,10 @@ test('saved business, prices and course scope reach the test before one coherent
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await tested).status()).toBe(200);
   await expect(simulator.getByRole('log')).toContainText('R$ 550,00 por curso completo de 3 dias');
-  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await page
+    .locator('.assistant-toolbar')
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
   await expect(
     review.getByRole('region', { name: 'Configuração completa para testar e publicar' }),

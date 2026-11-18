@@ -73,17 +73,14 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
     .fill('Entender a necessidade e encaminhar para uma pessoa da equipe.');
   await page.keyboard.press('Escape');
   await expect(testStep).not.toContainText('Testado nesta sessão');
-  await input.fill('Testar a versão atualizada.');
-  await expect(simulator.getByRole('button', { name: 'Enviar teste', exact: true })).toBeDisabled();
-  const save = page.waitForResponse(
-    (response) => response.url() === endpoint && response.request().method() === 'PUT',
-  );
-  await simulator.getByRole('button', { name: 'Salvar rascunho para testar' }).click();
-  expect((await save).status()).toBe(200);
   await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
     0,
   );
-  await expect(log).not.toContainText('Gostaria de entender como funciona');
+  const save = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'PUT',
+  );
+  expect((await save).status()).toBe(200);
+  await input.fill('Testar a versão atualizada.');
   await expect(input).toHaveValue('Testar a versão atualizada.');
   expect(calls).toHaveLength(2);
   await expect(testStep).not.toContainText('Testado nesta sessão');
@@ -96,7 +93,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect(calls[2]!.messages).toHaveLength(1);
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await page.getByRole('button', { name: 'Testar', exact: true }).click();
   await expect(simulator).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({

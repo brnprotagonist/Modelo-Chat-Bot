@@ -161,7 +161,7 @@ async function publishAssistant(page: Page, assistantName: string) {
 /** Step 2 through the real simulator, against the e2e API fixture model. */
 async function testAssistantInSimulator(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) <= 980) {
-    await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+    await page.getByRole('button', { name: 'Testar', exact: true }).click();
   }
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();

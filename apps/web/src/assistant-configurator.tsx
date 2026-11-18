@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
+import { Button } from './ui/index.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -32,6 +33,7 @@ export type ConfiguratorState = {
   missingFields: string[];
   readiness: string;
   nextQuestion: string | null;
+  nextExample?: string | null;
   usage: { inputTokens: number; outputTokens: number; estimatedCostUsd: number };
 };
 const endpoint = '/api/settings/assistant/configurator';
@@ -409,6 +411,7 @@ export function AssistantConfigurator(props: {
     }
   }
   const c = state?.configuration;
+  const example = (state?.nextExample ?? '').replace(/^exemplo:\s*/i, '').trim();
   return (
     <section
       className="assistant-configurator"
@@ -502,6 +505,25 @@ export function AssistantConfigurator(props: {
           </div>
         ) : null}
       </div>
+      {example ? (
+        <div className="assistant-example" role="group" aria-label="Exemplo de resposta">
+          <span className="assistant-example-label">Exemplo para este negócio</span>
+          <p className="assistant-example-text">“{example}”</p>
+          <div className="assistant-example-actions">
+            <span className="assistant-example-hint">
+              A IA usa suas palavras como base, sem inventar preço.
+            </span>
+            <Button
+              variant="soft"
+              size="sm"
+              disabled={busy || recording || conflict}
+              onClick={() => setMessage(example)}
+            >
+              Usar como base
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="assistant-chat-feedback">
         {!state && !error ? <span role="status">Recuperando sua conversa…</span> : null}
         {error ? (
