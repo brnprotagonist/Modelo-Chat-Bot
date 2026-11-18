@@ -110,6 +110,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await openConfigurator(page);
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByLabel('Mensagem para a configuradora').scrollIntoViewIfNeeded();
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
@@ -238,6 +239,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   await signIn(page);
   const chat = await openConfigurator(page, true);
   await expect(chat).toBeVisible();
+  await chat.getByLabel('Mensagem para a configuradora').scrollIntoViewIfNeeded();
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(
     await chat

@@ -7,6 +7,7 @@ test('saved business, prices and course scope reach the test before one coherent
   page,
 }) => {
   // Dedicated existing secondary tenant keeps the primary catalog/publication scenarios isolated.
+  page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
@@ -55,7 +56,10 @@ test('saved business, prices and course scope reach the test before one coherent
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await tested).status()).toBe(200);
   await expect(simulator.getByRole('log')).toContainText('R$ 550,00 por curso completo de 3 dias');
-  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
+  await page
+    .locator('.assistant-toolbar')
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
   await expect(
     review.getByRole('region', { name: 'Configuração completa para testar e publicar' }),

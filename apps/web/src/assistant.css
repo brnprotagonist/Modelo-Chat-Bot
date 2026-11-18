@@ -804,7 +804,7 @@ button.assistant-send-button {
   justify-content: space-between;
   gap: var(--ui-space-3);
   padding: var(--ui-space-4) var(--ui-space-5);
-  background: var(--ui-surface);
+  background: none;
 }
 
 .assistant-panel-sheet > header h2 {

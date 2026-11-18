@@ -56,6 +56,7 @@ test.afterAll(async () => {
 test('empresa do cadastro salva a configuração e publica o assistente pelo painel', async ({
   page,
 }) => {
+  page.on('dialog', (dialog) => dialog.accept());
   await createSignupCompany(page);
 
   const companies = await pool.query<{ id: string; slug: string }>(
