@@ -862,24 +862,24 @@ export function SettingsPage(props: {
         title="Perfil da empresa"
         description="Dados, canais e permissões da empresa em um só lugar."
       >
-      {error && settings ? (
-        <p className="profile-feedback" data-tone="error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="profile-feedback" data-tone="success" role="status">
-          {notice}
-        </p>
-      ) : null}
+        {error && settings ? (
+          <p className="profile-feedback" data-tone="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p className="profile-feedback" data-tone="success" role="status">
+            {notice}
+          </p>
+        ) : null}
 
-      <Tabs
-        key={tab}
-        label="Abas do Perfil da empresa"
-        initial={tab}
-        tabs={tabs}
-        onChange={(id) => setTab(id as ProfileTabId)}
-      />
+        <Tabs
+          key={tab}
+          label="Abas do Perfil da empresa"
+          initial={tab}
+          tabs={tabs}
+          onChange={(id) => setTab(id as ProfileTabId)}
+        />
       </Page>
     </section>
   );
