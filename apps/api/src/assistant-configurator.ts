@@ -91,12 +91,42 @@ const questions: Record<(typeof requirementKeys)[number], string> = {
     'O que o cliente precisa informar antes do orçamento ou encaminhamento? Pode ser nada obrigatório.',
   handoff: 'Quando devemos chamar uma pessoa da equipe e o que o assistente não pode prometer?',
 };
+// Example answers are display text for the owner: they only reach the Playbook/draft when the owner
+// uses and saves them. Decision requirements (price and handoff) are labeled as examples so no value
+// looks like an authorized company fact.
+const decisionRequirements = new Set<(typeof requirementKeys)[number]>(['pricing', 'handoff']);
+export const requirementExamples: Record<(typeof requirementKeys)[number], string> = {
+  identity: 'Lia',
+  business:
+    'Somos uma tapeçaria em São Paulo: reformamos sofás, poltronas e cadeiras de escritório para famílias e pequenos escritórios.',
+  objective:
+    'Entender o que a pessoa precisa, explicar como funciona a visita e agendar o orçamento sem prometer preço fechado.',
+  personality: 'Próximo e direto, como alguém da equipe que atende bem e vai ao ponto.',
+  pricing: 'Exemplo: cada móvel é orçado na visita; não trabalhamos com preço fixo.',
+  customerData: 'Nome, tipo de móvel e bairro, para verificar a visita.',
+  handoff:
+    'Exemplo: chamar uma pessoa quando o cliente pedir desconto, prazo fechado ou garantia; o assistente não promete data de entrega.',
+};
+
+export function configuratorExample(
+  nextRequirement: (typeof requirementKeys)[number],
+  proposed?: string | null,
+) {
+  const provided =
+    proposed
+      ?.trim()
+      .replace(/^exemplo\s*:\s*/i, '')
+      .slice(0, 470) ?? '';
+  const base = provided || requirementExamples[nextRequirement].replace(/^exemplo\s*:\s*/i, '');
+  return decisionRequirements.has(nextRequirement) ? `Exemplo: ${base}` : base;
+}
 
 export function nextConfiguratorQuestion(
   configuration: Configuration,
   proposal?: {
     nextQuestion: string | null;
     nextRequirement?: (typeof requirementKeys)[number] | null;
+    nextExample?: string | null;
   },
 ) {
   const { missingFields } = normalizeConfiguration(configuration, configuration.companyName);
@@ -112,10 +142,18 @@ export function nextConfiguratorQuestion(
       );
   const proposedField = proposal?.nextRequirement;
   if (proposedField && allowed.includes(proposedField) && proposal?.nextQuestion?.trim()) {
-    return { nextQuestion: proposal.nextQuestion.trim(), nextRequirement: proposedField };
+    return {
+      nextQuestion: proposal.nextQuestion.trim(),
+      nextRequirement: proposedField,
+      nextExample: configuratorExample(proposedField, proposal.nextExample),
+    };
   }
   const nextRequirement = allowed[0] ?? null;
-  return { nextQuestion: nextRequirement ? questions[nextRequirement] : null, nextRequirement };
+  return {
+    nextQuestion: nextRequirement ? questions[nextRequirement] : null,
+    nextRequirement,
+    nextExample: nextRequirement ? configuratorExample(nextRequirement, null) : null,
+  };
 }
 
 export function normalizeConfiguration(configuration: Configuration, companyName: string) {
@@ -185,6 +223,7 @@ export function initialConfiguratorState(companyName: string) {
     ...normalizeConfiguration(configuration, companyName),
     nextQuestion: questions.business as string | null,
     nextRequirement: 'business' as (typeof requirementKeys)[number] | null,
+    nextExample: requirementExamples.business as string | null,
     usage: {
       inputTokens: 0,
       outputTokens: 0,
@@ -206,6 +245,15 @@ export const configuratorOutputSchema = z
     reply: z.string().trim().min(1).max(1600),
     nextQuestion: z.string().trim().max(500).nullable(),
     nextRequirement: requirement.nullable().default(null),
+    nextExample: z
+      .string()
+      .trim()
+      .max(500)
+      .nullable()
+      .default(null)
+      .describe(
+        'Resposta de exemplo para nextQuestion, adaptada ao negócio. Texto de apoio ao proprietário; nunca é gravada no rascunho automaticamente.',
+      ),
     updatedFields: z
       .array(z.enum(updateFields))
       .max(updateFields.length)
@@ -263,6 +311,7 @@ export function createConfiguratorProvider(input: {
           instructions: `Você é a configuradora do painel, separada da Eve comercial. Retorne apenas JSON do schema.
 updatedFields lista só campos de dados alterados pela mensagem atual, inclusive remoções explícitas. Não liste campos inalterados.
 Atualize a configuração acumulada com a mensagem e preserve respostas anteriores/correções. Faça uma pergunta principal SOMENTE sobre o que falta. nextRequirement identifica o requisito de nextQuestion; ambos null quando não houver pergunta. reply: uma confirmação curta, sem pergunta, resumo completo ou confirmação genérica repetida.
+nextExample é uma resposta de exemplo para a pergunta atual, em português, no tom do proprietário, com fatos e serviços que ele já informou; até 300 caracteres. Em requisitos de decisão (pricing e handoff: preço, quando chamar uma pessoa, o que o assistente pode prometer) comece com "Exemplo: " e nunca apresente valores, prazos ou promessas como se fossem da empresa. nextExample é só texto de apoio: nunca grave esse valor em um campo da configuração, no Playbook ou no catálogo. Use null quando nextQuestion for null.
 Primeiro conclua business (atividade/produtos/serviços/público), objective (função inicial), pricing (pergunte expressamente se há preços fixos), customerData (dados obrigatórios ou nenhum), handoff (quando chamar humano E limites). Aceite respostas agrupadas. Depois personalize identity (nome do assistente) e personality (tom/concisão). Nome da empresa selecionada já é conhecido. Preserve nome/tom adiantados; não pergunte novamente.
 Resposta parcial NÃO fecha requisito: preserve o trecho informado e peça SOMENTE o detalhe restante. Em handoff, limites já informados → pergunte apenas quando chamar humano; encaminhamento já informado → pergunte apenas os limites. Não repita a pergunta composta inteira. A personalidade padrão não é escolha do proprietário.
 pendingFields inclui requisitos incompletos ou explicitamente pendentes. companyFieldsReviewed marca grupos empresariais totalmente respondidos OU cujo restante o proprietário declarou não saber. “Não sei” é válido: mantenha pendente, marque revisado e siga, sem insistir. Não invente revisão nem remova pendências sem resposta explícita.
@@ -324,7 +373,7 @@ export function applyConfiguratorResult(
     companyFieldsReviewed: output.configuration.companyFieldsReviewed,
   });
   const normalized = normalizeConfiguration(configuration, companyName);
-  const { nextQuestion, nextRequirement } = nextConfiguratorQuestion(
+  const { nextQuestion, nextRequirement, nextExample } = nextConfiguratorQuestion(
     normalized.configuration,
     output,
   );
@@ -345,6 +394,7 @@ export function applyConfiguratorResult(
     ...normalized,
     nextQuestion,
     nextRequirement,
+    nextExample,
     messages: [
       ...state.messages,
       { id: crypto.randomUUID(), role: 'user' as const, content: message, createdAt: at },

@@ -3,7 +3,9 @@ import { Pool } from 'pg';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import {
+  configurationSchema,
   initialConfiguratorState,
+  requirementExamples,
   type ConfiguratorProvider,
 } from '../src/assistant-configurator.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -163,6 +165,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     expect(response.json().messages).toEqual(before.messages);
     expect(response.json().revision).toBe(before.revision);
     expect(response.json().nextQuestion).toBe(initialConfiguratorState('Empresa A').nextQuestion);
+    expect(response.json().nextExample).toBe(requirementExamples.business);
   });
   it('persists a targeted follow-up after a partial answer and resumes it without another inference', async () => {
     await clearThrottle();
@@ -206,6 +209,55 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     const resumed = await app.inject({ url: endpoint, headers: owner });
     expect(resumed.json()).toEqual(response.json());
     expect(configure).toHaveBeenCalledTimes(calls + 1);
+  });
+  it('serves an adapted example for the next question without writing it to the draft', async () => {
+    await clearThrottle();
+    const configuration = configurationSchema.parse({
+      ...initialConfiguratorState('Empresa A').configuration,
+      assistantName: 'Enzo',
+      businessSummary: 'Reforma de estofados para famílias e escritórios.',
+      objectiveText: 'Entender o pedido e agendar a visita.',
+      pricingPolicy: 'QUOTE_REQUIRED',
+      requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+      handoffRules: 'Chamar uma pessoa para preço e prazo.',
+      pendingFields: ['pricing'],
+      companyFieldsReviewed: ['business', 'objective', 'customerData', 'handoff'],
+    });
+    const example = 'Exemplo: visita de medição R$ 120 e sofá de 3 lugares a partir de R$ 900.';
+    configure.mockResolvedValueOnce({
+      inputTokens: 20,
+      outputTokens: 20,
+      output: {
+        configuration,
+        updatedFields: [
+          'assistantName',
+          'businessSummary',
+          'objectiveText',
+          'pricingPolicy',
+          'requiredCustomerData',
+          'handoffRules',
+        ],
+        reply: 'Anotei.',
+        nextQuestion: 'Há produtos com preço fixo, ou tudo depende de orçamento?',
+        nextRequirement: 'pricing',
+        nextExample: example,
+      },
+    });
+    const before = (await app.inject({ url: endpoint, headers: owner })).json();
+    const response = await post(before.revision, 'Reformamos sofás e poltronas.');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().nextExample).toBe(example);
+    expect(response.json().nextQuestion).toBe(
+      'Há produtos com preço fixo, ou tudo depende de orçamento?',
+    );
+    expect((await app.inject({ url: endpoint, headers: owner })).json().nextExample).toBe(example);
+    expect(
+      (
+        await pool.query('SELECT count(*)::int AS n FROM assistant_drafts WHERE tenant_id=$1', [
+          tenant,
+        ])
+      ).rows[0].n,
+    ).toBe(0);
   });
   it('rejects unsafe provider output without persisting it or automatically retrying', async () => {
     await clearThrottle();
