@@ -38,6 +38,11 @@ const AssistantSettingsCard = lazy(() =>
   import('./assistant.js').then((module) => ({ default: module.AssistantSettingsCard })),
 );
 const CrmPage = lazy(() => import('./crm.js').then((module) => ({ default: module.CrmPage })));
+// Catálogo do design system (issue #382): só no dev, em #ui. Em produção o
+// `import.meta.env.DEV` é falso, então este chunk não entra no build.
+const UiCatalog = import.meta.env.DEV
+  ? lazy(() => import('./ui/catalog.js').then((module) => ({ default: module.UiCatalog })))
+  : null;
 
 type UserView = { id: string; name: string | null; email: string };
 type TenantSessionView = {
@@ -1701,6 +1706,13 @@ export function App() {
       />
     );
   }
+
+  if (UiCatalog && window.location.hash === '#ui')
+    return (
+      <Suspense fallback={null}>
+        <UiCatalog />
+      </Suspense>
+    );
 
   if (checking)
     return (
