@@ -122,7 +122,10 @@ export function AssistantSimulator(props: {
       const response = await apiFetch('/api/settings/assistant/simulations', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ revision: requestRevision, messages: next }),
+        body: JSON.stringify({
+          revision: requestRevision,
+          messages: next.map(({ role, content }) => ({ role, content })),
+        }),
         signal: abort.signal,
       });
       if (!current()) return;

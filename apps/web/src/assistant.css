@@ -7,6 +7,16 @@
   min-width: 0;
 }
 
+.app-main:has(.assistant-page) {
+  background: var(--page-bg);
+}
+
+.assistant-page .ui-button,
+.assistant-form button,
+.assistant-page .assistant-tone-choices button {
+  min-height: 44px;
+}
+
 .assistant-status {
   display: inline-flex;
   align-items: center;
@@ -55,12 +65,11 @@
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
-  min-height: 32px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
-  font: inherit;
   text-align: left;
   cursor: pointer;
 }
@@ -1047,13 +1056,13 @@ body:has(.assistant-panel[open]) {
   }
 
   .assistant-configurator-messages {
-    max-height: none;
-    min-height: 240px;
+    max-height: 46vh;
+    min-height: 200px;
   }
 
   .assistant-simulator-log {
-    max-height: none;
-    min-height: 320px;
+    max-height: 52vh;
+    min-height: 300px;
   }
 }
 

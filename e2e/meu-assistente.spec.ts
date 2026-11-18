@@ -402,10 +402,6 @@ test('owner saves a verified service in the complete draft without spending AI c
   await catalog.getByRole('button', { name: 'Aplicar serviços ao rascunho' }).click();
   await expect(catalog).toContainText('Serviços aplicados ao rascunho');
   await page.keyboard.press('Escape');
-  await page
-    .getByRole('region', { name: 'Prévia ao vivo' })
-    .getByRole('button', { name: 'Salvar rascunho para testar' })
-    .click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toContainText(
     'IA · rascunho salvo',
   );
@@ -514,7 +510,8 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
-  await form.getByLabel('Nome do assistente').fill('Lia Autosave');
+  const autosaveName = 'Lia Autosave ' + Date.now();
+  await form.getByLabel('Nome do assistente').fill(autosaveName);
   expect((await saved).status()).toBe(200);
   await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
     /Salvo há \d+ s|Salvo agora/,
@@ -524,7 +521,8 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await expect(
     page.getByRole('form', { name: 'Rascunho do assistente' }).getByLabel('Nome do assistente'),
-  ).toHaveValue('Lia Autosave');
+  ).toHaveValue(autosaveName);
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   const tabs = page.getByRole('tablist', { name: 'Visualização do assistente' });
   await expect(tabs.getByRole('tab', { name: 'Configurar' })).toHaveAttribute(

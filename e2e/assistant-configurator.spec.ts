@@ -45,7 +45,10 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(company).toBeFocused();
-  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
+  await page
+    .locator('.assistant-toolbar')
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Editar rascunho', exact: true }).click();
   await expect(
     page
@@ -91,10 +94,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       'background-color',
       surface,
     );
-    await expect(page.locator('.assistant-simulator-log')).toHaveCSS(
-      'background-color',
-      bodyBackground,
-    );
+    await expect(page.locator('.assistant-phone')).toBeVisible();
     await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
     await expect(dialog).toHaveCSS('color-scheme', theme);

@@ -28,7 +28,6 @@ test('saved business, prices and course scope reach the test before one coherent
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
-  await simulator.getByRole('button', { name: 'Salvar rascunho para testar' }).click();
   const saveResponse = await saved;
   expect(saveResponse.status()).toBe(200);
   const draft = (await saveResponse.json()).draft;
@@ -56,7 +55,7 @@ test('saved business, prices and course scope reach the test before one coherent
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await tested).status()).toBe(200);
   await expect(simulator.getByRole('log')).toContainText('R$ 550,00 por curso completo de 3 dias');
-  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
   await expect(
     review.getByRole('region', { name: 'Configuração completa para testar e publicar' }),
