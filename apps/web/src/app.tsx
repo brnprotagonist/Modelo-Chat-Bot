@@ -1,15 +1,9 @@
 import {
-  useConversationHistory,
-  type ConversationMedia,
-  type ConversationMessage,
-} from './conversation-history.js';
-import {
   type FormEvent,
   lazy,
   Suspense,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,7 +11,6 @@ import {
 import {
   advanceSessionGeneration,
   apiFetch,
-  fetchProtectedMedia,
   getSessionGeneration,
   sessionExpiredEvent,
   setSupportTenantId,
@@ -33,6 +26,12 @@ import { PlatformPage } from './platform.js';
 import { signOutOfPanel } from './profile-menu.js';
 import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
+import {
+  ConversationsPage,
+  contactLabel,
+  type Conversation,
+  type ConversationDetail,
+} from './conversations.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
 );
@@ -63,45 +62,7 @@ type TenantSessionView = {
 type PlatformSessionView = { user: UserView; scope: 'PLATFORM'; tenant: null };
 type SessionView = TenantSessionView | PlatformSessionView;
 
-type ControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 type Page = PanelPage;
-type Temperature = 'FRIO' | 'MORNO' | 'QUENTE';
-
-type OpportunitySummary = {
-  id: string;
-  temperature: Temperature;
-  signals: string[];
-  classificationReason: string;
-  nextBestAction: string;
-  summary: {
-    facts: Array<{ key: string; value: string }>;
-    updates: Array<{ key: string; value: string }>;
-    objection: string | null;
-  };
-};
-
-type Conversation = {
-  id: string;
-  controlState: ControlState;
-  humanOwnerAuthSubject: string | null;
-  contact: {
-    name: string | null;
-    whatsappUserId: string;
-    relationship: 'LEAD' | 'CUSTOMER';
-    stage?: string;
-  };
-  lastMessage: { id: string; type: string; body: string | null; sentAt: string } | null;
-  opportunity: OpportunitySummary | null;
-};
-
-type ConversationDetail = {
-  id: string;
-  controlState: ControlState;
-  humanOwnerAuthSubject: string | null;
-  contact: { name: string | null; whatsappUserId: string };
-  messages: ConversationMessage[];
-  messagePage?: { nextCursor: string | null };
-};
 
 type QuoteRequest = {
   id: string;
@@ -170,7 +131,6 @@ type SettingsSummary = {
 };
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const shortTime = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(path, init);
@@ -205,156 +165,6 @@ const loadConversation = (id: string, signal?: AbortSignal) =>
   getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', {
     signal,
   });
-
-function deliveryStatusLabel(
-  status: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
-  errorCodes: number[],
-) {
-  if (status === 'FAILED') {
-    return errorCodes.includes(131047) ? 'Falhou: janela de 24h encerrada' : 'Falhou no WhatsApp';
-  }
-  if (status === 'READ') return 'Lida';
-  if (status === 'DELIVERED') return 'Entregue';
-  if (status === 'SENT') return 'Enviada';
-  return 'Aceita pelo WhatsApp';
-}
-
-function ProtectedMediaPreview({
-  conversationId,
-  media,
-}: {
-  conversationId: string;
-  media: ConversationMedia;
-}) {
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (media.storageStatus !== 'STORED') return;
-    const controller = new AbortController();
-    let active = true;
-    let currentUrl: string | null = null;
-
-    void fetchProtectedMedia(
-      `/api/conversations/${conversationId}/media/${media.id}`,
-      controller.signal,
-    )
-      .then((blob) => {
-        if (!active) return;
-        currentUrl = URL.createObjectURL(blob);
-        setObjectUrl(currentUrl);
-        setFailed(false);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted && active) setFailed(true);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-    };
-  }, [conversationId, media.id, media.storageStatus]);
-
-  if (media.storageStatus !== 'STORED') return <span>Arquivo não disponível</span>;
-  if (failed) return <span>Não foi possível carregar o arquivo</span>;
-  if (!objectUrl) return <span>Carregando arquivo…</span>;
-
-  if (media.kind === 'IMAGE') {
-    return (
-      <img loading="lazy" src={objectUrl} alt={media.filename ?? 'Foto enviada pelo cliente'} />
-    );
-  }
-  if (media.kind === 'AUDIO') {
-    return <audio controls preload="metadata" src={objectUrl} />;
-  }
-  return (
-    <a href={objectUrl} target="_blank" rel="noreferrer">
-      Abrir {media.filename ?? 'documento'}
-    </a>
-  );
-}
-
-function contactLabel(contact: { name: string | null; whatsappUserId: string }) {
-  return contact.name ?? contact.whatsappUserId;
-}
-
-function temperatureLabel(temperature: Temperature | undefined) {
-  if (temperature === 'QUENTE') return 'Lead quente';
-  if (temperature === 'MORNO') return 'Lead morno';
-  if (temperature === 'FRIO') return 'Lead frio';
-  return 'Contato';
-}
-
-function interestFromOpportunity(opportunity: OpportunitySummary | null) {
-  if (!opportunity) return null;
-  return (
-    opportunity.summary.facts.find((fact) =>
-      ['interest', 'interesse', 'item', 'serviço', 'servico'].includes(fact.key.toLowerCase()),
-    )?.value ?? null
-  );
-}
-
-type ReadableSummaryFact = { label: string; value: string; priority: number; order: number };
-
-const summaryFactMeta: Record<string, { group: string; label: string; priority: number }> = {
-  item: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  peca: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  peça: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  peca_reforma: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  peca_da_foto_atual: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  servico: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  serviço: { group: 'piece', label: 'Peça / serviço', priority: 1 },
-  objetivo: { group: 'objective', label: 'Objetivo', priority: 2 },
-  objetivo_cliente: { group: 'objective', label: 'Objetivo', priority: 2 },
-  objetivo_do_cliente: { group: 'objective', label: 'Objetivo', priority: 2 },
-  problema: { group: 'problem', label: 'Problema relatado', priority: 3 },
-  problema_relatado: { group: 'problem', label: 'Problema relatado', priority: 3 },
-  dor_principal: { group: 'problem', label: 'Problema relatado', priority: 3 },
-  estado: { group: 'condition', label: 'Estado atual', priority: 4 },
-  estado_atual: { group: 'condition', label: 'Estado atual', priority: 4 },
-  estado_aparente_da_peca: { group: 'condition', label: 'Estado atual', priority: 4 },
-  material: { group: 'material', label: 'Material', priority: 5 },
-  tecido: { group: 'material', label: 'Material', priority: 5 },
-  revestimento: { group: 'material', label: 'Material', priority: 5 },
-  medida: { group: 'measure', label: 'Medidas', priority: 6 },
-  medidas: { group: 'measure', label: 'Medidas', priority: 6 },
-  localizacao: { group: 'location', label: 'Localização', priority: 7 },
-  localização: { group: 'location', label: 'Localização', priority: 7 },
-  visita_tecnica: { group: 'visit', label: 'Visita técnica', priority: 8 },
-  interesse_visita: { group: 'visit', label: 'Visita técnica', priority: 8 },
-  orcamento: { group: 'quote', label: 'Orçamento', priority: 9 },
-  orçamento: { group: 'quote', label: 'Orçamento', priority: 9 },
-  evidencia_enviada: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
-  evidencia_recebida: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
-  fotos_recebidas: { group: 'evidence', label: 'Evidências recebidas', priority: 10 },
-  tempo_de_uso: { group: 'usage', label: 'Tempo de uso', priority: 11 },
-};
-
-function humanizeSummaryKey(key: string) {
-  const words = key.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Detalhe';
-}
-
-function readableSummaryFacts(facts: Array<{ key: string; value: string }>) {
-  const grouped = new Map<string, ReadableSummaryFact>();
-  facts.forEach((fact, order) => {
-    const key = fact.key.trim().toLowerCase();
-    const value = fact.value.trim();
-    if (!value || ['interest', 'interesse'].includes(key)) return;
-    const meta = summaryFactMeta[key];
-    const group = meta?.group ?? key;
-    grouped.set(group, {
-      label: meta?.label ?? humanizeSummaryKey(fact.key),
-      value,
-      priority: meta?.priority ?? 99,
-      order,
-    });
-  });
-  return [...grouped.values()].sort(
-    (left, right) => left.priority - right.priority || left.order - right.order,
-  );
-}
 
 function pageFromLocation(): Page {
   if (window.location.hash === '#configuracoes') {
@@ -396,472 +206,6 @@ function PendingCard({
       <strong>{count}</strong>
       <small>{count === 1 ? 'pendência' : 'pendências'}</small>
     </button>
-  );
-}
-
-function ConversationList({
-  conversations,
-  selectedId,
-  pendingConversationIds,
-  onOpen,
-}: {
-  conversations: Conversation[];
-  selectedId: string | null;
-  pendingConversationIds: Set<string>;
-  onOpen: (id: string) => void;
-}) {
-  const [filter, setFilter] = useState<'all' | 'hot' | 'admin' | 'human' | 'ai'>('all');
-  const [query, setQuery] = useState('');
-  const visible = conversations.filter((conversation) => {
-    const matchesFilter =
-      filter === 'all' ||
-      (filter === 'hot' && conversation.opportunity?.temperature === 'QUENTE') ||
-      (filter === 'admin' && pendingConversationIds.has(conversation.id)) ||
-      (filter === 'human' && conversation.controlState === 'HUMAN_ACTIVE') ||
-      (filter === 'ai' && conversation.controlState === 'AI_ACTIVE');
-    const haystack =
-      `${contactLabel(conversation.contact)} ${conversation.lastMessage?.body ?? ''}`.toLowerCase();
-    return matchesFilter && haystack.includes(query.toLowerCase());
-  });
-
-  return (
-    <section className="conversation-list-panel" aria-label="Lista de conversas">
-      <div className="panel-heading compact">
-        <div>
-          <h2>Conversas</h2>
-        </div>
-        <span className="count-pill">{conversations.length}</span>
-      </div>
-      <label className="search-field compact-search">
-        <span className="sr-only">Buscar conversas</span>
-        <input
-          aria-label="Buscar conversas"
-          type="search"
-          placeholder="Buscar conversa"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      <div className="conversation-filters" aria-label="Filtros de conversas">
-        {[
-          ['all', 'Todos'],
-          ['hot', 'Quentes'],
-          ['admin', 'Pendentes'],
-          ['human', 'Humano'],
-          ['ai', 'IA'],
-        ].map(([value, label]) => (
-          <button
-            className={filter === value ? 'active' : ''}
-            key={value}
-            type="button"
-            onClick={() => setFilter(value as typeof filter)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="conversation-scroll">
-        {visible.length === 0 ? (
-          <p className="empty-state compact-empty">Nenhuma conversa neste filtro.</p>
-        ) : (
-          visible.map((conversation) => (
-            <button
-              className={`conversation-card ${selectedId === conversation.id ? 'selected' : ''}`}
-              key={conversation.id}
-              type="button"
-              onClick={() => onOpen(conversation.id)}
-            >
-              <span className="avatar" aria-hidden="true">
-                {contactLabel(conversation.contact).slice(0, 1).toUpperCase()}
-              </span>
-              <span className="conversation-copy">
-                <span className="conversation-line">
-                  <strong>{contactLabel(conversation.contact)}</strong>
-                  <time>
-                    {conversation.lastMessage
-                      ? shortTime.format(new Date(conversation.lastMessage.sentAt))
-                      : ''}
-                  </time>
-                </span>
-                <span className="conversation-line muted">
-                  <span
-                    className={`temperature-dot ${conversation.opportunity?.temperature?.toLowerCase() ?? 'neutral'}`}
-                  />
-                  <span>{temperatureLabel(conversation.opportunity?.temperature)}</span>
-                  <span>{conversation.controlState === 'HUMAN_ACTIVE' ? 'Humano' : 'IA'}</span>
-                </span>
-                <span className="message-preview">
-                  {conversation.lastMessage?.body ??
-                    (conversation.lastMessage
-                      ? `Mensagem ${conversation.lastMessage.type}`
-                      : 'Sem mensagens')}
-                </span>
-              </span>
-            </button>
-          ))
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ConversationChat({
-  detail,
-  tenantId,
-  error,
-  view,
-  onShowContact,
-}: {
-  detail: ConversationDetail | null;
-  tenantId: string;
-  error: string;
-  view: 'list' | 'chat' | 'context';
-  onShowContact: () => void;
-}) {
-  const historyRef = useRef<HTMLDivElement>(null);
-  const openedConversationIdRef = useRef<string | null>(null);
-  const history = useConversationHistory(detail, tenantId, historyRef);
-  const conversationId = detail?.id ?? null;
-
-  useLayoutEffect(() => {
-    if (!conversationId || openedConversationIdRef.current === conversationId) return;
-    const history = historyRef.current;
-    if (!history || history.clientHeight === 0) return;
-    openedConversationIdRef.current = conversationId;
-    history.scrollTop = history.scrollHeight;
-    const frame = window.requestAnimationFrame(() => {
-      history.scrollTop = history.scrollHeight;
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [conversationId, view]);
-
-  return (
-    <section className="conversation-detail" aria-label="Conversa aberta">
-      {!detail ? (
-        error ? (
-          <p className="error inline-feedback" role="alert">
-            {error}
-          </p>
-        ) : (
-          <p className="empty-state">Selecione uma conversa.</p>
-        )
-      ) : history.denied ? (
-        <p className="error inline-feedback" role="alert">
-          {history.error}
-        </p>
-      ) : (
-        <>
-          <div className="conversation-detail-header">
-            <div className="contact-heading">
-              <span className="avatar large" aria-hidden="true">
-                {contactLabel(detail.contact).slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <h2>{contactLabel(detail.contact)}</h2>
-                <span>
-                  {detail.controlState === 'HUMAN_ACTIVE'
-                    ? 'Atendimento humano'
-                    : 'Assistente ativo'}
-                </span>
-              </div>
-            </div>
-            <div className="conversation-badges">
-              <button className="secondary contact-toggle" type="button" onClick={onShowContact}>
-                Ver contato
-              </button>
-            </div>
-          </div>
-          <div ref={historyRef} className="message-history" aria-label="Histórico da conversa">
-            {history.showNavigation ? (
-              <nav
-                className="conversation-history-navigation"
-                aria-label="Navegação do histórico"
-                aria-busy={history.pending}
-              >
-                <span>{history.historical ? 'Histórico' : 'Recentes'}</span>
-                <button
-                  className="secondary"
-                  type="button"
-                  aria-label="Mensagens anteriores"
-                  disabled={history.pending || !history.hasOlder}
-                  onClick={history.older}
-                >
-                  Anteriores
-                </button>
-                {history.hasNewer ? (
-                  <button
-                    className="secondary"
-                    type="button"
-                    aria-label="Mensagens mais recentes"
-                    disabled={history.pending}
-                    onClick={history.newer}
-                  >
-                    Mais recentes
-                  </button>
-                ) : null}
-                {history.historical ? (
-                  <button
-                    className="secondary"
-                    type="button"
-                    aria-label="Voltar às recentes"
-                    onClick={history.recent}
-                  >
-                    Recentes
-                  </button>
-                ) : null}
-                {history.pending ? <small role="status">Carregando…</small> : null}
-                {history.error ? (
-                  <p className="error" role="alert">
-                    {history.error}
-                  </p>
-                ) : null}
-                {history.retry ? (
-                  <button
-                    className="secondary"
-                    type="button"
-                    disabled={history.pending}
-                    onClick={history.retry}
-                  >
-                    Tentar novamente
-                  </button>
-                ) : null}
-              </nav>
-            ) : null}
-            {history.messages.length === 0 ? (
-              <p className="empty-state compact-empty">Nenhuma mensagem ainda.</p>
-            ) : (
-              history.messages.map((message) => (
-                <article
-                  className={`message ${message.direction === 'OUTBOUND' ? 'outbound' : 'inbound'}`}
-                  key={message.id}
-                  data-message-id={message.id}
-                >
-                  {message.media && !message.media.contentExpired ? (
-                    <div className="media-preview">
-                      <strong>
-                        {message.media.kind === 'IMAGE'
-                          ? 'Foto'
-                          : message.media.kind === 'AUDIO'
-                            ? 'Áudio'
-                            : 'Documento'}
-                      </strong>
-                      <ProtectedMediaPreview conversationId={detail.id} media={message.media} />
-                      {message.media.kind !== 'DOCUMENT' ? (
-                        <span>{message.media.filename ?? 'Arquivo recebido'}</span>
-                      ) : null}
-                      {message.media.transcript ? <p>{message.media.transcript}</p> : null}
-                    </div>
-                  ) : null}
-                  {message.body ? (
-                    <p>{message.body}</p>
-                  ) : !message.media || message.media.contentExpired ? (
-                    <p className="message-content-unavailable">Mensagem sem conteúdo disponível.</p>
-                  ) : null}
-                  {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
-                    <span
-                      className={`delivery-status ${
-                        message.deliveryStatus === 'FAILED' ? 'failed' : ''
-                      }`}
-                    >
-                      {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
-                    </span>
-                  ) : null}
-                  <time>{shortTime.format(new Date(message.sentAt))}</time>
-                </article>
-              ))
-            )}
-          </div>
-          {error ? (
-            <p className="error inline-feedback" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </>
-      )}
-    </section>
-  );
-}
-
-function CommercialContext({
-  conversation,
-  detail,
-  onClose,
-}: {
-  conversation: Conversation | null;
-  detail: ConversationDetail | null;
-  onClose: () => void;
-}) {
-  const opportunity = conversation?.opportunity ?? null;
-  const interest = interestFromOpportunity(opportunity);
-  const summaryText = readableSummaryFacts(opportunity?.summary.facts ?? [])
-    .slice(0, 3)
-    .map((fact) => `${fact.label}: ${fact.value}`)
-    .join(' · ');
-  const controlState = detail?.controlState ?? conversation?.controlState;
-  return (
-    <aside className="commercial-context" aria-label="Contexto comercial">
-      {!conversation ? (
-        <p className="empty-state compact-empty">Selecione uma conversa para ver o contexto.</p>
-      ) : (
-        <>
-          <div className="contact-sheet-heading">
-            <strong>Contato</strong>
-            <button
-              className="secondary"
-              type="button"
-              aria-label="Recolher ficha do contato"
-              onClick={onClose}
-            >
-              ×
-            </button>
-          </div>
-          <div className="context-profile">
-            <span className="avatar large" aria-hidden="true">
-              {contactLabel(conversation.contact).slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <h2>{contactLabel(conversation.contact)}</h2>
-              <span
-                className={`temperature-badge ${opportunity?.temperature?.toLowerCase() ?? 'neutral'}`}
-              >
-                {temperatureLabel(opportunity?.temperature)}
-              </span>
-            </div>
-          </div>
-          <dl className="context-list">
-            {interest ? (
-              <div>
-                <dt>Interesse</dt>
-                <dd>{interest}</dd>
-              </div>
-            ) : null}
-            {opportunity?.nextBestAction ? (
-              <div className="context-next-action">
-                <dt>Próxima ação</dt>
-                <dd>{opportunity.nextBestAction}</dd>
-              </div>
-            ) : null}
-          </dl>
-          <details className="context-details">
-            <summary>Detalhes comerciais</summary>
-            <dl className="context-list">
-              <div className="context-summary">
-                <dt>Resumo</dt>
-                <dd>
-                  <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
-                </dd>
-              </div>
-              <div className="context-reason">
-                <dt>Motivo da classificação</dt>
-                <dd>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</dd>
-              </div>
-              <div>
-                <dt>Etapa</dt>
-                <dd>{conversation?.contact.stage ?? 'Novo'}</dd>
-              </div>
-              <div>
-                <dt>Estado da conversa</dt>
-                <dd>{controlState === 'HUMAN_ACTIVE' ? 'Atendimento humano' : 'Com assistente'}</dd>
-              </div>
-            </dl>
-          </details>
-        </>
-      )}
-    </aside>
-  );
-}
-
-function ConversationWorkspace({
-  conversations,
-  selectedId,
-  detail,
-  tenantId,
-  pendingConversationIds,
-  error,
-  onOpen,
-  initialMobileView = 'list',
-}: {
-  conversations: Conversation[];
-  selectedId: string | null;
-  detail: ConversationDetail | null;
-  tenantId: string;
-  pendingConversationIds: Set<string>;
-  error: string;
-  onOpen: (id: string) => void;
-  initialMobileView?: 'list' | 'chat';
-}) {
-  const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
-  const [contactOpen, setContactOpen] = useState(true);
-  const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
-  return (
-    <div className={`conversation-workspace ${contactOpen ? 'contact-open' : 'contact-closed'}`}>
-      <div className="mobile-workspace-toolbar" aria-label="Navegação da conversa">
-        {mobileView !== 'list' ? (
-          <button className="secondary" type="button" onClick={() => setMobileView('list')}>
-            Voltar para lista
-          </button>
-        ) : (
-          <span />
-        )}
-        {mobileView === 'chat' ? (
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => {
-              setContactOpen(true);
-              setMobileView('context');
-            }}
-          >
-            Ver contato
-          </button>
-        ) : mobileView === 'context' ? (
-          <button className="secondary" type="button" onClick={() => setMobileView('chat')}>
-            Voltar para conversa
-          </button>
-        ) : null}
-      </div>
-      <div
-        className={`workspace-pane ${mobileView === 'list' ? 'mobile-active' : 'mobile-inactive'}`}
-      >
-        <ConversationList
-          conversations={conversations}
-          selectedId={selectedId}
-          pendingConversationIds={pendingConversationIds}
-          onOpen={(id) => {
-            onOpen(id);
-            setMobileView('chat');
-          }}
-        />
-      </div>
-      <div
-        className={`workspace-pane ${mobileView === 'chat' ? 'mobile-active' : 'mobile-inactive'}`}
-      >
-        <ConversationChat
-          key={getSessionGeneration() + ':' + selectedId}
-          detail={detail?.id === selectedId ? detail : null}
-          tenantId={tenantId}
-          error={error}
-          view={mobileView}
-          onShowContact={() => {
-            setContactOpen(true);
-            setMobileView('context');
-          }}
-        />
-      </div>
-      <div
-        className={`workspace-pane contact-pane ${mobileView === 'context' ? 'mobile-active' : 'mobile-inactive'}`}
-        hidden={!contactOpen}
-      >
-        <CommercialContext
-          conversation={selected}
-          detail={detail}
-          onClose={() => {
-            setContactOpen(false);
-            setMobileView('chat');
-          }}
-        />
-      </div>
-    </div>
   );
 }
 
@@ -1980,15 +1324,18 @@ export function App() {
             />
           ) : page === 'conversas' ? (
             <section className="standard-page">
-              <ConversationWorkspace
+              <ConversationsPage
                 conversations={conversations}
                 selectedId={selectedId}
                 detail={detail}
                 tenantId={session.tenant.id}
                 initialMobileView={conversationEntryView}
                 pendingConversationIds={pendingConversationIds}
+                loading={panelLoading}
                 error={conversationError}
+                panelError={panelError}
                 onOpen={openConversation}
+                onRetry={refreshCollections}
               />
             </section>
           ) : page === 'crm' && session.crmEnabled ? (

@@ -12,6 +12,7 @@ import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
 import type { SimulationDecider } from './assistant-simulation.js';
 import { registerConversationRoutes } from './conversation-routes.js';
+import { registerConversationControlRoutes } from './conversation-control-routes.js';
 import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
@@ -305,6 +306,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     resolveActor: resolveTenantRequestActor,
     mediaAdapters: mediaWorkerAdapters ?? undefined,
   });
+  registerConversationControlRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPaymentCardRoutes(

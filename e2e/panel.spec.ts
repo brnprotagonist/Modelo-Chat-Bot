@@ -170,10 +170,6 @@ test('commercial context presents AI facts as a readable summary', async ({ page
     .filter({ hasText: 'Métrica Cliente 3' })
     .click();
 
-  await page
-    .getByLabel('Contexto comercial')
-    .getByText('Detalhes comerciais', { exact: true })
-    .click();
   const summary = page.getByLabel('Contexto comercial').locator('.context-summary');
   await expect(summary).toContainText('Resumo');
   await expect(summary.locator('p')).toHaveCount(1);
@@ -217,7 +213,7 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
   await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText(contactName);
-  await page.getByRole('button', { name: 'Voltar para conversa' }).click();
+  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
 
   const hasHorizontalOverflow = await page.evaluate(
@@ -396,7 +392,9 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await expect(page.getByRole('button', { name: 'Ver contato' })).toBeVisible();
   await page.getByRole('button', { name: 'Ver contato' }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Voltar para conversa' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first(),
+  ).toBeVisible();
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
