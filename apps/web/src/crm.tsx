@@ -191,7 +191,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     },
     onLoading: setBoardLoading,
     onError: (message) => setBoardError(message ?? ''),
-    classifyError: (cause) => ({ message: errorText(cause) }),
+    classifyError: () => ({ message: 'Não foi possível atualizar o funil agora.' }),
   });
   const quotesResource = usePanelResource<{ items: CrmQuote[] }>({
     key: () => (view === 'kanban' && meta?.canApproveQuotes ? 'crm:quotes' : null),

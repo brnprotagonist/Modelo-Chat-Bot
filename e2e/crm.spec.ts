@@ -202,33 +202,30 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   expect(await overflow(page)).toBe(false);
 });
 
-test('o funil mostra esqueleto, vazio que ensina e erro com Tentar de novo', async ({ page }) => {
-  let fail = false;
+test('o funil mostra esqueleto, erro com Tentar de novo e vazio que ensina', async ({ page }) => {
+  let fail = true;
   await page.route('**/api/crm/board**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
     if (fail) return route.fulfill({ status: 500, json: {} });
-    await new Promise((resolve) => setTimeout(resolve, 500));
     return route.continue();
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByTestId('ui-skeleton').first()).toBeVisible();
+
+  // Erro honesto com Tentar de novo; o quadro volta ao pedir de novo.
+  await expect(page.getByTestId('ui-error-state')).toContainText(
+    'Não foi possível carregar o funil',
+  );
+  fail = false;
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
 
   // Vazio que ensina: a busca sem resultado explica o que fazer.
   await page.getByLabel('Buscar no quadro').fill('busca-sem-resultado');
   await expect(page.getByTestId('ui-empty-state')).toContainText('Nenhum contato com essa busca');
   await page.getByRole('button', { name: 'Limpar busca', exact: true }).click();
-  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
-
-  // Erro honesto com Tentar de novo, e o quadro volta ao pedir de novo.
-  fail = true;
-  await page.getByLabel('Buscar no quadro').fill('erro-de-rede');
-  await expect(page.getByTestId('ui-error-state')).toContainText(
-    'Não foi possível carregar o funil',
-  );
-  fail = false;
-  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
   await page.unrouteAll({ behavior: 'wait' });
 });
