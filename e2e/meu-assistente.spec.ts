@@ -434,6 +434,10 @@ test('owner publishes profile instructions and restores approved history in desk
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   await expect(form).toContainText('Rascunho salvo.');
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toContain('Publicar');
+    return dialog.accept();
+  });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
   const first = await (
@@ -450,6 +454,10 @@ test('owner publishes profile instructions and restores approved history in desk
   ).json();
   expect(unsent.publishedProfile.assistantName).toBe(firstName);
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toContain('Publicar');
+    return dialog.accept();
+  });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
   await publication.getByText('Histórico e restauração', { exact: true }).click();
@@ -471,4 +479,61 @@ test('owner publishes profile instructions and restores approved history in desk
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     ),
   ).toBe(false);
+});
+
+test('full width layout, example button, autosave and mobile tabs follow the approved design', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await expect(chat).toBeVisible();
+  const example = page.getByRole('group', { name: 'Exemplo de resposta' });
+  await expect(example).toBeVisible();
+  const exampleText = (await example.locator('.assistant-example-text').innerText())
+    .replace(/[“”]/g, '')
+    .trim();
+  expect(exampleText.length).toBeGreaterThan(10);
+  await example.getByRole('button', { name: 'Usar como base' }).click();
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(exampleText);
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toBeVisible();
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const editor = page.locator('.assistant-workspace-editor');
+    await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(editor).toHaveCSS('border-top-width', '0px');
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+      false,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const saved = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'PUT',
+  );
+  await form.getByLabel('Nome do assistente').fill('Lia Autosave');
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
+    /Salvo há \d+ s|Salvo agora/,
+  );
+  await page.reload();
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(
+    page.getByRole('form', { name: 'Rascunho do assistente' }).getByLabel('Nome do assistente'),
+  ).toHaveValue('Lia Autosave');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabs = page.getByRole('tablist', { name: 'Visualização do assistente' });
+  await expect(tabs.getByRole('tab', { name: 'Configurar' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await tabs.getByRole('tab', { name: 'Testar' }).click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await expect(page.locator('.assistant-phone')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });

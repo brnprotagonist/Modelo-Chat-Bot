@@ -45,7 +45,7 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(company).toBeFocused();
-  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Editar rascunho', exact: true }).click();
   await expect(
     page
@@ -117,7 +117,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await page.getByRole('button', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-light-mobile-preview.png',
@@ -258,7 +258,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await page.getByRole('button', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-mobile.png',
