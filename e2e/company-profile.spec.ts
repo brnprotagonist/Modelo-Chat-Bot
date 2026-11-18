@@ -353,15 +353,18 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
 
 test('every tab has a skeleton, an empty state and a retryable error', async ({ page }) => {
   await signIn(page);
-  await openProfile(page);
 
   await page.route('**/api/company-profile', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 800));
-    await route.continue();
+    try {
+      await route.continue();
+    } catch {
+      // O teste já avançou e desfez a rota; a requisição não precisa mais dele.
+    }
   });
-  await openTab(page, 'Dados');
+  await openProfile(page);
   await expect(
-    page.getByRole('tabpanel').getByRole('status', { name: 'Carregando' }),
+    page.getByRole('tabpanel').getByRole('status', { name: 'Carregando' }).first(),
   ).toBeVisible();
   await page.unroute('**/api/company-profile');
 
@@ -374,6 +377,8 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
   await page.unroute('**/api/company-profile');
 
   await page.route('**/api/settings', (route) => route.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  await openProfile(page);
   for (const name of ['Meu Assistente', 'Pagamento', 'Equipe', 'Privacidade']) {
     await openTab(page, name);
     await expect(tab.getByTestId('ui-error-state')).toBeVisible();
@@ -421,6 +426,8 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
       }),
     }),
   );
+  await page.reload();
+  await openProfile(page);
   await openTab(page, 'Dados');
   await expect(tab.getByText('Fechado')).toHaveCount(7);
   await openTab(page, 'WhatsApp');
