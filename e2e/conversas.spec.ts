@@ -119,6 +119,7 @@ test('shows the three conversation states for seeded conversations', async ({ pa
     await expect(page.getByTestId('conversation-state-side')).toContainText(
       'Aguardando você há 4 min',
     );
+    await expectNoOverflow(page);
 
     await page.screenshot({
       path: 'docs/engineering/evidence/conversas-1440.png',
@@ -265,6 +266,7 @@ test('stacks list, conversation and details with back navigation at 320px', asyn
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
 
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
       path: 'docs/engineering/evidence/conversas-390.png',
       fullPage: true,

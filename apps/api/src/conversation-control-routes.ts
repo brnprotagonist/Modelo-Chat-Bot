@@ -18,7 +18,7 @@ export function registerConversationControlRoutes(
   const tenantRoute = createTenantRoute({ resolveActor });
 
   app.get(
-    '/api/conversations/control',
+    '/api/conversation-control',
     tenantRoute({
       handle: ({ actor }) =>
         database.listConversationControl(actor.authSubject, actor.tenant.id, actor.scope),

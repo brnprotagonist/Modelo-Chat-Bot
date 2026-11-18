@@ -87,11 +87,11 @@ withDatabase('Conversation control API (#385)', () => {
   });
 
   it('requires an authenticated company', async () => {
-    expect((await app.inject({ url: '/api/conversations/control' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/conversation-control' })).statusCode).toBe(401);
   });
 
   it('returns the control state, the last human action and the open pendency per tenant', async () => {
-    const response = await app.inject({ url: '/api/conversations/control', headers: owner });
+    const response = await app.inject({ url: '/api/conversation-control', headers: owner });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers['cache-control']).toContain('no-store');
     const items = response.json() as Array<{
@@ -117,7 +117,7 @@ withDatabase('Conversation control API (#385)', () => {
   });
 
   it('never includes another tenant conversation', async () => {
-    const response = await app.inject({ url: '/api/conversations/control', headers: foreign });
+    const response = await app.inject({ url: '/api/conversation-control', headers: foreign });
     expect(response.statusCode, response.body).toBe(200);
     const items = response.json() as Array<{ conversationId: string }>;
     expect(items.map((item) => item.conversationId)).toEqual([foreignConversation]);

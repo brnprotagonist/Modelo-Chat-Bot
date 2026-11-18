@@ -854,7 +854,7 @@ export function ConversationsPage({
     async (signal?: AbortSignal) => {
       try {
         const control = await getJson<ConversationControl[]>(
-          '/api/conversations/control',
+          '/api/conversation-control',
           'Não foi possível carregar o estado das conversas.',
           signal,
         );

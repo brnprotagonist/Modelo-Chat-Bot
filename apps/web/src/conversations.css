@@ -166,6 +166,7 @@
 
 .conv-search input {
   flex: 1;
+  height: 100%;
   min-width: 0;
   border: 0;
   background: transparent;
@@ -817,6 +818,10 @@
 .conv-rail:hover {
   background: var(--ui-brand-soft);
   color: var(--ui-brand-ink);
+}
+
+.conv-rail[hidden] {
+  display: none;
 }
 
 .conv-rail-left {
