@@ -208,7 +208,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await expect(page).toHaveURL(/\/$/);
   await page.getByRole('button', { name: 'Ligar a IA' }).click();
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 
   const tenant = await pool.query<{ ai_enabled: boolean; ai_enabled_at: Date | null }>(
     `SELECT ai_enabled, ai_enabled_at FROM tenants WHERE id = $1`,
@@ -224,7 +224,7 @@ test('a return that says success is not trusted until the backend confirms', asy
   await page.getByLabel('E-mail').fill(accountEmail);
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 
   await pool.query(`UPDATE tenants SET ai_enabled = false, ai_enabled_at = NULL WHERE name = $1`, [
     companyName,

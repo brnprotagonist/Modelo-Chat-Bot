@@ -331,7 +331,7 @@ async function runHappyPath(page: Page, label: string) {
   await expect(page).toHaveURL(/\/$/);
   await page.getByRole('button', { name: 'Ligar a IA' }).click();
 
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
   const tenant = await pool.query<{ ai_enabled: boolean; ai_enabled_at: Date | null }>(
     `SELECT ai_enabled, ai_enabled_at FROM tenants WHERE id = $1`,
@@ -342,7 +342,7 @@ async function runHappyPath(page: Page, label: string) {
 
   // The panel stays open for the owner: the setup is done for good.
   await page.reload();
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
   const progress = await (await page.request.get(`${apiUrl}/api/setup-assistant`)).json();
   expect(progress).toMatchObject({ step: 'done', facts: { aiEnabled: true } });
@@ -498,7 +498,7 @@ test('a fallen connection shows the owner banner that opens Perfil da empresa > 
     }),
   );
   await page.reload();
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 
   const banner = page.locator('[data-alert-kind="connection_down"]');
   await expect(banner).toContainText(connectionDownMessage);

@@ -174,7 +174,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
   await page.setViewportSize({ width: 390, height: 700 });
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Atendimento' })
+    .getByRole('link', { name: 'Atendimento' })
     .click();
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
   const chat = page.getByLabel('Conversa aberta');

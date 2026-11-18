@@ -79,11 +79,10 @@ button:active:not(:disabled) {
 }
 
 /* Animate mounted content, never remount message history or forms for an effect. */
-.app-main > section,
-.app-main > .standard-page,
+.app-main-inner > section,
+.app-main-inner > .standard-page,
 .login-card,
 .platform-page,
-.mobile-more-menu,
 .page-feedback,
 .settings-feedback,
 .inline-feedback,
@@ -147,8 +146,8 @@ details[open] > :not(summary) {
 }
 
 /* Page translation can round touch-target geometry while the page is entering. */
-.app-main > section,
-.app-main > .standard-page {
+.app-main-inner > section,
+.app-main-inner > .standard-page {
   animation-name: pulso-message-enter;
 }
 
@@ -175,7 +174,6 @@ details[open] > :not(summary) {
   --green: #6263df;
   --green-strong: #4e50bd;
   --green-soft: #efefff;
-  --sidebar-soft: #efefff;
   --page-bg: #f7f8fb;
   --surface-soft: #f8f9fc;
   --surface-strong: #f0f1f8;
