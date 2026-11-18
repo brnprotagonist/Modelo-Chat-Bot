@@ -466,6 +466,11 @@ export function SettingsPage(props: {
                 <EmptyState
                   title="Nenhuma versão publicada ainda"
                   description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
+                  action={
+                    <a className="ui-button" data-variant="soft" href="#assistente">
+                      Abrir Meu Assistente
+                    </a>
+                  }
                 />
               )}
               <div className="profile-form-actions">
@@ -566,6 +571,14 @@ export function SettingsPage(props: {
                       <EmptyState
                         title="Nenhuma chave Pix cadastrada"
                         description="A IA não envia dados de pagamento até uma chave ser configurada."
+                        action={
+                          <Button
+                            variant="soft"
+                            onClick={() => document.getElementById('pix-key')?.focus()}
+                          >
+                            Cadastrar chave
+                          </Button>
+                        }
                       />
                     ) : (
                       view.paymentMethods.map((method) => (

@@ -34,6 +34,7 @@ import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
 import { TodayPage } from './today.js';
+import { Tour } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
 );
@@ -1200,6 +1201,7 @@ export function App() {
           )}
         </ErrorBoundary>
       </Suspense>
+      <Tour page={page} />
     </AppShell>
   );
 }

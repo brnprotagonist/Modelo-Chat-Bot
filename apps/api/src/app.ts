@@ -16,6 +16,7 @@ import { registerConversationControlRoutes } from './conversation-control-routes
 import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerTodayRoutes } from './today-routes.js';
+import { registerTourRoutes } from './tour-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
@@ -310,6 +311,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConversationControlRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerTodayRoutes(app, database, resolveTenantRequestActor);
+  registerTourRoutes(app, database, resolveTenantRequestActor);
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPaymentCardRoutes(
     app,

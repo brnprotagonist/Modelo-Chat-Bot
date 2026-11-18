@@ -484,7 +484,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         description={description}
         actions={
           view === 'kanban' ? (
-            <>
+            <div className="ui-page-actions" data-tour="crm-actions">
               <Button onClick={() => setView('contacts')}>Contatos</Button>
               <label className="crm-search">
                 <span className="sr-only">Buscar no quadro</span>
@@ -507,7 +507,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   ⚙
                 </Button>
               )}
-            </>
+            </div>
           ) : (
             <>
               <Button variant="ghost" onClick={() => setView('kanban')}>
@@ -576,7 +576,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           </span>
           <div className="crm-contacts-grid">
             <div className="crm-panel">
-              {!contacts.length && <p className="muted">Nenhum contato encontrado.</p>}
+              {!contacts.length && (
+                <p className="muted">
+                  Nenhum contato encontrado. Ajuste a busca ou use o cadastro manual abaixo.
+                </p>
+              )}
               <ul className="list">
                 {contacts.map((c) => (
                   <li key={c.id}>
@@ -751,6 +755,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           aria-labelledby="board-title"
           hidden={view !== 'kanban'}
           className="crm-board-section"
+          data-tour="crm-board"
         >
           <h2 id="board-title" className="sr-only">
             Kanban
@@ -812,6 +817,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               <div
                 className="board"
                 ref={boardRef}
+                data-tour="crm-columns"
                 onScroll={syncVisibleStage}
                 tabIndex={0}
                 role="region"
@@ -831,7 +837,9 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                     </h3>
                     {column.items.map(renderCard)}
                     {column.items.length === 0 && (
-                      <p className="crm-column-empty">Nenhum contato nesta Etapa.</p>
+                      <p className="crm-column-empty">
+                        Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
+                      </p>
                     )}
                     {column.total > column.items.length && (
                       <p className="crm-column-note">

@@ -1,0 +1,96 @@
+/* Pulso · tour guiado curto (#390)
+ *
+ * O véu é o box-shadow do destaque: só o elemento real fica aceso. O balão
+ * usa os tokens do design system; nenhuma cor fora de `ui.css`.
+ */
+
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  font-family: var(--ui-font);
+  color: var(--ui-text);
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: var(--ui-radius-sm);
+  box-shadow: 0 0 0 100vmax var(--ui-tour-veil);
+  pointer-events: none;
+  transition:
+    left var(--ui-duration-enter) var(--ui-ease-out),
+    top var(--ui-duration-enter) var(--ui-ease-out),
+    width var(--ui-duration-enter) var(--ui-ease-out),
+    height var(--ui-duration-enter) var(--ui-ease-out);
+}
+
+.tour-balloon {
+  position: fixed;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  padding: 18px 18px 14px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-pop);
+  animation: tour-rise var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.tour-balloon:focus {
+  outline: none;
+}
+
+.tour-balloon:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.tour-progress {
+  font-size: var(--ui-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+}
+
+.tour-title {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.tour-text {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+  color: var(--ui-muted-strong);
+}
+
+.tour-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-1);
+}
+
+@keyframes tour-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight {
+    transition: none;
+  }
+
+  .tour-balloon {
+    animation: none;
+  }
+}

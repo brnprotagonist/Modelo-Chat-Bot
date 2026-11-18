@@ -618,6 +618,16 @@ export function AssistantSettingsCard() {
             symbol="?"
             title="Assistente indisponível"
             description="O assistente ainda não está disponível para esta empresa. Fale com o suporte se precisar usar agora."
+            action={
+              <Button
+                variant="soft"
+                onClick={() => {
+                  if (controller.current) void load(controller.current.signal);
+                }}
+              >
+                Tentar de novo
+              </Button>
+            }
           />
         )}
       </section>
@@ -964,7 +974,7 @@ export function AssistantSettingsCard() {
       title="Meu Assistente"
       description="Responda à entrevista, teste e publique quando estiver pronto."
       actions={
-        <div className="assistant-toolbar">
+        <div className="assistant-toolbar" data-tour="assistant-toolbar">
           <span
             className="assistant-status"
             data-state={saveFailed ? 'error' : saving ? 'saving' : 'saved'}
@@ -1043,7 +1053,11 @@ export function AssistantSettingsCard() {
         ) : null}
         {studio ? (
           <>
-            <ol className="assistant-steps" aria-label="Etapas da configuração">
+            <ol
+              className="assistant-steps"
+              aria-label="Etapas da configuração"
+              data-tour="assistant-steps"
+            >
               {[
                 {
                   label: 'Configurar',
@@ -1129,7 +1143,11 @@ export function AssistantSettingsCard() {
           </>
         ) : null}
         <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
-          <div ref={configuratorRef} className="assistant-workspace-editor">
+          <div
+            ref={configuratorRef}
+            className="assistant-workspace-editor"
+            data-tour="assistant-workspace-editor"
+          >
             {settings.canEdit && studio ? (
               <AssistantConfigurator
                 key={getSessionGeneration()}
@@ -1173,7 +1191,11 @@ export function AssistantSettingsCard() {
               draftEditor
             )}
           </div>
-          <aside ref={simulatorRef} className="assistant-workspace-preview">
+          <aside
+            ref={simulatorRef}
+            className="assistant-workspace-preview"
+            data-tour="assistant-workspace-preview"
+          >
             <AssistantSimulator
               key={getSessionGeneration()}
               revision={settings.draft?.revision ?? 0}

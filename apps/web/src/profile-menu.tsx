@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
 import { firstStepsReopenEvent } from './first-steps.js';
+import { tourReplayEvent, tourScreenFromHash } from './tour.js';
 
 export async function signOutOfPanel() {
   const response = await apiFetch('/api/auth/sign-out', {
@@ -86,6 +87,21 @@ export function ProfileMenu({
             }}
           >
             Primeiros passos
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
+            onClick={() => {
+              const screen = tourScreenFromHash();
+              setOpen(false);
+              if (!screen) return;
+              void apiFetch(`/api/tour/${screen}`, { method: 'DELETE' })
+                .catch(() => undefined)
+                .finally(() => window.dispatchEvent(new Event(tourReplayEvent)));
+            }}
+          >
+            Rever o tour
           </button>
           <button
             type="button"

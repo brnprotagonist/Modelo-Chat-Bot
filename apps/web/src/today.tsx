@@ -181,7 +181,7 @@ function PeriodFilter({
   onChange: (period: TodayPeriod) => void;
 }) {
   return (
-    <div className="today-period" role="group" aria-label="Período">
+    <div className="today-period" role="group" aria-label="Período" data-tour="today-period">
       {(
         [
           ['hoje', 'Hoje'],
@@ -310,7 +310,11 @@ export function TodayView({
         <div className="first-steps-slot">
           <FirstSteps variant="card" />
         </div>
-        <section className="today-metrics" aria-label="Métricas do período">
+        <section
+          className="today-metrics"
+          aria-label="Métricas do período"
+          data-tour="today-metrics"
+        >
           {metricsLoading ? (
             Array.from({ length: 6 }, (_, index) => (
               <div className="today-metric" data-testid="today-metric" key={index}>
@@ -395,71 +399,78 @@ export function TodayView({
           )}
         </section>
 
-        <Section
-          title="O que precisa de você agora"
-          meta={
-            totalPendencies
-              ? `${totalPendencies} ${totalPendencies === 1 ? 'pendência' : 'pendências'}`
-              : undefined
-          }
-          action={
-            <Button variant="ghost" onClick={onOpenConversations}>
-              Abrir conversas
-            </Button>
-          }
-        >
-          {actionError && actionCenter ? (
-            <p className="today-inline-error" role="alert">
-              {actionError}
-              <Button size="sm" onClick={onRetryActions}>
-                Tentar de novo
+        <div className="today-queue-section" data-tour="today-queue">
+          <Section
+            title="O que precisa de você agora"
+            meta={
+              totalPendencies
+                ? `${totalPendencies} ${totalPendencies === 1 ? 'pendência' : 'pendências'}`
+                : undefined
+            }
+            action={
+              <Button variant="ghost" onClick={onOpenConversations}>
+                Abrir conversas
               </Button>
-            </p>
-          ) : null}
-          {actionLoading && !actionCenter ? (
-            <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
-              {Array.from({ length: 3 }, (_, index) => (
-                <div className="today-queue-row" key={index}>
-                  <Skeleton width="30px" height="30px" radius="9px" label="Carregando pendência" />
-                  <Skeleton width="100%" height="14px" label="Carregando pendência" />
-                </div>
-              ))}
-            </div>
-          ) : actionError && !actionCenter ? (
-            <div className="today-actions-error">
-              <ErrorState
-                title="Não foi possível carregar as pendências"
-                description={actionError}
-                onRetry={onRetryActions}
-              />
-            </div>
-          ) : queue.length ? (
-            <ul className="today-queue" aria-label="Pendências abertas">
-              {queue.map((item) => (
-                <QueueRow key={item.key} item={item} onOpen={onOpenConversation} />
-              ))}
-            </ul>
-          ) : actionMissing ? null : (
-            <EmptyState
-              symbol={summary && summary.conversations === 0 ? '…' : '✓'}
-              title={
-                summary && summary.conversations === 0
-                  ? 'Ainda sem conversas'
-                  : 'Nada esperando por você agora'
-              }
-              description={
-                summary && summary.conversations === 0
-                  ? 'Quando a IA responder ao primeiro cliente, os números e as pendências aparecem aqui.'
-                  : 'Orçamentos, pagamentos e pedidos de atendimento humano aparecem aqui quando precisam de uma decisão sua.'
-              }
-              action={
-                <Button variant="soft" onClick={onOpenConversations}>
-                  Abrir conversas
+            }
+          >
+            {actionError && actionCenter ? (
+              <p className="today-inline-error" role="alert">
+                {actionError}
+                <Button size="sm" onClick={onRetryActions}>
+                  Tentar de novo
                 </Button>
-              }
-            />
-          )}
-        </Section>
+              </p>
+            ) : null}
+            {actionLoading && !actionCenter ? (
+              <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
+                {Array.from({ length: 3 }, (_, index) => (
+                  <div className="today-queue-row" key={index}>
+                    <Skeleton
+                      width="30px"
+                      height="30px"
+                      radius="9px"
+                      label="Carregando pendência"
+                    />
+                    <Skeleton width="100%" height="14px" label="Carregando pendência" />
+                  </div>
+                ))}
+              </div>
+            ) : actionError && !actionCenter ? (
+              <div className="today-actions-error">
+                <ErrorState
+                  title="Não foi possível carregar as pendências"
+                  description={actionError}
+                  onRetry={onRetryActions}
+                />
+              </div>
+            ) : queue.length ? (
+              <ul className="today-queue" aria-label="Pendências abertas">
+                {queue.map((item) => (
+                  <QueueRow key={item.key} item={item} onOpen={onOpenConversation} />
+                ))}
+              </ul>
+            ) : actionMissing ? null : (
+              <EmptyState
+                symbol={summary && summary.conversations === 0 ? '…' : '✓'}
+                title={
+                  summary && summary.conversations === 0
+                    ? 'Ainda sem conversas'
+                    : 'Nada esperando por você agora'
+                }
+                description={
+                  summary && summary.conversations === 0
+                    ? 'Quando a IA responder ao primeiro cliente, os números e as pendências aparecem aqui.'
+                    : 'Orçamentos, pagamentos e pedidos de atendimento humano aparecem aqui quando precisam de uma decisão sua.'
+                }
+                action={
+                  <Button variant="soft" onClick={onOpenConversations}>
+                    Abrir conversas
+                  </Button>
+                }
+              />
+            )}
+          </Section>
+        </div>
       </div>
     </Page>
   );
