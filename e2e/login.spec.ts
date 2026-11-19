@@ -425,6 +425,18 @@ test('o 6º login errado em 15 min mostra a espera e o login certo volta depois 
   const origin = { origin: webOrigin, 'content-type': 'application/json' };
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ('auth-rate-limit', $1, 'Limite de Tentativas')
+       ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
+      [email],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+       VALUES ($1, 'auth-rate-limit', 'MEMBER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
+      [robinsonTenantId],
+    );
     await pool.query(`DELETE FROM access_rate_limits WHERE key LIKE 'sign-in:%'`);
 
     for (let attempt = 1; attempt <= 5; attempt += 1) {
