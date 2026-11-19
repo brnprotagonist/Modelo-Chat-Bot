@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell, SideMenu } from '../src/shell/shell.js';
 import {
   MENU_STORAGE_KEY,
+  isPageActive,
   navItemsFor,
   readMenuState,
   saveMenuState,
@@ -59,6 +60,14 @@ describe('navegação do painel', () => {
       'Perfil da empresa',
     ]);
     expect(items[1]!.page).toBe('conversas');
+  });
+
+  it('marca Atendimento nas duas abas e nunca marca Pendências a partir da Hoje', () => {
+    expect(isPageActive('conversas', 'conversas')).toBe(true);
+    expect(isPageActive('pendencias', 'conversas')).toBe(true);
+    expect(isPageActive('hoje', 'conversas')).toBe(false);
+    expect(isPageActive('hoje', 'hoje')).toBe(true);
+    expect(isPageActive('conversas', 'pendencias')).toBe(false);
   });
 });
 

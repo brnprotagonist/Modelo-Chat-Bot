@@ -5,7 +5,7 @@
  * `Atendimento` cobre Conversas e Pendências: as duas abas internas continuam
  * na página, porque são o mesmo setor comercial.
  */
-export type PanelPage = 'hoje' | 'conversas' | 'perfil' | 'assistente' | 'crm';
+export type PanelPage = 'hoje' | 'conversas' | 'pendencias' | 'perfil' | 'assistente' | 'crm';
 
 export type PanelNavItem = {
   page: PanelPage;
@@ -30,7 +30,12 @@ export function navItemsFor(crmEnabled: boolean): PanelNavItem[] {
   return PANEL_NAV_ITEMS.filter((item) => item.page !== 'crm' || crmEnabled);
 }
 
+/**
+ * `Pendências` é uma aba interna do Atendimento: o menu continua marcando
+ * `Atendimento` como área atual nas duas abas.
+ */
 export function isPageActive(current: PanelPage, candidate: PanelPage): boolean {
+  if (candidate === 'conversas') return current === 'conversas' || current === 'pendencias';
   return current === candidate;
 }
 

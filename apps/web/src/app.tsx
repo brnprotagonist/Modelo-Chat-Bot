@@ -51,6 +51,7 @@ import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
 import { TodayPage } from './today.js';
+import { PendenciesView } from './pendencies.js';
 import { Tour } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -195,7 +196,7 @@ function pageFromLocation(): Page {
   // Minha conta é uma rota própria, mas o menu mantém o Perfil da empresa ativo.
   if (window.location.hash === myAccountHash) return 'perfil';
   const value = window.location.hash.slice(1).split('/')[0];
-  const pages: Page[] = ['hoje', 'conversas', 'perfil', 'assistente', 'crm'];
+  const pages: Page[] = ['hoje', 'conversas', 'pendencias', 'perfil', 'assistente', 'crm'];
   if (pages.includes(value as Page)) return value as Page;
   // Os alertas do painel apontam para /perfil e /conectar; os dois abrem o
   // Perfil da empresa e /conectar cai direto na aba WhatsApp.
@@ -553,7 +554,7 @@ export function App() {
         session.tenant.operationalStatus === 'SUSPENDED'
       )
         return null;
-      if (page !== 'hoje' && page !== 'conversas') return null;
+      if (page !== 'hoje' && page !== 'conversas' && page !== 'pendencias') return null;
       return `${sessionContextRef.current}:${page}`;
     },
     load: async (signal) => {
@@ -1113,12 +1114,12 @@ export function App() {
         </>
       }
     >
-      {panelError && page !== 'hoje' ? (
+      {panelError && page !== 'hoje' && page !== 'pendencias' ? (
         <p className="page-feedback error" role="alert">
           {panelError}
         </p>
       ) : null}
-      {!myAccount && (page === 'hoje' || page === 'conversas') ? (
+      {!myAccount && (page === 'conversas' || page === 'pendencias') ? (
         <div className="attendance-tabs" aria-label="Áreas de atendimento">
           <button
             className={page === 'conversas' ? 'active' : ''}
@@ -1129,10 +1130,10 @@ export function App() {
             Conversas
           </button>
           <button
-            className={page === 'hoje' ? 'active' : ''}
+            className={page === 'pendencias' ? 'active' : ''}
             type="button"
-            aria-pressed={page === 'hoje'}
-            onClick={() => setPage('hoje')}
+            aria-pressed={page === 'pendencias'}
+            onClick={() => setPage('pendencias')}
           >
             Pendências
           </button>
@@ -1161,6 +1162,16 @@ export function App() {
                 error={panelError}
                 onOpenPendingConversation={openPendingConversation}
                 onRefresh={refreshCollections}
+                onOpenConversations={() => setPage('conversas')}
+              />
+            ) : page === 'pendencias' ? (
+              <PendenciesView
+                actionCenter={actionCenter}
+                conversations={conversations}
+                loading={panelLoading}
+                error={panelError}
+                onRetry={() => void refreshCollections().catch(() => undefined)}
+                onOpenConversation={openPendingConversation}
                 onOpenConversations={() => setPage('conversas')}
               />
             ) : page === 'conversas' ? (
@@ -1212,7 +1223,8 @@ export function App() {
           </ErrorBoundary>
         </Suspense>
       )}
-      <Tour page={page} />
+      {/* Pendências ainda não tem tour próprio; não herda o da Hoje nem o de Conversas. */}
+      {page === 'pendencias' ? null : <Tour page={myAccount ? 'perfil' : page} />}
     </AppShell>
   );
 }

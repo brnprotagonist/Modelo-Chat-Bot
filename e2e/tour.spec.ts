@@ -99,7 +99,10 @@ test('primeira visita, teclado, pular com gravação e rever o tour', async ({ p
   await page.waitForTimeout(400);
   await expect(tour(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Hoje', exact: true })
+    .click();
   await expect(tour(page)).toBeVisible();
   await expect(tour(page)).toContainText('1 de 3');
   await expect(tour(page)).toContainText('Escolha o período');
