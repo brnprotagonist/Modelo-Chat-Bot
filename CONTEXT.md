@@ -36,6 +36,22 @@ Pessoa da equipe interna da Pulso responsável por operações da plataforma que
 
 Vínculo entre uma identidade autenticada e um tenant. É por esse vínculo que o sistema resolve papel e permissões válidas.
 
+## Cadastro público
+
+Entrada self-service de uma empresa nova. A pessoa cria a conta, confirma o e-mail com um Código de verificação e informa o nome da empresa. Quem cria a conta vira o Proprietário da empresa.
+
+## Código de verificação
+
+Código de 6 dígitos que confirma o e-mail de uma conta. Vale por 15 minutos e pode ser reenviado. O código de redefinir senha usa o mesmo formato e a mesma tela de digitação.
+
+## Minha conta
+
+Tela do menu do perfil onde a pessoa troca o próprio nome e a própria senha. A troca de senha pede a senha atual e encerra as outras sessões. O e-mail aparece só para leitura.
+
+## Convite de acesso
+
+Convite por e-mail para entrar numa empresa existente. Fica amarrado ao endereço convidado: a pessoa cria a conta com esse e-mail, confirma o Código de verificação e aceita o convite. Reenviar o convite invalida o token anterior.
+
 ## Primeiros passos
 
 Lista fixa no menu lateral (no celular, um cartão em Hoje) que coloca uma empresa nova em operação. A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o terceiro passo vira Assinar e conectar.
