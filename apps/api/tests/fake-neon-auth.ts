@@ -8,6 +8,9 @@ type FakeUser = {
   emailVerified?: boolean;
 };
 
+/** Conta que só entra pelo Google: não tem senha no provedor (#376). */
+const GOOGLE_ONLY_EMAIL = 'google-only@example.test';
+
 const fakeUsers: FakeUser[] = [
   {
     subject: 'auth-profile-352-owner',
@@ -132,6 +135,16 @@ const fakeUsers: FakeUser[] = [
     name: 'Owner Outro Privacidade',
   },
   { subject: 'auth-e2e-team-member', email: 'e2e-team-member@example.test', name: 'Membro E2E' },
+  {
+    subject: 'auth-google-only',
+    email: GOOGLE_ONLY_EMAIL,
+    name: 'Conta Só Google',
+  },
+  {
+    subject: 'auth-google-link',
+    email: 'google-link@example.test',
+    name: 'Conta de Senha Vinculada',
+  },
   { subject: 'auth-metrics-owner', email: 'metrics-owner@example.test', name: 'Owner Métricas' },
   {
     subject: 'auth-metrics-other',
@@ -149,6 +162,37 @@ function cookieToken(cookie: string | undefined): string | null {
   const match = cookie.match(/__Secure-neon-auth\.session_token=([^;]+)/);
   return match?.[1] ?? null;
 }
+
+const SESSION_CHALLENGE_COOKIE = '__Secure-neon-auth.session_challenge';
+const SESSION_TOKEN_COOKIE = '__Secure-neon-auth.session_token';
+
+function cookieValue(cookie: string | undefined, name: string): string | null {
+  if (!cookie) return null;
+  for (const item of cookie.split(';')) {
+    const [key, ...rest] = item.trim().split('=');
+    if (key === name) return rest.join('=');
+  }
+  return null;
+}
+
+/**
+ * Identidade que o "Google" devolve no próximo consentimento. O e2e escolhe a
+ * conta por `POST /__e2e/google-account`; `link: false` simula o Neon recusando
+ * vincular um e-mail que já tem conta de senha.
+ */
+type FakeGoogleIdentity = {
+  email: string;
+  name?: string;
+  subject?: string;
+  link?: boolean;
+};
+
+type FakeGoogleFlow = {
+  verifier: string;
+  challenge: string;
+  callbackURL: string;
+  subject: string | null;
+};
 
 /**
  * Sessões são tokens opacos, como no Neon; o reset de senha apaga todos os tokens
@@ -184,9 +228,23 @@ export async function startFakeNeonAuth(port = 0): Promise<{
   resetCode: (email: string) => string | undefined;
 }> {
   const users = [...fakeUsers];
-  const passwords = new Map(users.map((user) => [user.email, 'segredo-teste']));
+  const passwords = new Map(
+    users
+      .filter((user) => user.email !== GOOGLE_ONLY_EMAIL)
+      .map((user) => [user.email, 'segredo-teste']),
+  );
   const sessions = new Map<string, string>();
   const revokedLegacy = new Set<string>();
+  // Provedores por usuário, como `/list-accounts` do Neon Auth devolve.
+  const linkedProviders = new Map<string, Set<string>>();
+  // A conta só Google já existe no provedor com esse vínculo.
+  linkedProviders.set('auth-google-only', new Set(['google']));
+  const googleFlows = new Map<string, FakeGoogleFlow>();
+  const googleStates = new Map<string, string>();
+  let googleIdentity: FakeGoogleIdentity = {
+    email: 'google-new@example.test',
+    name: 'Conta Google Nova',
+  };
   let otpSequence = 0;
   const otps = new Map<string, { code: string; attempts: number; sends: number }>();
   const otpKey = (email: string, type: string) => `${type}:${email}`;
@@ -208,6 +266,39 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     // Um cookie determinístico forjado antes do reset também deixa de valer.
     revokedLegacy.add(subject);
   };
+  const providersFor = (user: FakeUser) => {
+    const providers = new Set<string>(linkedProviders.get(user.subject) ?? []);
+    if (passwords.has(user.email)) providers.add('credential');
+    return providers;
+  };
+  const sessionPayload = (user: FakeUser) => {
+    const now = new Date().toISOString();
+    return {
+      session: {
+        id: `session-${user.subject}`,
+        userId: user.subject,
+        token: 'jwt-placeholder',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        createdAt: now,
+        updatedAt: now,
+      },
+      user: {
+        id: user.subject,
+        name: user.name,
+        email: user.email,
+        emailVerified: user.emailVerified ?? true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  };
+  const redirectToCallback = (callbackURL: string, params: Record<string, string>): string => {
+    const redirect = new URL(callbackURL, 'http://localhost');
+    for (const [key, value] of Object.entries(params)) redirect.searchParams.set(key, value);
+    return redirect.toString();
+  };
+  const sessionCookie = (subject: string) =>
+    `${SESSION_TOKEN_COOKIE}=${newSessionToken(subject)}; Path=/; HttpOnly; Secure; SameSite=Strict`;
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname;
@@ -219,6 +310,128 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = Buffer.concat(chunks).toString('utf8');
+
+    if (path === '/sign-in/social' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as { provider?: string; callbackURL?: string };
+      if (parsed.provider !== 'google') {
+        response.writeHead(404, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'PROVIDER_NOT_FOUND' }));
+        return;
+      }
+      const callbackURL = parsed.callbackURL?.trim();
+      if (!callbackURL) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'INVALID_CALLBACK_URL' }));
+        return;
+      }
+      const verifier = randomUUID();
+      const challenge = randomUUID();
+      const state = randomUUID();
+      googleFlows.set(verifier, { verifier, challenge, callbackURL, subject: null });
+      googleStates.set(state, verifier);
+      // O proxy do Neon repassa este cookie para o domínio da API; o retorno do
+      // Google só troca o verificador por sessão quando o desafio continua vivo.
+      response.setHeader(
+        'set-cookie',
+        `${SESSION_CHALLENGE_COOKIE}=${challenge}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+      );
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          url: `http://${request.headers.host}/__e2e/google/authorize?state=${state}`,
+          redirect: true,
+        }),
+      );
+      return;
+    }
+
+    if (path === '/__e2e/google-account' && request.method === 'POST') {
+      const parsed = JSON.parse(body) as FakeGoogleIdentity;
+      if (!parsed.email?.trim()) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'email is required' }));
+        return;
+      }
+      googleIdentity = {
+        email: parsed.email.trim().toLowerCase(),
+        ...(parsed.name ? { name: parsed.name } : {}),
+        ...(parsed.subject ? { subject: parsed.subject } : {}),
+        link: parsed.link !== false,
+      };
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ status: true }));
+      return;
+    }
+
+    if (path === '/__e2e/google/authorize' && request.method === 'GET') {
+      // Consentimento do Google: escolhe a conta configurada pelo teste e volta
+      // ao callbackURL com o verificador do Neon. Nenhuma conta nova herda
+      // empresa: quem resolve tenant é o backend da Pulso, pelo e-mail/subject.
+      const state = url.searchParams.get('state') ?? '';
+      const verifier = googleStates.get(state);
+      const flow = verifier ? googleFlows.get(verifier) : undefined;
+      googleStates.delete(state);
+      if (!flow) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'unknown oauth state' }));
+        return;
+      }
+      if (googleIdentity.link === false) {
+        googleFlows.delete(flow.verifier);
+        response.writeHead(302, {
+          location: redirectToCallback(flow.callbackURL, { error: 'account_not_linked' }),
+        });
+        response.end();
+        return;
+      }
+      const email = googleIdentity.email;
+      let user = users.find((candidate) => candidate.email === email);
+      if (!user) {
+        user = {
+          subject: googleIdentity.subject ?? `auth-google-${randomUUID()}`,
+          email,
+          name: googleIdentity.name?.trim() || 'Conta Google',
+          emailVerified: true,
+        };
+        users.push(user);
+      }
+      const providers = linkedProviders.get(user.subject) ?? new Set<string>();
+      providers.add('google');
+      linkedProviders.set(user.subject, providers);
+      flow.subject = user.subject;
+      response.writeHead(302, {
+        location: redirectToCallback(flow.callbackURL, {
+          neon_auth_session_verifier: flow.verifier,
+        }),
+      });
+      response.end();
+      return;
+    }
+
+    if (path === '/list-accounts' && request.method === 'GET') {
+      const user = userFromCookie(request.headers.cookie, users, sessions, revokedLegacy);
+      if (!user) {
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ code: 'UNAUTHORIZED' }));
+        return;
+      }
+      const now = new Date().toISOString();
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify(
+          [...providersFor(user)].map((providerId) => ({
+            id: `${user.subject}-${providerId}`,
+            providerId,
+            accountId: `${providerId}-${user.subject}`,
+            userId: user.subject,
+            createdAt: now,
+            updatedAt: now,
+            scopes: [],
+          })),
+        ),
+      );
+      return;
+    }
 
     if (path === '/sign-up/email' && request.method === 'POST') {
       const parsed = JSON.parse(body) as { email: string; password: string; name: string };
@@ -447,34 +660,37 @@ export async function startFakeNeonAuth(port = 0): Promise<{
     }
 
     if (path === '/get-session' && request.method === 'GET') {
+      const verifier = url.searchParams.get('neon_auth_session_verifier');
+      if (verifier) {
+        // Troca do verificador do OAuth por sessão, como o Neon faz quando o
+        // navegador volta do Google para o nosso domínio.
+        const flow = googleFlows.get(verifier);
+        const challenge = cookieValue(request.headers.cookie, SESSION_CHALLENGE_COOKIE);
+        if (!flow || !flow.subject || flow.challenge !== challenge) {
+          response.writeHead(401, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ code: 'INVALID_SESSION_VERIFIER' }));
+          return;
+        }
+        const user = users.find((candidate) => candidate.subject === flow.subject);
+        googleFlows.delete(verifier);
+        if (!user) {
+          response.writeHead(401, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ code: 'USER_NOT_FOUND' }));
+          return;
+        }
+        response.setHeader('set-cookie', sessionCookie(user.subject));
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(sessionPayload(user)));
+        return;
+      }
       const user = userFromCookie(request.headers.cookie, users, sessions, revokedLegacy);
       if (!user) {
         response.writeHead(401, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'unauthenticated' }));
         return;
       }
-      const now = new Date().toISOString();
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          session: {
-            id: `session-${user.subject}`,
-            userId: user.subject,
-            token: 'jwt-placeholder',
-            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-            createdAt: now,
-            updatedAt: now,
-          },
-          user: {
-            id: user.subject,
-            name: user.name,
-            email: user.email,
-            emailVerified: user.emailVerified ?? true,
-            createdAt: now,
-            updatedAt: now,
-          },
-        }),
-      );
+      response.end(JSON.stringify(sessionPayload(user)));
       return;
     }
 

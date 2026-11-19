@@ -221,6 +221,8 @@ const app = await buildApp({
       }
     : {}),
   neonAuthBaseUrl: process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010',
+  // Fixture do Playwright: o "Continuar com Google" existe neste servidor de teste.
+  googleAuthEnabled: true,
   // O e2e compartilha um IP; o limite por IP é provado nos testes de API.
   accessRateLimitIp: false,
   authCookieSecret:

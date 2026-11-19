@@ -1,5 +1,5 @@
 import { handleAuthProxyRequest, handleAuthRequest } from '@neondatabase/auth/server';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 export type NeonAuthConfig = {
@@ -30,6 +30,26 @@ const sessionSchema = z.object({
   }),
   session: z.object({ id: z.string().min(1) }).passthrough(),
 });
+
+/**
+ * Google só entra no login quando a conta do Neon já está configurada (#376).
+ * Desligado é o padrão: a tela fica exatamente como hoje, só com e-mail e senha.
+ */
+export function googleAuthEnabled(input: NodeJS.ProcessEnv = process.env): boolean {
+  return input.GOOGLE_AUTH_ENABLED?.trim().toLowerCase() === 'true';
+}
+
+/**
+ * Capacidade pública do acesso social. O painel só mostra "Continuar com Google"
+ * quando a API responde `google: true`; esconder o botão nunca substitui a
+ * autorização do backend, que continua conferindo e-mail confirmado e vínculo.
+ */
+export function registerSocialAuthRoutes(app: FastifyInstance, enabled: boolean): void {
+  app.get('/api/auth/capabilities', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return { google: enabled };
+  });
+}
 
 function requestHeaders(request: FastifyRequest): Headers {
   const headers = new Headers();

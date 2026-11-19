@@ -357,6 +357,144 @@ export function AccessSubmit({
   );
 }
 
+export type SocialSignInResult = { error: string | null; returnedFromProvider: boolean };
+
+export const GOOGLE_ACCOUNT_HAS_PASSWORD_MESSAGE =
+  'Esta conta usa e-mail e senha — entre por aqui.';
+
+/** Códigos do retorno do OAuth; nunca mostramos o código técnico na tela. */
+export function socialCallbackError(code: string | null | undefined): string | null {
+  if (!code) return null;
+  if (code === 'account_not_linked') return GOOGLE_ACCOUNT_HAS_PASSWORD_MESSAGE;
+  return 'Não foi possível entrar com o Google. Entre com e-mail e senha.';
+}
+
+const SOCIAL_CALLBACK_PARAM = 'neon_auth_session_verifier';
+
+let socialCallback: Promise<SocialSignInResult> | null = null;
+
+/**
+ * O Google volta ao domínio do Neon e só depois ao painel, com o verificador que
+ * troca a sessão no nosso domínio. A troca acontece uma única vez por carga.
+ */
+export function completeSocialSignIn(): Promise<SocialSignInResult> {
+  socialCallback ??= finishSocialSignIn();
+  return socialCallback;
+}
+
+async function finishSocialSignIn(): Promise<SocialSignInResult> {
+  if (typeof window === 'undefined') return { error: null, returnedFromProvider: false };
+  const url = new URL(window.location.href);
+  const verifier = url.searchParams.get(SOCIAL_CALLBACK_PARAM);
+  const errorCode = url.searchParams.get('error');
+  const returnedFromProvider = Boolean(verifier) || Boolean(errorCode);
+  if (!returnedFromProvider) return { error: null, returnedFromProvider: false };
+  let message = socialCallbackError(errorCode);
+  try {
+    if (verifier) {
+      // `disableCookieCache` garante que o verificador chega ao Neon Auth.
+      const response = await apiFetch(
+        `/api/auth/get-session?${SOCIAL_CALLBACK_PARAM}=${encodeURIComponent(verifier)}&disableCookieCache=true`,
+      );
+      if (!response.ok) message ??= 'Não foi possível entrar com o Google. Tente novamente.';
+    }
+  } catch {
+    message ??= 'Não foi possível entrar com o Google. Tente novamente.';
+  }
+  for (const key of [SOCIAL_CALLBACK_PARAM, 'error', 'error_description']) {
+    url.searchParams.delete(key);
+  }
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  return { error: message, returnedFromProvider: true };
+}
+
+/** A API só liga o Google quando a conta do Neon está configurada (#376). */
+export function readGoogleAuthCapability(body: unknown): boolean {
+  return Boolean(
+    body && typeof body === 'object' && (body as { google?: unknown }).google === true,
+  );
+}
+
+let googleCapability: Promise<boolean> | null = null;
+
+export function loadGoogleAuthCapability(): Promise<boolean> {
+  googleCapability ??= apiFetch('/api/auth/capabilities')
+    .then(async (response) =>
+      response.ok ? readGoogleAuthCapability(await response.json().catch(() => null)) : false,
+    )
+    .catch(() => false);
+  return googleCapability;
+}
+
+/** Desligado por padrão: enquanto a capacidade não chega, nenhum botão aparece. */
+export function useGoogleAuthAvailable(): boolean {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadGoogleAuthCapability().then((enabled) => {
+      if (active) setAvailable(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return available;
+}
+
+/**
+ * "Continuar com Google" do login, do cadastro e do convite. O backend continua
+ * sendo a autoridade: o botão só inicia o fluxo, nunca libera empresa por si.
+ */
+export function GoogleAuthButton({
+  available,
+  callbackURL,
+  onError,
+  disabled = false,
+}: {
+  available: boolean;
+  callbackURL: string;
+  onError?: (message: string) => void;
+  disabled?: boolean;
+}) {
+  const [redirecting, setRedirecting] = useState(false);
+  if (!available) return null;
+
+  async function start() {
+    if (redirecting) return;
+    setRedirecting(true);
+    try {
+      const response = await apiFetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'google', callbackURL }),
+      });
+      const body = (await response.json().catch(() => null)) as { url?: unknown } | null;
+      const url = typeof body?.url === 'string' ? body.url : '';
+      if (!response.ok || !url) {
+        onError?.('Não foi possível abrir o Google. Tente novamente.');
+        setRedirecting(false);
+        return;
+      }
+      window.location.assign(url);
+    } catch {
+      onError?.('Não foi possível conectar. Tente novamente.');
+      setRedirecting(false);
+    }
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="soft"
+      disabled={redirecting || disabled}
+      aria-busy={redirecting || undefined}
+      onClick={() => void start()}
+    >
+      {redirecting ? 'Abrindo o Google…' : 'Continuar com Google'}
+    </Button>
+  );
+}
+
 const TURNSTILE_SCRIPT_ID = 'cf-turnstile-script';
 
 type TurnstileApi = {
