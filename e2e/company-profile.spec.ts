@@ -371,7 +371,7 @@ test('with billing off the Assinatura tab explains it and no panel page calls bi
   });
 
   await signIn(page);
-  for (const path of ['/#hoje', '/#conversas', '/#crm', '/#assistente']) {
+  for (const path of ['/#hoje', '/#conversas', '/#crm', '/#pendencias', '/#assistente']) {
     await page.goto(path);
     await expect(page.locator('.app-shell')).toBeVisible();
   }
@@ -383,6 +383,8 @@ test('with billing off the Assinatura tab explains it and no panel page calls bi
     'A assinatura ainda não está disponível nesta conta.',
   );
   await expect(panel).toContainText('Fale com a Pulso');
+  await expect(panel).not.toContainText('Nenhuma assinatura ativa');
+  await expect(panel).not.toContainText('Assinar o plano');
   await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
