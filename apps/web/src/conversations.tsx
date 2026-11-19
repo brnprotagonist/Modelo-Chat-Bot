@@ -455,7 +455,7 @@ function ConversationList({
   );
 }
 
-function ConversationChat({
+export function ConversationChat({
   detail,
   tenantId,
   error,
@@ -514,7 +514,9 @@ function ConversationChat({
                 {contactLabel(detail.contact).slice(0, 2).toUpperCase()}
               </span>
               <div>
-                <strong>{contactLabel(detail.contact)}</strong>
+                <strong role="heading" aria-level={2}>
+                  {contactLabel(detail.contact)}
+                </strong>
                 <span className="conv-chat-sub">
                   {detail.contact.whatsappUserId} · <span className="conv-wa">WhatsApp</span>
                 </span>
