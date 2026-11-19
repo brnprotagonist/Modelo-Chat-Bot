@@ -334,7 +334,7 @@ test('conversation pane fills the collapsed details column at intermediate deskt
   page,
 }) => {
   await fixture(page);
-  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await page.locator('.conversation-card').click();
   const workspace = await page.locator('.conv-workspace').boundingBox();
