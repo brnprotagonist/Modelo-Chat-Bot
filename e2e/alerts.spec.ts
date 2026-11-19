@@ -207,6 +207,26 @@ test('owner sees the finished trial banner with the subscription link', async ({
       }),
     }),
   );
+  await page.route('**/api/setup-assistant', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        selfService: true,
+        step: 'subscribe_connect',
+        billingEnabled: false,
+        facts: {
+          trial: {
+            startedAt: '2026-11-01T12:00:00.000Z',
+            endsAt: '2026-11-08T12:00:00.000Z',
+            active: false,
+            expired: true,
+          },
+          subscriptionAllowsAi: false,
+        },
+      }),
+    }),
+  );
   await mockAlerts(page, { tenant: [] });
   await signInOwner(page);
 

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
+import { EmptyState } from './ui/index.js';
 
 export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -111,6 +112,27 @@ async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnap
   };
 }
 
+let billingCapability: { generation: number; value: Promise<boolean | null> } | null = null;
+
+/**
+ * A cobrança vem do ambiente, não da empresa. O painel lê a mesma resposta de
+ * configurações que todos os integrantes podem ver, para não abrir a rota de
+ * assinatura quando ela não existe. `null` significa "não deu para saber".
+ */
+export function loadBillingCapability(): Promise<boolean | null> {
+  const generation = getSessionGeneration();
+  if (billingCapability?.generation === generation) return billingCapability.value;
+  const value = apiFetch('/api/settings')
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const body = (await response.json()) as { billingEnabled?: unknown };
+      return body.billingEnabled === true;
+    })
+    .catch(() => null);
+  billingCapability = { generation, value };
+  return value;
+}
+
 function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | null) {
   const paid = subscription?.status === 'active' || subscription?.status === 'pending';
   if (paid) return null;
@@ -149,19 +171,22 @@ function billingError(status: number) {
 }
 
 export function SubscriptionPanel(props: {
+  billingEnabled: boolean;
   defaultCustomer?: Partial<Pick<BillingCustomer, 'name' | 'email'>>;
 }) {
   const customerDefaults = props.defaultCustomer;
+  const billingEnabled = props.billingEnabled;
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [cardCheckoutAvailable, setCardCheckoutAvailable] = useState(false);
-  const [billingEnabled, setBillingEnabled] = useState(false);
   const [trialInfo, setTrialInfo] = useState<TrialSummary>(emptyTrial);
   const [selfService, setSelfService] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<'pix' | 'card' | 'cancel' | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [customer, setCustomer] = useState<BillingCustomer>({
     ...emptyCustomer,
     name: customerDefaults?.name ?? '',
@@ -173,27 +198,31 @@ export function SubscriptionPanel(props: {
     const controller = new AbortController();
     const requestGeneration = generation.current;
     setLoading(true);
-    Promise.all([fetchSubscription(controller.signal), loadSetupProgress().catch(() => null)])
+    setLoadFailed(false);
+    const subscriptionRequest = billingEnabled
+      ? fetchSubscription(controller.signal)
+      : Promise.resolve(null);
+    Promise.all([subscriptionRequest, loadSetupProgress().catch(() => null)])
       .then(([value, progress]) => {
         if (controller.signal.aborted || requestGeneration !== getSessionGeneration()) return;
         const setup = progress as SetupTrial | null;
-        setSubscription(value.subscription);
-        setCardCheckoutAvailable(value.cardCheckoutAvailable);
-        setBillingEnabled(value.billingEnabled || setup?.billingEnabled === true);
-        setTrialInfo(value.trial.startedAt ? value.trial : (setup?.facts.trial ?? emptyTrial));
+        setSubscription(value?.subscription ?? null);
+        setCardCheckoutAvailable(value?.cardCheckoutAvailable ?? false);
+        setTrialInfo(value?.trial.startedAt ? value.trial : (setup?.facts.trial ?? emptyTrial));
         // Só a empresa do cadastro público tem teste grátis.
         setSelfService(setup?.selfService === true);
+        setLoadFailed(!billingEnabled && !setup);
         setError('');
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setError('Não foi possível carregar a assinatura.');
+        setLoadFailed(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt, billingEnabled]);
 
   function updateCustomer(field: keyof BillingCustomer, value: string) {
     setCustomer((current) => ({ ...current, [field]: value }));
@@ -321,7 +350,8 @@ export function SubscriptionPanel(props: {
   // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
   const trialMode = !billingEnabled && selfService;
   const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
-  const showCheckout = !trialMode && (!subscription || subscription.status === 'canceled');
+  const showCheckout =
+    billingEnabled && !trialMode && (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
 
   return (
@@ -348,8 +378,23 @@ export function SubscriptionPanel(props: {
 
       {loading ? (
         <p className="empty-state compact-empty">Carregando assinatura…</p>
+      ) : loadFailed ? (
+        <div className="subscription-unavailable">
+          <p className="empty-state compact-empty">Não foi possível carregar a assinatura.</p>
+          <div className="subscription-actions">
+            <button className="secondary" type="button" onClick={() => setAttempt((n) => n + 1)}>
+              Tentar de novo
+            </button>
+          </div>
+        </div>
       ) : (
         <>
+          {!billingEnabled && !trialMode ? (
+            <EmptyState
+              title="A assinatura ainda não está disponível nesta conta."
+              description="Fale com a Pulso para liberar a cobrança assim que ela estiver disponível."
+            />
+          ) : null}
           {trialNotice ? (
             <div className="subscription-trial" data-testid="trial-status">
               <p>{trialNotice.text}</p>
@@ -397,7 +442,7 @@ export function SubscriptionPanel(props: {
                 </p>
               ) : null}
             </div>
-          ) : trialMode ? null : (
+          ) : trialMode || !billingEnabled ? null : (
             <p className="empty-state compact-empty">Nenhuma assinatura ativa nesta empresa.</p>
           )}
 
@@ -544,15 +589,21 @@ export function SubscriptionBanner() {
     let sequence = 0;
     const load = () => {
       const current = ++sequence;
-      fetchSubscription(controller.signal)
-        .then((value) => {
-          if (controller.signal.aborted || current !== sequence) return;
-          if (requestGeneration !== getSessionGeneration()) return;
-          setSubscription(value.subscription);
-        })
-        .catch(() => {
-          // A member or a support session cannot read billing; the banner stays hidden.
-        });
+      void loadBillingCapability().then((billingEnabled) => {
+        if (controller.signal.aborted || current !== sequence) return;
+        if (requestGeneration !== getSessionGeneration()) return;
+        // Sem cobrança no ambiente não existe rota de assinatura para consultar.
+        if (!billingEnabled) return;
+        fetchSubscription(controller.signal)
+          .then((value) => {
+            if (controller.signal.aborted || current !== sequence) return;
+            if (requestGeneration !== getSessionGeneration()) return;
+            setSubscription(value.subscription);
+          })
+          .catch(() => {
+            // A member or a support session cannot read billing; the banner stays hidden.
+          });
+      });
     };
     load();
     const reload = () => load();

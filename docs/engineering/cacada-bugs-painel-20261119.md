@@ -24,13 +24,13 @@ jornada. Release e deploy fora deste relatório.
 | CRM | sim | sim | sim | sim | sim | passa após #3 |
 | Meu Assistente (entrevista, teste, publicar) | sim | sim | sim | sim | sim | passa |
 | Perfil: Dados | sim | sim | sim | sim | sim | passa |
-| Perfil: WhatsApp | sim | sim | sim | sim | sim | passa; status contraditório (#9) |
+| Perfil: WhatsApp | sim | sim | sim | sim | sim | passa; estado único com o rodapé (#9) |
 | Perfil: Produtos e serviços | sim | sim | sim | sim | sim | passa após #2 e #4 |
-| Perfil: Meu Assistente | sim | sim | sim | sim | sim | passa; códigos internos (#12) |
+| Perfil: Meu Assistente | sim | sim | sim | sim | sim | passa; versão e fontes em português (#12) |
 | Perfil: Pagamento | sim | sim | sim | sim | sim | passa |
 | Perfil: Equipe | sim | sim | sim | sim | sim | passa após #5 |
 | Perfil: Privacidade | sim | sim | sim | sim | sim | passa |
-| Perfil: Assinatura | sim | sim | sim | sim | sem retry | passa com #8 aberto |
+| Perfil: Assinatura | sim | sim | sim | sim | sim | passa após #8 |
 | Minha conta | sim | sim | — | carregou em ~4 s | — | passa |
 | Menu: Primeiros passos / Rever o tour / Sair | sim | sim | — | — | — | passa |
 | Jornada da empresa nova | sim | sim | — | — | — | passa de ponta a ponta |
@@ -94,6 +94,36 @@ mostrava "A IA fica silenciosa enquanto a pendência está aberta..." mesmo sem 
 Corrigido em `7d2f6e0` em `conversations.tsx`. Teste: "a conversa com IA no controle não mostra
 o aviso de pendência humana".
 
+**#7 — "Pendências" abria a página Hoje.** Severidade: médio.
+Passos: clicar na aba "Pendências" acima de Conversas, ou abrir "Hoje" pelo menu.
+Esperado (ADMIN-PANEL.md): Pendências é a aba de trabalho humano do Atendimento, com a lista de
+pendências; Hoje é uma página própria.
+Encontrado: a aba "Pendências" levava ao mesmo painel `Hoje`, com a aba "Pendências" marcada como
+ativa durante a página Hoje. Corrigido com a rota `#pendencias` e `PendenciesView` em
+`pendencies.tsx`, que reutiliza a lista acionável extraída de `today.tsx`. A Hoje mantém só "O que
+precisa de você agora", sem as abas do Atendimento. Teste: "a aba Pendências abre a lista acionável,
+fica ativa e não mostra a Hoje".
+
+**#8 — Assinatura oferecia contratação com a cobrança desligada.** Severidade: médio.
+Passos: `BILLING_ENABLED=false`, abrir `#perfil/assinatura` como empresa existente.
+Esperado: estado de cobrança indisponível, sem formulário e sem chamada a `/api/billing/*`.
+Encontrado: formulário completo, "Gerar Pix" e um 404 em toda visita ao painel. Corrigido: a
+resposta de `/api/settings` informa `billingEnabled` a qualquer integrante, e o painel só abre
+a rota de assinatura quando a cobrança existe. Sem cobrança, a aba explica que a assinatura
+ainda não está disponível e o erro de carregamento tem "Tentar de novo"; o cadastro público
+continua vendo o teste grátis. Testes: `e2e/company-profile.spec.ts` → "with billing off the
+Assinatura tab explains it and no panel page calls billing"; `apps/api/tests/team-settings.test.ts`
+→ "tells every member whether billing is enabled on this environment".
+
+**#9 — WhatsApp "Conectado" e "Nenhum número conectado" ao mesmo tempo.**
+Severidade: médio. Passos: abrir `#perfil/whatsapp` na empresa semeada. Esperado: um único estado,
+igual ao rodapé do menu. Encontrado: a aba lia o status técnico e o rodapé lia a integração.
+Corrigido: a aba deriva do mesmo `whatsapp` de `/api/settings` que o rodapé e mostra um estado só:
+não configurado, aguardando verificação da Meta, conectado ou desconectado. Sem número da Meta,
+o estado é "aguardando verificação" e o número aparece como "Ainda não informado pela Meta", nunca
+como "Nenhum número conectado" junto de "Conectado". Teste: "the WhatsApp tab shows the same
+single state as the side menu footer"; unidade: "estado da conexão do WhatsApp".
+
 **#10 — A folha "Mais" do celular não prendia nem devolvia o foco.** Severidade: baixo.
 Passos: em 390 px, focar "Mais", abrir e pressionar `Esc`. Esperado: foco entra na folha e volta
 ao botão. Encontrado: o foco continuava no botão "Mais" ao abrir e caía no `body` ao fechar.
@@ -110,37 +140,15 @@ aprovado. Corrigido em `d5c306c` em `assistant.tsx`: o status da publicação re
 "Publicar perfil no WhatsApp". Teste: `e2e/meu-assistente.spec.ts` → "owner publishes profile
 instructions and restores approved history in desktop and mobile".
 
-
-**#7 — "Pendências" abria a página Hoje.** Severidade: médio.
-Passos: clicar na aba "Pendências" acima de Conversas, ou abrir "Hoje" pelo menu.
-Esperado (ADMIN-PANEL.md): Pendências é a aba de trabalho humano do Atendimento, com a lista de
-pendências; Hoje é uma página própria.
-Encontrado: a aba "Pendências" levava ao mesmo painel `Hoje`, com a aba "Pendências" marcada como
-ativa durante a página Hoje. Corrigido com a rota `#pendencias` e `PendenciesView` em
-`pendencies.tsx`, que reutiliza a lista acionável extraída de `today.tsx`. A Hoje mantém só "O que
-precisa de você agora", sem as abas do Atendimento. Teste: "a aba Pendências abre a lista acionável,
-fica ativa e não mostra a Hoje".
-
-### Abertos (precisam de decisão do Brian)
-
-**#8 — Assinatura oferece contratação com a cobrança desligada.** Severidade: médio.
-Passos: `BILLING_ENABLED=false`, abrir `#perfil/assinatura` como empresa existente, preencher os
-dados e clicar "Gerar Pix". Esperado: estado de cobrança indisponível, sem formulário que não
-pode concluir. Encontrado: "Nenhuma assinatura ativa", formulário completo e "Gerar Pix"; a API
-não monta `/api/billing/*` e responde 404, e o erro de carregamento não tem "Tentar de novo".
-Também gera um 404 no console em toda visita ao painel. Decisão de produto/ambiente.
-
-**#9 — WhatsApp "Conectado" e "Nenhum número conectado" ao mesmo tempo.**
-Severidade: médio. Passos: abrir `#perfil/whatsapp` na empresa semeada.
-Esperado: um único estado coerente. Encontrado: a aba mostra "Conectado" e "Nenhum número
-conectado", enquanto o rodapé do menu diz "WhatsApp aguardando verificação". É necessário
-decidir se o estado da aba é o da integração técnica ou o da verificação da Meta.
-
 **#12 — Códigos internos no Perfil → Meu Assistente.** Severidade: baixo.
-Passos: abrir `#perfil/assistente` na empresa semeada. Encontrado: "v0.4-e2e-ticket58" e as
-fontes cruas "catalogo-aprovado" e "validacao-proprietario". São dados do Playbook, não rótulos
-de UI. Decidir se o dono pode ver a versão/fontes nesse formato. O `AI_ACTIVE`/`HUMAN_ACTIVE` de
-Conversas é conhecido e intencional.
+Passos: abrir `#perfil/assistente` na empresa semeada. Encontrado: "v0.4-e2e-ticket58" e as fontes
+cruas "catalogo-aprovado" e "validacao-proprietario". Corrigido: a versão aparece como "Versão
+publicada em data e hora", com o identificador só no `title`, e as fontes viram rótulos em
+português ("Catálogo aprovado", "Validado pelo dono"), com fallback legível para código
+desconhecido. Teste: "Meu Assistente tab shows the published version, the date and an open
+button"; unidade: "rótulos das fontes do Playbook".
+
+Nenhum achado ficou aberto.
 
 ## Regras de produto conferidas
 
@@ -155,8 +163,11 @@ Conversas é conhecido e intencional.
 
 ## Prova
 
-- `pnpm lint`, `pnpm typecheck`, `pnpm test` (114 arquivos, 837 testes), `pnpm format:check`:
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` (115 arquivos, 845 testes), `pnpm format:check`:
   passaram.
 - `CI=1 pnpm exec playwright test e2e/cacada-bugs-painel.spec.ts` contra banco novo:
   6 testes passaram.
+- `CI=1 pnpm exec playwright test e2e/company-profile.spec.ts e2e/subscription.spec.ts
+  e2e/panel.spec.ts` e `CI=1 E2E_BILLING_ENABLED=1 pnpm exec playwright test e2e/subscription.spec.ts
+  e2e/subscription-connection-journey.spec.ts` contra banco novo: #8, #9 e #12 cobertos.
 - `TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_caca_test pnpm test`.

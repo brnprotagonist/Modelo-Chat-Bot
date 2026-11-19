@@ -26,7 +26,9 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 
 async function openProfile(page: Page) {
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Perfil da empresa', exact: true }),
+  ).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {
@@ -42,6 +44,22 @@ async function expectNoHorizontalOverflow(page: Page) {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+/** Mantém as configurações reais e troca só o estado do WhatsApp. */
+async function mockWhatsAppSummary(page: Page, integrationCount: number) {
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      response,
+      body: JSON.stringify({
+        ...body,
+        whatsapp: { connected: integrationCount > 0, integrationCount },
+      }),
+    });
+  });
 }
 
 async function asMember(run: () => Promise<void>) {
@@ -153,6 +171,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   context,
 }) => {
   await signIn(page);
+  await mockWhatsAppSummary(page, 1);
   await page.route('**/api/company-profile', (route) =>
     route.fulfill({
       status: 200,
@@ -185,7 +204,8 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await openTab(page, 'WhatsApp');
   const tab = page.getByRole('tabpanel');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab).toContainText('Desconectado');
+  await expect(tab).toContainText('WhatsApp desconectado');
+  await expect(tab).not.toContainText('Nenhum número conectado');
   await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
 
@@ -201,6 +221,21 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await reconnect.click();
   await page.waitForURL(/conexao=e2e/);
   expect(context.pages()).toHaveLength(1);
+});
+
+test('the WhatsApp tab shows the same single state as the side menu footer', async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator('.app-sidebar-status-copy')).toHaveText(
+    'WhatsApp aguardando verificação',
+  );
+
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+  await expect(tab).toContainText('WhatsApp aguardando verificação');
+  await expect(tab).toContainText('Ainda não informado pela Meta');
+  await expect(tab).not.toContainText('Nenhum número conectado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp aguardando verificação');
 });
 
 test('a self-service company with the trial over explains the pause when reconnecting', async ({
@@ -290,7 +325,12 @@ test('Meu Assistente tab shows the published version, the date and an open butto
   await openProfile(page);
   await openTab(page, 'Meu Assistente');
   const tab = page.getByRole('region', { name: 'Versão publicada' });
-  await expect(tab).toContainText(/Versão .+, publicada em \d{2}\/\d{2}\/\d{4}\./);
+  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4},?\s\d{2}:\d{2}/);
+  await expect(tab).not.toContainText('v0.4-e2e-ticket58');
+  await expect(tab).toContainText('Catálogo aprovado');
+  await expect(tab).toContainText('Validado pelo dono');
+  await expect(tab).not.toContainText('catalogo-aprovado');
+  await expect(tab).not.toContainText('validacao-proprietario');
   await tab.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
   await expect(page).toHaveURL(/#assistente$/);
 });
@@ -320,6 +360,35 @@ test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page })
     await expect(page.getByRole('region', { name: 'Assinatura' })).toHaveCount(0);
     await expect(page.getByText('Somente o proprietário gerencia a assinatura.')).toBeVisible();
   });
+});
+
+test('with billing off the Assinatura tab explains it and no panel page calls billing', async ({
+  page,
+}) => {
+  test.skip(process.env.E2E_BILLING_ENABLED === '1', 'the billing-on environment has the route');
+  const billingRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/billing/')) billingRequests.push(path);
+  });
+
+  await signIn(page);
+  for (const path of ['/#hoje', '/#conversas', '/#crm', '/#assistente']) {
+    await page.goto(path);
+    await expect(page.locator('.app-shell')).toBeVisible();
+  }
+  await openProfile(page);
+  await openTab(page, 'Assinatura');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel.getByTestId('ui-empty-state')).toContainText(
+    'A assinatura ainda não está disponível nesta conta.',
+  );
+  await expect(panel).toContainText('Fale com a Pulso');
+  await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  expect(billingRequests).toEqual([]);
 });
 
 test('the alert links /perfil and /conectar open the profile and its WhatsApp tab', async ({
