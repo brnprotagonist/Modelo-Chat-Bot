@@ -394,9 +394,7 @@ export function App() {
   }, []);
 
   const renameSessionUser = useCallback((name: string) => {
-    setSession((current) =>
-      current ? { ...current, user: { ...current.user, name } } : current,
-    );
+    setSession((current) => (current ? { ...current, user: { ...current.user, name } } : current));
   }, []);
 
   const selectConversation = useCallback((id: string | null) => {
@@ -1015,7 +1013,7 @@ export function App() {
 
   return (
     <AppShell
-      page={page}
+      page={myAccount ? 'perfil' : page}
       onNavigate={setPage}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}

@@ -18,10 +18,7 @@ const NAME_MAX_LENGTH = 120;
 type AccountUser = { name: string | null; email: string };
 
 /** Erro do provedor: senha atual errada tem texto próprio, não o do login. */
-export async function myAccountErrorMessage(
-  response: Response,
-  fallback: string,
-): Promise<string> {
+export async function myAccountErrorMessage(response: Response, fallback: string): Promise<string> {
   const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
   const code = typeof body?.code === 'string' ? body.code : '';
   if (code === 'INVALID_PASSWORD') return 'Senha atual incorreta.';
@@ -183,11 +180,7 @@ export function MyAccountPage({
               <AccessError message={passwordError} />
               <AccessNotice message={passwordNotice} />
               <div className="my-account-actions">
-                <AccessSubmit
-                  busy={savingPassword}
-                  label="Alterar senha"
-                  busyLabel="Alterando…"
-                />
+                <AccessSubmit busy={savingPassword} label="Alterar senha" busyLabel="Alterando…" />
               </div>
             </form>
           </Section>
@@ -213,7 +206,11 @@ export function MyAccountStandalone({
     <main className="platform-page">
       <header className="platform-header">
         <div>
-          <img className="brand-logo brand-logo-header" src="/pulso-wordmark-light.svg" alt="Pulso" />
+          <img
+            className="brand-logo brand-logo-header"
+            src="/pulso-wordmark-light.svg"
+            alt="Pulso"
+          />
           <span>Administração</span>
         </div>
         <ProfileMenu user={user} role="Administrador da Pulso" onSignOut={onSignOut} />
