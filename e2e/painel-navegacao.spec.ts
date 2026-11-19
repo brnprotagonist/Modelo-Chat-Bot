@@ -261,6 +261,39 @@ test.describe('celular', () => {
     });
   }
 
+  test('a folha "Mais" prende o foco e o devolve ao botão', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await openPanel(page, { mobile: true });
+
+    const bar = page.getByRole('navigation', { name: 'Navegação mobile' });
+    const moreButton = bar.getByRole('button', { name: 'Mais', exact: true });
+    const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+    const firstItem = sheet.getByRole('link', { name: 'Hoje', exact: true });
+
+    await moreButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(sheet).toBeVisible();
+    await expect(firstItem).toBeFocused();
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(sheet.getByRole('button', { name: 'Fechar', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(firstItem).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(moreButton).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(firstItem).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(sheet.getByRole('link', { name: 'Meu Assistente', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#assistente$/);
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('.app-main')).toBeFocused();
+  });
+
   test('cabeçalho curto mantém o perfil e os Primeiros passos continuam reservados', async ({
     page,
   }) => {
