@@ -72,6 +72,7 @@ export function registerSettingsRoutes(
   database: ReturnType<typeof createDatabase>,
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
   invitationService: ReturnType<typeof createInvitationService>,
+  options: { billingEnabled: boolean },
 ) {
   const tenantRoute = createTenantRoute({ resolveActor: resolve });
 
@@ -95,7 +96,7 @@ export function registerSettingsRoutes(
         const pendingInvites = settings.canManageTeam
           ? await database.listPendingTenantInvitations(invitationManager(actor))
           : [];
-        return { ...settings, pendingInvites };
+        return { ...settings, billingEnabled: options.billingEnabled, pendingInvites };
       },
     }),
   );
