@@ -181,7 +181,7 @@ function PeriodFilter({
   onChange: (period: TodayPeriod) => void;
 }) {
   return (
-    <div className="today-period" role="group" aria-label="Período">
+    <div className="today-period" role="group" aria-label="Período" data-tour="today-period">
       {(
         [
           ['hoje', 'Hoje'],
@@ -310,7 +310,11 @@ export function TodayView({
         <div className="first-steps-slot">
           <FirstSteps variant="card" />
         </div>
-        <section className="today-metrics" aria-label="Métricas do período">
+        <section
+          className="today-metrics"
+          aria-label="Métricas do período"
+          data-tour="today-metrics"
+        >
           {metricsLoading ? (
             Array.from({ length: 6 }, (_, index) => (
               <div className="today-metric" data-testid="today-metric" key={index}>
@@ -434,7 +438,7 @@ export function TodayView({
               />
             </div>
           ) : queue.length ? (
-            <ul className="today-queue" aria-label="Pendências abertas">
+            <ul className="today-queue" aria-label="Pendências abertas" data-tour="today-queue">
               {queue.map((item) => (
                 <QueueRow key={item.key} item={item} onOpen={onOpenConversation} />
               ))}

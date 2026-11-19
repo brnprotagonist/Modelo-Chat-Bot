@@ -329,7 +329,11 @@ function ConversationList({
   });
 
   return (
-    <section className="conv-pane conv-pane-list" aria-label="Lista de conversas">
+    <section
+      className="conv-pane conv-pane-list"
+      aria-label="Lista de conversas"
+      data-tour="conversations-list"
+    >
       <div className="conv-pane-head">
         <div className="conversation-filters" role="group" aria-label="Filtros de conversas">
           {[
@@ -372,11 +376,25 @@ function ConversationList({
       </label>
       <div className="conv-list">
         {visible.length === 0 ? (
-          <p className="conv-list-foot">
-            {conversations.length === 0
-              ? 'Nenhuma conversa ainda.'
-              : 'Nenhuma conversa neste filtro.'}
-          </p>
+          <div className="conv-list-foot">
+            <span>
+              {conversations.length === 0
+                ? 'Nenhuma conversa ainda.'
+                : 'Nenhuma conversa neste filtro.'}
+            </span>
+            {conversations.length > 0 ? (
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => {
+                  setFilter('all');
+                  setQuery('');
+                }}
+              >
+                Limpar busca e filtros
+              </Button>
+            ) : null}
+          </div>
         ) : (
           visible.map((conversation) => {
             const state = stateFor(conversation);
@@ -475,7 +493,11 @@ function ConversationChat({
   }, [conversationId, view]);
 
   return (
-    <section className="conv-pane conv-pane-chat" aria-label="Conversa aberta">
+    <section
+      className="conv-pane conv-pane-chat"
+      aria-label="Conversa aberta"
+      data-tour="conversations-chat"
+    >
       <header className="conv-chat-head">
         <button
           className="conv-icon-button conv-back-to-list"
@@ -546,6 +568,11 @@ function ConversationChat({
               symbol="✉"
               title="Selecione uma conversa"
               description="Escolha uma conversa na lista para ler o histórico e o contexto comercial."
+              action={
+                <Button variant="soft" onClick={onBackToList}>
+                  Ver a lista
+                </Button>
+              }
             />
           </div>
         )
@@ -999,6 +1026,11 @@ export function ConversationsPage({
             symbol="✉"
             title="Nenhuma conversa ainda"
             description="Quando um cliente escrever para o WhatsApp da empresa, a conversa aparece aqui com o histórico e o contexto comercial."
+            action={
+              <Button variant="soft" onClick={() => (window.location.hash = '#perfil/whatsapp')}>
+                Conectar o WhatsApp
+              </Button>
+            }
           />
         </Page>
       </div>
@@ -1043,6 +1075,7 @@ export function ConversationsPage({
         ) : null}
         <div
           className="conv-workspace"
+          data-tour="conversations-workspace"
           data-left={leftOpen ? 'open' : 'closed'}
           data-right={rightOpen ? 'open' : 'closed'}
           data-view={mobileView}

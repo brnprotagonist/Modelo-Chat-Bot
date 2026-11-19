@@ -24,6 +24,9 @@ import { createTenantTransaction, hasPermission } from './tenant-transaction.js'
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
 import { createTodayStore } from './today.js';
+import { createTourStore } from './tour.js';
+export { isTourScreen, TOUR_SCREENS } from './tour.js';
+export type { TourScreen } from './tour.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
@@ -305,6 +308,7 @@ export function createDatabase(
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
   const today = createTodayStore(tenantTransaction);
+  const tour = createTourStore(tenantTransaction);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(tenantTransaction);
   const crm = createCrmStore(tenantTransaction);
@@ -2003,6 +2007,7 @@ export function createDatabase(
     ...privacy,
     ...metrics,
     ...today,
+    ...tour,
     ...settings,
     ...assistant,
     ...crm,

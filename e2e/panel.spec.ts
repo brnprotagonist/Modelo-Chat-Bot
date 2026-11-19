@@ -427,7 +427,9 @@ for (const width of [320, 360, 390, 430]) {
       .getByRole('dialog', { name: 'Mais opções' })
       .getByRole('link', { name: 'Meu Assistente' })
       .click();
-    await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
+    ).toBeVisible();
     await expectNoGlobalOverflow(page);
     const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
     await expectTouchTarget(settings);

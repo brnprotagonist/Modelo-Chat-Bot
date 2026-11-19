@@ -133,7 +133,11 @@ export function CompanyDataTab() {
   }
 
   return (
-    <form className="company-data-form profile-form" onSubmit={save}>
+    <form
+      className="company-data-form profile-form"
+      onSubmit={save}
+      data-tour="profile-company-data"
+    >
       <Section title="Identificação" meta={profile.canEdit ? undefined : 'Somente leitura'}>
         <p className="profile-hint">
           O horário de atendimento só informa. A IA continua respondendo 24 horas.
@@ -183,7 +187,11 @@ export function CompanyDataTab() {
       </Section>
 
       <Section title="Horário de atendimento">
-        <fieldset className="profile-fieldset" disabled={!profile.canEdit || saving}>
+        <fieldset
+          className="profile-fieldset"
+          disabled={!profile.canEdit || saving}
+          data-tour="profile-hours"
+        >
           <ul className="business-hours">
             {days.map((day) => (
               <li key={day.weekday}>
@@ -224,7 +232,7 @@ export function CompanyDataTab() {
 
       {error ? <Feedback tone="error">{error}</Feedback> : null}
       {notice ? <Feedback tone="success">{notice}</Feedback> : null}
-      <div className="profile-form-actions">
+      <div className="profile-form-actions" data-tour="profile-save">
         {profile.canEdit ? (
           <Button variant="primary" type="submit" disabled={saving}>
             {saving ? 'Salvando…' : 'Salvar dados'}
