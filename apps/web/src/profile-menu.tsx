@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
 import { firstStepsReopenEvent } from './first-steps.js';
 
+export const myAccountHash = '#minha-conta';
+
 export async function signOutOfPanel() {
   const response = await apiFetch('/api/auth/sign-out', {
     method: 'POST',
@@ -86,6 +88,17 @@ export function ProfileMenu({
             }}
           >
             Primeiros passos
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
+            onClick={() => {
+              window.location.hash = myAccountHash;
+              setOpen(false);
+            }}
+          >
+            Minha conta
           </button>
           <button
             type="button"

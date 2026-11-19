@@ -38,7 +38,8 @@ import {
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
-import { signOutOfPanel } from './profile-menu.js';
+import { myAccountHash, signOutOfPanel } from './profile-menu.js';
+import { MyAccountPage, MyAccountStandalone } from './my-account.js';
 import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
@@ -183,6 +184,8 @@ function pageFromLocation(): Page {
       `${window.location.pathname}${window.location.search}#perfil`,
     );
   }
+  // Minha conta é uma rota própria, mas o menu mantém o Perfil da empresa ativo.
+  if (window.location.hash === myAccountHash) return 'perfil';
   const value = window.location.hash.slice(1).split('/')[0];
   const pages: Page[] = ['hoje', 'conversas', 'perfil', 'assistente', 'crm'];
   if (pages.includes(value as Page)) return value as Page;
@@ -348,12 +351,17 @@ export function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [page, setPageState] = useState<Page>(pageFromLocation);
+  const [myAccount, setMyAccount] = useState(() => window.location.hash === myAccountHash);
   const setPage = useCallback((next: Page) => {
     setPageState(next);
+    setMyAccount(false);
     if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
   }, []);
   useEffect(() => {
-    const sync = () => setPageState(pageFromLocation());
+    const sync = () => {
+      setPageState(pageFromLocation());
+      setMyAccount(window.location.hash === myAccountHash);
+    };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
     return () => {
@@ -383,6 +391,10 @@ export function App() {
     advanceSessionGeneration();
     sessionContextRef.current = sessionContextKey(nextSession);
     setSession(nextSession);
+  }, []);
+
+  const renameSessionUser = useCallback((name: string) => {
+    setSession((current) => (current ? { ...current, user: { ...current.user, name } } : current));
   }, []);
 
   const selectConversation = useCallback((id: string | null) => {
@@ -951,6 +963,16 @@ export function App() {
   }
 
   if (session.scope === 'PLATFORM') {
+    if (myAccount) {
+      return (
+        <MyAccountStandalone
+          user={session.user}
+          onSignOut={signOut}
+          onNameSaved={renameSessionUser}
+          onBack={() => setPage('hoje')}
+        />
+      );
+    }
     return <PlatformPage user={session.user} onEnterSupport={enterSupport} onSignOut={signOut} />;
   }
 
@@ -991,7 +1013,7 @@ export function App() {
 
   return (
     <AppShell
-      page={page}
+      page={myAccount ? 'perfil' : page}
       onNavigate={setPage}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
@@ -1056,7 +1078,7 @@ export function App() {
           {panelError}
         </p>
       ) : null}
-      {page === 'hoje' || page === 'conversas' ? (
+      {!myAccount && (page === 'hoje' || page === 'conversas') ? (
         <div className="attendance-tabs" aria-label="Áreas de atendimento">
           <button
             className={page === 'conversas' ? 'active' : ''}
@@ -1076,72 +1098,80 @@ export function App() {
           </button>
         </div>
       ) : null}
-      <Suspense
-        fallback={
-          <p className="workspace-loading" role="status">
-            Carregando…
-          </p>
-        }
-      >
-        <ErrorBoundary resetKey={page}>
-          {page === 'hoje' ? (
-            <TodayPage
-              actionCenter={actionCenter}
-              conversations={conversations}
-              loading={panelLoading}
-              error={panelError}
-              onOpenPendingConversation={openPendingConversation}
-              onRefresh={refreshCollections}
-              onOpenConversations={() => setPage('conversas')}
-            />
-          ) : page === 'conversas' ? (
-            <section className="standard-page">
-              <ConversationsPage
+      {myAccount ? (
+        <MyAccountPage
+          user={session.user}
+          onNameSaved={renameSessionUser}
+          onBack={() => setPage('hoje')}
+        />
+      ) : (
+        <Suspense
+          fallback={
+            <p className="workspace-loading" role="status">
+              Carregando…
+            </p>
+          }
+        >
+          <ErrorBoundary resetKey={page}>
+            {page === 'hoje' ? (
+              <TodayPage
+                actionCenter={actionCenter}
                 conversations={conversations}
-                selectedId={selectedId}
-                detail={detail}
-                tenantId={session.tenant.id}
-                initialMobileView={conversationEntryView}
-                pendingConversationIds={pendingConversationIds}
                 loading={panelLoading}
-                error={conversationError}
-                panelError={panelError}
-                onOpen={openConversation}
-                onRetry={refreshCollections}
+                error={panelError}
+                onOpenPendingConversation={openPendingConversation}
+                onRefresh={refreshCollections}
+                onOpenConversations={() => setPage('conversas')}
               />
-            </section>
-          ) : page === 'crm' && session.crmEnabled ? (
-            <section className="standard-page">
-              <CrmPage
-                key={getSessionGeneration()}
-                onOpenConversation={(conversationId) => {
-                  void openConversation(conversationId);
-                  setPage('conversas');
-                }}
-              />
-            </section>
-          ) : page === 'assistente' ? (
-            <section className="standard-page">
-              <AssistantSettingsCard key={getSessionGeneration()} />
-            </section>
-          ) : (
-            <section className="standard-page">
-              <div className="page-title-row">
-                <div>
-                  <h2>Perfil da empresa</h2>
+            ) : page === 'conversas' ? (
+              <section className="standard-page">
+                <ConversationsPage
+                  conversations={conversations}
+                  selectedId={selectedId}
+                  detail={detail}
+                  tenantId={session.tenant.id}
+                  initialMobileView={conversationEntryView}
+                  pendingConversationIds={pendingConversationIds}
+                  loading={panelLoading}
+                  error={conversationError}
+                  panelError={panelError}
+                  onOpen={openConversation}
+                  onRetry={refreshCollections}
+                />
+              </section>
+            ) : page === 'crm' && session.crmEnabled ? (
+              <section className="standard-page">
+                <CrmPage
+                  key={getSessionGeneration()}
+                  onOpenConversation={(conversationId) => {
+                    void openConversation(conversationId);
+                    setPage('conversas');
+                  }}
+                />
+              </section>
+            ) : page === 'assistente' ? (
+              <section className="standard-page">
+                <AssistantSettingsCard key={getSessionGeneration()} />
+              </section>
+            ) : (
+              <section className="standard-page">
+                <div className="page-title-row">
+                  <div>
+                    <h2>Perfil da empresa</h2>
+                  </div>
                 </div>
-              </div>
-              <SettingsPage
-                key={getSessionGeneration()}
-                tenantId={session.tenant.id}
-                isOwner={session.tenant.role === 'OWNER'}
-                ownerName={session.user.name}
-                ownerEmail={session.user.email}
-              />
-            </section>
-          )}
-        </ErrorBoundary>
-      </Suspense>
+                <SettingsPage
+                  key={getSessionGeneration()}
+                  tenantId={session.tenant.id}
+                  isOwner={session.tenant.role === 'OWNER'}
+                  ownerName={session.user.name}
+                  ownerEmail={session.user.email}
+                />
+              </section>
+            )}
+          </ErrorBoundary>
+        </Suspense>
+      )}
     </AppShell>
   );
 }
