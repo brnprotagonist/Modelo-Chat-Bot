@@ -351,7 +351,10 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
-  await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Versão publicada' })).toContainText(
+    /Versão publicada em \d{2}\/\d{2}\/\d{4}/,
+  );
+  await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Privacidade', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Política de retenção' })).toBeVisible();
   await page.getByRole('tab', { name: 'Equipe', exact: true }).click();

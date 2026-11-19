@@ -26,9 +26,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 
 async function openProfile(page: Page) {
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Perfil da empresa', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {
