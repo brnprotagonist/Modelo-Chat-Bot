@@ -1,4 +1,12 @@
-import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { FirstSteps } from '../first-steps.js';
 import { ProfileMenu } from '../profile-menu.js';
 import {
@@ -227,6 +235,8 @@ export function MobileNavigation({
   onNavigate: (page: PanelPage) => void;
 }) {
   const sheetLabelId = useId();
+  const sheetRef = useRef<HTMLElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const restItems = useMemo(
     () => navItemsFor(crmEnabled).filter((item) => !MOBILE_BAR_PAGES.includes(item.page)),
@@ -239,16 +249,43 @@ export function MobileNavigation({
 
   useEffect(() => {
     if (!moreOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMoreOpen(false);
+    sheetRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMoreOpen(false);
+        moreButtonRef.current?.focus();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = sheetRef.current?.querySelectorAll<HTMLElement>('a, button');
+      if (!items?.length) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const inside = sheetRef.current?.contains(document.activeElement) ?? false;
+      if (event.shiftKey && (!inside || document.activeElement === first)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (!inside || document.activeElement === last)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [moreOpen]);
 
-  const go = (next: PanelPage) => {
-    onNavigate(next);
+  const closeMore = () => {
     setMoreOpen(false);
+    moreButtonRef.current?.focus();
+  };
+
+  const go = (next: PanelPage) => {
+    setMoreOpen(false);
+    onNavigate(next);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.app-main')?.focus();
+    });
   };
 
   return (
@@ -267,6 +304,7 @@ export function MobileNavigation({
           </a>
         ))}
         <button
+          ref={moreButtonRef}
           className={moreOpen ? 'mobile-nav-item active' : 'mobile-nav-item'}
           type="button"
           aria-expanded={moreOpen}
@@ -289,8 +327,9 @@ export function MobileNavigation({
         </button>
       </nav>
       {moreOpen ? (
-        <div className="mobile-more-backdrop" onClick={() => setMoreOpen(false)}>
+        <div className="mobile-more-backdrop" onClick={closeMore}>
           <section
+            ref={sheetRef}
             className="mobile-more"
             id={sheetLabelId}
             role="dialog"
@@ -312,11 +351,7 @@ export function MobileNavigation({
                 <span>{item.label}</span>
               </a>
             ))}
-            <button
-              className="secondary mobile-more-close"
-              type="button"
-              onClick={() => setMoreOpen(false)}
-            >
+            <button className="secondary mobile-more-close" type="button" onClick={closeMore}>
               Fechar
             </button>
           </section>
@@ -372,7 +407,7 @@ export function AppShell({
         companyName={companyName}
         whatsappWarning={whatsappWarning}
       />
-      <main className="app-main" id={page}>
+      <main className="app-main" id={page} tabIndex={-1}>
         <div className="app-main-inner">
           {banners}
           <AppHeader
