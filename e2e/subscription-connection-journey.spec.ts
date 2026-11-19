@@ -92,6 +92,19 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function forceBillingFlow(page: Page) {
+  // O painel lê a capacidade de cobrança em /api/settings, que reflete o
+  // ambiente do servidor. O e2e roda com a cobrança desligada e liga as duas
+  // respostas para exercitar o caminho de assinatura.
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      status: response.status(),
+      contentType: 'application/json',
+      body: JSON.stringify({ ...body, billingEnabled: true }),
+    });
+  });
   await page.route('**/api/setup-assistant', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();

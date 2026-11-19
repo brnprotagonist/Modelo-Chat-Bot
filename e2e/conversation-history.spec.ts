@@ -156,6 +156,10 @@ test('history pages preserve reading, revalidate privacy and support mobile navi
   await page.getByRole('button', { name: 'Mensagens mais recentes', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(viewport.locator('.conv-message')).toHaveCount(100);
+  // As bolhas entram com 300 ms de translate de 6 px (conversations.css). No CI
+  // a âncora foi medida no meio dessa animação e a diferença ficou em 4,57 px;
+  // esperar o repouso mede a posição de leitura final e ela fica exata.
+  await expect(viewport.locator('.conv-message').first()).toHaveCSS('translate', /^0px( 0px)?$/);
   await viewport.evaluate((el) => {
     el.scrollTop = 100;
   });
