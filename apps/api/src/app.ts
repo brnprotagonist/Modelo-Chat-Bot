@@ -19,6 +19,7 @@ import { registerConversationControlRoutes } from './conversation-control-routes
 import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerTodayRoutes } from './today-routes.js';
+import { registerTourRoutes } from './tour-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
@@ -117,6 +118,8 @@ export type BuildAppOptions = {
   assistantSiteReader?: SiteReader;
   /** Só a fixture e2e usa: leitor de site contra um servidor local (ver config/env.ts). */
   assistantSiteAllowPrivateNetwork?: boolean;
+  /** Só a fixture e2e usa: o GET do tour responde "visto" para todas as telas. */
+  tourAlwaysSeen?: boolean;
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
@@ -316,6 +319,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConversationControlRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
   registerTodayRoutes(app, database, resolveTenantRequestActor);
+  registerTourRoutes(app, database, resolveTenantRequestActor, {
+    alwaysSeen: options.tourAlwaysSeen === true,
+  });
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPaymentCardRoutes(
     app,

@@ -69,6 +69,9 @@
   /* véu atrás das folhas do celular (protótipo .mobile-more/backdrop) */
   --ui-backdrop: rgb(23 33 43 / 42%);
 
+  /* véu do tour guiado (#390); o destaque recorta o véu com box-shadow */
+  --ui-tour-veil: rgb(23 33 43 / 62%);
+
   /* :root — raio e espaço (14px/10px do protótipo; escala de 4px) */
   --ui-radius: 14px;
   --ui-radius-sm: 10px;

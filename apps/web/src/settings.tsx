@@ -438,6 +438,15 @@ export function SettingsPage(props: {
           <EmptyState
             title="Somente o proprietário gerencia a assinatura."
             description="Peça ao proprietário para mudar o plano ou a forma de pagamento."
+            action={
+              <a
+                className="ui-button"
+                data-variant="soft"
+                href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Assinatura da empresa no Pulso')}`}
+              >
+                Falar com o proprietário
+              </a>
+            }
           />
         )
       ) : entry.id === 'assistente' ? (
@@ -466,6 +475,11 @@ export function SettingsPage(props: {
                 <EmptyState
                   title="Nenhuma versão publicada ainda"
                   description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
+                  action={
+                    <a className="ui-button" data-variant="soft" href="#assistente">
+                      Abrir Meu Assistente
+                    </a>
+                  }
                 />
               )}
               <div className="profile-form-actions">
@@ -566,6 +580,14 @@ export function SettingsPage(props: {
                       <EmptyState
                         title="Nenhuma chave Pix cadastrada"
                         description="A IA não envia dados de pagamento até uma chave ser configurada."
+                        action={
+                          <Button
+                            variant="soft"
+                            onClick={() => document.getElementById('pix-key')?.focus()}
+                          >
+                            Cadastrar chave
+                          </Button>
+                        }
                       />
                     ) : (
                       view.paymentMethods.map((method) => (
@@ -715,6 +737,15 @@ export function SettingsPage(props: {
               <EmptyState
                 title="Você não tem permissão para gerenciar a equipe."
                 description="Peça ao proprietário para conceder a permissão Gerenciar equipe."
+                action={
+                  <a
+                    className="ui-button"
+                    data-variant="soft"
+                    href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Permissão de equipe no Pulso')}`}
+                  >
+                    Falar com o proprietário
+                  </a>
+                }
               />
             )}
 

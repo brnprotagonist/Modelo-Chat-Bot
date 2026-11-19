@@ -189,6 +189,9 @@ const app = await buildApp({
   assistantSimulationEnabled: process.env.ASSISTANT_SIMULATION_ENABLED === 'true',
   // Fixture do Playwright: o site de teste roda em 127.0.0.1 numa porta efêmera.
   assistantSiteAllowPrivateNetwork: true,
+  // Fixture do Playwright: os specs que não são do tour não podem ser cobertos
+  // por ele. O e2e do tour pede o estado real com `?real=1`.
+  tourAlwaysSeen: true,
   ...(process.env.ASSISTANT_SIMULATION_ENABLED === 'true'
     ? {
         assistantSimulationDecider: {
