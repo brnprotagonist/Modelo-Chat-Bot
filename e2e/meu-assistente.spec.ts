@@ -436,6 +436,7 @@ test('owner publishes profile instructions and restores approved history in desk
   });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await expect(publication.getByRole('status')).toBeFocused();
   const first = await (
     await page.request.get('http://localhost:3001/api/settings/assistant')
   ).json();
@@ -450,12 +451,18 @@ test('owner publishes profile instructions and restores approved history in desk
   ).json();
   expect(unsent.publishedProfile.assistantName).toBe(firstName);
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(
+    publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toBeFocused();
   page.once('dialog', (dialog) => {
     expect(dialog.message()).toContain('Publicar');
     return dialog.accept();
   });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await expect(publication.getByRole('status')).toBeFocused();
   await publication.getByText('Histórico e restauração', { exact: true }).click();
   await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
   await publication

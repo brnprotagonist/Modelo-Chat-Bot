@@ -94,6 +94,22 @@ mostrava "A IA fica silenciosa enquanto a pendência está aberta..." mesmo sem 
 Corrigido em `7d2f6e0` em `conversations.tsx`. Teste: "a conversa com IA no controle não mostra
 o aviso de pendência humana".
 
+**#10 — A folha "Mais" do celular não prendia nem devolvia o foco.** Severidade: baixo.
+Passos: em 390 px, focar "Mais", abrir e pressionar `Esc`. Esperado: foco entra na folha e volta
+ao botão. Encontrado: o foco continuava no botão "Mais" ao abrir e caía no `body` ao fechar.
+Corrigido em `d5c306c` em `shell/shell.tsx`: o primeiro item recebe o foco, Tab e Shift+Tab
+circulam na folha, `Esc`, o backdrop e "Fechar" devolvem o foco ao botão, e escolher uma página
+leva o foco ao `main`. Teste: `e2e/painel-navegacao.spec.ts` → "a folha "Mais" prende o foco e o
+devolve ao botão".
+
+**#11 — Publicar perdia o foco depois da confirmação nativa.** Severidade: baixo.
+Passos: publicar o perfil e aceitar o `confirm`. Esperado: foco no status de publicação ou no
+botão que abriu o diálogo. Encontrado: foco ia para o `body`. O `confirm` nativo continua
+aprovado. Corrigido em `d5c306c` em `assistant.tsx`: o status da publicação recebe
+`tabIndex={-1}` e o foco depois da operação, e cancelar a confirmação devolve o foco ao botão
+"Publicar perfil no WhatsApp". Teste: `e2e/meu-assistente.spec.ts` → "owner publishes profile
+instructions and restores approved history in desktop and mobile".
+
 ### Abertos (precisam de decisão do Brian)
 
 **#7 — "Pendências" abre a página Hoje.** Severidade: médio.
@@ -115,16 +131,6 @@ Severidade: médio. Passos: abrir `#perfil/whatsapp` na empresa semeada.
 Esperado: um único estado coerente. Encontrado: a aba mostra "Conectado" e "Nenhum número
 conectado", enquanto o rodapé do menu diz "WhatsApp aguardando verificação". É necessário
 decidir se o estado da aba é o da integração técnica ou o da verificação da Meta.
-
-**#10 — A folha "Mais" do celular não prende nem devolve o foco.** Severidade: baixo.
-Passos: em 390 px, focar "Mais", abrir e pressionar `Esc`. Esperado: foco entra na folha e volta
-ao botão. Encontrado: o foco continua no botão "Mais" ao abrir e cai no `body` ao fechar. Fica
-em `shell/shell.tsx`, fora dos arquivos desta tarefa.
-
-**#11 — Publicar perde o foco depois da confirmação nativa.** Severidade: baixo.
-Passos: publicar o perfil e aceitar o `confirm`. Esperado: foco no status de publicação ou no
-botão que abriu o diálogo. Encontrado: foco vai para o `body`. O `confirm` nativo é conhecido e
-aprovado; a perda de foco é o efeito colateral. Precisa de decisão junto do fluxo de publicação.
 
 **#12 — Códigos internos no Perfil → Meu Assistente.** Severidade: baixo.
 Passos: abrir `#perfil/assistente` na empresa semeada. Encontrado: "v0.4-e2e-ticket58" e as

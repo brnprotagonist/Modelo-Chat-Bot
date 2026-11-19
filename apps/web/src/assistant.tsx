@@ -136,6 +136,9 @@ export function AssistantSettingsCard() {
   }, []);
   const simulatorRef = useRef<HTMLElement>(null);
   const configuratorRef = useRef<HTMLDivElement>(null);
+  const publishButtonRef = useRef<HTMLButtonElement>(null);
+  const publicationMessageRef = useRef<HTMLParagraphElement>(null);
+  const focusPublicationMessage = useRef(false);
   // `manualTouched` libera o salvamento automático e é limpo quando ele conclui.
   // `manualEdits` guarda a edição do dono até ele aplicar uma proposta: um rascunho
   // salvo automaticamente continua sendo uma edição manual e não pode ser sobrescrito.
@@ -428,6 +431,11 @@ export function AssistantSettingsCard() {
     const interval = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(interval);
   }, [savedAt]);
+  useEffect(() => {
+    if (!publicationMessage || !focusPublicationMessage.current) return;
+    focusPublicationMessage.current = false;
+    publicationMessageRef.current?.focus();
+  }, [publicationMessage]);
   const elapsed = savedAt ? Math.max(0, Math.round((clock - savedAt) / 1000)) : 0;
   const saveStatus = saving
     ? 'Salvando…'
@@ -493,13 +501,16 @@ export function AssistantSettingsCard() {
       (!restoreApproved || !restoreVersion || restoreVersion === settings.publishedVersion)
     )
       return;
-    if (
-      action === 'publish' &&
-      !window.confirm(
+    if (action === 'publish') {
+      const accepted = window.confirm(
         'Publicar esta configuração no WhatsApp agora? A partir da próxima mensagem, a IA usa esta versão.',
-      )
-    )
-      return;
+      );
+      if (!accepted) {
+        publishButtonRef.current?.focus();
+        return;
+      }
+    }
+    focusPublicationMessage.current = true;
     setPublishing(true);
     setPublicationMessage('');
     try {
@@ -872,6 +883,7 @@ export function AssistantSettingsCard() {
             </span>
           </label>
           <button
+            ref={publishButtonRef}
             type="button"
             disabled={
               !publishApproved ||
@@ -937,7 +949,11 @@ export function AssistantSettingsCard() {
           ) : null}
         </>
       ) : null}
-      {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
+      {publicationMessage ? (
+        <p ref={publicationMessageRef} role="status" tabIndex={-1}>
+          {publicationMessage}
+        </p>
+      ) : null}
       {publicationUnconfirmed ? (
         <button
           type="button"
