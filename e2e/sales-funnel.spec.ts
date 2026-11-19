@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL');

@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires PostgreSQL and fake providers');
 const endpoint = 'http://localhost:3001/api/settings/ai-usage';

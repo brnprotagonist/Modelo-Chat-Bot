@@ -1,6 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { Pool } from 'pg';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 

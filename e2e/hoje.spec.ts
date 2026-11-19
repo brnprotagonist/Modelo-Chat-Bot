@@ -1,8 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { disableTour } from './tour-support.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
 async function signIn(page: Page) {
+  await disableTour(page);
   await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');

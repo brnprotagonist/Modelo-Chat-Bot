@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 async function fixture(page: Page, authenticated = true) {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });

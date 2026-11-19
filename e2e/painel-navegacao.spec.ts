@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 /**
  * Estrutura do painel (issue #383): largura total, menu lateral recolhível e

@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { disableTour } from './tour-support.js';
+
+test.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires local PostgreSQL E2E fixtures');
 const endpoint = 'http://localhost:3001/api/settings/assistant';

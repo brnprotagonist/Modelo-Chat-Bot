@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
 import { createDatabase } from '@pulso/database';
+import { disableTour } from './tour-support.js';
 test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL');
 
@@ -16,6 +17,7 @@ const stages = [
 ];
 
 test('CRM persists contacts through the real API on desktop and mobile', async ({ page }) => {
+  await disableTour(page);
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
@@ -67,6 +69,7 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
 test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de Etapa', async ({
   page,
 }) => {
+  await disableTour(page);
   const tenant = '60606060-6060-4060-8060-606060606061';
   const contact = '60606060-6060-4060-8060-606060606071';
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -106,6 +109,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
 });
 
 async function signIn(page: Page) {
+  await disableTour(page);
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');

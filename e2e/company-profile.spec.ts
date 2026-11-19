@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { disableTour } from './tour-support.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -17,6 +18,7 @@ const tabNames = [
 ];
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
+  await disableTour(page);
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill('segredo-teste');

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { disableTour } from './tour-support.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -23,6 +24,7 @@ async function refreshVisiblePanel(page: import('@playwright/test').Page) {
 }
 
 async function signIn(page: import('@playwright/test').Page) {
+  await disableTour(page);
   page.on('pageerror', (error) =>
     console.error(`[browser:pageerror] ${error.stack ?? error.message}`),
   );
@@ -427,7 +429,9 @@ for (const width of [320, 360, 390, 430]) {
       .getByRole('dialog', { name: 'Mais opções' })
       .getByRole('link', { name: 'Meu Assistente' })
       .click();
-    await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
+    ).toBeVisible();
     await expectNoGlobalOverflow(page);
     const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
     await expectTouchTarget(settings);

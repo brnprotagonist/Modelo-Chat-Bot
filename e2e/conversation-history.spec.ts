@@ -1,6 +1,11 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
+import { disableTour } from './tour-support.js';
+
+base.beforeEach(async ({ page }) => {
+  await disableTour(page);
+});
 
 const api = 'http://localhost:3001/api';
 const tenant = '60606060-6060-4060-8060-606060606060';

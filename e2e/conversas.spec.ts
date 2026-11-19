@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
+import { disableTour } from './tour-support.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
@@ -65,6 +66,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 }
 
 async function signIn(page: Page) {
+  await disableTour(page);
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
