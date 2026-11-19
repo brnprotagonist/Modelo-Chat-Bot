@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
+import { loadBillingCapability } from './subscription-panel.js';
 import './alerts.css';
 
 type TenantAlert = {
@@ -55,34 +56,43 @@ export function AlertBanners() {
         if (controller.signal.aborted) return;
         setLoadFailed(true);
       });
-    apiFetch('/api/billing/subscription', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('billing_unavailable');
-        const body = (await response.json()) as TrialBilling;
-        if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-        const paid =
-          body.subscription?.status === 'active' || body.subscription?.status === 'pending';
-        setTrialExpired(body.trial?.expired === true && !paid);
-      })
-      .catch(async () => {
-        // Sem a rota de assinatura, o progresso do assistente traz o teste grátis.
-        if (controller.signal.aborted) return;
-        let progress: TrialProgress | null;
+
+    void (async () => {
+      const billingEnabled = await loadBillingCapability();
+      if (controller.signal.aborted || generation !== getSessionGeneration()) return;
+      if (billingEnabled) {
         try {
-          progress = (await loadSetupProgress()) as TrialProgress | null;
-        } catch {
-          progress = null;
-        }
-        if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-        if (!progress) {
-          // Sem nenhuma das duas rotas não dá para saber se o teste acabou.
-          setLoadFailed(true);
+          const response = await apiFetch('/api/billing/subscription', {
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error('billing_unavailable');
+          const body = (await response.json()) as TrialBilling;
+          if (controller.signal.aborted || generation !== getSessionGeneration()) return;
+          const paid =
+            body.subscription?.status === 'active' || body.subscription?.status === 'pending';
+          setTrialExpired(body.trial?.expired === true && !paid);
           return;
+        } catch {
+          if (controller.signal.aborted) return;
         }
-        setTrialExpired(
-          progress?.facts.trial?.expired === true && !progress.facts.subscriptionAllowsAi,
-        );
-      });
+      }
+      // Sem cobrança ligada, o progresso do assistente traz o teste grátis.
+      let progress: TrialProgress | null;
+      try {
+        progress = (await loadSetupProgress()) as TrialProgress | null;
+      } catch {
+        progress = null;
+      }
+      if (controller.signal.aborted || generation !== getSessionGeneration()) return;
+      if (!progress) {
+        // Sem nenhuma das duas fontes não dá para saber se o teste acabou.
+        setLoadFailed(true);
+        return;
+      }
+      setTrialExpired(
+        progress?.facts.trial?.expired === true && !progress.facts.subscriptionAllowsAi,
+      );
+    })();
     return () => controller.abort();
   }, [attempt]);
 

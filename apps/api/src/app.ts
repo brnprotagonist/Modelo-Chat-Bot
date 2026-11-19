@@ -361,7 +361,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.crmEnabled ?? false,
   );
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
-  registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService);
+  registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService, {
+    billingEnabled,
+  });
   registerCompanyProfileRoutes(app, database, resolveTenantRequestActor);
   registerAssistantSettingsRoutes(app, {
     database,

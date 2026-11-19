@@ -60,6 +60,7 @@ type SettingsView = {
   canEditPaymentNotIdentifiedText: boolean;
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
+  billingEnabled: boolean;
   whatsapp: { connected: boolean; integrationCount: number };
   paymentMethods: PaymentMethod[];
   paymentNotIdentifiedText: string;
@@ -89,6 +90,31 @@ const permissionLabels: Record<TeamPermission, string> = {
 };
 
 const permissions = Object.keys(permissionLabels) as TeamPermission[];
+
+const playbookSourceLabels: Record<string, string> = {
+  'catalogo-aprovado': 'Catálogo aprovado',
+  'catalog:approved': 'Catálogo aprovado',
+  'catalog-reference-set': 'Catálogo de referência',
+  'validacao-proprietario': 'Validado pelo dono',
+  'owner:validation': 'Validado pelo dono',
+  playbook: 'Playbook da empresa',
+};
+
+/** Rótulo humano para a fonte do Playbook; código cru nunca chega à tela. */
+export function playbookSourceLabel(source: string) {
+  const key = source.trim();
+  const file = key.split(/[\\/]/).pop() ?? key;
+  const base = file.replace(/\.[a-z0-9]+$/i, '');
+  const known = playbookSourceLabels[key.toLowerCase()] ?? playbookSourceLabels[base.toLowerCase()];
+  if (known) return known;
+  const words = base
+    .replace(/[-_:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!words) return 'Fonte do Playbook';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 const pixKeyTypeLabels: Record<PixKeyType, string> = {
   CPF: 'CPF',
@@ -426,14 +452,17 @@ export function SettingsPage(props: {
       entry.id === 'dados' ? (
         <CompanyDataTab />
       ) : entry.id === 'whatsapp' ? (
-        <WhatsAppTab />
+        renderSettingsTab((view) => <WhatsAppTab whatsapp={view.whatsapp} />)
       ) : entry.id === 'produtos' ? (
         <AssistantCatalog />
       ) : entry.id === 'assinatura' ? (
         props.isOwner ? (
-          <SubscriptionPanel
-            defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
-          />
+          renderSettingsTab((view) => (
+            <SubscriptionPanel
+              billingEnabled={view.billingEnabled === true}
+              defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
+            />
+          ))
         ) : (
           <EmptyState
             title="Somente o proprietário gerencia a assinatura."
@@ -455,13 +484,13 @@ export function SettingsPage(props: {
             <Section title="Versão publicada">
               {view.playbook ? (
                 <>
-                  <p className="profile-text">
-                    Versão <strong>{view.playbook.version}</strong>, publicada em{' '}
-                    {new Date(view.playbook.publishedAt).toLocaleDateString('pt-BR')}.
+                  <p className="profile-text" title={view.playbook.version}>
+                    Versão publicada em{' '}
+                    {new Date(view.playbook.publishedAt).toLocaleString('pt-BR')}.
                   </p>
                   <ul className="source-list">
                     {view.playbook.sources.map((source) => (
-                      <li key={source}>{source}</li>
+                      <li key={source}>{playbookSourceLabel(source)}</li>
                     ))}
                   </ul>
                   {view.playbook.lastChangeRequestAt ? (

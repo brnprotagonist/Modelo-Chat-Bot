@@ -245,12 +245,6 @@ export function CompanyDataTab() {
   );
 }
 
-const connectionLabels = {
-  connected: 'Conectado',
-  disconnected: 'Desconectado',
-  not_connected: 'Não conectado',
-} as const;
-
 const connectionErrors: Record<string, string> = {
   subscription_required: 'Assine a Pulso na aba Assinatura para conectar o WhatsApp.',
   reserve_empty: 'Estamos preparando sua conexão, avisaremos em breve.',
@@ -269,7 +263,54 @@ function connectionErrorMessage(code: string, setup: SetupBilling | null) {
   return connectionErrors[code];
 }
 
-export function WhatsAppTab() {
+/** O estado vem da mesma resposta de configurações que o rodapé do menu usa. */
+export type WhatsAppSummary = { connected: boolean; integrationCount: number };
+
+export type WhatsAppState =
+  'not_configured' | 'waiting_verification' | 'connected' | 'disconnected';
+
+const whatsappStates: Record<
+  WhatsAppState,
+  { label: string; tone: 'warning' | 'success' | 'danger'; hint: string }
+> = {
+  not_configured: {
+    label: 'WhatsApp não configurado',
+    tone: 'warning',
+    hint: 'Nenhum número conectado ainda. Use Reconectar para iniciar a conexão com a Meta.',
+  },
+  waiting_verification: {
+    label: 'WhatsApp aguardando verificação',
+    tone: 'warning',
+    hint: 'A conexão foi registrada. A Meta ainda verifica o número; ele aparece aqui quando a verificação terminar.',
+  },
+  connected: {
+    label: 'WhatsApp conectado',
+    tone: 'success',
+    hint: 'Número verificado pela Meta. A IA atende por ele quando estiver ligada.',
+  },
+  disconnected: {
+    label: 'WhatsApp desconectado',
+    tone: 'danger',
+    hint: 'A conexão caiu. Use Reconectar para voltar a atender.',
+  },
+};
+
+export function whatsappState(
+  summary: WhatsAppSummary,
+  connection: CompanyProfile['whatsapp'],
+): WhatsAppState {
+  if (summary.integrationCount === 0) return 'not_configured';
+  if (connection.status === 'disconnected') return 'disconnected';
+  if (connection.number) return 'connected';
+  return 'waiting_verification';
+}
+
+export function whatsappNumberLabel(state: WhatsAppState, number: string | null) {
+  if (number) return number;
+  return state === 'not_configured' ? 'Nenhum número conectado' : 'Ainda não informado pela Meta';
+}
+
+export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const { profile, failed, retry } = useCompanyProfile();
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
@@ -323,23 +364,23 @@ export function WhatsAppTab() {
     setConnecting(false);
   }
 
-  const { status, number } = profile.whatsapp;
+  const state = whatsappState(whatsapp, profile.whatsapp);
+  const { label, tone, hint } = whatsappStates[state];
   return (
-    <Section title="Conexão do WhatsApp" meta={connectionLabels[status]}>
+    <Section title="Conexão do WhatsApp" meta={label}>
       <dl className="profile-facts">
         <div>
           <dt>Número</dt>
-          <dd>{number ?? 'Nenhum número conectado'}</dd>
+          <dd>{whatsappNumberLabel(state, profile.whatsapp.number)}</dd>
         </div>
         <div>
           <dt>Status</dt>
           <dd>
-            <Badge tone={status === 'connected' ? 'success' : 'warning'}>
-              {connectionLabels[status]}
-            </Badge>
+            <Badge tone={tone}>{label}</Badge>
           </dd>
         </div>
       </dl>
+      <p className="profile-hint">{hint}</p>
       {error ? <Feedback tone="error">{error}</Feedback> : null}
       {setupError ? (
         <Feedback tone="error">

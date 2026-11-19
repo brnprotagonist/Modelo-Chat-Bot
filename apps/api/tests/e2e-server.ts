@@ -8,6 +8,8 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  // O e2e liga a cobrança pelo mesmo interruptor do servidor de produção.
+  billingEnabled: process.env.BILLING_ENABLED === 'true',
   crmEnabled: process.env.CRM_ENABLED === 'true',
   assistantConfiguratorEnabled: process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true',
   ...(process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true'
