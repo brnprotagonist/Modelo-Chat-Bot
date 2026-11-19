@@ -775,10 +775,12 @@ function CustomerDetails({
               <span className="conv-state-pulse" aria-hidden="true" />
               <span>{stateLine}</span>
             </div>
-            <p className="conv-detail-hint">
-              A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
-              reinicia os 15 min.
-            </p>
+            {state.kind !== 'ia' ? (
+              <p className="conv-detail-hint">
+                A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
+                reinicia os 15 min.
+              </p>
+            ) : null}
           </div>
           {controlState === 'HUMAN_ACTIVE' ? (
             <a className="conv-details-action" href="#crm">
@@ -927,7 +929,9 @@ export function ConversationsPage({
   }, [hasHumanConversation]);
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 900px)');
+    // Três painéis precisam de ~1200 px com o menu lateral aberto; abaixo disso
+    // o painel vira a visão de uma coluna, sem espremer a conversa.
+    const media = window.matchMedia('(max-width: 1200px)');
     const sync = () => setNarrow(media.matches);
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);

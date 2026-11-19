@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { ErrorState, Skeleton, SkeletonText } from './ui/index.js';
 
 type Item = {
   kind: 'SERVICE' | 'PRODUCT';
@@ -54,6 +55,9 @@ export function AssistantCatalog({
   const [visible, setVisible] = useState(false),
     [canEdit, setCanEdit] = useState(false),
     [version, setVersion] = useState(0);
+  const [loading, setLoading] = useState(true),
+    [failed, setFailed] = useState(false),
+    [attempt, setAttempt] = useState(0);
   const [entries, setEntries] = useState<Item[]>([]),
     [published, setPublished] = useState<Item[]>([]);
   const [history, setHistory] = useState<Array<{ version: number; entries: Item[] }>>([]);
@@ -76,10 +80,18 @@ export function AssistantCatalog({
   useEffect(() => {
     const c = new AbortController(),
       generation = getSessionGeneration();
+    setLoading(true);
+    setFailed(false);
     void (async () => {
       try {
         const response = await apiFetch(endpoint, { signal: c.signal });
-        if (!response.ok || c.signal.aborted || generation !== getSessionGeneration()) return;
+        if (c.signal.aborted || generation !== getSessionGeneration()) return;
+        if (!response.ok) {
+          // 404/403 significa que o catálogo não está disponível nesta
+          // instalação; esconder é intencional. Falha de servidor não some.
+          if (response.status !== 404 && response.status !== 403) setFailed(true);
+          return;
+        }
         const data = (await response.json()) as {
           version: number;
           entries: Item[];
@@ -94,11 +106,13 @@ export function AssistantCatalog({
         setPublished(latestDraftEntries.current ?? data.entries);
         setHistory(data.history ?? []);
       } catch {
-        /* Optional feature is hidden when unavailable. */
+        if (!c.signal.aborted && generation === getSessionGeneration()) setFailed(true);
+      } finally {
+        if (!c.signal.aborted && generation === getSessionGeneration()) setLoading(false);
       }
     })();
     return () => c.abort();
-  }, []);
+  }, [attempt]);
   useEffect(() => {
     if (!draftEntries) return;
     setEntries(draftEntries);
@@ -270,6 +284,24 @@ export function AssistantCatalog({
     } finally {
       if (generation === getSessionGeneration()) setBusy(false);
     }
+  }
+  if (failed) {
+    return (
+      <ErrorState
+        title="Não foi possível carregar o catálogo"
+        description="Confira sua conexão e tente de novo."
+        onRetry={() => setAttempt((value) => value + 1)}
+      />
+    );
+  }
+  if (loading) {
+    return (
+      <div className="profile-skeleton" role="status" aria-label="Carregando catálogo">
+        <Skeleton width="220px" height="22px" radius="8px" />
+        <SkeletonText lines={4} lineHeight="14px" />
+        <Skeleton width="160px" height="40px" radius="10px" />
+      </div>
+    );
   }
   if (!visible) return null;
   const changed = JSON.stringify(entries) !== JSON.stringify(published);

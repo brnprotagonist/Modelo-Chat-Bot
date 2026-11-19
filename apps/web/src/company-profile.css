@@ -449,6 +449,12 @@
   font-size: var(--ui-text-sm);
 }
 
+/* O status fica na própria linha: sem isto, o rótulo seguinte come o texto. */
+.ui-page .assistant-catalog > small {
+  display: block;
+  margin-bottom: var(--ui-space-2);
+}
+
 .ui-page .empty-state {
   border: 0;
   background: transparent;
