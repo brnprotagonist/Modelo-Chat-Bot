@@ -165,7 +165,7 @@ Arquivo: `apps/web/src/first-steps.tsx`.
 
 A lista aparece para empresas criadas pelo cadastro público. No computador, fica no menu lateral. No celular, é um cartão na página `Hoje`.
 
-A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o terceiro passo vira Assinar e conectar.
+A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o passo Conectar o WhatsApp vira Assinar e conectar.
 
 Cada passo abre a página real do painel. O progresso vem dos fatos do banco, nunca de um estado de tour. Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA. A lista some quando tudo termina e pode ser reaberta pelo menu da conta. Empresa fora do cadastro público, como o piloto, não tem a lista.
 
@@ -185,7 +185,9 @@ As telas de acesso ficam fora do painel: entrar, criar conta, confirmar o e-mail
 
 `e2e/larguras.spec.ts` abre cada tela em 320, 390, 1280, 1440 e 1920 px, com e sem dados. A prova falha se houver rolagem horizontal no documento ou no corpo, elemento de estrutura cortado fora da tela ou sobreposição entre abas, ações de página, botões principais, cartões de métrica e linhas de pendência.
 
-A matriz tem 165 telas: 140 do painel (14 superfícies em 5 larguras, com e sem dados) e 25 das telas de acesso (5 telas em 5 larguras). Os prints ficam em `docs/engineering/evidence/larguras/`.
+A matriz tem 165 provas: 140 do painel (14 superfícies em 5 larguras, com e sem dados) e 25 das telas de acesso (5 telas em 5 larguras).
+
+Os prints ficam em `docs/engineering/evidence/larguras/` e somam 123 arquivos: uma imagem por superfície do painel em cada largura com dados, o estado vazio do painel em 390 e 1440 px e as cinco telas de acesso em cada largura. O nome segue `<tela>-<largura>-<com|sem>-dados.png`.
 
 ## Regras de fidelidade visual
 

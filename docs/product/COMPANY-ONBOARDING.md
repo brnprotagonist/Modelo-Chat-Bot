@@ -37,7 +37,7 @@ A lista fica no menu lateral no computador e em um cartão na página `Hoje` no 
 5. `Ligar a IA`;
 6. `Primeira conversa real`.
 
-Com cobrança ligada, o terceiro passo vira `Assinar e conectar`.
+Com cobrança ligada, o passo `Conectar o WhatsApp` vira `Assinar e conectar`.
 
 Cada passo abre a página real do painel. A lista tem barra de progresso e comemora ao publicar e na primeira conversa real. O progresso é derivado dos fatos do banco, nunca de um estado de tour (`packages/database/src/setup-assistant.ts`). A lista some quando tudo termina e pode ser reaberta pelo menu da conta.
 

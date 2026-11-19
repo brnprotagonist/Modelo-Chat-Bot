@@ -38,6 +38,7 @@ const PROFILE_TABS = [
 type Surface = {
   name: string;
   path: string;
+  kind?: 'painel' | 'acesso';
   prepare?: (page: Page, hasData: boolean) => Promise<void>;
 };
 
@@ -213,16 +214,46 @@ async function expectNoUnexpectedOverlap(page: Page, label: string) {
   expect(overlaps, `${label}: elementos sobrepostos`).toEqual([]);
 }
 
-async function capture(page: Page, name: string, width: number, hasData: boolean) {
+async function expectLandmarks(page: Page, kind: 'painel' | 'acesso', label: string) {
+  if (kind === 'acesso') {
+    await expect(page.getByRole('heading').first(), `${label}: título ausente`).toBeVisible();
+    return;
+  }
+  await expect(page.locator('header.app-header'), `${label}: cabeçalho ausente`).toBeVisible();
+  await expect(page.locator('main'), `${label}: área principal ausente`).toBeVisible();
+}
+
+// Prints rollados no Git: uma por tela e largura com dados, mais o estado vazio
+// em 390 e 1440 px. A prova (rolagem, corte e sobreposição) roda nas 5 larguras.
+const EMPTY_PRINT_WIDTHS = [390, 1440];
+
+function keepsPrint(width: number, hasData: boolean, alwaysPrint: boolean) {
+  return alwaysPrint || hasData || EMPTY_PRINT_WIDTHS.includes(width);
+}
+
+type Target = { name: string; kind?: 'painel' | 'acesso' };
+
+async function capture(
+  page: Page,
+  target: Target,
+  width: number,
+  hasData: boolean,
+  alwaysPrint = false,
+) {
+  const { name } = target;
+  const kind = target.kind ?? 'painel';
   const label = `${name} ${width}px ${hasData ? 'com dados' : 'sem dados'}`;
+  await expectLandmarks(page, kind, label);
   await expectNoHorizontalScroll(page, label);
   await expectNothingClipped(page, label);
   await expectNoUnexpectedOverlap(page, label);
-  await page.screenshot({
-    path: `${EVIDENCE}/${name}-${width}-${hasData ? 'com' : 'sem'}-dados.png`,
-    fullPage: true,
-    animations: 'disabled',
-  });
+  if (keepsPrint(width, hasData, alwaysPrint)) {
+    await page.screenshot({
+      path: `${EVIDENCE}/${name}-${width}-${hasData ? 'com' : 'sem'}-dados.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
+  }
   return label;
 }
 
@@ -262,7 +293,7 @@ test.describe('painel com dados', () => {
           await page.goto(surface.path);
           await waitReady(page);
           if (surface.prepare) await surface.prepare(page, true);
-          await capture(page, surface.name, width, true);
+          await capture(page, surface, width, true);
         });
       }
     });
@@ -280,7 +311,7 @@ test.describe('painel sem dados (empresa nova)', () => {
           await page.goto(surface.path);
           await waitReady(page);
           if (surface.prepare) await surface.prepare(page, false);
-          await capture(page, surface.name, width, false);
+          await capture(page, surface, width, false);
         });
       }
     });
@@ -298,30 +329,30 @@ test.describe('telas de acesso', () => {
 
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
-      await capture(page, 'acesso-login', width, false);
+      await capture(page, { name: 'acesso-login', kind: 'acesso' }, width, false, true);
 
       await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
       await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
-      await capture(page, 'acesso-redefinir', width, false);
+      await capture(page, { name: 'acesso-redefinir', kind: 'acesso' }, width, false, true);
 
       await page.goto('/');
       await page.getByRole('button', { name: 'Criar conta' }).click();
       await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
-      await capture(page, 'acesso-cadastro', width, false);
+      await capture(page, { name: 'acesso-cadastro', kind: 'acesso' }, width, false, true);
 
       await page.getByLabel('Seu nome').fill(FRESH.name);
       await page.getByLabel('E-mail').fill(`codigo-${width}-${STAMP}@example.test`);
       await page.getByLabel('Senha').fill(FRESH.password);
       await page.getByRole('button', { name: 'Criar conta' }).click();
       await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
-      await capture(page, 'acesso-codigo', width, false);
+      await capture(page, { name: 'acesso-codigo', kind: 'acesso' }, width, false, true);
 
       const invite = await browser.newContext();
       const invitePage = await invite.newPage();
       await invitePage.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
       await invitePage.goto(inviteUrl);
       await expect(invitePage.getByRole('heading', { name: /Você foi convidado/ })).toBeVisible();
-      await capture(invitePage, 'acesso-convite', width, false);
+      await capture(invitePage, { name: 'acesso-convite', kind: 'acesso' }, width, false, true);
       await invite.close();
     });
   }
@@ -330,7 +361,11 @@ test.describe('telas de acesso', () => {
 test('matriz completa', () => {
   const panel = PANEL.length * WIDTHS.length * 2;
   const access = 5 * WIDTHS.length;
-  console.log(`larguras: ${panel} telas do painel + ${access} telas de acesso = ${panel + access}`);
+  const prints = PANEL.length * WIDTHS.length + PANEL.length * EMPTY_PRINT_WIDTHS.length + access;
+  console.log(
+    `larguras: ${panel} telas do painel + ${access} de acesso = ${panel + access} provas; ${prints} prints`,
+  );
   expect(panel).toBe(140);
   expect(access).toBe(25);
+  expect(prints).toBe(123);
 });

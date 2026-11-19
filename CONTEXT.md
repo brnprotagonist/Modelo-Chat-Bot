@@ -58,7 +58,7 @@ Item do menu que reúne as abas `Conversas` e `Pendências`. A Conversa é o his
 
 ## Pendência
 
-Trabalho que depende de uma pessoa: orçamento sem valor, pagamento para confirmar ou pedido de atendimento humano. Cada pendência abre a conversa certa. Marcar como lida não resolve a pendência.
+Na aba `Pendências` do Atendimento: trabalho que depende de uma pessoa, como orçamento sem valor, pagamento para confirmar ou pedido de atendimento humano. Cada linha abre a Conversa certa. Marcar como lida não resolve a Pendência acionável.
 
 ## Tour guiado
 
@@ -74,9 +74,9 @@ Convite por e-mail para entrar numa empresa existente. Fica amarrado ao endereç
 
 ## Primeiros passos
 
-Lista fixa no menu lateral (no celular, um cartão em Hoje) que coloca uma empresa nova em operação. A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o terceiro passo vira Assinar e conectar.
+Lista fixa no menu lateral (no celular, um cartão em Hoje) que coloca uma empresa nova em operação. A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o passo Conectar o WhatsApp vira Assinar e conectar.
 
-Cada passo abre a página real do painel, e o progresso é derivado dos fatos do banco, nunca de um estado de tour. Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA. A lista some quando tudo termina e pode ser reaberta pelo menu do perfil.
+Cada passo abre a página real do painel, e o progresso é derivado dos fatos do banco, nunca de um estado de tour. Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA. A lista some quando tudo termina e pode ser reaberta pelo menu da conta.
 
 ## Reserva de contas Kapso
 
