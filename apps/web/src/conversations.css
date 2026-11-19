@@ -939,6 +939,10 @@
     padding-inline: 8px;
   }
 
+  .conv-history .conversation-history-navigation .ui-button {
+    min-height: 44px;
+  }
+
   .conv-details-body {
     padding-bottom: 24px;
   }

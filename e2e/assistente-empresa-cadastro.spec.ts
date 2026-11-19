@@ -40,7 +40,8 @@ async function createSignupCompany(page: Page) {
   companyName = `Empresa Cadastro ${Date.now()}`;
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
-  await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.getByTestId('first-steps-sidebar')).toBeVisible();
   return email;
 }
 
@@ -58,6 +59,16 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
 }) => {
   page.on('dialog', (dialog) => dialog.accept());
   await createSignupCompany(page);
+
+  const firstSteps = page.getByTestId('first-steps-sidebar');
+  await expect(firstSteps.locator('li[data-step="explain"]')).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await firstSteps.locator('li[data-step="explain"]').getByRole('link').click();
+  await expect(
+    page.getByRole('heading', { name: 'Meu Assistente', exact: true }).first(),
+  ).toBeVisible();
 
   const companies = await pool.query<{ id: string; slug: string }>(
     'SELECT id, slug FROM tenants WHERE name = $1',
@@ -133,8 +144,13 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
   expect(catalog.entries).toHaveLength(2);
 
   await page.reload();
-  await expect(
-    page.getByRole('list', { name: 'Progresso da configuração' }).locator('[aria-current]'),
-  ).toHaveText('3 Conectar o WhatsApp');
-  await expect(page.getByRole('heading', { name: 'Conecte o WhatsApp' })).toBeVisible();
+  const steps = page.getByTestId('first-steps-sidebar');
+  // O painel reflete a publicação no checklist; a próxima ação sugerida é conectar o WhatsApp.
+  await expect(steps.locator('li[data-step="publish"]')).toHaveAttribute('data-done', 'true');
+  await expect(steps.locator('li[data-step="connect"]')).toContainText('Conectar o WhatsApp');
+  await steps.locator('li[data-step="connect"]').getByRole('link').click();
+  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 });

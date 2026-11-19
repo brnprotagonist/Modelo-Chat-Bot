@@ -170,18 +170,18 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
 
-  const error = page.getByRole('alert');
-  await expect(error).toContainText('Não foi possível carregar o seu progresso');
+  const steps = page.getByTestId('first-steps-sidebar');
+  const error = steps.getByRole('alert');
+  await expect(error).toContainText('Não foi possível carregar os seus Primeiros passos.');
   expect(setupFailures).toBe(1);
-  // Continua no tutorial: o painel normal não abriu.
-  await expect(page.locator('.app-shell')).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Progresso da configuração' })).toHaveCount(0);
+  // O erro não esconde nem substitui o tutorial: o painel e os Primeiros passos continuam.
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(steps).toBeVisible();
+  await expect(steps.getByRole('list', { name: 'Lista dos Primeiros passos' })).toHaveCount(0);
 
   await error.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();
-  await expect(
-    page.getByRole('list', { name: 'Progresso da configuração' }).locator('[aria-current]'),
-  ).toHaveText('1 Explicar o negócio');
+  await expect(steps.getByRole('list', { name: 'Lista dos Primeiros passos' })).toBeVisible();
+  await expect(steps.locator('li[data-step="explain"]')).toHaveAttribute('aria-current', 'step');
 
   await page.unroute(setupEndpoint);
 });
