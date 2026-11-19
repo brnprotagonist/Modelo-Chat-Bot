@@ -704,7 +704,10 @@ export function SettingsPage(props: {
         ))
       ) : (
         renderSettingsTab((view) => (
-          <Section title="Acessos e permissões" meta={`${view.team.length} integrantes`}>
+          <Section
+            title="Acessos e permissões"
+            meta={`${view.team.length} ${view.team.length === 1 ? 'integrante' : 'integrantes'}`}
+          >
             {view.canManageTeam ? (
               <form className="team-invite-form profile-form" onSubmit={inviteMember}>
                 <Field

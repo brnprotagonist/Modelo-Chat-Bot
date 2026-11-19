@@ -168,6 +168,8 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newContactOpen, setNewContactOpen] = useState(false);
   const [error, setError] = useState('');
+  const [metaFailed, setMetaFailed] = useState(false);
+  const [metaAttempt, setMetaAttempt] = useState(0);
   const [boardError, setBoardError] = useState('');
   const [boardLoading, setBoardLoading] = useState(true);
   const [quotes, setQuotes] = useState<Record<string, CrmQuote>>({});
@@ -213,19 +215,22 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
 
   useEffect(() => {
     let active = true;
+    setMetaFailed(false);
     request<Meta>('/api/crm')
       .then((data) => {
         if (!active) return;
         setMeta(data);
         setConfig(data.configuration);
       })
-      .catch((e) => {
-        if (active) setError(errorText(e));
+      .catch(() => {
+        // Sem os metadados a página inteira fica sem ação: mostre o erro com
+        // uma tentativa real em vez de um esqueleto eterno.
+        if (active) setMetaFailed(true);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [metaAttempt]);
 
   useEffect(() => {
     const timer = setTimeout(() => setBoardSearch(boardQuery.trim()), 250);
@@ -476,6 +481,20 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     view === 'kanban'
       ? 'O funil inteiro, uma coluna por Etapa. A IA move o contato; você resolve as pendências pelo card.'
       : 'Cadastro dos contatos, etiquetas e campos personalizados.';
+
+  if (metaFailed && !meta) {
+    return (
+      <section className="crm crm-kanban">
+        <Page title="CRM" description={description}>
+          <ErrorState
+            title="Não foi possível carregar o CRM"
+            description="Confira sua conexão e tente de novo."
+            onRetry={() => setMetaAttempt((value) => value + 1)}
+          />
+        </Page>
+      </section>
+    );
+  }
 
   return (
     <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
