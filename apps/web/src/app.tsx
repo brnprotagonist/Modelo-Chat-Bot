@@ -31,11 +31,15 @@ import {
   AccessShell,
   AccessSubmit,
   AccessTextField,
+  ForgotPasswordForm,
   GoogleAuthButton,
+  TurnstileWidget,
+  authErrorMessage,
   completeSocialSignIn,
   normalizeEmail,
   passwordProblem,
   readAuthError,
+  turnstileSiteKey,
   useGoogleAuthAvailable,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
@@ -218,11 +222,15 @@ function formatFreshnessTime(value: number | null) {
   });
 }
 
-async function startPasswordResetCode(email: string): Promise<boolean> {
+async function startPasswordResetCode(email: string, turnstileToken = ''): Promise<boolean> {
   const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, type: 'forget-password' }),
+    body: JSON.stringify({
+      email,
+      type: 'forget-password',
+      ...(turnstileToken ? { turnstileToken } : {}),
+    }),
   });
   return response.ok;
 }
@@ -243,8 +251,11 @@ function PasswordResetStep({
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(60);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [widgetRound, setWidgetRound] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const turnstileRequired = turnstileSiteKey !== '';
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -297,7 +308,7 @@ function PasswordResetStep({
     setResending(true);
     setError('');
     try {
-      if (await startPasswordResetCode(email)) {
+      if (await startPasswordResetCode(email, turnstileToken)) {
         setNotice(`Enviamos um novo código para ${email}.`);
         setResendSeconds(60);
       } else {
@@ -306,6 +317,9 @@ function PasswordResetStep({
     } catch {
       setError('Não foi possível enviar o código. Tente novamente.');
     } finally {
+      // O token vale uma vez só; o próximo reenvio pede outro desafio.
+      setTurnstileToken('');
+      setWidgetRound((round) => round + 1);
       setResending(false);
     }
   }
@@ -322,10 +336,19 @@ function PasswordResetStep({
           autoComplete="new-password"
           showStrength
         />
+        <TurnstileWidget
+          key={widgetRound}
+          action="password-reset"
+          onToken={setTurnstileToken}
+          onError={() => setError('Não foi possível carregar a verificação. Recarregue a página.')}
+        />
         <AccessError message={error} />
         <AccessNotice message={notice} />
         <AccessSubmit busy={submitting} label="Redefinir senha" busyLabel="Salvando…" />
-        <AccessLink disabled={resendSeconds > 0 || resending} onClick={() => void resendCode()}>
+        <AccessLink
+          disabled={resendSeconds > 0 || resending || (turnstileRequired && !turnstileToken)}
+          onClick={() => void resendCode()}
+        >
           {resending
             ? 'Enviando…'
             : resendSeconds > 0
@@ -599,29 +622,47 @@ export function App() {
     }
   }, [page, conversationEntryView]);
 
-  async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting) return;
+  async function requestPasswordReset({
+    email,
+    turnstileToken,
+  }: {
+    email: string;
+    turnstileToken: string;
+  }): Promise<boolean> {
+    if (submitting) return false;
     setSubmitting(true);
     setError('');
     setAuthNotice('');
-    const form = new FormData(event.currentTarget);
-    const email = normalizeEmail(form.get('email'));
     try {
       const response = await apiFetch('/api/auth/email-otp/send-verification-otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, type: 'forget-password' }),
+        body: JSON.stringify({
+          email,
+          type: 'forget-password',
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
       });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (body?.code === 'TURNSTILE_FAILED') {
+          setError(
+            authErrorMessage(body.code) ?? 'Não foi possível confirmar que você não é um robô.',
+          );
+          return false;
+        }
+      }
       if (response.status >= 500) {
         setError('Não foi possível enviar o código. Tente novamente.');
-        return;
+        return false;
       }
       // Resposta neutra sempre: existência de conta não vaza pelo texto da tela.
       setAuthNotice('Se esse e-mail existir, você receberá um código de 6 dígitos.');
       setPasswordResetEmail(email);
+      return true;
     } catch {
       setError('Não foi possível conectar para enviar o código. Tente novamente.');
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -902,31 +943,17 @@ export function App() {
               }}
             />
           ) : (
-            <>
-              <h1 id="login-title">Redefinir senha</h1>
-              <p>Informe seu e-mail e enviaremos um código de 6 dígitos.</p>
-              <form className="access-form" onSubmit={requestPasswordReset}>
-                <AccessTextField
-                  name="email"
-                  label="E-mail"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                />
-                <AccessError message={error} />
-                <AccessNotice message={authNotice} />
-                <AccessSubmit busy={submitting} label="Enviar código" busyLabel="Enviando…" />
-                <AccessLink
-                  onClick={() => {
-                    setAuthMode('login');
-                    setError('');
-                    setAuthNotice('');
-                  }}
-                >
-                  Voltar para login
-                </AccessLink>
-              </form>
-            </>
+            <ForgotPasswordForm
+              busy={submitting}
+              error={error}
+              notice={authNotice}
+              onSubmit={requestPasswordReset}
+              onBack={() => {
+                setAuthMode('login');
+                setError('');
+                setAuthNotice('');
+              }}
+            />
           )
         ) : (
           <>

@@ -1,5 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  ForgotPasswordForm,
   authErrorMessage,
   normalizeEmail,
   PASSWORD_MAX_LENGTH,
@@ -45,6 +48,33 @@ describe('passwordStrength', () => {
 
   it('senha longa de uma só variedade continua média', () => {
     expect(passwordStrength('a'.repeat(20))).toEqual({ score: 2, label: 'Média' });
+  });
+});
+
+describe('Turnstile no "esqueci a senha"', () => {
+  function forgot(siteKey: string) {
+    return renderToStaticMarkup(
+      createElement(ForgotPasswordForm, {
+        busy: false,
+        siteKey,
+        onSubmit: async () => true,
+        onBack: () => {},
+      }),
+    );
+  }
+
+  it('sem site key, a tela de redefinir senha não mostra widget', () => {
+    const markup = forgot('');
+    expect(markup).toContain('Redefinir senha');
+    expect(markup).toContain('Enviar código');
+    expect(markup).not.toContain('data-testid="turnstile-widget"');
+    expect(markup).not.toContain('disabled');
+  });
+
+  it('com site key, o widget aparece e o envio espera o token', () => {
+    const markup = forgot('site-key-teste');
+    expect(markup).toContain('data-testid="turnstile-widget"');
+    expect(markup).toContain('disabled');
   });
 });
 

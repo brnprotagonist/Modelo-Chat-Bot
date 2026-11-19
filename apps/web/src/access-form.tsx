@@ -543,8 +543,9 @@ function loadTurnstile(): Promise<TurnstileApi | null> {
 }
 
 /**
- * Widget do Turnstile no cadastro. Sem `VITE_TURNSTILE_SITE_KEY` nada é
- * renderizado, então o fluxo continua igual ao de hoje.
+ * Widget do Turnstile no cadastro e no "esqueci a senha". Sem
+ * `VITE_TURNSTILE_SITE_KEY` nada é renderizado, então o fluxo continua igual ao
+ * de hoje.
  */
 export function TurnstileWidget({
   action = 'signup',
@@ -765,6 +766,72 @@ export function AccessCodeStep({
         busy={switching}
         switchLabel={switchEmailLabel}
       />
+    </>
+  );
+}
+
+/**
+ * "Esqueci ou quero definir minha senha": e-mail e, com a site key, o Turnstile.
+ * O pai envia o pedido e devolve `false` quando a tentativa falhou; aí o widget
+ * é refeito, porque o token do Turnstile vale uma vez só.
+ */
+export function ForgotPasswordForm({
+  busy,
+  error,
+  notice,
+  siteKey = turnstileSiteKey,
+  onSubmit,
+  onBack,
+}: {
+  busy: boolean;
+  error?: string;
+  notice?: string;
+  siteKey?: string;
+  onSubmit: (input: { email: string; turnstileToken: string }) => Promise<boolean>;
+  onBack: () => void;
+}) {
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [widgetRound, setWidgetRound] = useState(0);
+  const [widgetError, setWidgetError] = useState('');
+  const turnstileRequired = siteKey !== '';
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const email = normalizeEmail(new FormData(event.currentTarget).get('email'));
+    if (await onSubmit({ email, turnstileToken })) return;
+    setTurnstileToken('');
+    setWidgetRound((round) => round + 1);
+  }
+
+  return (
+    <>
+      <h1 id="login-title">Redefinir senha</h1>
+      <p>Informe seu e-mail e enviaremos um código de 6 dígitos.</p>
+      <form className="access-form" onSubmit={(event) => void submit(event)}>
+        <AccessTextField name="email" label="E-mail" type="email" autoComplete="email" autoFocus />
+        <TurnstileWidget
+          key={widgetRound}
+          action="password-reset"
+          siteKey={siteKey}
+          onToken={(token) => {
+            setTurnstileToken(token);
+            if (token) setWidgetError('');
+          }}
+          onError={() =>
+            setWidgetError('Não foi possível carregar a verificação. Recarregue a página.')
+          }
+        />
+        <AccessError message={widgetError || error} />
+        <AccessNotice message={notice} />
+        <AccessSubmit
+          busy={busy}
+          label="Enviar código"
+          busyLabel="Enviando…"
+          disabled={turnstileRequired && !turnstileToken}
+        />
+        <AccessLink onClick={onBack}>Voltar para login</AccessLink>
+      </form>
     </>
   );
 }

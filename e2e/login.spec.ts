@@ -59,6 +59,8 @@ async function openPasswordReset(page: import('@playwright/test').Page, email: s
   await page.goto('/');
   await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
   await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
+  // O e2e roda sem VITE_TURNSTILE_SITE_KEY: o widget não pode aparecer.
+  await expect(page.getByTestId('turnstile-widget')).toHaveCount(0);
   await page.getByLabel('E-mail').fill(email);
   await page.getByRole('button', { name: 'Enviar código' }).click();
   await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');

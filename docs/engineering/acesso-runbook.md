@@ -12,7 +12,7 @@ Este runbook cobre:
 - Resend: domínio, chave e troca de chave;
 - webhook do Neon Auth para os e-mails de acesso;
 - verificação obrigatória de e-mail e revogação de sessão no Neon Auth;
-- Cloudflare Turnstile no cadastro;
+- Cloudflare Turnstile no cadastro e no pedido de código de "esqueci a senha";
 - Google OAuth do "Continuar com Google";
 - atendimento de cliente que não recebe o código;
 - migrations e limpeza de ambiente.
@@ -29,7 +29,7 @@ Execute na ordem. A ordem evita a janela em que ninguém recebe o código.
 - [ ] **Webhook do Neon Auth:** endpoint apontando para `https://<api>/webhooks/neon-auth` com o evento `send.otp`. Ver seção 3.
 - [ ] **Verificação obrigatória:** Neon Auth com e-mail obrigatório e confirmação por código. Ver seção 4.
 - [ ] **Revogação no reset:** Neon Auth com "Revoke sessions on password reset" ligado. Ver seção 4.
-- [ ] **Turnstile:** widget criado e as duas chaves nos lugares certos. Ver seção 5.
+- [ ] **Turnstile:** widget criado e as duas chaves nos lugares certos, no cadastro e no "esqueci a senha". Ver seção 5.
 - [ ] **Google:** OAuth Client e trusted domain configurados, `GOOGLE_AUTH_ENABLED=true`. Ver seção 6.
 - [ ] **Limpeza:** remover `ASSISTANT_CATALOG_TENANT_SLUG` de `/etc/pulso/runtime.env`. O código não lê mais essa variável.
 - [ ] **Smoke real:** um cadastro de teste recebe o código em português de `nao-responda@dashblock.fun`, confirma o e-mail e cria a empresa. Um reset de senha encerra outra sessão aberta.
@@ -155,11 +155,11 @@ Para conferir a revogação: abra duas janelas com a mesma conta, redefina a sen
 
 As duas chaves andam juntas:
 
-- só a secret liga a exigência no servidor;
-- só a site key mostra o widget;
-- sem nenhuma das duas, o cadastro funciona como antes.
+- só a secret liga a exigência no servidor, no cadastro e no pedido de código de senha;
+- só a site key mostra o widget nas telas de acesso;
+- sem nenhuma das duas, o cadastro e o "esqueci a senha" funcionam como antes.
 
-Se o widget não carregar, a tela mostra "Não foi possível carregar a verificação. Recarregue a página." (`apps/web/src/signup.tsx`).
+Se o widget não carregar, a tela do cadastro ou da redefinição mostra "Não foi possível carregar a verificação. Recarregue a página." (`apps/web/src/access-form.tsx`).
 
 Para desligar o captcha sem mudar código, remova as duas variáveis e publique de novo.
 
