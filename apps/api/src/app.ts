@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
 import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
+import { createAccessGuard } from './auth/access-guard.js';
+import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
@@ -106,6 +108,10 @@ export type BuildAppOptions = {
     service: AccessEmailService;
     verifier: NeonAuthWebhookVerifier;
   };
+  /** `undefined` lê TURNSTILE_SECRET_KEY; `null` desliga o captcha. */
+  turnstileVerifier?: import('./auth/turnstile.js').TurnstileVerifier | null;
+  /** Só o e2e desliga o eixo de IP; em produção o padrão é ligado. */
+  accessRateLimitIp?: boolean;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantCatalogEnabled?: boolean;
@@ -260,6 +266,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     cookieSecret: options.authCookieSecret,
     sameSite: authCookieSameSite,
   };
+  const turnstileSecret = turnstileSecretFromEnv();
+  const turnstileVerifier =
+    options.turnstileVerifier === undefined
+      ? turnstileSecret
+        ? createTurnstileVerifier({ secretKey: turnstileSecret })
+        : null
+      : options.turnstileVerifier;
+  const accessGuard = createAccessGuard({
+    neonAuth: authConfig,
+    limiter: database,
+    emailHmacSecret: options.authCookieSecret,
+    turnstile: turnstileVerifier,
+    accessEmails: options.accessEmails?.service ?? null,
+    webOrigin,
+    logger: app.log,
+    ipLimitsEnabled: options.accessRateLimitIp ?? true,
+  });
   const notificationWorkerAdapter =
     options.notificationAdapter ??
     (whatsappTransportResolver && options.createNotificationAdapter
@@ -530,6 +553,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     authRoutes.all('/api/auth/*', async (request, reply) => {
       const path = request.url.split('?')[0]?.replace(/^\/api\/auth\/?/, '') ?? '';
+      const guarded = await accessGuard.handle(
+        request,
+        reply,
+        path,
+        request.body as Buffer | undefined,
+      );
+      if (guarded) return reply;
       return proxyNeonAuth(request, reply, authConfig, path, request.body as Buffer | undefined);
     });
   });

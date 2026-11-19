@@ -58,9 +58,11 @@ test('o código certo cria a empresa logo em seguida sem 403', async ({ page, re
   await confirmSignup(page, request, email);
 
   await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
-  await page.getByLabel('Nome da empresa').fill(`Empresa Código ${Date.now()}`);
+  const companyName = `Empresa Código ${Date.now()}`;
+  await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
-  await expect(page.getByRole('heading', { name: 'Explique o seu negócio' })).toBeVisible();
+  // #389 aposentou a página de setup: a empresa nova entra direto no painel.
+  await expect(page.getByRole('heading', { name: companyName })).toBeVisible();
 });
 
 test('o código errado avisa e deixa digitar o certo', async ({ page, request }) => {
@@ -138,4 +140,44 @@ test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, re
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+});
+
+test('cadastro com e-mail existente cai na mesma tela do cadastro novo', async ({ page }) => {
+  const email = 'daniel-e2e@example.test';
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Seu nome').fill('Já Tenho Conta');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
+  await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
+  await expect(page.getByText('Já existe uma conta com este e-mail')).toHaveCount(0);
+});
+
+test('o 6º cadastro em uma hora mostra a espera em minutos', async ({ page, request }) => {
+  const email = uniqueEmail('limite');
+  const origin = { origin: 'http://localhost:5173', 'content-type': 'application/json' };
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await request.post('http://localhost:3001/api/auth/sign-up/email', {
+      headers: origin,
+      data: { name: 'Limite Cadastro', email, password: password },
+    });
+    expect(response.status()).toBe(200);
+  }
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Seu nome').fill('Limite Cadastro');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText(
+    /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
+  );
+  await expect(page.getByRole('button', { name: 'Criar conta' })).toBeEnabled();
 });

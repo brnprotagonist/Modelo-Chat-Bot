@@ -36,6 +36,8 @@ import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppChannelStore } from './whatsapp-channel.js';
 export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
 import { createOperationalAlertStore } from './operational-alerts.js';
+import { createAccessRateLimitStore } from './access-rate-limits.js';
+export type { AccessRateLimitRule, AccessRateLimitStatus } from './access-rate-limits.js';
 export type {
   AlertChannel,
   NewOperationalAlert,
@@ -315,6 +317,7 @@ export function createDatabase(
   const whatsappChannel = createWhatsAppChannelStore(pool);
   const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
+  const accessRateLimits = createAccessRateLimitStore(pool);
   const billing = createBillingStore(pool);
   const setupAssistant = createSetupAssistantStore(pool, {
     billingEnabled: options.billingEnabled ?? false,
@@ -432,6 +435,7 @@ export function createDatabase(
     ...whatsappChannel,
     ...operationalAlerts,
     ...appReplyPause,
+    ...accessRateLimits,
     ...billing,
     ...setupAssistant,
     ...companyProfile,

@@ -221,6 +221,8 @@ const app = await buildApp({
       }
     : {}),
   neonAuthBaseUrl: process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010',
+  // O e2e compartilha um IP; o limite por IP é provado nos testes de API.
+  accessRateLimitIp: false,
   authCookieSecret:
     process.env.NEON_AUTH_COOKIE_SECRET ?? 'e2e-cookie-secret-that-is-longer-than-32-bytes',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
