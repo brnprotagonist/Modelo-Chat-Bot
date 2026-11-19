@@ -65,15 +65,15 @@ A etapa seguinte vem do servidor. Depois do cadastro, o painel lê a sessão com
 
 Fora da primeira etapa, a tela mostra "Entrando como <e-mail> · Usar outro e-mail". O link encerra a sessão e volta ao formulário (`apps/web/src/signup.tsx:115-130`, `apps/web/src/access-form.tsx:620-640`).
 
-Um cadastro com e-mail que já tem conta não revela a conta. A API responde igual ao cadastro novo e o dono do e-mail recebe o aviso "Você já tem conta" (`apps/api/src/auth/access-guard.ts:170-215`). A tela segue para a etapa do código (`apps/web/src/signup.tsx:99-107`).
+Um cadastro com e-mail que já tem conta não revela a conta. A API responde igual ao cadastro novo e o dono do e-mail recebe o aviso "Você já tem conta" (`apps/api/src/auth/access-guard.ts:193-228`). A tela segue para a etapa do código (`apps/web/src/signup.tsx:99-107`).
 
 ### Código de verificação
 
 O código de verificação tem 6 dígitos. O campo usa teclado numérico, aceita colar o código e mantém só dígitos (`apps/web/src/access-form.tsx:298-334`).
 
-O Neon Auth cria e confere o código. A API repassa a rota e aplica o limite de tentativas (`apps/api/src/app.ts:562-578`, `apps/api/src/auth/access-guard.ts:232-264`). O código vale por 15 minutos, que é o padrão do Neon Auth.
+O Neon Auth cria e confere o código. A API repassa a rota e aplica o limite de tentativas (`apps/api/src/app.ts:562-578`, `apps/api/src/auth/access-guard.ts:247-279`). O código vale por 15 minutos, que é o padrão do Neon Auth.
 
-O botão "Reenviar código" fica bloqueado por 60 segundos e mostra a contagem (`apps/web/src/access-form.tsx:713-729`, `:753-759`). O reenvio tem limite de 5 por hora por e-mail, sem eixo de IP (`apps/api/src/auth/access-guard.ts:252-256`).
+O botão "Reenviar código" fica bloqueado por 60 segundos e mostra a contagem (`apps/web/src/access-form.tsx:713-729`, `:753-759`). O reenvio tem limite de 5 por hora por e-mail, sem eixo de IP (`apps/api/src/auth/access-guard.ts:268-271`).
 
 A tela mostra sempre "Não chegou? Veja o spam ou corrija o e-mail." (`apps/web/src/access-form.tsx:761`).
 
@@ -98,27 +98,27 @@ A rota do webhook e o envio só existem com `RESEND_API_KEY` e `RESEND_FROM` con
 
 ### Login
 
-O login usa e-mail e senha. O Neon Auth mantém a sessão no padrão dele, sem "lembrar de mim" (`apps/web/src/app.tsx:630-676`).
+O login usa e-mail e senha. O Neon Auth mantém a sessão no padrão dele, sem "lembrar de mim" (`apps/web/src/app.tsx:671-717`).
 
-O login de conta não confirmada envia um código novo, abre a tela do código e guarda a senha só em memória. O código certo entra no painel sem pedir a senha de novo (`apps/web/src/app.tsx:646-652`, `:679-704`).
+O login de conta não confirmada envia um código novo, abre a tela do código e guarda a senha só em memória. O código certo entra no painel sem pedir a senha de novo (`apps/web/src/app.tsx:687-694`, `:720-745`).
 
 O backend exige e-mail confirmado para criar empresa e para aceitar um convite, mesmo com a sessão aberta (`apps/api/src/setup-assistant-routes.ts:41-46`, `apps/api/src/app.ts:819-821`).
 
 ### Redefinição de senha
 
-"Esqueci ou quero definir minha senha" pede o e-mail e mostra sempre a mensagem neutra "Se esse e-mail existir, você receberá um código de 6 dígitos." (`apps/web/src/app.tsx:602-628`, `:885-930`).
+"Esqueci ou quero definir minha senha" pede o e-mail e mostra sempre a mensagem neutra "Se esse e-mail existir, você receberá um código de 6 dígitos." (`apps/web/src/app.tsx:625-668`, `:929-957`).
 
-A tela seguinte pede o código e a nova senha juntos (`apps/web/src/app.tsx:234-340`). A nova senha segue a mesma regra de 8 a 128 caracteres.
+A tela seguinte pede o código e a nova senha juntos (`apps/web/src/app.tsx:242-363`). A nova senha segue a mesma regra de 8 a 128 caracteres.
 
-Depois do reset, a tela mostra "Senha redefinida" e volta ao login. O Neon Auth pode abrir uma sessão no navegador durante o reset. A tela encerra essa sessão e pede a entrada explícita com a senha nova (`apps/web/src/app.tsx:285-287`, `:892-897`).
+Depois do reset, a tela mostra "Senha redefinida" e volta ao login. O Neon Auth pode abrir uma sessão no navegador durante o reset. A tela encerra essa sessão e pede a entrada explícita com a senha nova (`apps/web/src/app.tsx:297-299`, `:933-938`).
 
 As outras sessões abertas deixam de valer quando o Neon Auth está configurado para revogar sessões no reset. O backend lê a sessão sem o cookie de cache, então a revogação vale na hora (`apps/api/src/auth/neon.ts:79-81`, `:189-205`).
 
-O pedido de código tem limite de 5 por hora por e-mail e por IP (`apps/api/src/auth/access-guard.ts:10`, `:217-230`).
+O pedido de código tem limite de 5 por hora por e-mail e por IP (`apps/api/src/auth/access-guard.ts:10`, `:230-246`).
 
 ### Minha conta
 
-"Minha conta" fica no menu do perfil e tem rota própria (`apps/web/src/profile-menu.tsx:6`, `:93-103`; `apps/web/src/app.tsx:191-192`).
+"Minha conta" fica no menu do perfil e tem rota própria (`apps/web/src/profile-menu.tsx:6`, `:93-103`; `apps/web/src/app.tsx:195-196`).
 
 A tela permite trocar o nome e a senha (`apps/web/src/my-account.tsx:163-243`).
 
@@ -141,7 +141,7 @@ Quando o Neon Auth recusa vincular uma conta que já usa e-mail e senha, a tela 
 
 Os limites ficam na tabela `access_rate_limits` do PostgreSQL (`packages/database/migrations/0052_access_rate_limits.sql`).
 
-A chave guarda a ação e o IP, ou a ação e um HMAC do e-mail. O e-mail nunca entra na tabela em texto (`apps/api/src/auth/access-guard.ts:113-120`, `apps/api/src/auth/turnstile.ts:60-63`).
+A chave guarda a ação e o IP, ou a ação e um HMAC do e-mail. O e-mail nunca entra na tabela em texto (`apps/api/src/auth/access-guard.ts:119-126`, `apps/api/src/auth/turnstile.ts:60-63`).
 
 | Ação                     | Limite                  | Janela |
 | ------------------------ | ----------------------- | ------ |
@@ -150,15 +150,17 @@ A chave guarda a ação e o IP, ou a ação e um HMAC do e-mail. O e-mail nunca 
 | Pedido de código de senha | 5 por e-mail e IP      | 1 hora |
 | Reenvio de código        | 5 por e-mail            | 1 hora |
 
-O limite responde 429 com a espera em minutos, e a tela traduz a mensagem (`apps/api/src/auth/access-guard.ts:76-93`, `apps/web/src/access-form.tsx:41-77`). Só credencial errada conta no login. Conta não confirmada tem o fluxo próprio (`apps/api/src/auth/access-guard.ts:164-167`). Banco fora do ar não bloqueia o login (`apps/api/src/auth/access-guard.ts:122-137`).
+O limite responde 429 com a espera em minutos, e a tela traduz a mensagem (`apps/api/src/auth/access-guard.ts:82-99`, `apps/web/src/access-form.tsx:41-77`). Só credencial errada conta no login. Conta não confirmada tem o fluxo próprio (`apps/api/src/auth/access-guard.ts:170-173`). Banco fora do ar não bloqueia o login (`apps/api/src/auth/access-guard.ts:128-136`).
 
 ### Turnstile
 
-O cadastro pode pedir a verificação do Cloudflare Turnstile (`apps/web/src/access-form.tsx:498-594`).
+O cadastro e o pedido de código de "esqueci a senha" podem pedir a verificação do Cloudflare Turnstile (`apps/web/src/access-form.tsx:498-595`, `:773-837`).
 
-O widget só aparece com `VITE_TURNSTILE_SITE_KEY`, e o envio fica bloqueado até o token chegar (`apps/web/src/access-form.tsx:521-522`; `apps/web/src/signup.tsx:63`, `:183-195`). O servidor só exige o token com `TURNSTILE_SECRET_KEY` (`apps/api/src/app.ts:279-285`, `apps/api/src/auth/access-guard.ts:176-187`).
+O widget só aparece com `VITE_TURNSTILE_SITE_KEY`, e o envio fica bloqueado até o token chegar (`apps/web/src/access-form.tsx:522`; `apps/web/src/signup.tsx:63`, `:183-195`; `apps/web/src/app.tsx:339-344`, `:946-956`). O servidor só exige o token com `TURNSTILE_SECRET_KEY` (`apps/api/src/app.ts:279-285`, `apps/api/src/auth/access-guard.ts:176-191`).
 
-Sem as duas chaves, o cadastro funciona como antes.
+Sem o token válido, a API responde 400 `TURNSTILE_FAILED` antes de chamar o Neon Auth, então nenhum código nasce (`apps/api/src/auth/access-guard.ts:199-200`, `:237-238`).
+
+Sem as duas chaves, o cadastro e o "esqueci a senha" funcionam como antes.
 
 ## Convites de acesso
 

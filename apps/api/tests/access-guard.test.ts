@@ -141,6 +141,71 @@ describeWithDatabase('access guard: limits, Turnstile and neutral signup', () =>
     await app.close();
   });
 
+  it('refuses the reset code without a valid Turnstile token and never reaches Neon', async () => {
+    const app = await build({
+      turnstileVerifier: { verify: async ({ token }) => token === 'Token-Valido' },
+    });
+    const email = 'platform-e2e@example.test';
+    const ip = '203.0.113.13';
+    const send = (payload: Record<string, unknown>) =>
+      post(app, '/api/auth/email-otp/send-verification-otp', payload, ip);
+
+    for (const payload of [
+      { email, type: 'forget-password' },
+      { email, type: 'forget-password', turnstileToken: 'invalido' },
+    ]) {
+      const refused = await send(payload);
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({ code: 'TURNSTILE_FAILED' });
+    }
+    // Sem token válido o pedido não chega ao Neon Auth: nenhum código nasce.
+    expect(authServer.resetCode(email)).toBeUndefined();
+
+    const accepted = await send({
+      email,
+      type: 'forget-password',
+      turnstileToken: 'Token-Valido',
+    });
+    expect(accepted.statusCode).toBe(200);
+    const code = authServer.resetCode(email);
+    expect(code).toMatch(/^\d{6}$/);
+
+    const reset = await post(
+      app,
+      '/api/auth/email-otp/reset-password',
+      { email, otp: code, password: 'segredo-turnstile-1' },
+      ip,
+    );
+    expect(reset.statusCode).toBe(200);
+    expect((await signIn(app, email, 'segredo-turnstile-1', ip)).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('keeps the reset working with no Turnstile key', async () => {
+    const app = await build({ turnstileVerifier: null });
+    const email = 'owner-a@example.test';
+    const ip = '203.0.113.14';
+    const sent = await post(
+      app,
+      '/api/auth/email-otp/send-verification-otp',
+      { email, type: 'forget-password' },
+      ip,
+    );
+    expect(sent.statusCode).toBe(200);
+    const code = authServer.resetCode(email);
+    expect(code).toMatch(/^\d{6}$/);
+
+    const reset = await post(
+      app,
+      '/api/auth/email-otp/reset-password',
+      { email, otp: code, password: 'segredo-sem-captcha' },
+      ip,
+    );
+    expect(reset.statusCode).toBe(200);
+    expect((await signIn(app, email, 'segredo-sem-captcha', ip)).statusCode).toBe(200);
+    await app.close();
+  });
+
   it('blocks the sixth wrong login with 429, a wait and no e-mail in the table', async () => {
     const app = await build({ turnstileVerifier: null });
     const email = 'rate-limit@example.test';

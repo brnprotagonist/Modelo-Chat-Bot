@@ -59,6 +59,12 @@ function bodyString(body: ParsedBody, key: string): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
+/** Token do Turnstile diferencia maiúsculas; só o espaço das pontas sai. */
+function bodyToken(body: ParsedBody, key: string): string {
+  const value = body[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 /**
  * O Cloudflare Tunnel entrega na API a partir do loopback e preenche
  * `CF-Connecting-IP`; fora do túnel o cabeçalho é ignorado.
@@ -167,24 +173,31 @@ export function createAccessGuard(options: AccessGuardOptions) {
     return sendNeonAuthResponse(reply, response);
   }
 
+  async function turnstileRejection(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    body: ParsedBody,
+  ): Promise<FastifyReply | null> {
+    if (!options.turnstile) return null;
+    const token = bodyToken(body, 'turnstileToken') || bodyToken(body, 'cf-turnstile-response');
+    const valid = await options.turnstile
+      .verify({ token, remoteIp: accessClientIp(request) })
+      .catch(() => false);
+    if (valid) return null;
+    return reply.code(400).send({
+      code: 'TURNSTILE_FAILED',
+      message: 'Não foi possível confirmar que você não é um robô. Tente de novo.',
+    });
+  }
+
   async function signUp(
     request: FastifyRequest,
     reply: FastifyReply,
     body: ParsedBody,
     rawBody: Buffer | undefined,
   ): Promise<FastifyReply> {
-    if (options.turnstile) {
-      const token = bodyString(body, 'turnstileToken') || bodyString(body, 'cf-turnstile-response');
-      const valid = await options.turnstile
-        .verify({ token, remoteIp: accessClientIp(request) })
-        .catch(() => false);
-      if (!valid) {
-        return reply.code(400).send({
-          code: 'TURNSTILE_FAILED',
-          message: 'Não foi possível confirmar que você não é um robô. Tente de novo.',
-        });
-      }
-    }
+    const rejected = await turnstileRejection(request, reply, body);
+    if (rejected) return rejected;
 
     const email = bodyString(body, 'email');
     const keys = keysFor('sign-up', email, accessClientIp(request));
@@ -221,6 +234,8 @@ export function createAccessGuard(options: AccessGuardOptions) {
     rawBody: Buffer | undefined,
     path: string,
   ): Promise<FastifyReply> {
+    const rejected = await turnstileRejection(request, reply, body);
+    if (rejected) return rejected;
     const email = bodyString(body, 'email');
     const keys = keysFor('password-reset', email, accessClientIp(request));
     const status = await consume(keys, PASSWORD_RESET_RATE_LIMIT);
