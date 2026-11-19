@@ -90,6 +90,8 @@ async function withLegacyDatabase(
 }
 
 describeWithDatabase('contato tem uma Etapa do funil', () => {
+  // Cria o próprio banco e aplica as migrations antes da 0036; sob a carga da
+  // suíte completa as 30 s padrão não bastam.
   it('converts WON, LOST, open and several Oportunidades per contato', async () => {
     await withLegacyDatabase(
       async (client) => {
@@ -225,7 +227,7 @@ describeWithDatabase('contato tem uma Etapa do funil', () => {
         expect(defaulted.rows[0]?.stage).toBe('Novo');
       },
     );
-  });
+  }, 120_000);
 });
 
 describeWithDatabase('contact stage store', () => {
