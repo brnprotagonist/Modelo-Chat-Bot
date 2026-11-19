@@ -36,12 +36,11 @@ async function signIn(page: import('@playwright/test').Page) {
       console.error(`[browser:response] ${response.status()} ${response.url()}`);
     }
   });
-  await page.goto('/');
+  await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
@@ -83,7 +82,10 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(page.getByLabel('Valor do orçamento')).toHaveCount(0);
   await expect(page.getByLabel('Valor recebido')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Conversas', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Atendimento', exact: true })
+    .click();
   const list = page.getByLabel('Lista de conversas');
   const chat = page.getByLabel('Conversa aberta');
   const context = page.getByLabel('Contexto comercial');

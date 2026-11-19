@@ -15,6 +15,7 @@ import './shell.css';
 const icons: Record<PanelPage, ReactNode> = {
   hoje: <path d="M4 11.5 12 4l8 7.5M6 10v9h12v-9M10 19v-5h4v5" />,
   conversas: <path d="M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5" />,
+  pendencias: <path d="M12 4a5 5 0 0 0-5 5v4l-2 3h14l-2-3V9a5 5 0 0 0-5-5Zm-2 14a2 2 0 0 0 4 0" />,
   crm: <path d="M4 6h16M7 6v13m5-13v8m5-8v11M4 19h16" />,
   assistente: (
     <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm6 11 .8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8L18 14Z" />

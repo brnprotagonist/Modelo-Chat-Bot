@@ -19,7 +19,7 @@ jornada. Release e deploy fora deste relatório.
 
 | Superfície | 1440 | 390 | Dados / vazio | Carregando | Erro + Tentar de novo | Resultado |
 | --- | --- | --- | --- | --- | --- | --- |
-| Hoje | sim | sim | sim | sim | sim | passa; abas de Atendimento na Hoje (#7) |
+| Hoje | sim | sim | sim | sim | sim | passa |
 | Conversas | sim | sim | sim | observado | sim | passa após #1; aviso de IA corrigido (#6) |
 | CRM | sim | sim | sim | sim | sim | passa após #3 |
 | Meu Assistente (entrevista, teste, publicar) | sim | sim | sim | sim | sim | passa |
@@ -94,14 +94,17 @@ mostrava "A IA fica silenciosa enquanto a pendência está aberta..." mesmo sem 
 Corrigido em `7d2f6e0` em `conversations.tsx`. Teste: "a conversa com IA no controle não mostra
 o aviso de pendência humana".
 
-### Abertos (precisam de decisão do Brian)
-
-**#7 — "Pendências" abre a página Hoje.** Severidade: médio.
+**#7 — "Pendências" abria a página Hoje.** Severidade: médio.
 Passos: clicar na aba "Pendências" acima de Conversas, ou abrir "Hoje" pelo menu.
 Esperado (ADMIN-PANEL.md): Pendências é a aba de trabalho humano do Atendimento, com a lista de
-pendências; Hoje é uma página própria. Encontrado: a aba "Pendências" leva ao mesmo painel
-`Hoje`, com a aba "Pendências" marcada como ativa durante a página Hoje. É uma decisão de
-produto/rota: a lista de pendências acionáveis já existe dentro de Hoje. Não corrigido.
+pendências; Hoje é uma página própria.
+Encontrado: a aba "Pendências" levava ao mesmo painel `Hoje`, com a aba "Pendências" marcada como
+ativa durante a página Hoje. Corrigido com a rota `#pendencias` e `PendenciesView` em
+`pendencies.tsx`, que reutiliza a lista acionável extraída de `today.tsx`. A Hoje mantém só "O que
+precisa de você agora", sem as abas do Atendimento. Teste: "a aba Pendências abre a lista acionável,
+fica ativa e não mostra a Hoje".
+
+### Abertos (precisam de decisão do Brian)
 
 **#8 — Assinatura oferece contratação com a cobrança desligada.** Severidade: médio.
 Passos: `BILLING_ENABLED=false`, abrir `#perfil/assinatura` como empresa existente, preencher os

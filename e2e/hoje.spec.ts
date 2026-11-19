@@ -8,7 +8,6 @@ async function signIn(page: Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
 }
 

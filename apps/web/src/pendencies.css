@@ -1,0 +1,15 @@
+.pendencias {
+  display: grid;
+  gap: var(--ui-space-5);
+  font-family: var(--ui-font);
+  color: var(--ui-text);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pendencias > .ui-section,
+.pendencias .today-queue,
+.pendencias .today-queue-row {
+  min-width: 0;
+  max-width: 100%;
+}

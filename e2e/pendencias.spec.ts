@@ -1,0 +1,213 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+async function signIn(page: Page, hash = '/') {
+  await page.goto(hash);
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function openPendencies(page: Page) {
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+}
+
+test('a aba Pendências abre a lista acionável, fica ativa e não mostra a Hoje', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  const pendenciesTab = page.getByRole('button', { name: 'Pendências', exact: true });
+  await expect(pendenciesTab).toHaveAttribute('aria-pressed', 'false');
+
+  await openPendencies(page);
+
+  await expect(page).toHaveURL(/#pendencias$/);
+  await expect(page.getByRole('heading', { name: 'Pendências', exact: true })).toBeVisible();
+  await expect(pendenciesTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveCount(0);
+  await expect(page.getByTestId('today-metric')).toHaveCount(0);
+
+  const queue = page.getByTestId('today-queue-item');
+  await expect(queue).toHaveCount(4);
+  await expect(queue.filter({ hasText: 'Orçamento aguardando valor' })).toBeVisible();
+  await expect(
+    queue.filter({ hasText: 'Pagamento para confirmar' }).filter({ hasText: 'Cliente Funil' }),
+  ).toHaveCount(2);
+  await expectNoHorizontalOverflow(page);
+
+  await page.screenshot({
+    path: 'docs/engineering/evidence/pendencias-1440.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
+test('cada pendência abre a conversa e o card que o item aponta', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await openPendencies(page);
+
+  await page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'Orçamento aguardando valor' })
+    .getByRole('button', { name: /Definir valor/ })
+    .click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
+  await expect(page).toHaveURL(/#conversas$/);
+
+  await openPendencies(page);
+  await page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'Pagamento para confirmar' })
+    .filter({ hasText: 'Cliente Funil Compra' })
+    .getByRole('button', { name: /Confirmar pagamento/ })
+    .click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Compra');
+});
+
+test('a Hoje não marca Pendências e a fila continua abrindo o card certo', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, '/#hoje');
+  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+
+  await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveCount(0);
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
+
+  await page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'Orçamento aguardando valor' })
+    .getByRole('button', { name: /Definir valor/ })
+    .click();
+  await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
+});
+
+test('Pendências é alcançável pela barra inferior a 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  await page
+    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('link', { name: 'Atendimento', exact: true })
+    .click();
+  const pendenciesTab = page.getByRole('button', { name: 'Pendências', exact: true });
+  await expect(pendenciesTab).toBeVisible();
+  const box = await pendenciesTab.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+
+  await openPendencies(page);
+  await expect(page).toHaveURL(/#pendencias$/);
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
+  await expectNoHorizontalOverflow(page);
+
+  await page.screenshot({
+    path: 'docs/engineering/evidence/pendencias-390.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
+test('mostra o esqueleto enquanto as pendências carregam', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/action-center', async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, '/#pendencias');
+    await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await expect(page.locator('.today-queue-skeleton')).toBeVisible();
+    await expect(page.getByTestId('ui-skeleton').first()).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
+  await page.unroute('**/api/action-center');
+});
+
+test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
+  await page.route('**/api/action-center', (route) =>
+    route.fulfill({
+      json: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: { count: 0, items: [] },
+        hotLeadsWithoutNextStep: { count: 0, items: [] },
+        confirmedValueCents: 0,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/#pendencias');
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+
+  const empty = page.getByTestId('ui-empty-state');
+  await expect(empty).toContainText('Nada esperando por você agora');
+  await expect(empty).toContainText('precisam de uma decisão sua');
+  await expect(empty.getByRole('button', { name: 'Abrir conversas' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.unroute('**/api/action-center');
+});
+
+test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page }) => {
+  let fail = true;
+  await page.route('**/api/action-center', async (route) => {
+    if (fail) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: '{"error":"test"}',
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/#pendencias');
+  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+  await expect(page.getByText('Não foi possível carregar as pendências')).toBeVisible();
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(0);
+
+  fail = false;
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
+  await expect(page.getByText('Não foi possível carregar as pendências')).toHaveCount(0);
+  await page.unroute('**/api/action-center');
+});

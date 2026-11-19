@@ -126,12 +126,11 @@ async function signIn(page: import('@playwright/test').Page) {
       console.error(`[browser:response] ${response.status()} ${response.url()}`);
     }
   });
-  await page.goto('/');
+  await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
 }
 
