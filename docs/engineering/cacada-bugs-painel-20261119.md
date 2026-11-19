@@ -112,8 +112,9 @@ resposta de `/api/settings` informa `billingEnabled` a qualquer integrante, e o 
 a rota de assinatura quando a cobrança existe. Sem cobrança, a aba explica que a assinatura
 ainda não está disponível e o erro de carregamento tem "Tentar de novo"; o cadastro público
 continua vendo o teste grátis. Testes: `e2e/company-profile.spec.ts` → "with billing off the
-Assinatura tab explains it and no panel page calls billing"; `apps/api/tests/team-settings.test.ts`
-→ "tells every member whether billing is enabled on this environment".
+Assinatura tab explains it and no panel page calls billing" e "with billing off a failed
+subscription load offers Tentar de novo"; `apps/api/tests/team-settings.test.ts` → "tells every
+member whether billing is enabled on this environment".
 
 **#9 — WhatsApp "Conectado" e "Nenhum número conectado" ao mesmo tempo.**
 Severidade: médio. Passos: abrir `#perfil/whatsapp` na empresa semeada. Esperado: um único estado,
@@ -163,11 +164,15 @@ Nenhum achado ficou aberto.
 
 ## Prova
 
-- `pnpm lint`, `pnpm typecheck`, `pnpm test` (115 arquivos, 845 testes), `pnpm format:check`:
-  passaram.
-- `CI=1 pnpm exec playwright test e2e/cacada-bugs-painel.spec.ts` contra banco novo:
-  6 testes passaram.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` (116 arquivos, 852 testes) e `pnpm format:check`:
+  passaram em 19/11/2026.
 - `CI=1 pnpm exec playwright test e2e/company-profile.spec.ts e2e/subscription.spec.ts
-  e2e/panel.spec.ts` e `CI=1 E2E_BILLING_ENABLED=1 pnpm exec playwright test e2e/subscription.spec.ts
-  e2e/subscription-connection-journey.spec.ts` contra banco novo: #8, #9 e #12 cobertos.
-- `TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_caca_test pnpm test`.
+  e2e/alerts.spec.ts e2e/panel.spec.ts` contra banco novo, com a cobrança desligada: 44 testes
+  passaram e 9 foram pulados; cobrem #8, #9 e #12.
+- `CI=1 E2E_BILLING_ENABLED=1 pnpm exec playwright test e2e/subscription.spec.ts
+  e2e/subscription-connection-journey.spec.ts` contra banco novo, com a cobrança ligada: 15 testes
+  passaram.
+- `CI=1 pnpm exec playwright test e2e/company-profile.spec.ts e2e/login.spec.ts --grep "with
+  billing off a failed subscription load|Perfil da empresa invites a member"` contra banco novo:
+  2 testes passaram, cobrindo o "Tentar de novo" da assinatura e a versão publicada da Equipe.
+- `TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_f2_test pnpm test`.

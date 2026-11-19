@@ -391,6 +391,24 @@ test('with billing off the Assinatura tab explains it and no panel page calls bi
   expect(billingRequests).toEqual([]);
 });
 
+test('with billing off a failed subscription load offers Tentar de novo', async ({ page }) => {
+  test.skip(process.env.E2E_BILLING_ENABLED === '1', 'the billing-on environment has the route');
+  await page.route('**/api/setup-assistant', (route) => route.fulfill({ status: 500, body: '' }));
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Assinatura');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel).toContainText('Não foi possível carregar a assinatura.');
+  await expect(panel.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+
+  await page.unroute('**/api/setup-assistant');
+  await panel.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(panel.getByTestId('ui-empty-state')).toContainText(
+    'A assinatura ainda não está disponível nesta conta.',
+  );
+});
+
 test('the alert links /perfil and /conectar open the profile and its WhatsApp tab', async ({
   page,
 }) => {
