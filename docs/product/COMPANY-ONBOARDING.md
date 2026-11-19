@@ -17,19 +17,55 @@ Operador e suporte da Pulso não usam o cadastro self-service.
 
 1. O cliente cria a conta no cadastro público.
 2. A empresa nasce só com o nome, editável no Perfil da empresa.
-3. O Assistente de configuração conduz três passos: Explicar o negócio, Testar e Assinar e conectar.
-4. Depois do terceiro passo, o proprietário liga a IA.
+3. Os Primeiros passos conduzem a empresa até a primeira conversa real.
+4. Depois de conectar o WhatsApp, o proprietário liga a IA.
 
-O passo 1 acontece no Meu Assistente. O passo 2 acontece no simulador, não no WhatsApp real. O passo 3 abre a conexão do WhatsApp. A assinatura só é cobrada depois do teste grátis.
+O passo 1 abre o Meu Assistente. O passo 2 acontece no simulador, não no WhatsApp real. O passo 4 abre a conexão do WhatsApp. A assinatura só é cobrada depois do teste grátis.
 
 Ao voltar ao painel, o cliente cai no passo em que parou.
+
+## Primeiros passos dentro do painel
+
+Arquivo: `apps/web/src/first-steps.tsx`.
+
+A lista fica no menu lateral no computador e em um cartão na página `Hoje` no celular. A ordem é:
+
+1. `Explicar o negócio`;
+2. `Testar a IA com 3 perguntas`;
+3. `Publicar o assistente`;
+4. `Conectar o WhatsApp`;
+5. `Ligar a IA`;
+6. `Primeira conversa real`.
+
+Com cobrança ligada, o passo `Conectar o WhatsApp` vira `Assinar e conectar`.
+
+Cada passo abre a página real do painel. A lista tem barra de progresso e comemora ao publicar e na primeira conversa real. O progresso é derivado dos fatos do banco, nunca de um estado de tour (`packages/database/src/setup-assistant.ts`). A lista some quando tudo termina e pode ser reaberta pelo menu da conta.
+
+Conectar o WhatsApp nunca liga a IA.
+
+Empresa criada fora do cadastro público, como o piloto e o convite, não tem a lista.
+
+## Tour guiado
+
+Arquivo: `apps/web/src/tour.tsx`.
+
+O tour abre na primeira visita de cada tela e tem de dois a quatro destaques. Ele mostra `Pular`, `Próximo` e `Concluir`, e fecha com `Esc`. O menu da conta tem `Rever o tour`. O estado fica no backend, por usuário. As animações respeitam `prefers-reduced-motion`.
+
+## Estudar o site
+
+Arquivos: `apps/web/src/assistant-configurator.tsx` e `apps/api/src/site-reader.ts`.
+
+No Meu Assistente, o dono informa o site da empresa e usa `Estudar site`. O assistente lê até cinco páginas públicas em http(s), dentro do limite de tamanho.
+
+O rascunho recebe os campos encontrados com a marca `Vindo do site`. Preços e prazos do site aparecem como `Confirme este preço` até o dono aprovar. A IA continua usando só o Playbook ou o catálogo publicado.
+
 
 ## Estados
 
 ### Jornada
 
-- _Em preparação_: a empresa existe, mas o Assistente de configuração ainda não terminou.
-- _Pronta para ligar a IA_: os três passos terminaram e a conexão está ativa. A IA continua desligada.
+- _Em preparação_: a empresa existe, mas os Primeiros passos ainda não terminaram.
+- _Pronta para ligar a IA_: os Primeiros passos terminaram e a conexão está ativa. A IA continua desligada.
 - _Em operação_: o proprietário ligou a IA.
 
 ### Assinatura
@@ -142,7 +178,7 @@ Quando a Meta aprovar a Pulso como Tech Provider, o caminho direto substitui a K
 
 ## Fora desta decisão
 
-- Não há código nesta entrega.
 - O preço da assinatura ainda não está definido.
 - A AmploPay não oferece sandbox documentado.
 - Reativação outbound continua fora do MVP.
+- O modo escuro do painel fica para depois.
