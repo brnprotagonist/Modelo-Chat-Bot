@@ -48,6 +48,26 @@ Código de 6 dígitos que confirma o e-mail de uma conta. Vale por 15 minutos e 
 
 Tela do menu do perfil onde a pessoa troca o próprio nome e a própria senha. A troca de senha pede a senha atual e encerra as outras sessões. O e-mail aparece só para leitura.
 
+## Hoje
+
+Página inicial do painel. Mostra as métricas do período, o filtro `Hoje`, `7 dias` e `30 dias` e a lista `O que precisa de você agora`. Métrica sem dado aparece como `Sem dado`; o painel não inventa número.
+
+## Atendimento
+
+Item do menu que reúne as abas `Conversas` e `Pendências`. A Conversa é o histórico do contato. O painel não envia mensagem livre: o dono responde pelo app do WhatsApp Business.
+
+## Pendência
+
+Trabalho que depende de uma pessoa: orçamento sem valor, pagamento para confirmar ou pedido de atendimento humano. Cada pendência abre a conversa certa. Marcar como lida não resolve a pendência.
+
+## Tour guiado
+
+Destaques curtos na primeira visita de cada tela, com `Pular`, `Próximo` e `Concluir`. O menu da conta tem `Rever o tour`. O estado fica no backend, por usuário. As animações respeitam `prefers-reduced-motion`.
+
+## Estudo do site
+
+Leitura das páginas públicas do site da empresa dentro do Meu Assistente. O rascunho recebe os campos com a marca `Vindo do site`. Preços e prazos do site ficam como `Confirme este preço` até o dono aprovar.
+
 ## Convite de acesso
 
 Convite por e-mail para entrar numa empresa existente. Fica amarrado ao endereço convidado: a pessoa cria a conta com esse e-mail, confirma o Código de verificação e aceita o convite. Reenviar o convite invalida o token anterior.

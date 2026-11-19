@@ -21,7 +21,7 @@ const FRESH = {
   email: `larguras-${STAMP}@example.test`,
   password: 'segredo-larguras-1A',
   name: 'Dona Larguras',
-  company: `Empresa Larguras ${STAMP}`,
+  company: 'Empresa Larguras',
 };
 
 const PROFILE_TABS = [
@@ -114,8 +114,6 @@ async function expectNoHorizontalScroll(page: Page, label: string) {
     sizes.viewport + 1,
   );
 }
-
-type Box = { label: string; left: number; right: number; top: number; bottom: number };
 
 async function expectNothingClipped(page: Page, label: string) {
   const boxes = await page.evaluate(() => {
