@@ -242,9 +242,9 @@ test('manual edits survive a reload and a new proposal until the owner explicitl
     (response) => response.url() === settings && response.request().method() === 'PUT',
   );
   await page.getByLabel('Nome do assistente', { exact: true }).fill(manualName);
-  await page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }).fill(
-    manualObjective,
-  );
+  await page
+    .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
+    .fill(manualObjective);
   expect((await autosaved).status()).toBe(200);
   await page.keyboard.press('Escape');
 
