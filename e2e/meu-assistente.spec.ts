@@ -17,7 +17,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 async function settings(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Assistente' }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
   } else {
     await page.getByRole('link', { name: 'Assistente' }).click();
   }
@@ -402,10 +402,6 @@ test('owner saves a verified service in the complete draft without spending AI c
   await catalog.getByRole('button', { name: 'Aplicar serviços ao rascunho' }).click();
   await expect(catalog).toContainText('Serviços aplicados ao rascunho');
   await page.keyboard.press('Escape');
-  await page
-    .getByRole('region', { name: 'Prévia ao vivo' })
-    .getByRole('button', { name: 'Salvar rascunho para testar' })
-    .click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toContainText(
     'IA · rascunho salvo',
   );
@@ -434,8 +430,13 @@ test('owner publishes profile instructions and restores approved history in desk
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   await expect(form).toContainText('Rascunho salvo.');
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toContain('Publicar');
+    return dialog.accept();
+  });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await expect(publication.getByRole('status')).toBeFocused();
   const first = await (
     await page.request.get('http://localhost:3001/api/settings/assistant')
   ).json();
@@ -450,8 +451,18 @@ test('owner publishes profile instructions and restores approved history in desk
   ).json();
   expect(unsent.publishedProfile.assistantName).toBe(firstName);
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(
+    publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toBeFocused();
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toContain('Publicar');
+    return dialog.accept();
+  });
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await expect(publication).toContainText('publicada para o atendimento.');
+  await expect(publication.getByRole('status')).toBeFocused();
   await publication.getByText('Histórico e restauração', { exact: true }).click();
   await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
   await publication
@@ -471,4 +482,63 @@ test('owner publishes profile instructions and restores approved history in desk
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     ),
   ).toBe(false);
+});
+
+test('full width layout, example button, autosave and mobile tabs follow the approved design', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await expect(chat).toBeVisible();
+  const example = page.getByRole('group', { name: 'Exemplo de resposta' });
+  await expect(example).toBeVisible();
+  const exampleText = (await example.locator('.assistant-example-text').innerText())
+    .replace(/[“”]/g, '')
+    .trim();
+  expect(exampleText.length).toBeGreaterThan(10);
+  await example.getByRole('button', { name: 'Usar como base' }).click();
+  await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(exampleText);
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toBeVisible();
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const editor = page.locator('.assistant-workspace-editor');
+    await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(editor).toHaveCSS('border-top-width', '0px');
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+      false,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const saved = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'PUT',
+  );
+  const autosaveName = 'Lia Autosave ' + Date.now();
+  await form.getByLabel('Nome do assistente').fill(autosaveName);
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
+    /Salvo há \d+ s|Salvo agora/,
+  );
+  await page.reload();
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(
+    page.getByRole('form', { name: 'Rascunho do assistente' }).getByLabel('Nome do assistente'),
+  ).toHaveValue(autosaveName);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabs = page.getByRole('tablist', { name: 'Visualização do assistente' });
+  await expect(tabs.getByRole('tab', { name: 'Configurar' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await tabs.getByRole('tab', { name: 'Testar' }).click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await expect(page.locator('.assistant-phone')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });

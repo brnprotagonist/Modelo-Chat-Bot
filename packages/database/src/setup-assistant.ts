@@ -10,16 +10,29 @@ import {
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
 
-export type SetupStep = 'explain' | 'test' | 'subscribe_connect' | 'enable_ai' | 'done';
+export type SetupStep =
+  | 'explain'
+  | 'test'
+  | 'publish'
+  | 'subscribe_connect'
+  | 'enable_ai'
+  | 'first_conversation'
+  | 'done';
+
+export const TESTED_QUESTIONS_REQUIRED = 3;
 
 export type SetupFacts = {
+  assistantExplained: boolean;
   assistantPublished: boolean;
+  /** Perguntas respondidas com sucesso no simulador, contadas até o teto de 3. */
+  questionsTested: number;
   simulatorTested: boolean;
   subscriptionActive: boolean;
   subscriptionAllowsAi: boolean;
   trial: BillingTrial;
   whatsappConnected: boolean;
   aiEnabled: boolean;
+  firstConversation: boolean;
 };
 
 export type SetupProgress = {
@@ -37,16 +50,18 @@ export type EnableAiRefusal =
   | 'whatsapp_not_connected';
 
 export function setupStepFromFacts(facts: SetupFacts): SetupStep {
-  if (facts.aiEnabled) return 'done';
-  if (!facts.assistantPublished) return 'explain';
-  if (!facts.simulatorTested) return 'test';
+  if (!facts.assistantExplained) return 'explain';
+  if (facts.questionsTested < TESTED_QUESTIONS_REQUIRED) return 'test';
+  if (!facts.assistantPublished) return 'publish';
   if (!facts.whatsappConnected || !facts.subscriptionAllowsAi) return 'subscribe_connect';
-  return 'enable_ai';
+  if (!facts.aiEnabled) return 'enable_ai';
+  if (!facts.firstConversation) return 'first_conversation';
+  return 'done';
 }
 
 export function enableAiRefusal(facts: SetupFacts): EnableAiRefusal | null {
   if (!facts.assistantPublished) return 'assistant_not_published';
-  if (!facts.simulatorTested) return 'assistant_not_tested';
+  if (facts.questionsTested < TESTED_QUESTIONS_REQUIRED) return 'assistant_not_tested';
   if (!facts.subscriptionAllowsAi) return 'subscription_required';
   if (!facts.whatsappConnected) return 'whatsapp_not_connected';
   return null;
@@ -74,21 +89,40 @@ async function readProgress(
     ai_enabled: boolean;
     self_service: boolean;
     trial_started_at: Date | null;
+    explained: boolean;
     published: boolean;
-    tested: boolean;
+    tested: number;
     connected: boolean;
+    first_conversation: boolean;
     subscription_status: SubscriptionState | null;
     current_period_end: Date | null;
   }>(
     `SELECT t.ai_enabled,
             t.created_by_auth_subject IS NOT NULL AS self_service,
             t.trial_started_at,
+            (
+              EXISTS (SELECT 1 FROM assistant_drafts d WHERE d.tenant_id = t.id)
+              OR EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id)
+            ) AS explained,
             EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id) AS published,
-            EXISTS (
-              SELECT 1 FROM assistant_simulation_usage s
-              WHERE s.tenant_id = t.id AND s.first_success_at IS NOT NULL
+            GREATEST(
+              (
+                SELECT count(*)::int FROM (
+                  SELECT 1 FROM audit_events e
+                  WHERE e.tenant_id = t.id AND e.action = 'ASSISTANT_SIMULATION_SUCCESS'
+                  LIMIT 3
+                ) successes
+              ),
+              CASE
+                WHEN EXISTS (
+                  SELECT 1 FROM assistant_simulation_usage s
+                  WHERE s.tenant_id = t.id AND s.first_success_at IS NOT NULL
+                ) THEN 1
+                ELSE 0
+              END
             ) AS tested,
             EXISTS (SELECT 1 FROM whatsapp_integrations w WHERE w.tenant_id = t.id) AS connected,
+            EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = t.id LIMIT 1) AS first_conversation,
             b.status AS subscription_status,
             b.current_period_end
      FROM tenants t
@@ -106,8 +140,10 @@ async function readProgress(
     currentPeriodEnd: row.current_period_end,
   };
   const facts: SetupFacts = {
+    assistantExplained: row.explained,
     assistantPublished: row.published,
-    simulatorTested: row.tested,
+    questionsTested: row.tested,
+    simulatorTested: row.tested > 0,
     subscriptionActive: status === 'active',
     subscriptionAllowsAi: billingAllowsAi(
       access,
@@ -117,6 +153,7 @@ async function readProgress(
     trial: billingTrial(row.trial_started_at, now),
     whatsappConnected: row.connected,
     aiEnabled: row.ai_enabled,
+    firstConversation: row.first_conversation,
   };
   return {
     selfService: row.self_service,

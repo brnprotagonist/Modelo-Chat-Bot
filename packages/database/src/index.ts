@@ -23,6 +23,10 @@ export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
 import { createMediaStore, type MediaContextItem } from './media.js';
 import { createMetricsStore } from './metrics.js';
+import { createTodayStore } from './today.js';
+import { createTourStore } from './tour.js';
+export { isTourScreen, TOUR_SCREENS } from './tour.js';
+export type { TourScreen } from './tour.js';
 import { createSettingsStore } from './settings.js';
 import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
@@ -35,6 +39,8 @@ import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppChannelStore } from './whatsapp-channel.js';
 export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
 import { createOperationalAlertStore } from './operational-alerts.js';
+import { createAccessRateLimitStore } from './access-rate-limits.js';
+export type { AccessRateLimitRule, AccessRateLimitStatus } from './access-rate-limits.js';
 export type {
   AlertChannel,
   NewOperationalAlert,
@@ -177,6 +183,19 @@ export type IncomingWhatsAppContact = {
 
 export type ConversationControlState = 'AI_ACTIVE' | 'HUMAN_ACTIVE';
 
+/**
+ * Estado de controle da conversa para o painel (#385): quem atende agora, desde
+ * quando e qual Pendência de Handoff está aberta. `controlUpdatedAt` é o
+ * horário da última ação humana que colocou a conversa em `HUMAN_ACTIVE`, ou
+ * seja, o início dos 15 minutos até a IA voltar (`HANDOFF_RESUME_DELAY_MS`).
+ */
+export type ConversationControlView = {
+  conversationId: string;
+  controlState: ConversationControlState;
+  controlUpdatedAt: Date;
+  openPendency: { kind: string; openedAt: Date } | null;
+};
+
 export type ConversationListItem = {
   id: string;
   controlState: ConversationControlState;
@@ -288,6 +307,8 @@ export function createDatabase(
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
+  const today = createTodayStore(tenantTransaction);
+  const tour = createTourStore(tenantTransaction);
   const settings = createSettingsStore(pool);
   const assistant = createAssistantStore(tenantTransaction);
   const crm = createCrmStore(tenantTransaction);
@@ -300,6 +321,7 @@ export function createDatabase(
   const whatsappChannel = createWhatsAppChannelStore(pool);
   const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
+  const accessRateLimits = createAccessRateLimitStore(pool);
   const billing = createBillingStore(pool);
   const setupAssistant = createSetupAssistantStore(pool, {
     billingEnabled: options.billingEnabled ?? false,
@@ -417,6 +439,7 @@ export function createDatabase(
     ...whatsappChannel,
     ...operationalAlerts,
     ...appReplyPause,
+    ...accessRateLimits,
     ...billing,
     ...setupAssistant,
     ...companyProfile,
@@ -807,6 +830,49 @@ export function createDatabase(
                   nextBestAction: row.next_best_action,
                   summary: row.opportunity_summary,
                 }
+              : null,
+        }));
+      });
+    },
+    async listConversationControl(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<ConversationControlView[]> {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        const result = await client.query<{
+          id: string;
+          control_state: ConversationControlState;
+          control_updated_at: Date;
+          pendency_kind: string | null;
+          pendency_opened_at: Date | null;
+        }>(
+          `SELECT conversations.id,
+                  conversations.control_state,
+                  conversations.control_updated_at,
+                  pendency.kind AS pendency_kind,
+                  pendency.opened_at AS pendency_opened_at
+           FROM conversations
+           LEFT JOIN LATERAL (
+             SELECT actionable_pendencies.kind, actionable_pendencies.opened_at
+             FROM actionable_pendencies
+             WHERE actionable_pendencies.tenant_id = conversations.tenant_id
+               AND actionable_pendencies.conversation_id = conversations.id
+               AND ${OPEN_HANDOFF_PENDENCY_SQL}
+             ORDER BY actionable_pendencies.opened_at
+             LIMIT 1
+           ) AS pendency ON true
+           WHERE conversations.tenant_id = $1
+           ORDER BY conversations.control_updated_at DESC`,
+          [tenantId],
+        );
+        return result.rows.map((row) => ({
+          conversationId: row.id,
+          controlState: row.control_state,
+          controlUpdatedAt: row.control_updated_at,
+          openPendency:
+            row.pendency_kind && row.pendency_opened_at
+              ? { kind: row.pendency_kind, openedAt: row.pendency_opened_at }
               : null,
         }));
       });
@@ -1940,6 +2006,8 @@ export function createDatabase(
     ...media,
     ...privacy,
     ...metrics,
+    ...today,
+    ...tour,
     ...settings,
     ...assistant,
     ...crm,
@@ -2028,6 +2096,7 @@ export type {
 } from './invitations.js';
 export type { PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
+export type { TodayPeriod, TodaySummary } from './today.js';
 export { TEAM_PERMISSIONS } from './settings.js';
 export type {
   PaymentMethodInput,

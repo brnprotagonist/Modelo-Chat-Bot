@@ -102,7 +102,6 @@ describeWithDatabase('platform admin support', () => {
       metaWebhookVerifyToken: 'test-meta-verify-token',
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: 'support-platform-owned',
       invitationEmailAdapter: {
         async sendInvitation(input) {
           inviteDeliveries.push({ to: input.to, url: input.url });

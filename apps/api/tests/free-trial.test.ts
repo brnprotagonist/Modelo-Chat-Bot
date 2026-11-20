@@ -145,6 +145,12 @@ describeWithDatabase('free trial for the signup company', () => {
        VALUES ($1, 1, 'SUCCESS')`,
       [tenantId],
     );
+    await pool.query(
+      `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+       SELECT $1, $2, 'ASSISTANT_SIMULATION_SUCCESS', 'ASSISTANT_DRAFT', gen_random_uuid()
+       FROM generate_series(1, 3)`,
+      [tenantId, subject],
+    );
   }
 
   function progress(cookie: string) {
@@ -211,7 +217,7 @@ describeWithDatabase('free trial for the signup company', () => {
     expect(stored.rows[0]!.trial_started_at).not.toBeNull();
     const during = await progress(cookie);
     expect(during.json()).toMatchObject({
-      step: 'done',
+      step: 'first_conversation',
       facts: { trial: { active: true, expired: false } },
     });
 

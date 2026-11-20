@@ -1,0 +1,59 @@
+/* Minha conta (#375) — nome e senha no visual novo do painel.
+ * Somente tokens `--ui-*` (apps/web/src/ui.css); nenhuma cor literal.
+ */
+
+.my-account-grid {
+  display: grid;
+  gap: var(--ui-space-4);
+  align-items: start;
+  max-width: 980px;
+}
+
+.my-account-card {
+  min-width: 0;
+  padding: var(--ui-space-5);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.my-account-form {
+  display: grid;
+  gap: var(--ui-space-4);
+  margin-top: var(--ui-space-4);
+}
+
+/* Mesmo padrão dos formulários de acesso (#374), agora dentro do cartão. */
+.my-account-form .ui-field-control {
+  min-height: 44px;
+  border-color: var(--ui-line);
+  font-size: 14px;
+}
+
+.my-account-form .ui-field-control[readonly] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.my-account-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+@media (min-width: 900px) {
+  .my-account-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .my-account-card {
+    padding: var(--ui-space-4);
+  }
+
+  .my-account-actions,
+  .my-account-actions .ui-button {
+    width: 100%;
+  }
+}

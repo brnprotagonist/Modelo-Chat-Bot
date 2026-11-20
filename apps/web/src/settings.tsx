@@ -1,16 +1,18 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { AiUsageCard } from './ai-usage.js';
 import { apiFetch } from './api.js';
 import { AssistantCatalog } from './assistant-catalog.js';
 import {
   CompanyDataTab,
   type ProfileTabId,
-  ProfileTabList,
+  ProfileTabSkeleton,
+  profileTabs,
   tabFromLocation,
   WhatsAppTab,
 } from './company-profile-tabs.js';
 import { usePanelResource } from './panel-resource.js';
 import { SubscriptionPanel } from './subscription-panel.js';
+import { Badge, Button, EmptyState, ErrorState, Field, Page, Section, Tabs } from './ui/index.js';
 
 type TeamPermission =
   | 'ASSUMIR_CHAT'
@@ -58,6 +60,7 @@ type SettingsView = {
   canEditPaymentNotIdentifiedText: boolean;
   canRequestPlaybookChange: boolean;
   viewerPermissions: TeamPermission[];
+  billingEnabled: boolean;
   whatsapp: { connected: boolean; integrationCount: number };
   paymentMethods: PaymentMethod[];
   paymentNotIdentifiedText: string;
@@ -87,6 +90,31 @@ const permissionLabels: Record<TeamPermission, string> = {
 };
 
 const permissions = Object.keys(permissionLabels) as TeamPermission[];
+
+const playbookSourceLabels: Record<string, string> = {
+  'catalogo-aprovado': 'Catálogo aprovado',
+  'catalog:approved': 'Catálogo aprovado',
+  'catalog-reference-set': 'Catálogo de referência',
+  'validacao-proprietario': 'Validado pelo dono',
+  'owner:validation': 'Validado pelo dono',
+  playbook: 'Playbook da empresa',
+};
+
+/** Rótulo humano para a fonte do Playbook; código cru nunca chega à tela. */
+export function playbookSourceLabel(source: string) {
+  const key = source.trim();
+  const file = key.split(/[\\/]/).pop() ?? key;
+  const base = file.replace(/\.[a-z0-9]+$/i, '');
+  const known = playbookSourceLabels[key.toLowerCase()] ?? playbookSourceLabels[base.toLowerCase()];
+  if (known) return known;
+  const words = base
+    .replace(/[-_:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!words) return 'Fonte do Playbook';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 const pixKeyTypeLabels: Record<PixKeyType, string> = {
   CPF: 'CPF',
@@ -121,8 +149,12 @@ export function SettingsPage(props: {
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   const setTab = (next: ProfileTabId) => {
-    setError('');
-    setNotice('');
+    // Um erro de carregamento precisa sobreviver à troca de aba, senão a aba
+    // nova mostra esqueleto para sempre. Erros de ação somem porque há dados.
+    if (settings) {
+      setError('');
+      setNotice('');
+    }
     setTabState(next);
     window.history.replaceState(
       null,
@@ -398,163 +430,224 @@ export function SettingsPage(props: {
     }
   }
 
-  return (
-    <section className="settings-page" aria-label="Perfil da empresa">
-      {error ? (
-        <p className="error settings-feedback" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="settings-feedback" role="status">
-          {notice}
-        </p>
-      ) : null}
+  function renderSettingsTab(content: (view: SettingsView) => ReactNode) {
+    if (!settings) {
+      return error ? (
+        <ErrorState
+          title="Não foi possível carregar o perfil da empresa."
+          description="Confira sua conexão e tente de novo."
+          onRetry={() => void settingsResource.reload()}
+        />
+      ) : (
+        <ProfileTabSkeleton rows={5} />
+      );
+    }
+    return content(settings);
+  }
 
-      <ProfileTabList active={tab} onSelect={setTab} />
-      <div className="profile-tab-panel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
-        {tab === 'dados' ? (
-          <CompanyDataTab />
-        ) : tab === 'whatsapp' ? (
-          <WhatsAppTab />
-        ) : tab === 'produtos' ? (
-          <AssistantCatalog />
-        ) : tab === 'assinatura' ? (
-          props.isOwner ? (
+  const tabs = profileTabs.map((entry) => ({
+    id: entry.id,
+    label: entry.label,
+    content:
+      entry.id === 'dados' ? (
+        <CompanyDataTab />
+      ) : entry.id === 'whatsapp' ? (
+        renderSettingsTab((view) => <WhatsAppTab whatsapp={view.whatsapp} />)
+      ) : entry.id === 'produtos' ? (
+        <AssistantCatalog />
+      ) : entry.id === 'assinatura' ? (
+        props.isOwner ? (
+          renderSettingsTab((view) => (
             <SubscriptionPanel
+              billingEnabled={view.billingEnabled === true}
               defaultCustomer={{ name: props.ownerName ?? '', email: props.ownerEmail }}
             />
-          ) : (
-            <p className="empty-state">Somente o proprietário gerencia a assinatura.</p>
-          )
-        ) : !settings ? (
-          <p className="empty-state">Carregando o perfil da empresa…</p>
-        ) : tab === 'assistente' ? (
+          ))
+        ) : (
+          <EmptyState
+            title="Somente o proprietário gerencia a assinatura."
+            description="Peça ao proprietário para mudar o plano ou a forma de pagamento."
+            action={
+              <a
+                className="ui-button"
+                data-variant="soft"
+                href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Assinatura da empresa no Pulso')}`}
+              >
+                Falar com o proprietário
+              </a>
+            }
+          />
+        )
+      ) : entry.id === 'assistente' ? (
+        renderSettingsTab((view) => (
           <>
-            <section className="settings-card" aria-labelledby="assistant-tab-title">
-              <span className="eyebrow">Meu Assistente</span>
-              <h2 id="assistant-tab-title">Versão publicada</h2>
-              {settings.playbook ? (
+            <Section title="Versão publicada">
+              {view.playbook ? (
                 <>
-                  <p>
-                    Versão <strong>{settings.playbook.version}</strong>, publicada em{' '}
-                    {new Date(settings.playbook.publishedAt).toLocaleDateString('pt-BR')}.
+                  <p className="profile-text" title={view.playbook.version}>
+                    Versão publicada em{' '}
+                    {new Date(view.playbook.publishedAt).toLocaleString('pt-BR')}.
                   </p>
                   <ul className="source-list">
-                    {settings.playbook.sources.map((source) => (
-                      <li key={source}>{source}</li>
+                    {view.playbook.sources.map((source) => (
+                      <li key={source}>{playbookSourceLabel(source)}</li>
                     ))}
                   </ul>
-                  {settings.canRequestPlaybookChange ? (
-                    <button type="button" onClick={() => void requestPlaybookChange()}>
-                      Solicitar alteração
-                    </button>
-                  ) : null}
-                  {settings.playbook.lastChangeRequestAt ? (
-                    <small>
+                  {view.playbook.lastChangeRequestAt ? (
+                    <p className="profile-hint">
                       Último pedido em{' '}
-                      {new Date(settings.playbook.lastChangeRequestAt).toLocaleString('pt-BR')}.
-                    </small>
+                      {new Date(view.playbook.lastChangeRequestAt).toLocaleString('pt-BR')}.
+                    </p>
                   ) : null}
                 </>
               ) : (
-                <p>Nenhuma versão publicada ainda.</p>
+                <EmptyState
+                  title="Nenhuma versão publicada ainda"
+                  description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
+                  action={
+                    <a className="ui-button" data-variant="soft" href="#assistente">
+                      Abrir Meu Assistente
+                    </a>
+                  }
+                />
               )}
-              <a className="profile-assistant-link" href="#assistente">
-                Abrir Meu Assistente
-              </a>
-            </section>
+              <div className="profile-form-actions">
+                {view.canRequestPlaybookChange ? (
+                  <Button variant="primary" onClick={() => void requestPlaybookChange()}>
+                    Solicitar alteração
+                  </Button>
+                ) : null}
+                <a className="profile-link" href="#assistente">
+                  Abrir Meu Assistente
+                </a>
+              </div>
+            </Section>
             <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
           </>
-        ) : tab === 'pagamento' ? (
+        ))
+      ) : entry.id === 'pagamento' ? (
+        renderSettingsTab((view) => (
           <>
-            <section className="settings-card" aria-labelledby="payment-methods-title">
-              <div className="settings-section-heading">
-                <div>
-                  <span className="eyebrow">Pagamento</span>
-                  <h2 id="payment-methods-title">Chaves Pix</h2>
-                  <p>
-                    A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
-                    cobrança via Pix.
-                  </p>
-                </div>
-              </div>
-              {settings.canManagePaymentMethods ? (
+            <Section
+              title="Chaves Pix"
+              meta={view.paymentMethods.length ? `${view.paymentMethods.length} de 5` : undefined}
+            >
+              <p className="profile-hint">
+                A IA usa somente a chave padrão quando as regras de atendimento autorizarem a
+                cobrança via Pix.
+              </p>
+              {view.canManagePaymentMethods ? (
                 <>
-                  <form className="team-invite-form" onSubmit={addPaymentMethod}>
-                    <label>
-                      Rótulo
-                      <input
-                        name="label"
-                        placeholder="Ex.: Pix principal"
-                        maxLength={80}
-                        required
+                  <form className="team-invite-form profile-form" onSubmit={addPaymentMethod}>
+                    <div className="profile-form-grid">
+                      <Field
+                        label="Rótulo"
+                        id="pix-label"
+                        control={(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            name="label"
+                            placeholder="Ex.: Pix principal"
+                            maxLength={80}
+                            required
+                          />
+                        )}
                       />
-                    </label>
-                    <label>
-                      Favorecido
-                      <input
-                        name="recipientName"
-                        placeholder="Nome que o cliente verá"
-                        maxLength={160}
-                        required
+                      <Field
+                        label="Favorecido"
+                        id="pix-recipient"
+                        hint="Nome que o cliente verá."
+                        control={(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            name="recipientName"
+                            placeholder="Nome que o cliente verá"
+                            maxLength={160}
+                            required
+                          />
+                        )}
                       />
-                    </label>
-                    <label>
-                      Tipo da chave
-                      <select name="pixKeyType" defaultValue="PHONE">
-                        {(Object.keys(pixKeyTypeLabels) as PixKeyType[]).map((type) => (
-                          <option key={type} value={type}>
-                            {pixKeyTypeLabels[type]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Chave PIX
-                      <input name="pixKey" placeholder="Digite a chave" maxLength={320} required />
-                    </label>
-                    {settings.paymentMethods.length > 0 ? (
-                      <label>
+                      <Field
+                        label="Tipo da chave"
+                        id="pix-key-type"
+                        control={(fieldProps) => (
+                          <select {...fieldProps} name="pixKeyType" defaultValue="PHONE">
+                            {(Object.keys(pixKeyTypeLabels) as PixKeyType[]).map((type) => (
+                              <option key={type} value={type}>
+                                {pixKeyTypeLabels[type]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      />
+                      <Field
+                        label="Chave PIX"
+                        id="pix-key"
+                        control={(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            name="pixKey"
+                            placeholder="Digite a chave"
+                            maxLength={320}
+                            required
+                          />
+                        )}
+                      />
+                    </div>
+                    {view.paymentMethods.length > 0 ? (
+                      <label className="profile-check">
                         <input name="isDefault" type="checkbox" /> Usar como chave padrão
                       </label>
                     ) : null}
-                    <button type="submit">Adicionar chave</button>
+                    <Button variant="primary" type="submit">
+                      Adicionar chave
+                    </Button>
                   </form>
 
-                  <div className="team-list">
-                    {settings.paymentMethods.length === 0 ? (
-                      <p className="empty-state compact-empty">
-                        Nenhuma chave PIX cadastrada. A IA não enviará dados de pagamento até uma
-                        chave ser configurada.
-                      </p>
+                  <div className="team-list profile-list">
+                    {view.paymentMethods.length === 0 ? (
+                      <EmptyState
+                        title="Nenhuma chave Pix cadastrada"
+                        description="A IA não envia dados de pagamento até uma chave ser configurada."
+                        action={
+                          <Button
+                            variant="soft"
+                            onClick={() => document.getElementById('pix-key')?.focus()}
+                          >
+                            Cadastrar chave
+                          </Button>
+                        }
+                      />
                     ) : (
-                      settings.paymentMethods.map((method) => (
-                        <article className="team-member" key={method.id}>
-                          <div>
+                      view.paymentMethods.map((method) => (
+                        <article className="team-member profile-list-item" key={method.id}>
+                          <div className="profile-list-copy">
                             <strong>
-                              {method.label} {method.isDefault ? '• Padrão' : ''}
+                              {method.label}{' '}
+                              {method.isDefault ? <Badge tone="success">Padrão</Badge> : null}
                             </strong>
                             <span>
                               {pixKeyTypeLabels[method.pixKeyType]}: {method.pixKey}
                             </span>
                             <span>Favorecido: {method.recipientName}</span>
                           </div>
-                          <div className="team-actions">
+                          <div className="team-actions profile-actions">
                             {!method.isDefault ? (
-                              <button
-                                type="button"
+                              <Button
+                                variant="soft"
+                                size="sm"
                                 onClick={() => void makeDefaultPaymentMethod(method.id)}
                               >
                                 Usar como padrão
-                              </button>
+                              </Button>
                             ) : null}
-                            <button
-                              type="button"
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               onClick={() => void removePaymentMethod(method.id)}
                             >
                               Remover
-                            </button>
+                            </Button>
                           </div>
                         </article>
                       ))
@@ -562,188 +655,216 @@ export function SettingsPage(props: {
                   </div>
                 </>
               ) : (
-                <p>Somente o proprietário pode alterar as chaves de pagamento.</p>
+                <p className="profile-hint">
+                  Somente o proprietário pode alterar as chaves de pagamento.
+                </p>
               )}
-            </section>
+            </Section>
 
-            <section className="settings-card" aria-labelledby="payment-text-title">
-              <div className="settings-section-heading">
-                <div>
-                  <span className="eyebrow">Pagamento</span>
-                  <h2 id="payment-text-title">Texto de Pagamento não identificado</h2>
-                  <p>
-                    Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
-                    comprovante não foi identificado.
-                  </p>
-                </div>
-              </div>
-              {settings.canEditPaymentNotIdentifiedText ? (
-                <form className="team-invite-form" onSubmit={savePaymentNotIdentifiedText}>
-                  <label>
-                    Mensagem padrão
-                    <textarea
-                      name="message"
-                      rows={3}
-                      maxLength={2_000}
-                      defaultValue={settings.paymentNotIdentifiedText}
-                      required
-                    />
-                  </label>
-                  <button type="submit">Salvar texto</button>
+            <Section title="Texto de Pagamento não identificado">
+              <p className="profile-hint">
+                Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
+                comprovante não foi identificado.
+              </p>
+              {view.canEditPaymentNotIdentifiedText ? (
+                <form
+                  className="team-invite-form profile-form"
+                  onSubmit={savePaymentNotIdentifiedText}
+                >
+                  <Field
+                    label="Mensagem padrão"
+                    id="payment-not-identified-text"
+                    control={(fieldProps) => (
+                      <textarea
+                        {...fieldProps}
+                        name="message"
+                        rows={3}
+                        maxLength={2_000}
+                        defaultValue={view.paymentNotIdentifiedText}
+                        required
+                      />
+                    )}
+                  />
+                  <Button variant="primary" type="submit">
+                    Salvar texto
+                  </Button>
                 </form>
               ) : (
-                <p>{settings.paymentNotIdentifiedText}</p>
+                <p className="profile-text">{view.paymentNotIdentifiedText}</p>
               )}
-            </section>
+            </Section>
           </>
-        ) : tab === 'privacidade' ? (
-          <section className="settings-card retention-settings" aria-labelledby="retention-title">
-            <div>
-              <span className="eyebrow">Privacidade</span>
-              <h2 id="retention-title">Política de retenção</h2>
-            </div>
+        ))
+      ) : entry.id === 'privacidade' ? (
+        renderSettingsTab((view) => (
+          <Section title="Política de retenção">
             <dl className="retention-grid">
               <div>
                 <dt>Mídia bruta</dt>
                 <dd>
-                  {settings.retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da
+                  {view.retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da
                   negociação
                 </dd>
               </div>
               <div>
                 <dt>Mensagens e transcrições</dt>
                 <dd>
-                  {settings.retention.messagesDaysAfterOpportunityClose} dias após o encerramento da
+                  {view.retention.messagesDaysAfterOpportunityClose} dias após o encerramento da
                   negociação
                 </dd>
               </div>
               <div>
                 <dt>Memória comercial estruturada</dt>
                 <dd>
-                  {settings.retention.commercialMemoryMonthsAfterLastActivity} meses desde a última
+                  {view.retention.commercialMemoryMonthsAfterLastActivity} meses desde a última
                   atividade
                 </dd>
               </div>
               <div>
                 <dt>Logs técnicos comuns</dt>
-                <dd>{settings.retention.technicalLogsDays} dias</dd>
+                <dd>{view.retention.technicalLogsDays} dias</dd>
               </div>
               <div>
                 <dt>Auditoria comercial crítica</dt>
-                <dd>{settings.retention.criticalAuditMonths} meses, salvo obrigação superior</dd>
+                <dd>{view.retention.criticalAuditMonths} meses, salvo obrigação superior</dd>
               </div>
             </dl>
-          </section>
-        ) : (
-          <section className="settings-card team-settings" aria-labelledby="team-title">
-            <div className="settings-section-heading">
-              <div>
-                <span className="eyebrow">Equipe</span>
-                <h2 id="team-title">Acessos e permissões</h2>
-              </div>
-              {settings.canManageTeam ? (
-                <form className="team-invite-form" onSubmit={inviteMember}>
-                  <label>
-                    E-mail do integrante
-                    <input name="email" type="email" autoComplete="email" required />
-                  </label>
-                  <fieldset>
-                    <legend>Permissões ao aceitar</legend>
-                    {permissions.map((permission) => (
-                      <label key={permission}>
-                        <input name={permission} type="checkbox" />
-                        {permissionLabels[permission]}
-                      </label>
-                    ))}
-                  </fieldset>
-                  <button type="submit">Gerar convite</button>
-                </form>
-              ) : null}
-            </div>
-
-            {!settings.canManageTeam ? (
-              <p className="empty-state">Você não tem permissão para gerenciar a equipe.</p>
+          </Section>
+        ))
+      ) : (
+        renderSettingsTab((view) => (
+          <Section
+            title="Acessos e permissões"
+            meta={`${view.team.length} ${view.team.length === 1 ? 'integrante' : 'integrantes'}`}
+          >
+            {view.canManageTeam ? (
+              <form className="team-invite-form profile-form" onSubmit={inviteMember}>
+                <Field
+                  label="E-mail do integrante"
+                  id="invite-email"
+                  control={(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                    />
+                  )}
+                />
+                <fieldset className="profile-fieldset profile-permissions">
+                  <legend>Permissões ao aceitar</legend>
+                  {permissions.map((permission) => (
+                    <label key={permission}>
+                      <input name={permission} type="checkbox" />
+                      {permissionLabels[permission]}
+                    </label>
+                  ))}
+                </fieldset>
+                <Button variant="primary" type="submit">
+                  Gerar convite
+                </Button>
+              </form>
             ) : (
+              <EmptyState
+                title="Você não tem permissão para gerenciar a equipe."
+                description="Peça ao proprietário para conceder a permissão Gerenciar equipe."
+                action={
+                  <a
+                    className="ui-button"
+                    data-variant="soft"
+                    href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Permissão de equipe no Pulso')}`}
+                  >
+                    Falar com o proprietário
+                  </a>
+                }
+              />
+            )}
+
+            {view.canManageTeam ? (
               <>
                 {manualInviteUrl ? (
-                  <div className="manual-invite-link">
+                  <div className="manual-invite-link profile-invite-link">
                     <label>
                       Link do convite
                       <input value={manualInviteUrl} readOnly />
                     </label>
-                    <button
-                      className="secondary"
-                      type="button"
+                    <Button
+                      variant="soft"
                       onClick={() => void navigator.clipboard.writeText(manualInviteUrl)}
                     >
                       Copiar link
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
-                {settings.pendingInvites.length ? (
-                  <section className="pending-invites" aria-labelledby="pending-invites-title">
-                    <div>
-                      <span className="eyebrow">Aguardando cadastro</span>
-                      <h3 id="pending-invites-title">Convites pendentes</h3>
-                    </div>
-                    <div className="pending-invite-list">
-                      {settings.pendingInvites.map((invitation) => (
-                        <article className="pending-invite" key={invitation.id}>
-                          <div className="pending-invite-heading">
-                            <div>
-                              <strong>{invitation.email}</strong>
-                              <span>
-                                Expira em{' '}
-                                {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}
-                              </span>
-                            </div>
-                            <span className="status-chip info">
-                              {invitation.deliveryStatus === 'SENT'
-                                ? 'Enviado'
-                                : invitation.deliveryStatus === 'FAILED'
-                                  ? 'Falha no envio'
-                                  : 'Aguardando aceite'}
-                            </span>
-                          </div>
-                          <div
-                            className="pending-invite-permissions"
-                            aria-label="Permissões do convite"
-                          >
-                            {invitation.permissions.length ? (
-                              invitation.permissions.map((permission) => (
-                                <span key={permission}>{permissionLabels[permission]}</span>
-                              ))
-                            ) : (
-                              <span>Sem permissões sensíveis</span>
-                            )}
-                          </div>
-                          <div className="team-actions">
-                            <button
-                              className="secondary"
-                              type="button"
-                              onClick={() => void resendInvitation(invitation)}
-                            >
-                              Renovar convite
-                            </button>
-                            <button
-                              className="secondary danger"
-                              type="button"
-                              onClick={() => void revokeInvitation(invitation)}
-                            >
-                              Revogar convite
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                ) : null}
 
-                <div className="team-list">
-                  {settings.team.map((member) =>
+                <div className="profile-subsection">
+                  <h3 className="profile-subtitle">Convites pendentes</h3>
+                  {view.pendingInvites.length ? (
+                    <div className="pending-invites">
+                      <div className="pending-invite-list">
+                        {view.pendingInvites.map((invitation) => (
+                          <article className="pending-invite" key={invitation.id}>
+                            <div className="pending-invite-heading">
+                              <div>
+                                <strong>{invitation.email}</strong>
+                                <span>
+                                  Expira em{' '}
+                                  {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}
+                                </span>
+                              </div>
+                              <Badge tone="info">
+                                {invitation.deliveryStatus === 'SENT'
+                                  ? 'Enviado'
+                                  : invitation.deliveryStatus === 'FAILED'
+                                    ? 'Falha no envio'
+                                    : 'Aguardando aceite'}
+                              </Badge>
+                            </div>
+                            <div
+                              className="pending-invite-permissions"
+                              aria-label="Permissões do convite"
+                            >
+                              {invitation.permissions.length ? (
+                                invitation.permissions.map((permission) => (
+                                  <Badge key={permission} tone="neutral">
+                                    {permissionLabels[permission]}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <Badge tone="neutral">Sem permissões sensíveis</Badge>
+                              )}
+                            </div>
+                            <div className="team-actions profile-actions">
+                              <Button
+                                variant="soft"
+                                size="sm"
+                                onClick={() => void resendInvitation(invitation)}
+                              >
+                                Renovar convite
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void revokeInvitation(invitation)}
+                              >
+                                Revogar convite
+                              </Button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="profile-hint">Nenhum convite pendente.</p>
+                  )}
+                </div>
+
+                <div className="team-list profile-list">
+                  {view.team.map((member) =>
                     member.role === 'OWNER' ? (
-                      <article className="team-member" key={member.authSubject}>
-                        <div>
+                      <article className="team-member profile-list-item" key={member.authSubject}>
+                        <div className="profile-list-copy">
                           <strong>{member.displayName ?? member.email}</strong>
                           <span>{member.email}</span>
                         </div>
@@ -751,18 +872,18 @@ export function SettingsPage(props: {
                       </article>
                     ) : (
                       <form
-                        className="team-member permission-form"
+                        className="team-member permission-form profile-list-item"
                         key={member.authSubject}
                         onSubmit={(event) => {
                           event.preventDefault();
                           void savePermissions(member, event.currentTarget);
                         }}
                       >
-                        <div className="team-member-identity">
+                        <div className="team-member-identity profile-list-copy">
                           <strong>{member.displayName ?? member.email}</strong>
                           <span>{member.email}</span>
                         </div>
-                        <fieldset>
+                        <fieldset className="profile-fieldset profile-permissions">
                           <legend>Permissões</legend>
                           {permissions.map((permission) => (
                             <label key={permission}>
@@ -775,25 +896,54 @@ export function SettingsPage(props: {
                             </label>
                           ))}
                         </fieldset>
-                        <div className="team-actions">
-                          <button type="submit">Salvar permissões</button>
-                          <button
-                            className="danger secondary"
-                            type="button"
+                        <div className="team-actions profile-actions">
+                          <Button variant="primary" type="submit">
+                            Salvar permissões
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => void revokeMember(member)}
                           >
                             Revogar acesso
-                          </button>
+                          </Button>
                         </div>
                       </form>
                     ),
                   )}
                 </div>
               </>
-            )}
-          </section>
-        )}
-      </div>
+            ) : null}
+          </Section>
+        ))
+      ),
+  }));
+
+  return (
+    <section className="profile-page" aria-label="Perfil da empresa">
+      <Page
+        title="Perfil da empresa"
+        description="Dados, canais e permissões da empresa em um só lugar."
+      >
+        {error && settings ? (
+          <p className="profile-feedback" data-tone="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p className="profile-feedback" data-tone="success" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        <Tabs
+          key={tab}
+          label="Abas do Perfil da empresa"
+          initial={tab}
+          tabs={tabs}
+          onChange={(id) => setTab(id as ProfileTabId)}
+        />
+      </Page>
     </section>
   );
 }

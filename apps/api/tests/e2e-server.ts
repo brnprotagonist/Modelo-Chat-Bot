@@ -8,6 +8,8 @@ let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
+  // O e2e liga a cobrança pelo mesmo interruptor do servidor de produção.
+  billingEnabled: process.env.BILLING_ENABLED === 'true',
   crmEnabled: process.env.CRM_ENABLED === 'true',
   assistantConfiguratorEnabled: process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true',
   ...(process.env.ASSISTANT_CONFIGURATOR_ENABLED === 'true'
@@ -158,14 +160,40 @@ const app = await buildApp({
           async transcribe() {
             return { text: 'Quero chamar de Lia', inputTokens: 10, outputTokens: 10 };
           },
+          async summarizeSite() {
+            return {
+              inputTokens: 200,
+              outputTokens: 100,
+              output: {
+                businessSummary: 'Tapeçaria que reforma sofás e poltronas para famílias.',
+                objectiveText: 'Entender o móvel e agendar uma visita de orçamento.',
+                instructionsText: 'Atender de forma próxima e direta.',
+                requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+                handoffRules: 'Chamar uma pessoa quando o cliente pedir prazo fechado.',
+                proposedCatalogEntries: [
+                  {
+                    kind: 'SERVICE',
+                    name: 'Reforma de sofá',
+                    scope: 'Sofás de 2 e 3 lugares',
+                    durationDays: null,
+                  },
+                ],
+                priceNotes: ['R$ 150 por sessão de avaliação'],
+              },
+            };
+          },
         },
       }
     : {}),
   assistantCatalogEnabled: process.env.ASSISTANT_CATALOG_ENABLED === 'true',
-  assistantCatalogTenantSlug: process.env.ASSISTANT_CATALOG_TENANT_SLUG ?? '',
   assistantDraftEnabled: process.env.ASSISTANT_DRAFT_ENABLED === 'true',
   // This fake model belongs only to the Playwright API fixture, never the production server.
   assistantSimulationEnabled: process.env.ASSISTANT_SIMULATION_ENABLED === 'true',
+  // Fixture do Playwright: o site de teste roda em 127.0.0.1 numa porta efêmera.
+  assistantSiteAllowPrivateNetwork: true,
+  // Fixture do Playwright: os specs que não são do tour não podem ser cobertos
+  // por ele. O e2e do tour pede o estado real com `?real=1`.
+  tourAlwaysSeen: true,
   ...(process.env.ASSISTANT_SIMULATION_ENABLED === 'true'
     ? {
         assistantSimulationDecider: {
@@ -198,6 +226,10 @@ const app = await buildApp({
       }
     : {}),
   neonAuthBaseUrl: process.env.NEON_AUTH_BASE_URL ?? 'http://localhost:4010',
+  // Fixture do Playwright: o "Continuar com Google" existe neste servidor de teste.
+  googleAuthEnabled: true,
+  // O e2e compartilha um IP; o limite por IP é provado nos testes de API.
+  accessRateLimitIp: false,
   authCookieSecret:
     process.env.NEON_AUTH_COOKIE_SECRET ?? 'e2e-cookie-secret-that-is-longer-than-32-bytes',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',

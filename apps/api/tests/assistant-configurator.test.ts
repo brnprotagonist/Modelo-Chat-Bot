@@ -6,6 +6,10 @@ import {
   createConfiguratorProvider,
   applyConfiguratorResult,
   companyBriefComplete,
+  configuratorExample,
+  nextConfiguratorQuestion,
+  requirementExamples,
+  requirementKeys,
 } from '../src/assistant-configurator.js';
 import { reportedUsage } from '../src/ai-usage.js';
 import { audioDuration } from '../src/assistant-audio.js';
@@ -216,6 +220,143 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(next.messages.at(-1)?.content).toBe(expected);
     expect(next.nextQuestion).toBe(nextQuestion);
   });
+  describe('next question examples', () => {
+    // Leaves only the requested requirement missing so a provider proposal for it is accepted.
+    function onlyPending(key: (typeof requirementKeys)[number]) {
+      const base = initialConfiguratorState('Empresa A');
+      const answered = {
+        assistantName: 'Lia',
+        businessSummary: 'Tapeçaria residencial.',
+        objectiveText: 'Entender o pedido e agendar a visita.',
+        requiredCustomerData: 'Nome e bairro.',
+        handoffRules: 'Chamar uma pessoa para preço e prazo.',
+        pricingPolicy: 'QUOTE_REQUIRED',
+      } as const;
+      const blanked = {
+        identity: { assistantName: '' },
+        business: { businessSummary: '' },
+        objective: { objectiveText: '' },
+        personality: {},
+        pricing: { pricingPolicy: 'PENDING' },
+        customerData: { requiredCustomerData: '' },
+        handoff: { handoffRules: '' },
+      }[key];
+      return configurationSchema.parse({
+        ...base.configuration,
+        ...answered,
+        ...blanked,
+        pendingFields: [key],
+        companyFieldsReviewed: [],
+      });
+    }
+    it.each(requirementKeys)(
+      'falls back to the fixed example for %s when the provider omits it',
+      (key) => {
+        const state = initialConfiguratorState('Empresa A');
+        const configuration = onlyPending(key);
+        const nextQuestion = `Pergunta sobre ${key}?`;
+        const direct = nextConfiguratorQuestion(configuration, {
+          nextQuestion,
+          nextRequirement: key,
+        });
+        expect(direct.nextRequirement).toBe(key);
+        expect(direct.nextExample).toBe(requirementExamples[key]);
+        const next = applyConfiguratorResult(
+          state,
+          'Oi',
+          {
+            output: {
+              configuration,
+              reply: 'Anotei.',
+              nextQuestion,
+              nextRequirement: key,
+              updatedFields: [
+                'assistantName',
+                'businessSummary',
+                'objectiveText',
+                'requiredCustomerData',
+                'handoffRules',
+                'pricingPolicy',
+              ],
+            },
+            inputTokens: 10,
+            outputTokens: 10,
+          },
+          'Empresa A',
+        );
+        expect(next.nextRequirement).toBe(key);
+        expect(next.nextExample).toBe(requirementExamples[key]);
+      },
+    );
+    it.each(requirementKeys)('serves a Portuguese example for %s on the first question', (key) => {
+      expect(requirementExamples[key].trim().length).toBeGreaterThan(2);
+      expect(requirementExamples[key].length).toBeLessThanOrEqual(500);
+    });
+    it.each(['pricing', 'handoff'] as const)('labels the %s example as an example', (key) => {
+      expect(requirementExamples[key]).toMatch(/^Exemplo: /);
+      expect(configuratorExample(key, 'Cada caso é orçado na visita.')).toBe(
+        'Exemplo: Cada caso é orçado na visita.',
+      );
+      expect(configuratorExample(key, 'Exemplo: cobramos por visita.')).toBe(
+        'Exemplo: cobramos por visita.',
+      );
+    });
+    it.each(['identity', 'business', 'objective', 'personality', 'customerData'] as const)(
+      'does not label the %s answer as a decision example',
+      (key) => {
+        expect(requirementExamples[key]).not.toMatch(/^Exemplo: /);
+        expect(configuratorExample(key, 'Exemplo: texto do dono.')).toBe('texto do dono.');
+      },
+    );
+    it('returns the example adapted to the business without writing it to the draft', () => {
+      const state = initialConfiguratorState('Empresa A');
+      const configuration = onlyPending('pricing');
+      const example = 'Exemplo: bolo de 2 kg custa R$ 180 e o de 3 kg custa R$ 250.';
+      const next = applyConfiguratorResult(
+        state,
+        'Vendemos bolo por encomenda.',
+        {
+          output: {
+            configuration,
+            reply: 'Anotei.',
+            nextQuestion: 'Há produtos com preço fixo, ou tudo depende de orçamento?',
+            nextRequirement: 'pricing',
+            nextExample: example,
+            updatedFields: [],
+          },
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        'Empresa A',
+      );
+      expect(next.nextExample).toBe(example);
+      expect(next.configuration.pricingPolicy).toBe('PENDING');
+      expect(next.configuration.proposedCatalogEntries).toEqual([]);
+      expect(next.configuration.pendingFields).toContain('pricing');
+      expect(next.messages.at(-1)?.content).not.toContain('R$ 180');
+    });
+    it('returns no example when there is no next question', () => {
+      const state = initialConfiguratorState('Empresa A');
+      const configuration = {
+        ...state.configuration,
+        assistantName: 'Lia',
+        businessSummary: 'Tapeçaria residencial.',
+        objectiveText: 'Entender o pedido.',
+        requiredCustomerData: 'Nome e cidade.',
+        handoffRules: 'Chamar humano para preço; não prometer prazo.',
+        pricingPolicy: 'QUOTE_REQUIRED' as const,
+        pendingFields: [],
+      };
+      const next = nextConfiguratorQuestion(configuration, {
+        nextQuestion: null,
+        nextRequirement: null,
+        nextExample: 'Exemplo: resposta que não deve aparecer.',
+      });
+      expect(next.nextQuestion).toBeNull();
+      expect(next.nextRequirement).toBeNull();
+      expect(next.nextExample).toBeNull();
+    });
+  });
   it('uses isolated credentials/model independently of the sales model', () => {
     const env = parseConfiguratorEnv({
       ASSISTANT_CONFIGURATOR_API_KEY: 'fixture',
@@ -388,7 +529,7 @@ describe('configurator proposals are untrusted configuration', () => {
       message: 'Quero chamar de Lia',
       signal: AbortSignal.timeout(5000),
     });
-    expect(result.output).toEqual(output);
+    expect(result.output).toEqual({ ...output, nextExample: null });
     expect(result.inputTokens).toBe(100);
     const request = JSON.parse(fetcher.mock.calls[0]![1].body);
     expect(request.model).toBe('openai/gpt-6-luna');

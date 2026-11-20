@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
+import { firstStepsReopenEvent } from './first-steps.js';
+import { tourReplayEvent } from './tour.js';
+
+export const myAccountHash = '#minha-conta';
 
 export async function signOutOfPanel() {
   const response = await apiFetch('/api/auth/sign-out', {
@@ -78,6 +82,40 @@ export function ProfileMenu({
             role="menuitem"
             className="secondary"
             autoFocus
+            onClick={() => {
+              window.dispatchEvent(new Event(firstStepsReopenEvent));
+              setOpen(false);
+              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
+            }}
+          >
+            Primeiros passos
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
+            onClick={() => {
+              window.location.hash = myAccountHash;
+              setOpen(false);
+            }}
+          >
+            Minha conta
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
+            onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(new Event(tourReplayEvent));
+            }}
+          >
+            Rever o tour
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
             disabled={signingOut}
             onClick={() => void signOut()}
           >

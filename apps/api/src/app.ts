@@ -4,17 +4,29 @@ import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
-import { getAuthenticatedIdentity, getAuthenticatedUser, proxyNeonAuth } from './auth/neon.js';
+import {
+  getAuthenticatedIdentity,
+  googleAuthEnabled,
+  proxyNeonAuth,
+  registerSocialAuthRoutes,
+} from './auth/neon.js';
+import { createAccessGuard } from './auth/access-guard.js';
+import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
 import { z } from 'zod';
 import { registerAssistantCatalogRoutes } from './assistant-catalog-routes.js';
 import { registerAssistantSettingsRoutes } from './assistant-settings-routes.js';
-import { catalogAvailable } from './assistant-catalog.js';
 import { registerConfiguratorRoutes } from './assistant-configurator-routes.js';
+import { registerAssistantSiteRoutes } from './assistant-site-routes.js';
 import type { ConfiguratorProvider } from './assistant-configurator.js';
+import type { SiteReader } from './site-reader/index.js';
+import { siteReaderAllowPrivateNetwork } from './config/env.js';
 import type { SimulationDecider } from './assistant-simulation.js';
 import { registerConversationRoutes } from './conversation-routes.js';
+import { registerConversationControlRoutes } from './conversation-control-routes.js';
 import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
+import { registerTodayRoutes } from './today-routes.js';
+import { registerTourRoutes } from './tour-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
@@ -48,6 +60,9 @@ import { startBillingLifecycleWorker } from './billing/worker.js';
 import type { AmploPayClient } from './billing/amplopay-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import { registerAccessEmailWebhook } from './access-emails/routes.js';
+import type { NeonAuthWebhookVerifier } from './access-emails/neon-webhook.js';
+import type { AccessEmailService } from './access-emails/service.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
@@ -95,15 +110,29 @@ export type BuildAppOptions = {
     kapsoProxyBaseUrl?: string;
   };
   invitationEmailAdapter?: InvitationEmailAdapter;
+  accessEmails?: {
+    service: AccessEmailService;
+    verifier: NeonAuthWebhookVerifier;
+  };
+  /** `undefined` lê TURNSTILE_SECRET_KEY; `null` desliga o captcha. */
+  turnstileVerifier?: import('./auth/turnstile.js').TurnstileVerifier | null;
+  /** `undefined` lê GOOGLE_AUTH_ENABLED; liga "Continuar com Google" na tela de acesso. */
+  googleAuthEnabled?: boolean;
+  /** Só o e2e desliga o eixo de IP; em produção o padrão é ligado. */
+  accessRateLimitIp?: boolean;
   logger?: boolean | { write(message: string): void };
   dataLifecycleWorker?: boolean;
   assistantCatalogEnabled?: boolean;
-  assistantCatalogTenantSlug?: string;
   assistantDraftEnabled?: boolean;
   assistantSimulationEnabled?: boolean;
   assistantSimulationDecider?: SimulationDecider;
   assistantConfiguratorEnabled?: boolean;
   assistantConfiguratorProvider?: ConfiguratorProvider;
+  assistantSiteReader?: SiteReader;
+  /** Só a fixture e2e usa: leitor de site contra um servidor local (ver config/env.ts). */
+  assistantSiteAllowPrivateNetwork?: boolean;
+  /** Só a fixture e2e usa: o GET do tour responde "visto" para todas as telas. */
+  tourAlwaysSeen?: boolean;
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
@@ -247,6 +276,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     cookieSecret: options.authCookieSecret,
     sameSite: authCookieSameSite,
   };
+  const turnstileSecret = turnstileSecretFromEnv();
+  const turnstileVerifier =
+    options.turnstileVerifier === undefined
+      ? turnstileSecret
+        ? createTurnstileVerifier({ secretKey: turnstileSecret })
+        : null
+      : options.turnstileVerifier;
+  const accessGuard = createAccessGuard({
+    neonAuth: authConfig,
+    limiter: database,
+    emailHmacSecret: options.authCookieSecret,
+    turnstile: turnstileVerifier,
+    accessEmails: options.accessEmails?.service ?? null,
+    webOrigin,
+    logger: app.log,
+    ipLimitsEnabled: options.accessRateLimitIp ?? true,
+  });
   const notificationWorkerAdapter =
     options.notificationAdapter ??
     (whatsappTransportResolver && options.createNotificationAdapter
@@ -283,7 +329,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.salesFirstContactSince,
         app.log,
         () => notificationWorker?.wake(),
-        options.assistantCatalogEnabled ? options.assistantCatalogTenantSlug : undefined,
+        // Catálogo publicado vale para toda empresa; o job já carrega só o tenant dele.
+        options.assistantCatalogEnabled ? '*' : undefined,
         options.crmEnabled,
       )
     : null;
@@ -299,7 +346,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     resolveActor: resolveTenantRequestActor,
     mediaAdapters: mediaWorkerAdapters ?? undefined,
   });
+  registerConversationControlRoutes(app, database, resolveTenantRequestActor);
   registerMetricsRoutes(app, database, resolveTenantRequestActor);
+  registerTodayRoutes(app, database, resolveTenantRequestActor);
+  registerTourRoutes(app, database, resolveTenantRequestActor, {
+    alwaysSeen: options.tourAlwaysSeen === true,
+  });
   registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPaymentCardRoutes(
     app,
@@ -309,13 +361,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.crmEnabled ?? false,
   );
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
-  registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService);
+  registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService, {
+    billingEnabled,
+  });
   registerCompanyProfileRoutes(app, database, resolveTenantRequestActor);
   registerAssistantSettingsRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
     draftEnabled: options.assistantDraftEnabled === true,
-    catalogEnabled: (slug) => catalogAvailable(slug, options),
+    catalogEnabled: options.assistantCatalogEnabled === true,
     configuratorEnabled: options.assistantConfiguratorEnabled === true,
     simulationEnabled: options.assistantSimulationEnabled === true,
     simulationDecider: options.assistantSimulationDecider,
@@ -326,6 +380,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       options.assistantDraftEnabled === true && options.assistantConfiguratorEnabled === true,
     provider: options.assistantConfiguratorProvider,
     resolveActor: resolveTenantRequestActor,
+  });
+  registerAssistantSiteRoutes(app, {
+    database,
+    enabled:
+      options.assistantDraftEnabled === true && options.assistantConfiguratorEnabled === true,
+    provider: options.assistantConfiguratorProvider,
+    resolveActor: resolveTenantRequestActor,
+    ...(options.assistantSiteReader ? { reader: options.assistantSiteReader } : {}),
+    allowPrivateNetwork:
+      options.assistantSiteAllowPrivateNetwork === true || siteReaderAllowPrivateNetwork(),
   });
 
   await app.register(cors, {
@@ -504,9 +568,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
     authRoutes.all('/api/auth/*', async (request, reply) => {
       const path = request.url.split('?')[0]?.replace(/^\/api\/auth\/?/, '') ?? '';
+      const guarded = await accessGuard.handle(
+        request,
+        reply,
+        path,
+        request.body as Buffer | undefined,
+      );
+      if (guarded) return reply;
       return proxyNeonAuth(request, reply, authConfig, path, request.body as Buffer | undefined);
     });
   });
+
+  registerSocialAuthRoutes(app, options.googleAuthEnabled ?? googleAuthEnabled());
+
+  if (options.accessEmails) {
+    await registerAccessEmailWebhook(app, options.accessEmails);
+  }
 
   async function resolveTenantRequestActor(
     request: FastifyRequest,
@@ -529,11 +606,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return actor;
     };
 
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) {
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) {
       reply.code(401).send({ error: 'unauthenticated' });
       return null;
     }
+    if (identity.emailVerification === 'unverified') {
+      reply.code(403).send({ error: 'email_not_verified' });
+      return null;
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
 
     const supportTenant = request.headers['x-pulso-support-tenant'];
     if (supportTenant !== undefined) {
@@ -584,11 +666,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply) {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) {
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) {
       reply.code(401).send({ error: 'unauthenticated' });
       return null;
     }
+    if (identity.emailVerification === 'unverified') {
+      reply.code(403).send({ error: 'email_not_verified' });
+      return null;
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     if (!(await database.isPlatformAdmin(user.id))) {
       reply.code(403).send({ error: 'platform_admin_required' });
       return null;
@@ -644,8 +731,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   app.get('/api/me', async (request, reply) => {
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) return reply.code(401).send({ error: 'unauthenticated' });
+    if (identity.emailVerification === 'unverified') {
+      return reply.code(403).send({ error: 'email_not_verified' });
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     await database.syncAdminIdentity(user.id, user.email, user.name);
 
     const supportTenant = request.headers['x-pulso-support-tenant'];
@@ -725,8 +816,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.post('/api/invitations/accept', async (request, reply) => {
     const parsed = invitationTokenSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_invitation_token' });
-    const user = await getAuthenticatedUser(request, reply, authConfig);
-    if (!user) return reply.code(401).send({ error: 'unauthenticated' });
+    const identity = await getAuthenticatedIdentity(request, reply, authConfig);
+    if (!identity) return reply.code(401).send({ error: 'unauthenticated' });
+    if (identity.emailVerification === 'unverified') {
+      return reply.code(403).send({ error: 'email_not_verified' });
+    }
+    const user = { id: identity.id, name: identity.name, email: identity.email };
     await database.syncAdminIdentity(user.id, user.email, user.name);
     const accepted = await invitationService.accept(parsed.data.token, {
       authSubject: user.id,

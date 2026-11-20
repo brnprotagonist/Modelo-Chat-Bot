@@ -12,6 +12,11 @@ import {
 import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
 import { createConfiguratorProvider } from './assistant-configurator.js';
 import { createResendInvitationEmailAdapter } from './invitations/resend.js';
+import {
+  createAccessEmailService,
+  createNeonAuthWebhookVerifier,
+  createResendAccessEmailSender,
+} from './access-emails/index.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
@@ -49,6 +54,21 @@ const invitationEmailAdapter = inviteEmailEnv
       from: inviteEmailEnv.RESEND_FROM,
     })
   : null;
+const accessEmailService = inviteEmailEnv
+  ? createAccessEmailService({
+      sender: createResendAccessEmailSender({
+        apiKey: inviteEmailEnv.RESEND_API_KEY,
+        from: inviteEmailEnv.RESEND_FROM,
+      }),
+      logoUrl: new URL(
+        '/pulso-wordmark-dark.svg',
+        env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
+      ).toString(),
+    })
+  : null;
+const neonAuthWebhookVerifier = createNeonAuthWebhookVerifier({
+  jwksUrl: `${env.NEON_AUTH_BASE_URL.replace(/\/+$/, '')}/.well-known/jwks.json`,
+});
 const salesAdapters = providerEnv
   ? {
       model: `${agenticSalesRuntime ? 'eve' : 'direct'}:${providerEnv.AI_GATEWAY_MODEL}`,
@@ -153,7 +173,6 @@ const app = await buildApp({
   ...(env.BACKUP_STATUS_FILE ? { backupStatusFile: env.BACKUP_STATUS_FILE } : {}),
   requireRestrictedDatabaseRole: env.NODE_ENV === 'production',
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,
-  assistantCatalogTenantSlug: env.ASSISTANT_CATALOG_TENANT_SLUG,
   assistantDraftEnabled: env.ASSISTANT_DRAFT_ENABLED,
   assistantConfiguratorEnabled: env.ASSISTANT_CONFIGURATOR_ENABLED,
   ...(configuratorProvider ? { assistantConfiguratorProvider: configuratorProvider } : {}),
@@ -191,6 +210,9 @@ const app = await buildApp({
       }
     : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
+  ...(accessEmailService
+    ? { accessEmails: { service: accessEmailService, verifier: neonAuthWebhookVerifier } }
+    : {}),
   ...(kapsoEnv
     ? {
         kapsoKeyEncryptionKey: kapsoEnv.KAPSO_KEY_ENCRYPTION_KEY,

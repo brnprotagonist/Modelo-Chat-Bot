@@ -36,11 +36,47 @@ Pessoa da equipe interna da Pulso responsável por operações da plataforma que
 
 Vínculo entre uma identidade autenticada e um tenant. É por esse vínculo que o sistema resolve papel e permissões válidas.
 
-## Assistente de configuração
+## Cadastro público
 
-Jornada guiada que coloca uma empresa nova em operação. Tem três passos: Explicar o negócio, Testar e Assinar e conectar. Depois do terceiro passo, o dono liga a IA.
+Entrada self-service de uma empresa nova. A pessoa cria a conta, confirma o e-mail com um Código de verificação e informa o nome da empresa. Quem cria a conta vira o Proprietário da empresa.
 
-Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA.
+## Código de verificação
+
+Código de 6 dígitos que confirma o e-mail de uma conta. Vale por 15 minutos e pode ser reenviado. O código de redefinir senha usa o mesmo formato e a mesma tela de digitação.
+
+## Minha conta
+
+Tela do menu do perfil onde a pessoa troca o próprio nome e a própria senha. A troca de senha pede a senha atual e encerra as outras sessões. O e-mail aparece só para leitura.
+
+## Hoje
+
+Página inicial do painel. Mostra as métricas do período, o filtro `Hoje`, `7 dias` e `30 dias` e a lista `O que precisa de você agora`. Métrica sem dado aparece como `Sem dado`; o painel não inventa número.
+
+## Atendimento
+
+Item do menu que reúne as abas `Conversas` e `Pendências`. A Conversa é o histórico do contato. O painel não envia mensagem livre: o dono responde pelo app do WhatsApp Business.
+
+## Pendência
+
+Na aba `Pendências` do Atendimento: trabalho que depende de uma pessoa, como orçamento sem valor, pagamento para confirmar ou pedido de atendimento humano. Cada linha abre a Conversa certa. Marcar como lida não resolve a Pendência acionável.
+
+## Tour guiado
+
+Destaques curtos na primeira visita de cada tela, com `Pular`, `Próximo` e `Concluir`. O menu da conta tem `Rever o tour`. O estado fica no backend, por usuário. As animações respeitam `prefers-reduced-motion`.
+
+## Estudo do site
+
+Leitura das páginas públicas do site da empresa dentro do Meu Assistente. O rascunho recebe os campos com a marca `Vindo do site`. Preços e prazos do site ficam como `Confirme este preço` até o dono aprovar.
+
+## Convite de acesso
+
+Convite por e-mail para entrar numa empresa existente. Fica amarrado ao endereço convidado: a pessoa cria a conta com esse e-mail, confirma o Código de verificação e aceita o convite. Reenviar o convite invalida o token anterior.
+
+## Primeiros passos
+
+Lista fixa no menu lateral (no celular, um cartão em Hoje) que coloca uma empresa nova em operação. A ordem é: Explicar o negócio, Testar a IA com 3 perguntas, Publicar o assistente, Conectar o WhatsApp, Ligar a IA e Primeira conversa real. Com cobrança ligada, o passo Conectar o WhatsApp vira Assinar e conectar.
+
+Cada passo abre a página real do painel, e o progresso é derivado dos fatos do banco, nunca de um estado de tour. Ao voltar ao painel, a empresa retoma o passo em que parou. Conectar o WhatsApp nunca liga a IA. A lista some quando tudo termina e pode ser reaberta pelo menu da conta.
 
 ## Reserva de contas Kapso
 

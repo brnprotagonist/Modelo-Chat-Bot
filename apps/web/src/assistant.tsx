@@ -1,5 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { Button, EmptyState, ErrorState, Page, Skeleton } from './ui/index.js';
+import './assistant.css';
 import { AssistantSimulator } from './assistant-simulator.js';
 import { AssistantCatalog } from './assistant-catalog.js';
 import {
@@ -31,6 +33,29 @@ function companyProposal(
     catalogEntries: config.proposedCatalogEntries,
     configuratorRevision: sourceRevision,
   };
+}
+/**
+ * Um rascunho salvo que difere da versão publicada (ou tem texto sem nada
+ * publicado) é do dono. Ele não pode ser sobrescrito por uma proposta nova
+ * apenas porque a página recarregou e perdeu a marca em memória.
+ */
+function savedDraftNeedsProtection(
+  draft: AssistantDraft | null | undefined,
+  published: PublishedProfile | null | undefined,
+) {
+  if (!draft) return false;
+  if (!published) {
+    return Boolean(
+      draft.assistantName.length ||
+      draft.objectiveText.length ||
+      (draft.instructionsText ?? '').length,
+    );
+  }
+  return (
+    draft.assistantName !== published.assistantName ||
+    draft.objectiveText !== published.objectiveText ||
+    (draft.instructionsText ?? '') !== (published.instructionsText ?? '')
+  );
 }
 type AssistantDraft = {
   assistantName: string;
@@ -90,6 +115,7 @@ export function AssistantSettingsCard() {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [sendingSuggestion, setSendingSuggestion] = useState(false);
@@ -133,10 +159,24 @@ export function AssistantSettingsCard() {
   }, []);
   const simulatorRef = useRef<HTMLElement>(null);
   const configuratorRef = useRef<HTMLDivElement>(null);
+  const publishButtonRef = useRef<HTMLButtonElement>(null);
+  const publicationMessageRef = useRef<HTMLParagraphElement>(null);
+  const focusPublicationMessage = useRef(false);
+  // `manualTouched` libera o salvamento automático e é limpo quando ele conclui.
+  // `manualEdits` guarda a edição do dono até ele aplicar uma proposta: um rascunho
+  // salvo automaticamente continua sendo uma edição manual e não pode ser sobrescrito.
+  // `ownerProtection` refaz essa marca ao carregar: sem ela, um recarregamento
+  // esqueceria que o rascunho salvo é do dono.
   const manualTouched = useRef(false);
+  const manualEdits = useRef(false);
+  const ownerProtection = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
   const [proposalNeedsReview, setProposalNeedsReview] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+
+  const ownerProtected = () => manualEdits.current || ownerProtection.current;
 
   function applyConfiguration(
     config: ConfiguratorConfiguration,
@@ -150,8 +190,8 @@ export function AssistantSettingsCard() {
       latestDraft.current &&
       Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
     ) {
-      if (manualTouched.current) setProposalNeedsReview(true);
-      else if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
+      if (ownerProtected()) return;
+      if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
         setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
         setNotice(
           'Os serviços da conversa anterior foram recuperados para revisão. Salve a configuração completa para testar.',
@@ -159,7 +199,7 @@ export function AssistantSettingsCard() {
       }
       return;
     }
-    if (manualTouched.current) {
+    if (ownerProtected()) {
       setProposalNeedsReview(true);
       return;
     }
@@ -172,6 +212,8 @@ export function AssistantSettingsCard() {
     setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
     setConfigurationGaps(missing);
     setPublishApproved(false);
+    // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
+    manualTouched.current = true;
     setNotice(
       'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
     );
@@ -254,6 +296,12 @@ export function AssistantSettingsCard() {
           setInstructionsText(next.draft?.instructionsText ?? '');
           setCompanyConfiguration(next.draft?.companyConfiguration ?? null);
           setRevision(next.draft?.revision ?? 0);
+          setSavedAt(next.draft ? Date.parse(next.draft.updatedAt) || Date.now() : null);
+          // A marca em memória não sobrevive ao recarregamento; o rascunho salvo
+          // que difere do publicado é a prova de que a última edição foi do dono.
+          const protectedSavedDraft = savedDraftNeedsProtection(next.draft, next.publishedProfile);
+          ownerProtection.current = protectedSavedDraft;
+          manualEdits.current = protectedSavedDraft;
         }
       } catch {
         if (current() && !signal.aborted) {
@@ -288,6 +336,7 @@ export function AssistantSettingsCard() {
     setSaving(true);
     setError('');
     setNotice('');
+    setSaveFailed(false);
     try {
       const response = await apiFetch(endpoint, {
         method: 'PUT',
@@ -325,13 +374,18 @@ export function AssistantSettingsCard() {
         return;
       }
       if (response.status === 404) {
-        setSettings(null);
+        setSaveFailed(true);
+        setError(
+          'Não foi possível salvar: o assistente ainda não está disponível para esta empresa. Seu texto foi preservado.',
+        );
         return;
       }
       if (!response.ok) {
         const failure = (await response.json().catch(() => null)) as { message?: string } | null;
-        if (current())
+        if (current()) {
+          setSaveFailed(true);
           setError(failure?.message || 'Não foi possível salvar o rascunho. Tente novamente.');
+        }
         return;
       }
       const result = (await response.json()) as { draft: AssistantDraft };
@@ -346,14 +400,18 @@ export function AssistantSettingsCard() {
       setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
       setReviewed(null);
       setPublishApproved(false);
+      setSaveFailed(false);
+      setSavedAt(Date.now());
       setNotice(
         'Rascunho salvo. A configuração completa já pode ser testada. O WhatsApp usa a versão publicada até você autorizar a atualização.',
       );
     } catch {
-      if (current())
+      if (current()) {
+        setSaveFailed(true);
         setError(
           'Não foi possível salvar. Verifique sua conexão e tente novamente. Seu texto foi preservado.',
         );
+      }
     } finally {
       if (current()) setSaving(false);
     }
@@ -379,6 +437,50 @@ export function AssistantSettingsCard() {
     settings?.draft &&
     settings.publishedProfile?.draftRevision === settings.draft.revision,
   );
+
+  const saveDraft = useRef<() => void>(() => {});
+  saveDraft.current = () => void save();
+  const dirty = !savedMatchesEditor;
+  useEffect(() => {
+    if (!settings?.canEdit || loading || conflicted || saving || !valid || !dirty) return;
+    if (!manualTouched.current) return;
+    const handle = setTimeout(() => saveDraft.current(), 1200);
+    return () => clearTimeout(handle);
+  }, [
+    settings?.canEdit,
+    loading,
+    conflicted,
+    saving,
+    valid,
+    dirty,
+    assistantName,
+    personality,
+    objectiveText,
+    instructionsText,
+    companyConfiguration,
+  ]);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const interval = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [savedAt]);
+  useEffect(() => {
+    if (!publicationMessage || !focusPublicationMessage.current) return;
+    focusPublicationMessage.current = false;
+    publicationMessageRef.current?.focus();
+  }, [publicationMessage]);
+  const elapsed = savedAt ? Math.max(0, Math.round((clock - savedAt) / 1000)) : 0;
+  const saveStatus = saving
+    ? 'Salvando…'
+    : saveFailed
+      ? 'Não salvou'
+      : dirty
+        ? 'Alterações não salvas'
+        : elapsed <= 0
+          ? 'Salvo agora'
+          : elapsed < 60
+            ? `Salvo há ${elapsed} s`
+            : `Salvo há ${Math.round(elapsed / 60)} min`;
 
   async function confirmPublication(expectedVersion?: number) {
     const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
@@ -432,6 +534,16 @@ export function AssistantSettingsCard() {
       (!restoreApproved || !restoreVersion || restoreVersion === settings.publishedVersion)
     )
       return;
+    if (action === 'publish') {
+      const accepted = window.confirm(
+        'Publicar esta configuração no WhatsApp agora? A partir da próxima mensagem, a IA usa esta versão.',
+      );
+      if (!accepted) {
+        publishButtonRef.current?.focus();
+        return;
+      }
+    }
+    focusPublicationMessage.current = true;
     setPublishing(true);
     setPublicationMessage('');
     try {
@@ -527,27 +639,41 @@ export function AssistantSettingsCard() {
   }
 
   if (!settings?.enabled) {
-    return loadError ? (
-      <div className="settings-feedback" role="alert">
-        <p>{loadError}</p>
-        <button
-          className="secondary"
-          type="button"
-          disabled={loading}
-          onClick={() => controller.current && void load(controller.current.signal)}
-        >
-          Tentar novamente
-        </button>
-      </div>
-    ) : loading ? (
-      <section className="settings-card" role="status" aria-label="Assistente">
-        <h2>Assistente</h2>
-        <p>Carregando as configurações…</p>
-      </section>
-    ) : !settings ? null : (
-      <section className="settings-card" aria-label="Assistente">
-        <h2>Assistente</h2>
-        <p>Assistente indisponível para esta empresa.</p>
+    return (
+      <section className="assistant-page" aria-label="Meu Assistente">
+        {loadError ? (
+          <ErrorState
+            title="Não foi possível carregar o Meu Assistente"
+            description={loadError}
+            retryLabel="Tentar novamente"
+            onRetry={() => {
+              if (controller.current) void load(controller.current.signal);
+            }}
+          />
+        ) : loading ? (
+          <div className="assistant-loading" role="status" aria-label="Carregando Meu Assistente">
+            <Skeleton width="240px" height="26px" label="Carregando título" />
+            <Skeleton width="100%" height="16px" label="Carregando descrição" />
+            <Skeleton width="70%" height="16px" label="Carregando descrição" />
+            <Skeleton width="100%" height="180px" radius="14px" label="Carregando configuração" />
+          </div>
+        ) : (
+          <EmptyState
+            symbol="?"
+            title="Assistente indisponível"
+            description="O assistente ainda não está disponível para esta empresa. Fale com o suporte se precisar usar agora."
+            action={
+              <Button
+                variant="soft"
+                onClick={() => {
+                  if (controller.current) void load(controller.current.signal);
+                }}
+              >
+                Tentar de novo
+              </Button>
+            }
+          />
+        )}
       </section>
     );
   }
@@ -557,6 +683,7 @@ export function AssistantSettingsCard() {
       id="assistant-draft-form"
       onInputCapture={() => {
         manualTouched.current = true;
+        manualEdits.current = true;
       }}
       className="assistant-form"
       aria-label="Rascunho do assistente"
@@ -649,6 +776,7 @@ export function AssistantSettingsCard() {
               className="secondary"
               onClick={() => {
                 manualTouched.current = true;
+                manualEdits.current = true;
                 setObjectiveText(item.text);
                 setNotice('');
               }}
@@ -667,6 +795,16 @@ export function AssistantSettingsCard() {
         <p className="error settings-feedback" role="alert">
           {loadError}
         </p>
+      ) : null}
+      {saveFailed ? (
+        <button
+          className="secondary"
+          type="button"
+          disabled={saving || loading}
+          onClick={() => void save()}
+        >
+          {saving ? 'Salvando…' : 'Tentar de novo'}
+        </button>
       ) : null}
       {notice || saving ? (
         <p className="settings-feedback" role="status">
@@ -778,6 +916,7 @@ export function AssistantSettingsCard() {
             </span>
           </label>
           <button
+            ref={publishButtonRef}
             type="button"
             disabled={
               !publishApproved ||
@@ -843,7 +982,11 @@ export function AssistantSettingsCard() {
           ) : null}
         </>
       ) : null}
-      {publicationMessage ? <p role="status">{publicationMessage}</p> : null}
+      {publicationMessage ? (
+        <p ref={publicationMessageRef} role="status" tabIndex={-1}>
+          {publicationMessage}
+        </p>
+      ) : null}
       {publicationUnconfirmed ? (
         <button
           type="button"
@@ -876,471 +1019,499 @@ export function AssistantSettingsCard() {
   const closePanel = () => setPanel(null);
 
   return (
-    <section
-      className={'assistant-card ' + (studio ? 'assistant-studio' : 'settings-card')}
-      aria-labelledby="assistant-title"
-    >
-      <header className="assistant-studio-header">
-        <div>
-          <h2 id="assistant-title">Assistente</h2>
-        </div>
-        <div className="assistant-studio-tools">
-          <button
-            type="button"
-            className="secondary"
+    <Page
+      title="Meu Assistente"
+      description="Responda à entrevista, teste e publique quando estiver pronto."
+      actions={
+        <div className="assistant-toolbar" data-tour="assistant-toolbar">
+          <span
+            className="assistant-status"
+            data-state={saveFailed ? 'error' : saving ? 'saving' : 'saved'}
+            role="status"
+            aria-live="polite"
+            aria-label="Estado do rascunho"
+          >
+            <i aria-hidden="true" />
+            {saveStatus}
+          </span>
+          <Button
+            variant="ghost"
             disabled={configuratorBusy}
             onClick={openCatalog}
+            aria-label="Adicionar serviço"
           >
             ＋ Adicionar serviço
-          </button>
+          </Button>
           {studio ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={configuratorBusy}
-              onClick={() => setPanel('company')}
-            >
+            <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('company')}>
               Dados da empresa
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="secondary"
-            disabled={configuratorBusy}
-            onClick={() => setPanel('advanced')}
-          >
+          <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('advanced')}>
             Mais ajustes
-          </button>
+          </Button>
           {settings.canEdit ? (
-            <button type="button" disabled={configuratorBusy} onClick={openAdvanced}>
-              Revisar e publicar
-            </button>
+            <Button
+              variant="primary"
+              disabled={configuratorBusy || !settings.capabilities?.publishing}
+              onClick={openAdvanced}
+            >
+              Publicar
+            </Button>
           ) : null}
         </div>
-      </header>
-      {settings.capabilities?.publishing ? (
-        <div
-          className="assistant-publication-status"
-          role="status"
-          aria-label="Status da publicação"
-          aria-live="polite"
-        >
-          <strong>
-            {publishing
-              ? 'Ativando configuração…'
-              : publicationUnconfirmed
-                ? 'Confirmação pendente'
-                : settings.publishedVersion
-                  ? `Versão ${settings.publishedVersion} ativa no WhatsApp`
-                  : 'Nenhuma versão ativa no WhatsApp'}
-          </strong>
-          <small>
-            {publishing
-              ? 'Aguardando confirmação do servidor.'
-              : publicationUnconfirmed
-                ? 'Consulte o servidor para confirmar a versão ativa.'
-                : draftIsPublished
-                  ? 'Vale a partir da próxima mensagem. Conversas assumidas por pessoas continuam com a equipe.'
+      }
+    >
+      <div className="assistant-page" aria-labelledby="assistant-title">
+        <h2 id="assistant-title" className="sr-only">
+          Meu Assistente
+        </h2>
+        {settings.capabilities?.publishing ? (
+          <div
+            className="assistant-publication-status"
+            role="status"
+            aria-label="Status da publicação"
+            aria-live="polite"
+          >
+            <strong>
+              {publishing
+                ? 'Ativando configuração…'
+                : publicationUnconfirmed
+                  ? 'Confirmação pendente'
                   : settings.publishedVersion
-                    ? 'Você tem alterações no rascunho. Revise e publique para aplicá-las.'
-                    : 'Salve o rascunho, revise e publique para começar.'}
-          </small>
-          {publicationUnconfirmed ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={publishing}
-              onClick={() => void checkPublication()}
-            >
-              Consultar publicação
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {studio ? (
-        <>
-          <ol className="assistant-studio-steps" aria-label="Etapas da configuração">
-            {[
-              {
-                label: 'Configurar',
-                status: setupReady
-                  ? 'Dados definidos'
-                  : companyComplete
-                    ? 'Personalização pendente'
-                    : 'Dados da empresa',
-                action: openConfiguration,
-                disabled: journeyBusy,
-                completed: setupReady,
-              },
-              {
-                label: 'Revisar',
-                status: settings.draft
-                  ? savedMatchesEditor
-                    ? 'Rascunho salvo'
-                    : 'Salvar alterações'
-                  : 'Sem rascunho',
-                action: () => setPanel('company'),
-                disabled: journeyBusy,
-                completed: savedMatchesEditor,
-              },
-              {
-                label: 'Testar',
-                status: !settings.capabilities?.simulation
-                  ? 'Indisponível'
-                  : savedMatchesEditor
-                    ? testedCurrentDraft
-                      ? 'Testado nesta sessão'
-                      : 'Teste explícito'
-                    : 'Salvar antes',
-                action: openSimulator,
-                disabled: journeyBusy || !settings.capabilities?.simulation || !savedMatchesEditor,
-                completed: testedCurrentDraft,
-              },
-              {
-                label: 'Publicar',
-                status: publicationUnconfirmed
-                  ? 'Confirmar no servidor'
-                  : draftIsPublished && savedMatchesEditor
-                    ? 'Publicado'
-                    : 'Revisar e autorizar',
-                action: openAdvanced,
-                disabled: journeyBusy || !settings.capabilities?.publishing,
-                completed: draftIsPublished && savedMatchesEditor,
-              },
-            ].map((item, index) => (
-              <li
-                key={item.label}
-                className={step === index + 1 ? 'current' : item.completed ? 'completed' : ''}
-                aria-current={step === index + 1 ? 'step' : undefined}
-              >
-                <button type="button" onClick={item.action} disabled={item.disabled}>
-                  <span aria-hidden="true">{index + 1}</span>
-                  <div>
-                    <strong>{item.label}</strong>
-                    <small>{item.status}</small>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="assistant-workspace-mobile-tabs" aria-label="Visualização do assistente">
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={mobileView === 'chat'}
-              onClick={() => setMobileView('chat')}
-            >
-              Configuradora
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={mobileView === 'simulator'}
-              onClick={() => setMobileView('simulator')}
-            >
-              Simulador
-            </button>
+                    ? `Versão ${settings.publishedVersion} ativa no WhatsApp`
+                    : 'Nenhuma versão ativa no WhatsApp'}
+            </strong>
+            <small>
+              {publishing
+                ? 'Aguardando confirmação do servidor.'
+                : publicationUnconfirmed
+                  ? 'Consulte o servidor para confirmar a versão ativa.'
+                  : draftIsPublished
+                    ? 'Vale a partir da próxima mensagem. Conversas assumidas por pessoas continuam com a equipe.'
+                    : settings.publishedVersion
+                      ? 'Você tem alterações no rascunho. Revise e publique para aplicá-las.'
+                      : 'Salve o rascunho, revise e publique para começar.'}
+            </small>
+            {publicationUnconfirmed ? (
+              <Button variant="soft" disabled={publishing} onClick={() => void checkPublication()}>
+                Consultar publicação
+              </Button>
+            ) : null}
           </div>
-        </>
-      ) : null}
-      <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
-        <div ref={configuratorRef} className="assistant-workspace-editor">
-          {settings.canEdit && studio ? (
-            <AssistantConfigurator
-              key={getSessionGeneration()}
-              canSave={valid && !saving && !loading && !conflicted}
-              saveNotice={
-                error ||
-                (proposalNeedsReview
-                  ? 'Sua edição manual foi preservada. Confira a nova proposta em Dados da empresa.'
-                  : saving
-                    ? 'Salvando rascunho…'
-                    : '')
-              }
-              onConfiguration={applyConfiguration}
-              onSession={reviewConfiguratorSession}
-              onBusyChange={setConfiguratorBusy}
-              onReset={() => {
-                setProposalNeedsReview(false);
-                if (manualTouched.current) return;
-                setAssistantName(settings.draft?.assistantName ?? '');
-                setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
-                setObjectiveText(settings.draft?.objectiveText ?? '');
-                setInstructionsText(settings.draft?.instructionsText ?? '');
-                setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
-                setNotice('');
-              }}
-              onOpenAdvanced={openAdvanced}
-              onTest={openSimulator}
-            />
-          ) : studio ? (
-            <section className="assistant-readonly">
-              <h3>Configuração do atendimento</h3>
-              <p>
-                Somente o proprietário pode conversar com a configuradora. Você pode enviar
-                orientações para revisão da equipe.
-              </p>
-              <button type="button" className="secondary" onClick={() => setPanel('advanced')}>
-                Enviar orientação
+        ) : null}
+        {studio ? (
+          <>
+            <ol
+              className="assistant-steps"
+              aria-label="Etapas da configuração"
+              data-tour="assistant-steps"
+            >
+              {[
+                {
+                  label: 'Configurar',
+                  status: setupReady
+                    ? 'Dados definidos'
+                    : companyComplete
+                      ? 'Personalização pendente'
+                      : 'Dados da empresa',
+                  action: openConfiguration,
+                  disabled: journeyBusy,
+                  completed: setupReady,
+                },
+                {
+                  label: 'Revisar',
+                  status: settings.draft
+                    ? savedMatchesEditor
+                      ? 'Rascunho salvo'
+                      : 'Salvar alterações'
+                    : 'Sem rascunho',
+                  action: () => setPanel('company'),
+                  disabled: journeyBusy,
+                  completed: savedMatchesEditor,
+                },
+                {
+                  label: 'Testar',
+                  status: !settings.capabilities?.simulation
+                    ? 'Indisponível'
+                    : savedMatchesEditor
+                      ? testedCurrentDraft
+                        ? 'Testado nesta sessão'
+                        : 'Teste explícito'
+                      : 'Salvar antes',
+                  action: openSimulator,
+                  disabled:
+                    journeyBusy || !settings.capabilities?.simulation || !savedMatchesEditor,
+                  completed: testedCurrentDraft,
+                },
+                {
+                  label: 'Publicar',
+                  status: publicationUnconfirmed
+                    ? 'Confirmar no servidor'
+                    : draftIsPublished && savedMatchesEditor
+                      ? 'Publicado'
+                      : 'Revisar e autorizar',
+                  action: openAdvanced,
+                  disabled: journeyBusy || !settings.capabilities?.publishing,
+                  completed: draftIsPublished && savedMatchesEditor,
+                },
+              ].map((item, index) => (
+                <li
+                  key={item.label}
+                  className={step === index + 1 ? 'current' : item.completed ? 'completed' : ''}
+                  aria-current={step === index + 1 ? 'step' : undefined}
+                >
+                  <button type="button" onClick={item.action} disabled={item.disabled}>
+                    <span aria-hidden="true">{index + 1}</span>
+                    <div>
+                      <strong>{item.label}</strong>
+                      <small>{item.status}</small>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="assistant-tabs" role="tablist" aria-label="Visualização do assistente">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileView === 'chat'}
+                onClick={() => setMobileView('chat')}
+              >
+                Configurar
               </button>
-            </section>
-          ) : (
-            draftEditor
-          )}
-        </div>
-        <aside ref={simulatorRef} className="assistant-workspace-preview">
-          <AssistantSimulator
-            key={getSessionGeneration()}
-            revision={settings.draft?.revision ?? 0}
-            assistantName={assistantName.trim() || 'Seu assistente'}
-            personality={personality}
-            objectiveText={objectiveText}
-            publicationStatus={
-              settings.publishedProfile &&
-              settings.draft &&
-              settings.publishedProfile.draftRevision === settings.draft.revision
-                ? 'Esta revisão está publicada no WhatsApp.'
-                : `O teste usa o rascunho salvo. O WhatsApp ${settings.publishedVersion ? `usa a versão publicada ${settings.publishedVersion}` : 'ainda não tem uma configuração publicada'}. Revise e publique para aplicar a atualização.`
-            }
-            simulationAvailable={Boolean(settings.canEdit && settings.capabilities?.simulation)}
-            canSaveDraft={Boolean(
-              settings.canEdit &&
-              settings.capabilities?.simulation &&
-              valid &&
-              !saving &&
-              !loading &&
-              !conflicted &&
-              !configuratorBusy,
-            )}
-            savingDraft={saving}
-            saveError={error}
-            onSaveDraft={() => void save()}
-            onTested={(testedRevision) =>
-              setTestedDraft({ revision: testedRevision, session: getSessionGeneration() })
-            }
-            canUseAi={Boolean(
-              settings.canEdit &&
-              settings.capabilities?.simulation &&
-              settings.draft &&
-              !saving &&
-              !loading &&
-              !conflicted &&
-              !configuratorBusy &&
-              savedMatchesEditor,
-            )}
-          />
-        </aside>
-      </div>
-
-      {catalogVisited ? (
-        <AssistantPanel title="Adicionar serviço" open={panel === 'catalog'} onClose={closePanel}>
-          <AssistantCatalog
-            key={getSessionGeneration()}
-            proposals={proposals}
-            {...(studio
-              ? {
-                  draftEntries: companyConfiguration?.catalogEntries ?? proposals,
-                  onDraftEntriesChange: (
-                    entries: ConfiguratorConfiguration['proposedCatalogEntries'],
-                  ) => {
-                    manualTouched.current = true;
-                    setCompanyConfiguration((previous) => ({
-                      businessSummary:
-                        previous?.businessSummary ??
-                        configuratorState?.configuration.businessSummary ??
-                        '',
-                      pricingPolicy: entries.some((item) => item.priceCents !== null)
-                        ? 'FIXED'
-                        : 'QUOTE_REQUIRED',
-                      requiredCustomerData:
-                        previous?.requiredCustomerData ??
-                        configuratorState?.configuration.requiredCustomerData ??
-                        '',
-                      handoffRules:
-                        previous?.handoffRules ??
-                        configuratorState?.configuration.handoffRules ??
-                        '',
-                      configuratorRevision: configurationRevision,
-                      catalogEntries: entries,
-                    }));
-                    setPublishApproved(false);
-                    setNotice(
-                      'Serviços preparados no rascunho. Salve para testar e revise para publicar junto do perfil.',
-                    );
-                  },
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileView === 'simulator'}
+                onClick={() => setMobileView('simulator')}
+              >
+                Testar
+              </button>
+            </div>
+          </>
+        ) : null}
+        <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
+          <div
+            ref={configuratorRef}
+            className="assistant-workspace-editor"
+            data-tour="assistant-workspace-editor"
+          >
+            {settings.canEdit && studio ? (
+              <AssistantConfigurator
+                key={getSessionGeneration()}
+                canSave={valid && !saving && !loading && !conflicted}
+                saveNotice={
+                  error ||
+                  (proposalNeedsReview
+                    ? 'Sua edição manual foi preservada. Confira a nova proposta em Dados da empresa.'
+                    : saving
+                      ? 'Salvando rascunho…'
+                      : '')
                 }
-              : {})}
-          />
-        </AssistantPanel>
-      ) : null}
-      {panel && panel !== 'catalog' ? (
-        <AssistantPanel
-          title={
-            panel === 'company'
-              ? 'Dados da empresa'
-              : panel === 'review'
-                ? 'Revisar e publicar'
-                : 'Mais ajustes'
-          }
-          onClose={closePanel}
-        >
-          {panel === 'company' ? (
-            <>
-              <AssistantConfigurationSummary state={configuratorState} />
-              {configuratorState && proposalNeedsReview ? (
+                onConfiguration={applyConfiguration}
+                onSession={reviewConfiguratorSession}
+                onBusyChange={setConfiguratorBusy}
+                onReset={() => {
+                  setProposalNeedsReview(false);
+                  if (ownerProtected()) return;
+                  setAssistantName(settings.draft?.assistantName ?? '');
+                  setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
+                  setObjectiveText(settings.draft?.objectiveText ?? '');
+                  setInstructionsText(settings.draft?.instructionsText ?? '');
+                  setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
+                  setNotice('');
+                }}
+                onOpenAdvanced={openAdvanced}
+                onTest={openSimulator}
+              />
+            ) : studio ? (
+              <section className="assistant-readonly">
+                <h3>Configuração do atendimento</h3>
+                <p>
+                  Somente o proprietário pode conversar com a configuradora. Você pode enviar
+                  orientações para revisão da equipe.
+                </p>
+                <button type="button" className="secondary" onClick={() => setPanel('advanced')}>
+                  Enviar orientação
+                </button>
+              </section>
+            ) : (
+              draftEditor
+            )}
+          </div>
+          <aside
+            ref={simulatorRef}
+            className="assistant-workspace-preview"
+            data-tour="assistant-workspace-preview"
+          >
+            <AssistantSimulator
+              key={getSessionGeneration()}
+              revision={settings.draft?.revision ?? 0}
+              assistantName={assistantName.trim() || 'Seu assistente'}
+              personality={personality}
+              objectiveText={objectiveText}
+              publicationStatus={
+                settings.publishedProfile &&
+                settings.draft &&
+                settings.publishedProfile.draftRevision === settings.draft.revision
+                  ? 'Esta revisão está publicada no WhatsApp.'
+                  : `O teste usa o rascunho salvo. O WhatsApp ${settings.publishedVersion ? `usa a versão publicada ${settings.publishedVersion}` : 'ainda não tem uma configuração publicada'}. Revise e publique para aplicar a atualização.`
+              }
+              simulationAvailable={Boolean(settings.canEdit && settings.capabilities?.simulation)}
+              canSaveDraft={Boolean(
+                settings.canEdit &&
+                settings.capabilities?.simulation &&
+                valid &&
+                !saving &&
+                !loading &&
+                !conflicted &&
+                !configuratorBusy,
+              )}
+              savingDraft={saving}
+              saveError={error}
+              onSaveDraft={() => void save()}
+              onTested={(testedRevision) =>
+                setTestedDraft({ revision: testedRevision, session: getSessionGeneration() })
+              }
+              canUseAi={Boolean(
+                settings.canEdit &&
+                settings.capabilities?.simulation &&
+                settings.draft &&
+                !saving &&
+                !loading &&
+                !conflicted &&
+                !configuratorBusy &&
+                savedMatchesEditor,
+              )}
+            />
+          </aside>
+        </div>
+
+        {catalogVisited ? (
+          <AssistantPanel title="Adicionar serviço" open={panel === 'catalog'} onClose={closePanel}>
+            <AssistantCatalog
+              key={getSessionGeneration()}
+              proposals={proposals}
+              {...(studio
+                ? {
+                    draftEntries: companyConfiguration?.catalogEntries ?? proposals,
+                    onDraftEntriesChange: (
+                      entries: ConfiguratorConfiguration['proposedCatalogEntries'],
+                    ) => {
+                      manualTouched.current = true;
+                      manualEdits.current = true;
+                      setCompanyConfiguration((previous) => ({
+                        businessSummary:
+                          previous?.businessSummary ??
+                          configuratorState?.configuration.businessSummary ??
+                          '',
+                        pricingPolicy: entries.some((item) => item.priceCents !== null)
+                          ? 'FIXED'
+                          : 'QUOTE_REQUIRED',
+                        requiredCustomerData:
+                          previous?.requiredCustomerData ??
+                          configuratorState?.configuration.requiredCustomerData ??
+                          '',
+                        handoffRules:
+                          previous?.handoffRules ??
+                          configuratorState?.configuration.handoffRules ??
+                          '',
+                        configuratorRevision: configurationRevision,
+                        catalogEntries: entries,
+                      }));
+                      setPublishApproved(false);
+                      setNotice(
+                        'Serviços preparados no rascunho. Salve para testar e revise para publicar junto do perfil.',
+                      );
+                    },
+                  }
+                : {})}
+            />
+          </AssistantPanel>
+        ) : null}
+        {panel && panel !== 'catalog' ? (
+          <AssistantPanel
+            title={
+              panel === 'company'
+                ? 'Dados da empresa'
+                : panel === 'review'
+                  ? 'Revisar e publicar'
+                  : 'Mais ajustes'
+            }
+            onClose={closePanel}
+          >
+            {panel === 'company' ? (
+              <>
+                <AssistantConfigurationSummary state={configuratorState} />
+                {configuratorState && proposalNeedsReview ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ownerProtection.current = false;
+                      manualEdits.current = false;
+                      manualTouched.current = false;
+                      applyConfiguration(
+                        configuratorState.configuration,
+                        configuratorState.missingFields,
+                        undefined,
+                        configuratorState.revision,
+                      );
+                    }}
+                  >
+                    Usar proposta no rascunho
+                  </button>
+                ) : null}
                 <button
                   type="button"
+                  className="secondary"
                   onClick={() => {
-                    manualTouched.current = false;
-                    applyConfiguration(
-                      configuratorState.configuration,
-                      configuratorState.missingFields,
-                      undefined,
-                      configuratorState.revision,
+                    closePanel();
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLTextAreaElement>('.assistant-chat-composer textarea')
+                        ?.focus(),
                     );
                   }}
                 >
-                  Usar proposta no rascunho
+                  Corrigir na conversa
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  closePanel();
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLTextAreaElement>('.assistant-chat-composer textarea')
-                      ?.focus(),
-                  );
-                }}
-              >
-                Corrigir na conversa
-              </button>
-            </>
-          ) : null}
-          {panel === 'advanced' ? (
-            <>
-              {studio ? draftEditor : null}
-              {settings.capabilities?.publishing ? publicationEditor : null}
-              <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
-                <h3 id="assistant-guidance-title">Instruções de atendimento</h3>
-                <p>
-                  Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas
-                  ficam pendentes de revisão e não mudam o bot automaticamente.
-                </p>
-                <form onSubmit={sendSuggestion}>
-                  <label>
-                    Nova orientação
-                    <textarea
-                      rows={4}
-                      maxLength={2000}
-                      value={suggestion}
-                      placeholder="Ex.: Pergunte o tamanho do sofá antes de encaminhar orçamento."
-                      onChange={(event) => setSuggestion(event.target.value)}
-                    />
-                  </label>
-                  <small>{suggestion.length}/2000 caracteres</small>
-                  <button
-                    type="submit"
-                    disabled={sendingSuggestion || !suggestion.trim() || loading}
-                  >
-                    {sendingSuggestion ? 'Enviando…' : 'Enviar orientação'}
+              </>
+            ) : null}
+            {panel === 'advanced' ? (
+              <>
+                {studio ? draftEditor : null}
+                {settings.capabilities?.publishing ? publicationEditor : null}
+                <section className="assistant-guidance" aria-labelledby="assistant-guidance-title">
+                  <h3 id="assistant-guidance-title">Instruções de atendimento</h3>
+                  <p>
+                    Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas
+                    ficam pendentes de revisão e não mudam o bot automaticamente.
+                  </p>
+                  <form onSubmit={sendSuggestion}>
+                    <label>
+                      Nova orientação
+                      <textarea
+                        rows={4}
+                        maxLength={2000}
+                        value={suggestion}
+                        placeholder="Ex.: Pergunte o tamanho do sofá antes de encaminhar orçamento."
+                        onChange={(event) => setSuggestion(event.target.value)}
+                      />
+                    </label>
+                    <small>{suggestion.length}/2000 caracteres</small>
+                    <button
+                      type="submit"
+                      disabled={sendingSuggestion || !suggestion.trim() || loading}
+                    >
+                      {sendingSuggestion ? 'Enviando…' : 'Enviar orientação'}
+                    </button>
+                  </form>
+                  {suggestionError ? (
+                    <p className="error" role="alert">
+                      {suggestionError}
+                    </p>
+                  ) : null}
+                  {suggestionNotice ? <p role="status">{suggestionNotice}</p> : null}
+                  {settings.suggestions?.length ? (
+                    <div aria-label="Orientações enviadas">
+                      <h4>Orientações pendentes de revisão</h4>
+                      <ul className="assistant-guidance-list">
+                        {settings.suggestions.map((item) => (
+                          <li key={item.id}>
+                            <p>{item.instructionsText}</p>
+                            <small>
+                              {new Date(item.createdAt).toLocaleDateString('pt-BR')} ·{' '}
+                              {settings.canEdit ? item.authoredBy : 'Enviada por você'}
+                            </small>
+                            {settings.canEdit ? (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={
+                                  instructionsText.length + item.instructionsText.length + 1 > 2000
+                                }
+                                onClick={() => {
+                                  manualTouched.current = true;
+                                  manualEdits.current = true;
+                                  setInstructionsText((old) =>
+                                    [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
+                                  );
+                                  setNotice('Revise as orientações e salve o rascunho.');
+                                }}
+                              >
+                                Usar no rascunho
+                              </button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </section>
+                {configuratorState ? (
+                  <details className="assistant-usage-details">
+                    <summary>Uso e limites</summary>
+                    <p>
+                      Texto: {configuratorState.usage.inputTokens} tokens de entrada e{' '}
+                      {configuratorState.usage.outputTokens} de saída. Estimativa: US${' '}
+                      {configuratorState.usage.estimatedCostUsd.toFixed(6)}. Transcrição e testes
+                      com IA são cobrados separadamente; o valor faturado depende do provedor.
+                    </p>
+                    <p>
+                      Áudios WAV, WebM, Ogg/Opus ou MP4, até 4 MB e 2 minutos. Confira a transcrição
+                      antes de enviar.
+                    </p>
+                  </details>
+                ) : null}
+              </>
+            ) : null}
+            {panel === 'review' ? (
+              <>
+                <div className="assistant-review-actions">
+                  <button type="button" className="secondary" onClick={() => setPanel('advanced')}>
+                    Editar rascunho
                   </button>
-                </form>
-                {suggestionError ? (
-                  <p className="error" role="alert">
-                    {suggestionError}
+                  <button
+                    type="button"
+                    disabled={
+                      savedMatchesEditor ||
+                      !valid ||
+                      saving ||
+                      loading ||
+                      conflicted ||
+                      configuratorBusy
+                    }
+                    onClick={() => void save()}
+                  >
+                    {saving ? 'Salvando…' : 'Salvar rascunho'}
+                  </button>
+                </div>
+                {notice || error ? (
+                  <p role={error ? 'alert' : 'status'} className={error ? 'error' : ''}>
+                    {error || notice}
                   </p>
                 ) : null}
-                {suggestionNotice ? <p role="status">{suggestionNotice}</p> : null}
-                {settings.suggestions?.length ? (
-                  <div aria-label="Orientações enviadas">
-                    <h4>Orientações pendentes de revisão</h4>
-                    <ul className="assistant-guidance-list">
-                      {settings.suggestions.map((item) => (
-                        <li key={item.id}>
-                          <p>{item.instructionsText}</p>
-                          <small>
-                            {new Date(item.createdAt).toLocaleDateString('pt-BR')} ·{' '}
-                            {settings.canEdit ? item.authoredBy : 'Enviada por você'}
-                          </small>
-                          {settings.canEdit ? (
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={
-                                instructionsText.length + item.instructionsText.length + 1 > 2000
-                              }
-                              onClick={() => {
-                                manualTouched.current = true;
-                                setInstructionsText((old) =>
-                                  [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
-                                );
-                                setNotice('Revise as orientações e salve o rascunho.');
-                              }}
-                            >
-                              Usar no rascunho
-                            </button>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                {saveFailed ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={saving || loading}
+                    onClick={() => void save()}
+                  >
+                    {saving ? 'Salvando…' : 'Tentar de novo'}
+                  </button>
                 ) : null}
-              </section>
-              {configuratorState ? (
-                <details className="assistant-usage-details">
-                  <summary>Uso e limites</summary>
-                  <p>
-                    Texto: {configuratorState.usage.inputTokens} tokens de entrada e{' '}
-                    {configuratorState.usage.outputTokens} de saída. Estimativa: US${' '}
-                    {configuratorState.usage.estimatedCostUsd.toFixed(6)}. Transcrição e testes com
-                    IA são cobrados separadamente; o valor faturado depende do provedor.
-                  </p>
-                  <p>
-                    Áudios WAV, WebM, Ogg/Opus ou MP4, até 4 MB e 2 minutos. Confira a transcrição
-                    antes de enviar.
-                  </p>
-                </details>
-              ) : null}
-            </>
-          ) : null}
-          {panel === 'review' ? (
-            <>
-              <div className="assistant-review-actions">
-                <button type="button" className="secondary" onClick={() => setPanel('advanced')}>
-                  Editar rascunho
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    savedMatchesEditor ||
-                    !valid ||
-                    saving ||
-                    loading ||
-                    conflicted ||
-                    configuratorBusy
-                  }
-                  onClick={() => void save()}
-                >
-                  {saving ? 'Salvando…' : 'Salvar rascunho'}
-                </button>
-              </div>
-              {notice || error ? (
-                <p role={error ? 'alert' : 'status'} className={error ? 'error' : ''}>
-                  {error || notice}
-                </p>
-              ) : null}
-              {settings.capabilities?.publishing ? (
-                publicationEditor
-              ) : (
-                <p>A publicação ainda não está habilitada para esta empresa.</p>
-              )}
-            </>
-          ) : null}
-        </AssistantPanel>
-      ) : null}
-    </section>
+                {settings.capabilities?.publishing ? (
+                  publicationEditor
+                ) : (
+                  <p>A publicação ainda não está habilitada para esta empresa.</p>
+                )}
+              </>
+            ) : null}
+          </AssistantPanel>
+        ) : null}
+      </div>
+    </Page>
   );
 }

@@ -14,6 +14,11 @@ const envSchema = z.object({
   NEON_AUTH_BASE_URL: z.string().url(),
   NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('strict'),
+  // Login social (#376). Desligado, o painel não mostra "Continuar com Google".
+  GOOGLE_AUTH_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   WEB_ORIGIN: z.string().url(),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),
@@ -25,7 +30,6 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  ASSISTANT_CATALOG_TENANT_SLUG: z.string().default(''),
   ASSISTANT_DRAFT_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -247,6 +251,21 @@ export function parseConfiguratorEnv(input: NodeJS.ProcessEnv = process.env) {
 
 export function parseEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return envSchema.parse(input);
+}
+
+/**
+ * Flag exclusiva de teste para o leitor de site aceitar loopback/rede privada.
+ * Em produção é impossível habilitar: fora de NODE_ENV=test, defini-la derruba a
+ * inicialização em vez de relaxar o bloqueio de SSRF.
+ */
+export function siteReaderAllowPrivateNetwork(input: NodeJS.ProcessEnv = process.env): boolean {
+  const value = input.ASSISTANT_SITE_READER_ALLOW_PRIVATE_NETWORK?.trim();
+  if (!value || value === 'false') return false;
+  if (value !== 'true' || input.NODE_ENV !== 'test')
+    throw new Error(
+      'ASSISTANT_SITE_READER_ALLOW_PRIVATE_NETWORK is a test-only flag and requires NODE_ENV=test',
+    );
+  return true;
 }
 
 export function parseSalesProviderEnv(input: NodeJS.ProcessEnv = process.env): SalesProviderEnv {

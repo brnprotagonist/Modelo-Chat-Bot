@@ -111,7 +111,6 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       metaWebhookVerifyToken: 'test',
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: 'assistant-247',
     });
   });
 
@@ -169,7 +168,9 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       url: '/api/settings/assistant/catalog',
       headers: other,
     });
-    expect(crossTenant.statusCode).toBe(404);
+    // O catálogo vale para toda empresa, mas cada resposta lê só o tenant da sessão.
+    expect(crossTenant.statusCode).toBe(200);
+    expect(crossTenant.json()).toMatchObject({ version: 0, entries: [], canEdit: true });
     const stale = await app.inject({
       method: 'PUT',
       url: '/api/settings/assistant/catalog',
@@ -610,62 +611,77 @@ withDatabase('Meu Assistente draft API and persistence', () => {
     expect(snapshots.rows).toHaveLength(3);
   });
 
-  it('does not expose owner Playbook bootstrap or change active Playbooks', async () => {
-    const wildcard = await buildApp({
-      databaseUrl: databaseUrl!,
-      neonAuthBaseUrl: auth.baseUrl,
-      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
-      webOrigin: 'http://localhost:5173',
-      metaAppSecret: 'test',
-      metaWebhookVerifyToken: 'test',
-      assistantDraftEnabled: true,
-      assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: '*',
+  it('saves the company configuration and publishes for a tenant with any slug', async () => {
+    const other = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
+    const current = (await app.inject({ url: '/api/settings/assistant', headers: other })).json();
+    expect(current.capabilities).toEqual(expect.objectContaining({ publishing: true }));
+    const companyConfiguration = {
+      businessSummary: 'Segurança do trabalho.',
+      pricingPolicy: 'FIXED',
+      requiredCustomerData: 'Nome e serviço desejado.',
+      handoffRules: 'Encaminhar apenas exceções.',
+      catalogEntries: [
+        { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, currency: 'BRL', unit: 'UNIT' },
+      ],
+    };
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant',
+      headers: other,
+      payload: {
+        ...payload,
+        revision: current.draft?.revision ?? 0,
+        companyConfiguration,
+      },
     });
-    try {
-      const other = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
-      const current = (
-        await wildcard.inject({ url: '/api/settings/assistant', headers: other })
-      ).json();
-      const saved = await wildcard.inject({
-        method: 'PUT',
-        url: '/api/settings/assistant',
-        headers: other,
-        payload: { ...payload, revision: current.draft?.revision ?? 0 },
-      });
-      expect(saved.statusCode).toBe(200);
-      expect(
-        (
-          await wildcard.inject({
-            method: 'POST',
-            url: '/api/settings/assistant/publish',
-            headers: other,
-            payload: {
-              expectedVersion: 0,
-              draftRevision: saved.json().draft.revision,
-              confirmed: true,
-            },
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (
-          await wildcard.inject({
-            method: 'POST',
-            url: '/api/settings/assistant/prepare-base',
-            headers: other,
-            payload: { confirmed: true },
-          })
-        ).statusCode,
-      ).toBe(404);
-      const playbook = await pool.query(
-        'SELECT count(*)::int AS count FROM active_playbooks WHERE tenant_id=$1',
-        [otherTenantId],
-      );
-      expect(playbook.rows[0].count).toBe(0);
-    } finally {
-      await wildcard.close();
-    }
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().draft.companyConfiguration).toEqual({
+      ...companyConfiguration,
+      catalogEntries: companyConfiguration.catalogEntries.map((entry) => ({
+        ...entry,
+        scope: '',
+        durationDays: null,
+      })),
+    });
+    const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
+    const ownerBefore = (
+      await app.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
+    const published = await app.inject({
+      method: 'POST',
+      url: '/api/settings/assistant/publish',
+      headers: other,
+      payload: {
+        expectedVersion: current.publishedVersion,
+        draftRevision: saved.json().draft.revision,
+        confirmed: true,
+      },
+    });
+    expect(published.statusCode).toBe(200);
+    expect(published.json().version).toBe(current.publishedVersion + 1);
+    // Publicar por um tenant nunca alcança o outro, mesmo com o catálogo geral ligado.
+    const ownerAfter = (
+      await app.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
+    expect(ownerAfter.publishedVersion).toBe(ownerBefore.publishedVersion);
+    expect(ownerAfter.publishedProfile).toEqual(ownerBefore.publishedProfile);
+    expect(ownerAfter.draft).toEqual(ownerBefore.draft);
+    expect(ownerAfter.draft.assistantName).toBe('Lia');
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/prepare-base',
+          headers: other,
+          payload: { confirmed: true },
+        })
+      ).statusCode,
+    ).toBe(404);
+    const playbook = await pool.query(
+      'SELECT count(*)::int AS count FROM active_playbooks WHERE tenant_id=$1',
+      [otherTenantId],
+    );
+    expect(playbook.rows[0].count).toBe(0);
   });
 
   it('keeps the new flow disabled by default and blocks suspended tenants', async () => {
@@ -688,6 +704,58 @@ withDatabase('Meu Assistente draft API and persistence', () => {
         .statusCode,
     ).toBe(404);
     await disabled.close();
+    const catalogOff = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: auth.baseUrl,
+      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
+      webOrigin: 'http://localhost:5173',
+      metaAppSecret: 'test',
+      metaWebhookVerifyToken: 'test',
+      assistantDraftEnabled: true,
+    });
+    const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
+    const settings = (
+      await catalogOff.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json();
+    expect(settings.enabled).toBe(true);
+    expect(settings.capabilities).toEqual({ simulation: false, publishing: false });
+    const companyConfiguration = {
+      businessSummary: 'Segurança do trabalho.',
+      pricingPolicy: 'QUOTE_REQUIRED',
+      requiredCustomerData: 'Nome e serviço.',
+      handoffRules: 'Chamar uma pessoa para exceções.',
+      catalogEntries: [],
+    };
+    const blocked = await catalogOff.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant',
+      headers: owner,
+      payload: { ...payload, revision: settings.draft?.revision ?? 0, companyConfiguration },
+    });
+    expect(blocked.statusCode).toBe(404);
+    expect(blocked.json().error).toBe('assistant_company_configuration_disabled');
+    const saved = await catalogOff.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant',
+      headers: owner,
+      payload: { ...payload, revision: settings.draft?.revision ?? 0 },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(
+      (
+        await catalogOff.inject({
+          method: 'POST',
+          url: '/api/settings/assistant/publish',
+          headers: owner,
+          payload: {
+            expectedVersion: settings.publishedVersion ?? 0,
+            draftRevision: saved.json().draft.revision,
+            confirmed: true,
+          },
+        })
+      ).statusCode,
+    ).toBe(404);
+    await catalogOff.close();
     await pool.query(`UPDATE tenants SET operational_status='SUSPENDED' WHERE id=$1`, [
       otherTenantId,
     ]);

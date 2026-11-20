@@ -1,0 +1,749 @@
+/* Pulso · design system do painel (issue #382)
+ *
+ * Tokens tirados do protótipo aprovado em docs/design/painel-v2/styles.css
+ * (issue #380, aprovado pelo Brian em 18/11/2026). Cada token aponta para o
+ * seletor/variável do protótipo de onde veio.
+ *
+ * Os nomes usam o prefixo `--ui-` para não colidir com os tokens legados
+ * (`--page-bg`, `--surface`, `--green`… em styles.css e panel-appearance.css),
+ * que continuam valendo nas telas antigas até a migração de cada uma (#383+).
+ * A paleta de valores é a mesma; só o nome muda.
+ *
+ * Contraste AA (texto normal, 4.5:1) — pares conferidos:
+ *   --ui-text #17212b sobre --ui-surface #ffffff ....... 16.29:1
+ *   --ui-text #17212b sobre --ui-page-bg #f6f7f9 ....... 15.20:1
+ *   --ui-muted #626f7c sobre --ui-surface #ffffff ........ 5.14:1
+ *   --ui-muted #626f7c sobre --ui-page-bg #f6f7f9 ........ 4.80:1
+ *   --ui-muted-strong #4f5e6b sobre --ui-surface-soft #f1f3f6 . 6.01:1
+ *   #ffffff sobre --ui-brand #6e58a8 ..................... 5.79:1
+ *   --ui-brand-ink #5b4794 sobre --ui-brand-soft #efeafb . 6.43:1
+ *   --ui-success-ink #176b47 sobre --ui-success-soft #e5f4ec 5.72:1
+ *   --ui-warning-ink #8a5413 sobre --ui-warning-soft #fff2dc 5.65:1
+ *   --ui-info-ink #2a63a8 sobre --ui-info-soft #e9f2fc ... 5.39:1
+ *   --ui-danger-ink #b34444 sobre --ui-danger-soft #fdeaea 4.74:1
+ * `--ui-muted` e os `*-ink` são um passo mais escuros que o protótipo
+ * (#687684, #a86a1c, #3478c7) porque os valores originais ficam abaixo de
+ * 4.5:1 sobre estas superfícies. O tom é o mesmo.
+ */
+
+:root {
+  /* :root do protótipo — cores neutras e superfícies */
+  --ui-page-bg: #f6f7f9;
+  --ui-surface: #ffffff;
+  --ui-surface-soft: #f1f3f6;
+  --ui-surface-tint: #fafbfc;
+  --ui-sidebar: #fbfbfc;
+  --ui-text: #17212b;
+  --ui-muted: #626f7c;
+  --ui-muted-strong: #4f5e6b;
+  /* :root --line/--line-soft do protótipo: usadas só como divisória sutil */
+  --ui-line: #e7ebef;
+  --ui-line-soft: #eef1f4;
+
+  /* :root — cores de marca e de estado */
+  --ui-brand: #6e58a8;
+  --ui-brand-strong: #5b4794;
+  --ui-brand-soft: #efeafb;
+  --ui-brand-tint: #f6f3fd;
+  --ui-brand-ink: #5b4794;
+  --ui-success: #147d64;
+  --ui-success-strong: #176b47;
+  --ui-success-soft: #e5f4ec;
+  --ui-success-ink: #176b47;
+  --ui-info: #3478c7;
+  --ui-info-soft: #e9f2fc;
+  --ui-info-ink: #2a63a8;
+  --ui-warning: #a86a1c;
+  --ui-warning-soft: #fff2dc;
+  --ui-warning-ink: #8a5413;
+  --ui-danger: #b34444;
+  --ui-danger-soft: #fdeaea;
+  --ui-danger-ink: #b34444;
+  --ui-focus: #2788d8;
+
+  /* :root — sombra do protótipo (--shadow-sm/--shadow-pop) */
+  --ui-shadow-sm: 0 1px 2px rgba(23, 33, 43, 0.04);
+  --ui-shadow-pop: 0 18px 50px rgba(23, 33, 43, 0.16);
+  --ui-shadow-hover: 0 8px 22px rgba(23, 33, 43, 0.05);
+
+  /* véu atrás das folhas do celular (protótipo .mobile-more/backdrop) */
+  --ui-backdrop: rgb(23 33 43 / 42%);
+
+  /* véu do tour guiado (#390); o destaque recorta o véu com box-shadow */
+  --ui-tour-veil: rgb(23 33 43 / 62%);
+
+  /* :root — raio e espaço (14px/10px do protótipo; escala de 4px) */
+  --ui-radius: 14px;
+  --ui-radius-sm: 10px;
+  --ui-radius-xs: 8px;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 22px;
+  --ui-space-6: 28px;
+  --ui-space-7: 40px;
+
+  /* body do protótipo — tipografia (Inter, 13.5px/1.45) */
+  --ui-font:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ui-text-sm: 12.5px;
+  --ui-text-xs: 11.5px;
+  --ui-text-2xs: 10.5px;
+  --ui-title-1: 26px; /* h1 do protótipo */
+  --ui-title-2: 19px; /* .state-card h2 */
+  --ui-title-3: 15px; /* h2 do protótipo */
+
+  /* :root — movimento (.sidebar, .segmented, .btn, .toast, .dialog-card) */
+  --ui-duration-fast: 140ms;
+  --ui-duration-enter: 200ms;
+  --ui-duration-pop: 220ms;
+  --ui-ease: ease;
+  --ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Page (protótipo .page-head, h1, .page-sub, .screen) ---------- */
+
+.ui-page {
+  font-family: var(--ui-font);
+  color: var(--ui-text);
+  width: 100%;
+  max-width: none;
+}
+
+.ui-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ui-space-5);
+  margin-bottom: var(--ui-space-4);
+  flex-wrap: wrap;
+}
+
+.ui-page-copy {
+  min-width: 0;
+}
+
+.ui-page-title {
+  margin: 0;
+  font-size: var(--ui-title-1);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  font-weight: 720;
+}
+
+.ui-page-description {
+  margin: 6px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.ui-page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+/* ---------- Section (protótipo .section, .section-head, h2, .section-meta) ---------- */
+
+.ui-section {
+  margin-bottom: var(--ui-space-6);
+}
+
+.ui-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-4);
+  margin-bottom: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.ui-section-title {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-section-meta {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+
+/* ---------- List / linha densa (protótipo .queue, .queue-row) ---------- */
+
+.ui-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}
+
+.ui-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3) 14px;
+  min-height: 64px;
+  background: transparent;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+li + li > .ui-list-row,
+li + li.ui-list-row {
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
+}
+
+.ui-list-row:hover {
+  background: var(--ui-surface-tint);
+}
+
+button.ui-list-row {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.ui-list-leading {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-strong);
+  font-size: var(--ui-text-2xs);
+  font-weight: 700;
+}
+
+.ui-list-main {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-list-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+}
+
+.ui-list-description {
+  display: block;
+  margin: 2px 0 0;
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-list-trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex: none;
+  font-size: var(--ui-text-2xs);
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- EmptyState / ErrorState (protótipo .state-card) ---------- */
+
+.ui-state-card {
+  background: var(--ui-surface);
+  border-radius: 18px;
+  padding: var(--ui-space-7) var(--ui-space-6);
+  max-width: 560px;
+  margin: var(--ui-space-6) auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  box-shadow: var(--ui-shadow-sm);
+  animation: ui-fade-in var(--ui-duration-pop) var(--ui-ease);
+}
+
+.ui-state-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-strong);
+  margin-bottom: 4px;
+  font-size: 22px;
+}
+
+.ui-state-card[data-tone='error'] .ui-state-icon {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.ui-state-title {
+  margin: 0;
+  font-size: var(--ui-title-2);
+  letter-spacing: -0.025em;
+}
+
+.ui-state-description {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  max-width: 400px;
+}
+
+.ui-state-actions {
+  display: flex;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---------- Skeleton (protótipo .sk, @keyframes shimmer) ---------- */
+
+.ui-skeleton {
+  display: block;
+  background: linear-gradient(
+    90deg,
+    var(--ui-surface-soft) 20%,
+    var(--ui-surface-tint) 40%,
+    var(--ui-surface-soft) 60%
+  );
+  background-size: 300% 100%;
+  border-radius: var(--ui-radius-xs);
+  animation: ui-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes ui-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.ui-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+/* ---------- Toast (protótipo .toast, .toast.is-visible) ---------- */
+
+.ui-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  translate: 0 8px;
+  background: var(--ui-text);
+  color: var(--ui-surface);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-xs);
+  font-weight: 550;
+  padding: 9px 14px;
+  border-radius: 9px;
+  box-shadow: var(--ui-shadow-pop);
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  z-index: 120;
+  opacity: 0;
+  transition:
+    opacity var(--ui-duration-enter) var(--ui-ease),
+    translate var(--ui-duration-enter) var(--ui-ease);
+}
+
+.ui-toast[data-visible='true'] {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.ui-toast[data-tone='success'] {
+  background: var(--ui-success-strong);
+}
+
+.ui-toast[data-tone='danger'] {
+  background: var(--ui-danger-ink);
+}
+
+/* ---------- Button (protótipo .btn, .btn-primary, .btn-soft, .btn-ghost) ---------- */
+
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  padding: 6px 11px;
+  font-family: inherit;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  line-height: 1.4;
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+  white-space: nowrap;
+  min-height: 32px;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    transform 120ms var(--ui-ease),
+    opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-button:hover {
+  background: var(--ui-line);
+}
+
+.ui-button:active {
+  transform: scale(0.985);
+}
+
+.ui-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-button[data-variant='primary'] {
+  background: var(--ui-brand);
+  color: var(--ui-surface);
+  box-shadow: 0 1px 2px rgba(91, 71, 148, 0.24);
+}
+
+.ui-button[data-variant='primary']:hover {
+  background: var(--ui-brand-strong);
+}
+
+.ui-button[data-variant='soft'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-strong);
+}
+
+.ui-button[data-variant='soft']:hover {
+  background: var(--ui-brand-tint);
+}
+
+.ui-button[data-variant='ghost'] {
+  background: transparent;
+  color: var(--ui-muted-strong);
+}
+
+.ui-button[data-variant='ghost']:hover {
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+}
+
+.ui-button[data-size='sm'] {
+  padding: 4px 8px;
+  font-size: var(--ui-text-2xs);
+  min-height: 28px;
+}
+
+.ui-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* ---------- Field (protótipo .interview-question textarea, .example, .hint) ---------- */
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--ui-font);
+  max-width: 640px;
+}
+
+.ui-field-label {
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-text);
+}
+
+.ui-field-optional {
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+
+.ui-field-control {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  padding: 10px var(--ui-space-3);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-sm);
+  min-height: 40px;
+  transition:
+    border-color 160ms var(--ui-ease),
+    box-shadow 160ms var(--ui-ease);
+}
+
+textarea.ui-field-control {
+  resize: vertical;
+  min-height: 118px;
+}
+
+.ui-field-control:hover {
+  border-color: var(--ui-line);
+}
+
+.ui-field-control:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ui-brand) 45%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-brand) 10%, transparent);
+}
+
+.ui-field[data-invalid='true'] .ui-field-control {
+  border-color: var(--ui-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-danger) 12%, transparent);
+}
+
+.ui-field-hint {
+  margin: 0;
+  font-size: var(--ui-text-2xs);
+  color: var(--ui-muted);
+}
+
+.ui-field-example {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: var(--ui-space-3) 14px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-brand-tint);
+  border-left: 3px solid color-mix(in srgb, var(--ui-brand) 45%, transparent);
+}
+
+.ui-field-example-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-brand-ink);
+}
+
+.ui-field-example-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ui-muted-strong);
+}
+
+.ui-field-error {
+  margin: 0;
+  font-size: var(--ui-text-2xs);
+  font-weight: 600;
+  color: var(--ui-danger-ink);
+}
+
+/* ---------- Tabs (protótipo .segmented) ---------- */
+
+.ui-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+
+.ui-tablist {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+  gap: 2px;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ui-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 7px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-tab:hover {
+  color: var(--ui-text);
+}
+
+.ui-tab[aria-selected='true'] {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.ui-tab:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-tabpanel {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-text);
+}
+
+/* ---------- Badge de estado (protótipo .chip, .chip-*) ---------- */
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.6;
+  white-space: nowrap;
+  letter-spacing: 0.005em;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.ui-badge[data-tone='brand'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.ui-badge[data-tone='success'] {
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.ui-badge[data-tone='info'] {
+  background: var(--ui-info-soft);
+  color: var(--ui-info-ink);
+}
+
+.ui-badge[data-tone='warning'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.ui-badge[data-tone='danger'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+/* ---------- Catálogo (só dev) ---------- */
+
+.ui-catalog {
+  padding: var(--ui-space-5) var(--ui-space-6) var(--ui-space-7);
+  background: var(--ui-page-bg);
+  min-height: 100dvh;
+}
+
+.ui-catalog-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--ui-space-5);
+}
+
+.ui-catalog-group {
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  padding: var(--ui-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.ui-catalog-group h2 {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-catalog-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.ui-catalog-note {
+  margin: 0;
+  font-size: var(--ui-text-2xs);
+  color: var(--ui-muted);
+}
+
+.ui-catalog-skeleton-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+/* O catálogo mostra o toast na moldura para ele não cobrir o resto do print. */
+.ui-catalog-toast {
+  position: relative;
+  min-height: 52px;
+}
+
+.ui-catalog-toast .ui-toast {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  translate: 0 0;
+  opacity: 1;
+}
+
+/* ---------- Movimento reduzido (protótipo: README, prefers-reduced-motion) ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-state-card {
+    animation: none;
+  }
+
+  .ui-skeleton {
+    animation: none;
+    background: var(--ui-surface-soft);
+  }
+
+  .ui-toast,
+  .ui-button,
+  .ui-list-row,
+  .ui-tab,
+  .ui-field-control {
+    transition: none;
+  }
+
+  .ui-button:active {
+    transform: none;
+  }
+}

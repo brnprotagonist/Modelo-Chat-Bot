@@ -260,7 +260,6 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
       metaWebhookVerifyToken: verifyToken,
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: '*',
       salesAdapters: {
         model: 'test:assistant-publication',
         decide: async (context) => {

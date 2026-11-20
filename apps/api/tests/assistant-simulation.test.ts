@@ -108,7 +108,6 @@ withDatabase('assistant isolated simulation API', () => {
       metaWebhookVerifyToken: 'test',
       assistantDraftEnabled: true,
       assistantCatalogEnabled: true,
-      assistantCatalogTenantSlug: 'simulator-test',
       assistantSimulationEnabled: true,
       assistantSimulationDecider: {
         model: 'fake-provider-in-test-only',

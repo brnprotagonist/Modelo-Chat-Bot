@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 
-type Message = { role: 'user' | 'assistant'; content: string };
+type Message = { role: 'user' | 'assistant'; content: string; at?: string };
 type Simulation = { replyParts: string[]; revision: number; remaining: number };
 
 export function AssistantSimulator(props: {
@@ -101,7 +101,8 @@ export function AssistantSimulator(props: {
     if (!canSend || inFlight.current || session.current !== getSessionGeneration()) return;
     const content = text.trim();
     const previous = messages;
-    const next: Message[] = [...previous, { role: 'user', content }];
+    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const next: Message[] = [...previous, { role: 'user', content, at: now }];
     const requestRevision = props.revision;
     const abort = new AbortController();
     const id = ++sequence.current;
@@ -121,7 +122,10 @@ export function AssistantSimulator(props: {
       const response = await apiFetch('/api/settings/assistant/simulations', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ revision: requestRevision, messages: next }),
+        body: JSON.stringify({
+          revision: requestRevision,
+          messages: next.map(({ role, content }) => ({ role, content })),
+        }),
         signal: abort.signal,
       });
       if (!current()) return;
@@ -154,7 +158,14 @@ export function AssistantSimulator(props: {
       ) {
         throw new Error('Resposta inválida do simulador. Sua mensagem foi preservada.');
       }
-      setMessages([...next, { role: 'assistant', content: result.replyParts.join('\n\n') }]);
+      setMessages([
+        ...next,
+        {
+          role: 'assistant',
+          content: result.replyParts.join('\n\n'),
+          at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
       setRemaining(result.remaining);
       props.onTested?.(requestRevision);
     } catch (cause) {
@@ -199,15 +210,11 @@ export function AssistantSimulator(props: {
         <p role="status">O teste com IA não está disponível para esta sessão.</p>
       ) : !props.canUseAi ? (
         <div className="settings-feedback">
-          <p>Salve as alterações do assistente para testar esta versão com IA.</p>
-          <button
-            type="button"
-            disabled={!props.canSaveDraft || props.savingDraft || pending}
-            onClick={props.onSaveDraft}
-          >
-            {props.savingDraft ? 'Salvando rascunho…' : 'Salvar rascunho para testar'}
-          </button>
-          <small>Salvar mantém o atendimento atual; publicar exige sua confirmação separada.</small>
+          <p>
+            O teste usa o rascunho salvo. Suas edições salvam sozinhas: o botão libera assim que o
+            salvamento terminar.
+          </p>
+          {props.savingDraft ? <small>Salvando…</small> : null}
           {props.saveError ? (
             <p role="alert" className="error">
               {props.saveError}
@@ -246,14 +253,17 @@ export function AssistantSimulator(props: {
           ) : (
             messages.map((message, index) => (
               <div key={index} className={'assistant-simulator-message ' + message.role}>
-                <strong>{message.role === 'user' ? 'Você' : props.assistantName}</strong>
                 <p>{message.content}</p>
+                {message.at ? <time>{message.at}</time> : null}
               </div>
             ))
           )}
           {pending ? (
             <p className="assistant-phone-pending" role="status">
-              A IA está preparando a resposta…
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+              digitando…
             </p>
           ) : null}
         </div>

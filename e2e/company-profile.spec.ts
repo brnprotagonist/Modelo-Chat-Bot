@@ -26,7 +26,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 
 async function openProfile(page: Page) {
   await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {
@@ -42,6 +42,22 @@ async function expectNoHorizontalOverflow(page: Page) {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+/** Mantém as configurações reais e troca só o estado do WhatsApp. */
+async function mockWhatsAppSummary(page: Page, integrationCount: number) {
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      response,
+      body: JSON.stringify({
+        ...body,
+        whatsapp: { connected: integrationCount > 0, integrationCount },
+      }),
+    });
+  });
 }
 
 async function asMember(run: () => Promise<void>) {
@@ -87,11 +103,9 @@ test('Perfil da empresa replaces Configurações with eight tabs at 360px', asyn
   }
 
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
-    'Assistente',
-    'Perfil da empresa',
-    'Fechar',
-  ]);
+  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  await expect(more.getByRole('button')).toHaveText(['Fechar']);
+  await expect(more.getByRole('link')).toHaveText(['Hoje', 'Meu Assistente', 'Perfil da empresa']);
 });
 
 test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
@@ -155,6 +169,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   context,
 }) => {
   await signIn(page);
+  await mockWhatsAppSummary(page, 1);
   await page.route('**/api/company-profile', (route) =>
     route.fulfill({
       status: 200,
@@ -187,7 +202,8 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await openTab(page, 'WhatsApp');
   const tab = page.getByRole('tabpanel');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab).toContainText('Desconectado');
+  await expect(tab).toContainText('WhatsApp desconectado');
+  await expect(tab).not.toContainText('Nenhum número conectado');
   await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
 
@@ -203,6 +219,59 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await reconnect.click();
   await page.waitForURL(/conexao=e2e/);
   expect(context.pages()).toHaveLength(1);
+});
+
+test('the WhatsApp tab shows the same single state as the side menu footer', async ({ page }) => {
+  const footer = page.locator('.app-sidebar-status-copy');
+  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+  const mockProfile = (whatsapp: { status: string; number: string | null }) =>
+    page.route('**/api/company-profile', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          name: 'Robinson & Robinson Tapeçaria',
+          address: '',
+          phone: '',
+          businessHours: [],
+          canEdit: true,
+          whatsapp,
+        }),
+      }),
+    );
+
+  await signIn(page);
+  await expect(footer).toHaveText('WhatsApp aguardando verificação');
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  await expect(tab).toContainText('WhatsApp aguardando verificação');
+  await expect(tab).toContainText('Ainda não informado pela Meta');
+  await expect(tab).not.toContainText('Nenhum número conectado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp aguardando verificação');
+
+  await page.unroute('**/api/company-profile');
+  await page.unroute('**/api/settings');
+  await mockProfile({ status: 'connected', number: '+55 13 99999-0352' });
+  await mockWhatsAppSummary(page, 1);
+  await page.reload();
+  await expect(footer).toHaveText('WhatsApp conectado');
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  await expect(tab).toContainText('WhatsApp conectado');
+  await expect(tab).toContainText('+55 13 99999-0352');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp conectado');
+
+  await page.unroute('**/api/company-profile');
+  await page.unroute('**/api/settings');
+  await mockProfile({ status: 'not_connected', number: null });
+  await mockWhatsAppSummary(page, 0);
+  await page.reload();
+  await expect(footer).toHaveText('WhatsApp não configurado');
+  await openProfile(page);
+  await openTab(page, 'WhatsApp');
+  await expect(tab).toContainText('WhatsApp não configurado');
+  await expect(tab).toContainText('Nenhum número conectado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp não configurado');
 });
 
 test('a self-service company with the trial over explains the pause when reconnecting', async ({
@@ -281,7 +350,7 @@ test('Produtos e serviços publishes the Meu Assistente list as a new version', 
     1,
   );
 
-  await page.getByRole('link', { name: 'Assistente', exact: true }).click();
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.locator('.assistant-catalog').first()).toContainText('Limpeza de tapete e2e');
 });
 
@@ -292,7 +361,12 @@ test('Meu Assistente tab shows the published version, the date and an open butto
   await openProfile(page);
   await openTab(page, 'Meu Assistente');
   const tab = page.getByRole('region', { name: 'Versão publicada' });
-  await expect(tab).toContainText(/Versão .+, publicada em \d{2}\/\d{2}\/\d{4}\./);
+  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4},?\s\d{2}:\d{2}/);
+  await expect(tab).not.toContainText('v0.4-e2e-ticket58');
+  await expect(tab).toContainText('Catálogo aprovado');
+  await expect(tab).toContainText('Validado pelo dono');
+  await expect(tab).not.toContainText('catalogo-aprovado');
+  await expect(tab).not.toContainText('validacao-proprietario');
   await tab.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
   await expect(page).toHaveURL(/#assistente$/);
 });
@@ -324,6 +398,55 @@ test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page })
   });
 });
 
+test('with billing off the Assinatura tab explains it and no panel page calls billing', async ({
+  page,
+}) => {
+  test.skip(process.env.E2E_BILLING_ENABLED === '1', 'the billing-on environment has the route');
+  const billingRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/billing/')) billingRequests.push(path);
+  });
+
+  await signIn(page);
+  for (const path of ['/#hoje', '/#conversas', '/#crm', '/#pendencias', '/#assistente']) {
+    await page.goto(path);
+    await expect(page.locator('.app-shell')).toBeVisible();
+  }
+  await openProfile(page);
+  await openTab(page, 'Assinatura');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel.getByTestId('ui-empty-state')).toContainText(
+    'A assinatura ainda não está disponível nesta conta.',
+  );
+  await expect(panel).toContainText('Fale com a Pulso');
+  await expect(panel).not.toContainText('Nenhuma assinatura ativa');
+  await expect(panel).not.toContainText('Assinar o plano');
+  await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  expect(billingRequests).toEqual([]);
+});
+
+test('with billing off a failed subscription load offers Tentar de novo', async ({ page }) => {
+  test.skip(process.env.E2E_BILLING_ENABLED === '1', 'the billing-on environment has the route');
+  await page.route('**/api/setup-assistant', (route) => route.fulfill({ status: 500, body: '' }));
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Assinatura');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel).toContainText('Não foi possível carregar a assinatura.');
+  await expect(panel.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+
+  await page.unroute('**/api/setup-assistant');
+  await panel.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(panel.getByTestId('ui-empty-state')).toContainText(
+    'A assinatura ainda não está disponível nesta conta.',
+  );
+});
+
 test('the alert links /perfil and /conectar open the profile and its WhatsApp tab', async ({
   page,
 }) => {
@@ -351,4 +474,121 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
   );
   await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test('every tab has a skeleton, an empty state and a retryable error', async ({ page }) => {
+  await signIn(page);
+
+  await page.route('**/api/company-profile', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    try {
+      await route.continue();
+    } catch {
+      // O teste já avançou e desfez a rota; a requisição não precisa mais dele.
+    }
+  });
+  await openProfile(page);
+  await expect(
+    page.getByRole('tabpanel').getByRole('status', { name: 'Carregando' }).first(),
+  ).toBeVisible();
+  await page.unroute('**/api/company-profile');
+
+  await page.route('**/api/company-profile', (route) => route.fulfill({ status: 500, body: '' }));
+  await openTab(page, 'WhatsApp');
+  const tab = page.getByRole('tabpanel');
+  await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+  await tab.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+  await page.unroute('**/api/company-profile');
+
+  await page.route('**/api/settings', (route) => route.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  await openProfile(page);
+  for (const name of ['Meu Assistente', 'Pagamento', 'Equipe', 'Privacidade']) {
+    await openTab(page, name);
+    await expect(tab.getByTestId('ui-error-state')).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  }
+  await page.unroute('**/api/settings');
+
+  await page.route('**/api/company-profile', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Robinson & Robinson Tapeçaria',
+        address: '',
+        phone: '',
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'not_connected', number: null },
+      }),
+    }),
+  );
+  await page.route('**/api/settings', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        canManageTeam: true,
+        canManagePaymentMethods: true,
+        canEditPaymentNotIdentifiedText: true,
+        canRequestPlaybookChange: true,
+        viewerPermissions: [],
+        whatsapp: { connected: false, integrationCount: 0 },
+        paymentMethods: [],
+        paymentNotIdentifiedText: '',
+        retention: {
+          rawMediaDaysAfterOpportunityClose: 0,
+          messagesDaysAfterOpportunityClose: 0,
+          commercialMemoryMonthsAfterLastActivity: 0,
+          technicalLogsDays: 0,
+          criticalAuditMonths: 0,
+        },
+        playbook: null,
+        team: [],
+        pendingInvites: [],
+      }),
+    }),
+  );
+  await page.reload();
+  await openProfile(page);
+  await openTab(page, 'Dados');
+  await expect(tab.getByText('Fechado')).toHaveCount(7);
+  await openTab(page, 'WhatsApp');
+  await expect(tab).toContainText('Nenhum número conectado');
+  await openTab(page, 'Meu Assistente');
+  await expect(tab.getByTestId('ui-empty-state')).toContainText('Nenhuma versão publicada ainda');
+  await openTab(page, 'Pagamento');
+  await expect(tab.getByTestId('ui-empty-state')).toContainText('Nenhuma chave Pix cadastrada');
+  await openTab(page, 'Equipe');
+  await expect(tab).toContainText('Nenhum convite pendente.');
+});
+
+test('prints every tab at 390 and 1440 and never scrolls sideways', async ({ page }) => {
+  await signIn(page);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openProfile(page);
+    for (const name of tabNames) {
+      await openTab(page, name);
+      await expectNoHorizontalOverflow(page);
+      await page.screenshot({
+        path: `docs/engineering/evidence/perfil-${name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z]+/g, '-')}-${width}.png`,
+        fullPage: true,
+      });
+    }
+  }
+  for (const width of [320, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openProfile(page);
+    for (const name of tabNames) {
+      await openTab(page, name);
+      await expectNoHorizontalOverflow(page);
+    }
+  }
 });

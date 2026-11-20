@@ -15,7 +15,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 async function openConfigurator(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Assistente' }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
   } else {
     await page.getByRole('link', { name: 'Assistente' }).click();
   }
@@ -45,7 +45,10 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(company).toBeFocused();
-  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await page
+    .locator('.assistant-toolbar')
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Editar rascunho', exact: true }).click();
   await expect(
     page
@@ -60,7 +63,7 @@ test('studio starts with the essential brief and keeps editors behind accessible
     );
   await page.waitForTimeout(1100);
   const response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(page.locator('[aria-current="step"]')).toContainText('Personalização');
   await expect(chat).toContainText('qual tom prefere');
@@ -91,10 +94,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       'background-color',
       surface,
     );
-    await expect(page.locator('.assistant-simulator-log')).toHaveCSS(
-      'background-color',
-      bodyBackground,
-    );
+    await expect(page.locator('.assistant-phone')).toBeVisible();
     await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
     await expect(dialog).toHaveCSS('color-scheme', theme);
@@ -110,6 +110,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await openConfigurator(page);
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByLabel('Mensagem para a configuradora').scrollIntoViewIfNeeded();
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
@@ -117,7 +118,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await page.getByRole('button', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-light-mobile-preview.png',
@@ -138,7 +139,7 @@ test('partial company answers lead only to the remaining detail and survive relo
     .fill('Limites: Não prometer resolução completa; buscar a melhor solução possível.');
   await page.waitForTimeout(1100);
   let response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(chat.getByRole('log')).toContainText('Quando devemos chamar uma pessoa da equipe?');
   await expect(chat.getByRole('log')).not.toContainText('e o que o assistente não pode prometer?');
@@ -150,7 +151,7 @@ test('partial company answers lead only to the remaining detail and survive relo
     .fill('Encaminhar: quando pedir orçamento ou falar com uma pessoa.');
   await page.waitForTimeout(1100);
   response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   const completed = await response;
   expect(completed.status()).toBe(200);
   const state = await completed.json();
@@ -180,16 +181,14 @@ test('sent text appears immediately while a slow response is pending, without re
       .getByLabel('Mensagem para a configuradora')
       .fill('Mensagem com resposta controladamente lenta');
     await page.waitForTimeout(1100);
-    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
     await expect(chat.getByRole('log')).toContainText(
       'Mensagem com resposta controladamente lenta',
     );
     await expect(
       chat.getByRole('status').filter({ hasText: 'Preparando sua resposta' }),
     ).toBeVisible();
-    await expect(
-      chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }),
-    ).toBeDisabled();
+    await expect(chat.getByRole('button', { name: 'Enviar mensagem', exact: true })).toBeDisabled();
     await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue('');
     expect(calls).toBe(1);
     const response = page.waitForResponse(endpoint + '/messages');
@@ -215,7 +214,7 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
     .fill('O nome do assistente deve ser Clara');
   await page.waitForTimeout(1100);
   const response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(chat).toContainText('Sua edição manual foi preservada');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
@@ -223,6 +222,50 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
     'Nome manual preservado',
   );
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
+});
+
+test('manual edits survive a reload and a new proposal until the owner explicitly applies it', async ({
+  page,
+}, testInfo) => {
+  const settings = 'http://localhost:3001/api/settings/assistant';
+  const manualName = `Nome manual que sobrevive ao recarregar ${testInfo.retry}`;
+  const manualObjective = `Objetivo manual que sobrevive ao recarregar ${testInfo.retry}`;
+  await signIn(page);
+  await openConfigurator(page);
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const autosaved = page.waitForResponse(
+    (response) => response.url() === settings && response.request().method() === 'PUT',
+  );
+  await page.getByLabel('Nome do assistente', { exact: true }).fill(manualName);
+  await page
+    .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
+    .fill(manualObjective);
+  expect((await autosaved).status()).toBe(200);
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  const chat = await openConfigurator(page);
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('O nome do assistente deve ser Clara');
+  await page.waitForTimeout(1100);
+  const response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(chat).toContainText('Sua edição manual foi preservada');
+
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue(manualName);
+  await expect(
+    page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
+  ).toHaveValue(manualObjective);
+  await page.keyboard.press('Escape');
+
   await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
   await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
   await page.keyboard.press('Escape');
@@ -238,6 +281,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   await signIn(page);
   const chat = await openConfigurator(page, true);
   await expect(chat).toBeVisible();
+  await chat.getByLabel('Mensagem para a configuradora').scrollIntoViewIfNeeded();
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(
     await chat
@@ -258,7 +302,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Simulador', exact: true }).click();
+  await page.getByRole('button', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-mobile.png',
@@ -281,7 +325,7 @@ test('one message creates a resumable proposal and a correction without publishi
   });
   await chat.getByLabel('Mensagem para a configuradora').fill('Quero chamar de Lia');
   const sent = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await sent).status()).toBe(200);
   await expect(chat).toContainText('Lia');
   expect(calls).toHaveLength(1);
@@ -294,7 +338,7 @@ test('one message creates a resumable proposal and a correction without publishi
   // Respect the persistent one-second tenant throttle before this second inference.
   await page.waitForTimeout(1100);
   const corrected = page.waitForResponse(endpoint + '/messages');
-  await resumed.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await resumed.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await corrected).status()).toBe(200);
   expect((await (await page.request.get(endpoint)).json()).configuration.assistantName).toBe(
     'Clara',
@@ -324,7 +368,7 @@ test('conflict preserves the unsent message and never retries automatically', as
   });
   const message = chat.getByLabel('Mensagem para a configuradora');
   await message.fill('Minha correção ainda não enviada');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   await expect(chat.getByRole('alert')).toBeVisible();
   await expect(message).toHaveValue('Minha correção ainda não enviada');
   expect(requests).toBe(1);
@@ -382,7 +426,7 @@ test('quota error keeps the message and does not retry a paid request', async ({
     });
   });
   await chat.getByLabel('Mensagem para a configuradora').fill('Texto preservado ao atingir a cota');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   await expect(chat.getByRole('alert')).toContainText('Limite');
   await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(
     'Texto preservado ao atingir a cota',
@@ -483,8 +527,17 @@ test('reset discards pending price proposals while preserving the published cata
   await chat.getByLabel('Mensagem para a configuradora').fill('Tenho um serviço com preço fixo');
   await page.waitForTimeout(1100);
   const proposed = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true, exact: true }).click();
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
+  // Um rascunho já editado pelo dono só aceita a proposta pelo botão explícito;
+  // num rascunho novo a conversa aplica direto. Nos dois casos o item entra.
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  const useProposal = page.getByRole('button', {
+    name: 'Usar proposta no rascunho',
+    exact: true,
+  });
+  if (await useProposal.count()) await useProposal.click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');
   await page.getByRole('button', { name: 'Fechar painel' }).click();

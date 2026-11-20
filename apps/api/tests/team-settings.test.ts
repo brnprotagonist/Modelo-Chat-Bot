@@ -517,4 +517,42 @@ describeWithDatabase('team and settings tracer', () => {
     expect(memberRequest.json()).toEqual({ error: 'missing_permission' });
     await app.close();
   });
+
+  it('tells every member whether billing is enabled on this environment', async () => {
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+       VALUES ($1, 'auth-team-member', 'MEMBER', true)
+       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'MEMBER', is_active = true`,
+      [tenantId],
+    );
+    const base = {
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: 'team-app-secret',
+      metaWebhookVerifyToken: 'team-verify-token',
+    };
+    const disabled = await buildApp(base);
+    const disabledCookie = await signIn(disabled, 'team-member@example.test');
+    const disabledSettings = await disabled.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { cookie: disabledCookie },
+    });
+    expect(disabledSettings.statusCode).toBe(200);
+    expect(disabledSettings.json().billingEnabled).toBe(false);
+    await disabled.close();
+
+    const enabled = await buildApp({ ...base, billingEnabled: true });
+    const enabledCookie = await signIn(enabled, 'team-member@example.test');
+    const enabledSettings = await enabled.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { cookie: enabledCookie },
+    });
+    expect(enabledSettings.statusCode).toBe(200);
+    expect(enabledSettings.json().billingEnabled).toBe(true);
+    await enabled.close();
+  });
 });

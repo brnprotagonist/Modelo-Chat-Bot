@@ -61,6 +61,16 @@ async function fixture(page: Page, authenticated = true) {
         hotLeadsWithoutNextStep: empty,
         confirmedValueCents: 0,
       };
+    else if (path === '/api/today')
+      body = {
+        conversations: 0,
+        sales: 0,
+        conversionRate: null,
+        aiResponseSeconds: null,
+        humanResponseSeconds: null,
+        openPendencies: 0,
+      };
+    else if (path === '/api/setup-assistant') body = { selfService: false, step: 'done' };
     else if (path === '/api/settings')
       body = {
         whatsapp: { connected: true, integrationCount: 1 },
@@ -109,10 +119,7 @@ test('workspace uses official light logo and short interaction transitions', asy
   await expect(page.locator('.conversation-card')).toBeVisible();
   await page.locator('.conversation-card').click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Quero reformar meu sofá.');
-  await expect(page.locator('.desktop-sidebar')).toHaveCSS(
-    'background-color',
-    'rgb(255, 255, 255)',
-  );
+  await expect(page.locator('.app-sidebar')).toHaveCSS('background-color', 'rgb(251, 251, 252)');
   await expect(page.locator('.brand-logo-sidebar')).toHaveAttribute(
     'src',
     '/pulso-wordmark-light.svg',
@@ -156,7 +163,7 @@ test('reduced motion removes animation throughout workspace and CRM contacts', a
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Buscar contatos', { exact: true })).toBeVisible();
   await expect(page.locator('.crm-contacts')).toHaveCSS('color-scheme', 'light');
-  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(247, 248, 251)');
+  await expect(page.locator('.crm-contacts')).toHaveCSS('background-color', 'rgb(246, 247, 249)');
 });
 
 test('mobile opens a preloaded hidden history at the latest message without hijacking refresh', async ({
@@ -186,7 +193,7 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   await page.goto('/');
   await page
     .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('button', { name: 'Atendimento', exact: true })
+    .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   // The detail has loaded while only the conversation list is visible.
   await expect(page.getByLabel('Histórico da conversa')).toBeAttached();
@@ -224,7 +231,7 @@ test('clean header has company settings icon and no redundant status text', asyn
     page
       .getByRole('navigation', { name: 'Navegação principal' })
       .getByRole('link', { name: 'Perfil da empresa', exact: true }),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
   const settings = page
     .locator('.company-heading')
     .getByRole('button', { name: 'Perfil da empresa', exact: true });
@@ -283,9 +290,10 @@ test('settings remains reachable from the real assistant studio', async ({ page 
     }),
   );
   await page.goto('/');
-  await page.getByRole('link', { name: 'Assistente', exact: true }).click();
-  await expect(page.locator('.assistant-studio')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 });
 
@@ -301,37 +309,49 @@ test('returning to an expired session in CRM signs out without unrelated collect
   await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
 });
 
-test('approved navigation groups attendance and lets the contact sheet reopen', async ({
+test('approved navigation groups attendance and lets the customer details reopen', async ({
   page,
 }) => {
   await fixture(page);
   await page.goto('/');
   await expect(
     page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link'),
-  ).toHaveText(['Atendimento', 'CRM', 'Assistente']);
+  ).toHaveText(['Hoje', 'Atendimento', 'CRM', 'Meu Assistente', 'Perfil da empresa']);
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toBeVisible();
   await page.locator('.conversation-card').click();
-  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
   await expect(page.getByLabel('Contexto comercial')).toBeHidden();
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByTestId('pending-card')).toHaveCount(4);
+  await expect(page.getByTestId('pendencias-page')).toBeVisible();
+  await expect(page.getByText('Nada esperando por você agora')).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });
 
-test('contact sheet spans both columns at intermediate desktop widths', async ({ page }) => {
+test('conversation pane fills the collapsed details column at intermediate desktop widths', async ({
+  page,
+}) => {
   await fixture(page);
-  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await page.locator('.conversation-card').click();
-  const workspace = await page.locator('.conversation-workspace').boundingBox();
-  const sheet = await page.getByLabel('Contexto comercial').boundingBox();
-  expect(sheet!.width).toBeGreaterThan(workspace!.width - 5);
-  await page.getByRole('button', { name: 'Recolher ficha do contato' }).click();
+  const workspace = await page.locator('.conv-workspace').boundingBox();
+  const chat = page.getByLabel('Conversa aberta');
+  const details = page.getByLabel('Contexto comercial');
+  const detailsBox = await details.boundingBox();
+  expect(detailsBox!.x + detailsBox!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
+  const before = await chat.boundingBox();
+  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+  await expect(details).toBeHidden();
+  await expect
+    .poll(async () => (await chat.boundingBox())!.width)
+    .toBeGreaterThan(before!.width + 200);
+  const collapsed = await chat.boundingBox();
+  expect(collapsed!.x + collapsed!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
-  await expect(page.getByLabel('Contexto comercial')).toBeVisible();
+  await expect(details).toBeVisible();
 });
 
 test('mobile keeps the same names in the more menu', async ({ page }) => {
@@ -343,9 +363,12 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     .getByRole('button', { name: 'Mais', exact: true })
     .click();
   await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
-    'Assistente',
-    'Perfil da empresa',
     'Fechar',
+  ]);
+  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('link')).toHaveText([
+    'Hoje',
+    'Meu Assistente',
+    'Perfil da empresa',
   ]);
 });
 
@@ -357,7 +380,7 @@ test('preserves the selected area through reload and browser history', async ({ 
   await expect(page).toHaveURL(/#crm$/);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
-  await nav.getByRole('link', { name: 'Assistente', exact: true }).click();
+  await nav.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   await expect(page).toHaveURL(/#assistente$/);
   await page.goBack();
   await expect(page).toHaveURL(/#crm$/);

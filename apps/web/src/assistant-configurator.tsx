@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
+import { Button } from './ui/index.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -25,6 +26,14 @@ export type ConfiguratorConfiguration = {
   pendingFields: string[];
   companyFieldsReviewed?: string[];
 };
+export type ConfiguratorSite = {
+  url: string;
+  host: string;
+  pagesRead: number;
+  fields: string[];
+  priceNotes: string[];
+  readAt: string;
+};
 export type ConfiguratorState = {
   revision: number;
   configuration: ConfiguratorConfiguration;
@@ -32,6 +41,8 @@ export type ConfiguratorState = {
   missingFields: string[];
   readiness: string;
   nextQuestion: string | null;
+  nextExample?: string | null;
+  site?: ConfiguratorSite | null;
   usage: { inputTokens: number; outputTokens: number; estimatedCostUsd: number };
 };
 const endpoint = '/api/settings/assistant/configurator';
@@ -72,6 +83,13 @@ const labels: Record<string, string> = {
   customerData: 'Dados para atender',
   handoff: 'Encaminhamento humano e limites',
 };
+const siteFieldLabels: Record<string, string> = {
+  businessSummary: 'Negócio e público',
+  objectiveText: 'Objetivo',
+  instructionsText: 'Orientações',
+  requiredCustomerData: 'Dados para atender',
+  handoffRules: 'Encaminhamento humano e limites',
+};
 const tones = {
   FRIENDLY_CLOSE: 'Simpático e próximo',
   PROFESSIONAL_DIRECT: 'Profissional e objetivo',
@@ -107,6 +125,7 @@ export function AssistantConfigurator(props: {
   const [audioTranscribed, setAudioTranscribed] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [siteUrl, setSiteUrl] = useState('');
   const [conflict, setConflict] = useState(false);
   const generation = useRef(getSessionGeneration());
   const controller = useRef<AbortController | null>(null);
@@ -247,6 +266,57 @@ export function AssistantConfigurator(props: {
         setPendingMessage('');
         requestAnimationFrame(() => composer.current?.focus());
       }
+    }
+  }
+
+  async function studySite(event: FormEvent) {
+    event.preventDefault();
+    const url = siteUrl.trim();
+    if (!state || busy || recording || conflict || !url || !active()) return;
+    setBusy(true);
+    setError('');
+    setNotice('Lendo o site… Isso pode levar alguns segundos.');
+    try {
+      const response = await apiFetch(endpoint + '/site', {
+        method: 'POST',
+        signal: controller.current!.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedRevision: state.revision, url }),
+      });
+      if (!active()) return;
+      if (response.status === 409) {
+        setConflict(true);
+        setError('A conversa mudou em outra sessão. Atualize antes de ler o site.');
+        setNotice('');
+        return;
+      }
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { message?: string };
+        if (active())
+          setError(
+            data.message ??
+              (response.status === 429
+                ? 'Limite de uso atingido. Tente mais tarde.'
+                : 'Não foi possível ler o site. Confira o endereço ou tente novamente.'),
+          );
+        setNotice('');
+        return;
+      }
+      const result = (await response.json()) as ConfiguratorState;
+      if (!active()) return;
+      setState(result);
+      props.onSession(result);
+      apply(result);
+      setNotice(
+        `Li ${result.site?.pagesRead ?? 1} página(s) de ${result.site?.host ?? url}. Confira o que veio do site antes de publicar.`,
+      );
+    } catch {
+      if (active()) {
+        setError('Não foi possível ler o site. Confira o endereço ou tente novamente.');
+        setNotice('');
+      }
+    } finally {
+      if (active()) setBusy(false);
     }
   }
 
@@ -409,6 +479,7 @@ export function AssistantConfigurator(props: {
     }
   }
   const c = state?.configuration;
+  const example = (state?.nextExample ?? '').replace(/^exemplo:\s*/i, '').trim();
   return (
     <section
       className="assistant-configurator"
@@ -422,6 +493,32 @@ export function AssistantConfigurator(props: {
           {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
         </span>
       </header>
+      <form className="assistant-site-lookup" onSubmit={(event) => void studySite(event)}>
+        <label>
+          Site da empresa
+          <input
+            type="text"
+            inputMode="url"
+            autoComplete="url"
+            maxLength={500}
+            value={siteUrl}
+            disabled={!state || busy || recording || conflict}
+            placeholder="https://suaempresa.com.br"
+            onChange={(event) => setSiteUrl(event.target.value)}
+          />
+        </label>
+        <Button
+          variant="soft"
+          type="submit"
+          disabled={!state || busy || recording || conflict || !siteUrl.trim()}
+        >
+          Estudar site
+        </Button>
+        <small>
+          Lemos só páginas públicas do site (até 5). Preços e prazos ficam como “Confirme este
+          preço” até você aprovar.
+        </small>
+      </form>
       <div
         ref={log}
         className="assistant-configurator-messages"
@@ -502,6 +599,58 @@ export function AssistantConfigurator(props: {
           </div>
         ) : null}
       </div>
+      {state?.site ? (
+        <section className="assistant-site-result" aria-label="Conteúdo lido do site">
+          <header>
+            <strong>Vindo do site</strong>
+            <small>
+              {state.site.pagesRead} página(s) de {state.site.host} · {state.site.url}
+            </small>
+          </header>
+          {state.site.fields.length ? (
+            <ul>
+              {state.site.fields.map((field) => (
+                <li key={field}>{siteFieldLabels[field] ?? field}</li>
+              ))}
+            </ul>
+          ) : null}
+          {state.site.priceNotes.length ? (
+            <div className="assistant-site-prices">
+              <h4>Confirme este preço</h4>
+              <ul>
+                {state.site.priceNotes.map((note) => (
+                  <li key={note}>
+                    <span className="assistant-site-mark">Vindo do site</span> {note}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <small>
+            Preços e prazos do site não valem como preço da empresa. A IA só usa o que estiver
+            publicado no Playbook.
+          </small>
+        </section>
+      ) : null}
+      {example ? (
+        <div className="assistant-example" role="group" aria-label="Exemplo de resposta">
+          <span className="assistant-example-label">Exemplo para este negócio</span>
+          <p className="assistant-example-text">“{example}”</p>
+          <div className="assistant-example-actions">
+            <span className="assistant-example-hint">
+              A IA usa suas palavras como base, sem inventar preço.
+            </span>
+            <Button
+              variant="soft"
+              size="sm"
+              disabled={busy || recording || conflict}
+              onClick={() => setMessage(example)}
+            >
+              Usar como base
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="assistant-chat-feedback">
         {!state && !error ? <span role="status">Recuperando sua conversa…</span> : null}
         {error ? (
@@ -651,6 +800,9 @@ export function AssistantConfigurator(props: {
 export function AssistantConfigurationSummary({ state }: { state: ConfiguratorState | null }) {
   const c = state?.configuration;
   if (!state || !c) return <p>Abra a conversa para recuperar os dados da empresa.</p>;
+  const marked = new Set(state.site?.fields ?? []);
+  const mark = (field: string) =>
+    marked.has(field) ? <span className="assistant-site-mark">Vindo do site</span> : null;
   return (
     <section className="assistant-configurator-summary" aria-label="Resumo da configuração">
       <h3>Resumo · {7 - state.missingFields.length}/7 informações</h3>
@@ -665,11 +817,15 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
         </div>
         <div>
           <dt>Negócio e público</dt>
-          <dd>{c.businessSummary || 'Pendente'}</dd>
+          <dd>
+            {c.businessSummary || 'Pendente'} {mark('businessSummary')}
+          </dd>
         </div>
         <div>
           <dt>Objetivo</dt>
-          <dd>{c.objectiveText || 'Pendente'}</dd>
+          <dd>
+            {c.objectiveText || 'Pendente'} {mark('objectiveText')}
+          </dd>
         </div>
         <div>
           <dt>Personalidade</dt>
@@ -687,17 +843,39 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
         </div>
         <div>
           <dt>Dados para atender</dt>
-          <dd>{c.requiredCustomerData || 'Pendente'}</dd>
+          <dd>
+            {c.requiredCustomerData || 'Pendente'} {mark('requiredCustomerData')}
+          </dd>
         </div>
         <div>
           <dt>Encaminhamento humano e limites</dt>
-          <dd>{c.handoffRules || 'Pendente'}</dd>
+          <dd>
+            {c.handoffRules || 'Pendente'} {mark('handoffRules')}
+          </dd>
         </div>
         <div>
           <dt>Orientações</dt>
-          <dd>{c.instructionsText || 'Pendente'}</dd>
+          <dd>
+            {c.instructionsText || 'Pendente'} {mark('instructionsText')}
+          </dd>
         </div>
       </dl>
+      {state.site?.priceNotes.length ? (
+        <div className="assistant-site-prices">
+          <h4>Confirme este preço</h4>
+          <ul>
+            {state.site.priceNotes.map((note) => (
+              <li key={note}>
+                <span className="assistant-site-mark">Vindo do site</span> {note}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Preços e prazos do site são só um aviso para você confirmar. A IA continua usando apenas
+            o Playbook ou o catálogo publicado.
+          </p>
+        </div>
+      ) : null}
       {c.proposedCatalogEntries.length ? (
         <>
           <h4>Serviços e produtos propostos</h4>

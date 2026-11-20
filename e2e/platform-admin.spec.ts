@@ -2,6 +2,9 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+
 async function signInPlatform(page: import('@playwright/test').Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
@@ -15,7 +18,7 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
   let url = '';
   await expect
     .poll(async () => {
-      const response = await request.get('http://localhost:3001/__e2e/invites');
+      const response = await request.get(`${apiUrl}/__e2e/invites`);
       if (!response.ok()) return '';
       const invitations = (await response.json()) as Array<{ to: string; url: string }>;
       url = [...invitations].reverse().find((item) => item.to === email)?.url ?? '';
@@ -23,6 +26,16 @@ async function capturedInviteUrl(request: APIRequestContext, email: string) {
     })
     .not.toBe('');
   return url;
+}
+
+async function verificationCode(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { code: string | null };
+  expect(body.code).toMatch(/^\d{6}$/);
+  return body.code!;
 }
 
 test('platform admin enters one tenant in audited support mode', async ({ page }) => {
@@ -97,7 +110,9 @@ test('founder switches to their own company with OWNER access and returns to pla
   await expect(page.locator('.support-banner')).toHaveCount(0);
   await expect(page.locator('.app-header')).toContainText('Empresa do fundador');
   await page.getByRole('link', { name: 'Assistente' }).click();
-  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
@@ -161,8 +176,12 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await expect(page.getByText('Você foi convidado para acessar Cliente Novo E2E')).toBeVisible();
   await page.getByLabel('Nome').fill('Maria Silva');
   await page.getByLabel('Criar senha').fill('segredo-teste');
-  await page.getByLabel('Confirmar senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Criar acesso' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(page.getByText(`Enviamos um código para ${ownerEmail}`)).toBeVisible();
+  await page.getByLabel('Código').fill(await verificationCode(request, ownerEmail));
+  await page.getByRole('button', { name: 'Confirmar' }).click();
 
   await expect(page.getByRole('heading', { name: 'Cliente Novo E2E' })).toBeVisible();
 });
