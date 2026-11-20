@@ -1,14 +1,35 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { createDatabase } from '@pulso/database';
+import { z } from 'zod';
 import { createTenantRoute, TenantRouteError, type TenantActor } from '../tenant-route.js';
 import type { OnboardingService } from './connection.js';
+import {
+  classifyConnectionFailure,
+  connectionFailureFingerprint,
+  sanitizeConnectionFailureParams,
+  whatsAppSupportUrl,
+} from './connection-failures.js';
 
 export type OnboardingRouteOptions = {
   database: ReturnType<typeof createDatabase>;
   resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>;
+  requirePlatformAdmin: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<{ id: string } | null>;
   service: OnboardingService | null;
   webhookPath: string | null;
+  supportWhatsAppUrl?: string | null;
 };
+
+const connectionFailureBodySchema = z.object({
+  params: z.record(z.string().min(1), z.string()),
+});
+
+const ownerOnly = (actor: TenantActor) =>
+  actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER'
+    ? { status: 403, body: { error: 'owner_required' } }
+    : null;
 
 const webhookStatus = {
   processed: 200,
@@ -27,10 +48,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, options: Onboardi
   app.post(
     '/api/onboarding/whatsapp/connection',
     tenantRoute({
-      gate: (actor) =>
-        actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER'
-          ? { status: 403, body: { error: 'owner_required' } }
-          : null,
+      gate: ownerOnly,
       handle: async ({ actor }) => {
         if (!options.service) throw new TenantRouteError(503, { error: 'kapso_not_configured' });
         const result = await options.service.startConnection(
@@ -55,6 +73,34 @@ export function registerOnboardingRoutes(app: FastifyInstance, options: Onboardi
       },
     }),
   );
+
+  // A volta com `status=failure` traz parâmetros que a Kapso não documenta.
+  // A empresa vem da sessão: qualquer tenant no corpo é ignorado.
+  app.post(
+    '/api/onboarding/whatsapp/connection-failures',
+    tenantRoute({
+      gate: ownerOnly,
+      body: connectionFailureBodySchema,
+      invalid: { error: 'invalid_connection_failure' },
+      handle: async ({ actor, body }) => {
+        const params = sanitizeConnectionFailureParams(body.params);
+        const reason = classifyConnectionFailure(params);
+        await options.database.recordWhatsAppConnectionFailure(actor.authSubject, actor.tenant.id, {
+          params,
+          reason,
+          fingerprint: connectionFailureFingerprint(params),
+        });
+        return { reason, supportUrl: whatsAppSupportUrl(options.supportWhatsAppUrl) };
+      },
+    }),
+  );
+
+  app.get('/api/platform/whatsapp-connection-failures', async (request, reply) => {
+    const user = await options.requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const failures = await options.database.listWhatsAppConnectionFailures(user.id);
+    return { failures };
+  });
 
   if (!options.webhookPath) return;
 

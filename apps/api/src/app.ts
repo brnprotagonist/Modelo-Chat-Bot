@@ -137,6 +137,8 @@ export type BuildAppOptions = {
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
   panelPublicUrl?: string;
+  /** Link "Falar com a Pulso" da volta com falha; só `wa.me` e `api.whatsapp.com` valem. */
+  supportWhatsAppUrl?: string | null;
   billingConfig?: BillingConfig;
   billingEnabled?: boolean;
   amploPayClient?: AmploPayClient;
@@ -718,8 +720,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerOnboardingRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
+    requirePlatformAdmin,
     service: kapsoOnboardingService,
     webhookPath: options.kapsoWebhookUrl ? new URL(options.kapsoWebhookUrl).pathname : null,
+    supportWhatsAppUrl: options.supportWhatsAppUrl ?? null,
   });
 
   if (billingService) {

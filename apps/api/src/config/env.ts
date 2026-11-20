@@ -57,6 +57,10 @@ const envSchema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.string().url().optional(),
   ),
+  PULSO_SUPPORT_WHATSAPP_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().optional(),
+  ),
 });
 
 const kapsoEnvSchema = z.object({
