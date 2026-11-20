@@ -529,6 +529,15 @@ test('reset discards pending price proposals while preserving the published cata
   const proposed = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
+  // Um rascunho já editado pelo dono só aceita a proposta pelo botão explícito;
+  // num rascunho novo a conversa aplica direto. Nos dois casos o item entra.
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  const useProposal = page.getByRole('button', {
+    name: 'Usar proposta no rascunho',
+    exact: true,
+  });
+  if (await useProposal.count()) await useProposal.click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');
   await page.getByRole('button', { name: 'Fechar painel' }).click();
