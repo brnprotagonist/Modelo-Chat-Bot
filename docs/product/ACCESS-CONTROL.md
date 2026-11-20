@@ -19,6 +19,7 @@ O primeiro MVP possui um único `PLATFORM_ADMIN`, separado das memberships dos c
 - a criação desse acesso é operacional, por bootstrap, e não existe endpoint público para promover usuários;
 - o administrador pode listar empresas, criar empresa, suspender ou reativar empresa e iniciar suporte;
 - o administrador administra a reserva de contas Kapso: cadastra cada conta e sua chave de API e acompanha os estados `Disponível` e `Em uso`;
+- o administrador acompanha as conexões do WhatsApp que falharam (empresa, data e motivo), sem expor essas falhas para as empresas;
 - suporte a um cliente exige seleção explícita do tenant e usa `PLATFORM_SUPPORT`;
 - `PLATFORM_SUPPORT` reutiliza o painel do cliente com acesso completo, mas preserva a identidade do administrador Pulso;
 - ações de suporte ficam auditadas como ação de plataforma;
