@@ -37,8 +37,9 @@ function createProcessedEvents(now: () => number = Date.now) {
 
 /**
  * Os modelos de e-mail do Neon Auth chegam por este webhook; o Resend entrega.
- * A idempotência usa o id do evento em memória: o Neon retenta em até 15 s, mas
- * um reinício do processo entre as tentativas pode repetir o e-mail.
+ * A idempotência usa o id do evento em memória (24 h) e também como
+ * `Idempotency-Key` no Resend, que deduplica mesmo se a API reiniciar entre as
+ * tentativas de 15 s do Neon.
  */
 export async function registerAccessEmailWebhook(
   app: FastifyInstance,
@@ -104,6 +105,7 @@ export async function registerAccessEmailWebhook(
           kind: emailKind,
           to: event.user.email,
           code: otp.data.otp_code,
+          idempotencyKey: event.event_id,
         });
       } catch {
         events.release(event.event_id);

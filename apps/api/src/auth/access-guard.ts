@@ -113,6 +113,19 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * O proxy do Neon Auth aceita variações de barra, caixa e query. O limite e o
+ * captcha não podem depender de uma grafia exata, senão `//sign-in/email`
+ * escapa das duas proteções.
+ */
+export function normalizeAccessPath(path: string): string {
+  return path
+    .split('?')[0]!
+    .toLowerCase()
+    .replace(/\/{2,}/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+}
+
 export function createAccessGuard(options: AccessGuardOptions) {
   const ipLimitsEnabled = options.ipLimitsEnabled ?? true;
 
@@ -288,20 +301,21 @@ export function createAccessGuard(options: AccessGuardOptions) {
     ): Promise<boolean> {
       if (request.method !== 'POST') return false;
       const body = parseBody(rawBody);
+      const action = normalizeAccessPath(path);
 
-      if (path === 'sign-in/email') {
+      if (action === 'sign-in/email') {
         await signIn(request, reply, body, rawBody);
         return true;
       }
-      if (path === 'sign-up/email') {
+      if (action === 'sign-up/email') {
         await signUp(request, reply, body, rawBody);
         return true;
       }
-      if (path === 'request-password-reset') {
+      if (action === 'request-password-reset') {
         await passwordReset(request, reply, body, rawBody, 'request-password-reset');
         return true;
       }
-      if (path === 'email-otp/send-verification-otp') {
+      if (action === 'email-otp/send-verification-otp') {
         await verificationOtp(request, reply, body, rawBody);
         return true;
       }

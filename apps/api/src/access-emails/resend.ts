@@ -13,6 +13,7 @@ export function createResendAccessEmailSender(input: {
         headers: {
           authorization: `Bearer ${input.apiKey}`,
           'content-type': 'application/json',
+          ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
         },
         body: JSON.stringify({
           from: input.from,

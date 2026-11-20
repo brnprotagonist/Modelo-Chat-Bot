@@ -12,10 +12,13 @@ import {
   advanceSessionGeneration,
   apiFetch,
   getSessionGeneration,
+  loadCompanyProfile,
   sessionExpiredEvent,
   setSupportTenantId,
+  type CompanyProfile,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { whatsappState, whatsappStates } from './company-profile-tabs.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
@@ -401,6 +404,7 @@ export function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
+  const [companyWhatsapp, setCompanyWhatsapp] = useState<CompanyProfile['whatsapp'] | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -436,6 +440,7 @@ export function App() {
     setConversations([]);
     setActionCenter(null);
     setSettingsSummary(null);
+    setCompanyWhatsapp(null);
     setPanelLoading(true);
     setPanelError('');
     setSupportError('');
@@ -534,6 +539,20 @@ export function App() {
     load: () => loadSettingsSummary(),
     onData: setSettingsSummary,
     classifyError: () => null,
+  });
+
+  // O rodapé usa a mesma resposta de perfil da aba WhatsApp; a chave muda ao
+  // entrar no Perfil para os dois lerem o mesmo estado depois de uma conexão.
+  usePanelResource<CompanyProfile['whatsapp']>({
+    key: () =>
+      session && session.scope !== 'PLATFORM' && session.tenant.operationalStatus !== 'SUSPENDED'
+        ? `${sessionContextRef.current}:${page === 'perfil' ? 'perfil' : 'base'}`
+        : null,
+    load: async () => (await loadCompanyProfile()).whatsapp,
+    onData: setCompanyWhatsapp,
+    onClear: () => setCompanyWhatsapp(null),
+    classifyError: () => null,
+    wakeOnFocus: true,
   });
 
   useEffect(() => {
@@ -1052,17 +1071,20 @@ export function App() {
     );
   }
 
+  const whatsappFooterState = settingsSummary
+    ? whatsappState(
+        settingsSummary.whatsapp,
+        companyWhatsapp ?? { status: 'not_connected', number: null },
+      )
+    : null;
+
   return (
     <AppShell
       page={myAccount ? 'perfil' : page}
       onNavigate={setPage}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
-      whatsappWarning={
-        settingsSummary?.whatsapp.integrationCount
-          ? 'WhatsApp aguardando verificação'
-          : 'WhatsApp não configurado'
-      }
+      whatsappWarning={whatsappFooterState ? whatsappStates[whatsappFooterState].label : null}
       user={session.user}
       onSignOut={signOut}
       headerActions={

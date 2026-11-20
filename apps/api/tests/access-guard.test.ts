@@ -263,6 +263,64 @@ describeWithDatabase('access guard: limits, Turnstile and neutral signup', () =>
     await app.close();
   });
 
+  it('normalizes path variants before the limiter and Turnstile', async () => {
+    const app = await build({
+      turnstileVerifier: { verify: async ({ token }) => token === 'token-valido' },
+    });
+    const ip = '203.0.113.60';
+    const email = 'path-variants@example.test';
+    const signInVariants = [
+      '/api/auth/sign-in/email/',
+      '/api/auth//sign-in/email',
+      '/api/auth/sign-in/email?redirect=/painel',
+      '/api/auth/SIGN-IN/EMAIL',
+    ];
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await post(
+        app,
+        signInVariants[attempt % signInVariants.length]!,
+        { email, password: 'senha-errada' },
+        ip,
+      );
+      expect(response.statusCode).toBe(401);
+    }
+    const blocked = await post(app, signInVariants[0]!, { email, password: 'segredo-teste' }, ip);
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toMatchObject({ code: 'TOO_MANY_ATTEMPTS' });
+
+    const signUpVariants = signInVariants.map((url) => url.replace(/sign-in/gi, 'sign-up'));
+    for (const [index, url] of signUpVariants.entries()) {
+      const refused = await post(
+        app,
+        url,
+        {
+          name: 'Robô',
+          email: `path-variant-${index}@example.test`,
+          password: 'segredo-teste',
+          turnstileToken: 'invalido',
+        },
+        ip,
+      );
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({ code: 'TURNSTILE_FAILED' });
+    }
+
+    const accepted = await post(
+      app,
+      signUpVariants[1]!,
+      {
+        name: 'Humano',
+        email: 'path-variant-human@example.test',
+        password: 'segredo-teste',
+        turnstileToken: 'token-valido',
+      },
+      ip,
+    );
+    expect(accepted.statusCode).toBe(200);
+    await app.close();
+  });
+
   it('keeps the limit after an API restart', async () => {
     const first = await build({ turnstileVerifier: null });
     const email = 'rate-limit@example.test';

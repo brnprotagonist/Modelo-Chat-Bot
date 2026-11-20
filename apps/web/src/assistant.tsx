@@ -34,6 +34,29 @@ function companyProposal(
     configuratorRevision: sourceRevision,
   };
 }
+/**
+ * Um rascunho salvo que difere da versão publicada (ou tem texto sem nada
+ * publicado) é do dono. Ele não pode ser sobrescrito por uma proposta nova
+ * apenas porque a página recarregou e perdeu a marca em memória.
+ */
+function savedDraftNeedsProtection(
+  draft: AssistantDraft | null | undefined,
+  published: PublishedProfile | null | undefined,
+) {
+  if (!draft) return false;
+  if (!published) {
+    return Boolean(
+      draft.assistantName.length ||
+      draft.objectiveText.length ||
+      (draft.instructionsText ?? '').length,
+    );
+  }
+  return (
+    draft.assistantName !== published.assistantName ||
+    draft.objectiveText !== published.objectiveText ||
+    (draft.instructionsText ?? '') !== (published.instructionsText ?? '')
+  );
+}
 type AssistantDraft = {
   assistantName: string;
   personality: Personality;
@@ -142,13 +165,18 @@ export function AssistantSettingsCard() {
   // `manualTouched` libera o salvamento automático e é limpo quando ele conclui.
   // `manualEdits` guarda a edição do dono até ele aplicar uma proposta: um rascunho
   // salvo automaticamente continua sendo uma edição manual e não pode ser sobrescrito.
+  // `ownerProtection` refaz essa marca ao carregar: sem ela, um recarregamento
+  // esqueceria que o rascunho salvo é do dono.
   const manualTouched = useRef(false);
   const manualEdits = useRef(false);
+  const ownerProtection = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
   const [proposalNeedsReview, setProposalNeedsReview] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [clock, setClock] = useState(() => Date.now());
+
+  const ownerProtected = () => manualEdits.current || ownerProtection.current;
 
   function applyConfiguration(
     config: ConfiguratorConfiguration,
@@ -162,8 +190,8 @@ export function AssistantSettingsCard() {
       latestDraft.current &&
       Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
     ) {
-      if (manualEdits.current) setProposalNeedsReview(true);
-      else if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
+      if (ownerProtected()) return;
+      if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
         setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
         setNotice(
           'Os serviços da conversa anterior foram recuperados para revisão. Salve a configuração completa para testar.',
@@ -171,7 +199,7 @@ export function AssistantSettingsCard() {
       }
       return;
     }
-    if (manualEdits.current) {
+    if (ownerProtected()) {
       setProposalNeedsReview(true);
       return;
     }
@@ -269,6 +297,11 @@ export function AssistantSettingsCard() {
           setCompanyConfiguration(next.draft?.companyConfiguration ?? null);
           setRevision(next.draft?.revision ?? 0);
           setSavedAt(next.draft ? Date.parse(next.draft.updatedAt) || Date.now() : null);
+          // A marca em memória não sobrevive ao recarregamento; o rascunho salvo
+          // que difere do publicado é a prova de que a última edição foi do dono.
+          const protectedSavedDraft = savedDraftNeedsProtection(next.draft, next.publishedProfile);
+          ownerProtection.current = protectedSavedDraft;
+          manualEdits.current = protectedSavedDraft;
         }
       } catch {
         if (current() && !signal.aborted) {
@@ -1181,7 +1214,7 @@ export function AssistantSettingsCard() {
                 onBusyChange={setConfiguratorBusy}
                 onReset={() => {
                   setProposalNeedsReview(false);
-                  if (manualEdits.current) return;
+                  if (ownerProtected()) return;
                   setAssistantName(settings.draft?.assistantName ?? '');
                   setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
                   setObjectiveText(settings.draft?.objectiveText ?? '');
@@ -1315,6 +1348,7 @@ export function AssistantSettingsCard() {
                   <button
                     type="button"
                     onClick={() => {
+                      ownerProtection.current = false;
                       manualEdits.current = false;
                       manualTouched.current = false;
                       applyConfiguration(

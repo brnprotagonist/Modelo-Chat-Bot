@@ -283,6 +283,34 @@ describe('Neon Auth access email webhook', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('sends the event id as the Resend Idempotency-Key so a restart cannot repeat the e-mail', async () => {
+    const calls: RequestInit[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push(init ?? {});
+      return { ok: true, status: 200 } as Response;
+    }) as typeof fetch;
+    const { app } = await buildTestApp({
+      sender: createResendAccessEmailSender({
+        apiKey: 're_test_key',
+        from: 'Pulso <nao-responda@dashblock.fun>',
+        fetchImpl,
+      }),
+    });
+    apps.push(app);
+
+    const body = JSON.stringify(otpEvent({ eventId: 'event-idempotency-9' }));
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/neon-auth',
+      headers: signed(body, Date.now()),
+      payload: body,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers).toMatchObject({ 'Idempotency-Key': 'event-idempotency-9' });
+  });
+
   it('stays offline exactly as before when Resend is not configured', async () => {
     expect(parseInviteEmailEnv({})).toBeNull();
     expect(() => parseInviteEmailEnv({ RESEND_API_KEY: 'key-only' })).toThrow();
