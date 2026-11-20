@@ -116,7 +116,7 @@ Respostas da rota:
 | 401 | Assinatura inválida. |
 | 503 | JWKS fora do ar ou o Resend recusou o envio. |
 
-O Neon Auth retenta uma entrega por até 15 segundos. A idempotência fica em memória por 24 horas, então um reinício da API entre as tentativas pode repetir um e-mail. Não é falha de segurança: o código é o mesmo e expira em 15 minutos.
+O Neon Auth retenta uma entrega por até 15 segundos. A API mantém uma marca em memória por 24 horas para o mesmo `event_id` e envia esse id ao Resend como `Idempotency-Key`: um reinício da API entre as tentativas não repete o e-mail. O código é o mesmo e expira em 15 minutos.
 
 ### 3.3 Falhas comuns
 
