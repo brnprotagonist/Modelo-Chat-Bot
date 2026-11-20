@@ -229,6 +229,50 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
   await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
 });
 
+test('manual edits survive a reload and a new proposal until the owner explicitly applies it', async ({
+  page,
+}, testInfo) => {
+  const settings = 'http://localhost:3001/api/settings/assistant';
+  const manualName = `Nome manual que sobrevive ao recarregar ${testInfo.retry}`;
+  const manualObjective = `Objetivo manual que sobrevive ao recarregar ${testInfo.retry}`;
+  await signIn(page);
+  await openConfigurator(page);
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const autosaved = page.waitForResponse(
+    (response) => response.url() === settings && response.request().method() === 'PUT',
+  );
+  await page.getByLabel('Nome do assistente', { exact: true }).fill(manualName);
+  await page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }).fill(
+    manualObjective,
+  );
+  expect((await autosaved).status()).toBe(200);
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  const chat = await openConfigurator(page);
+  await chat
+    .getByLabel('Mensagem para a configuradora')
+    .fill('O nome do assistente deve ser Clara');
+  await page.waitForTimeout(1100);
+  const response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(chat).toContainText('Sua edição manual foi preservada');
+
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue(manualName);
+  await expect(
+    page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
+  ).toHaveValue(manualObjective);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
+});
+
 test('mobile panels respect reduced motion and preserve the two-view workspace', async ({
   page,
 }) => {
