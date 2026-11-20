@@ -269,7 +269,7 @@ export type WhatsAppSummary = { connected: boolean; integrationCount: number };
 export type WhatsAppState =
   'not_configured' | 'waiting_verification' | 'connected' | 'disconnected';
 
-const whatsappStates: Record<
+export const whatsappStates: Record<
   WhatsAppState,
   { label: string; tone: 'warning' | 'success' | 'danger'; hint: string }
 > = {
