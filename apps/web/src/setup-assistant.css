@@ -53,6 +53,53 @@
   font-size: var(--ui-text-sm);
 }
 
+/* Volta com falha (#396): os três erros comuns, com o provável em destaque. */
+.connect-return-errors {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-return-errors > li {
+  padding: 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.connect-return-errors > li[data-probable='true'] {
+  background: var(--ui-warning-soft);
+  box-shadow: inset 3px 0 0 var(--ui-warning);
+}
+
+.connect-return-errors .connect-return-error-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-text);
+  font-weight: 700;
+}
+
+.connect-return-probable {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ui-warning);
+  color: var(--ui-surface);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.connect-return-errors > li > p + p {
+  margin-top: 4px;
+}
+
+.connect-return-support {
+  text-align: center;
+}
+
 .setup-primary,
 .setup-secondary {
   min-height: 44px;

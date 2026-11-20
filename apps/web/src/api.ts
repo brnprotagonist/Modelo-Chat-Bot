@@ -114,6 +114,45 @@ export async function startWhatsAppConnection(): Promise<ConnectionStart> {
   return { status: 'failed' };
 }
 
+export type WhatsAppConnectionFailureReason =
+  | 'portfolio_limit'
+  | 'number_registered'
+  | 'restricted_account';
+
+export type WhatsAppConnectionFailure = {
+  reason: WhatsAppConnectionFailureReason | null;
+  supportUrl: string | null;
+};
+
+/**
+ * Registra a volta com falha. O servidor sanitiza, deduplica e decide o motivo;
+ * a tela só recebe o que mostrar. Falha de rede devolve `null`: a explicação
+ * continua útil, sem destaque e sem o botão de suporte.
+ */
+export async function recordWhatsAppConnectionFailure(
+  params: Record<string, string>,
+): Promise<WhatsAppConnectionFailure | null> {
+  const response = await apiFetch('/api/onboarding/whatsapp/connection-failures', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ params }),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const body = (await response.json().catch(() => null)) as {
+    reason?: unknown;
+    supportUrl?: unknown;
+  } | null;
+  const reasons: WhatsAppConnectionFailureReason[] = [
+    'portfolio_limit',
+    'number_registered',
+    'restricted_account',
+  ];
+  return {
+    reason: reasons.find((reason) => reason === body?.reason) ?? null,
+    supportUrl: typeof body?.supportUrl === 'string' ? body.supportUrl : null,
+  };
+}
+
 export async function fetchProtectedMedia(path: string, signal?: AbortSignal) {
   const response = await apiFetch(path, signal ? { signal } : {});
   if (!response.ok) throw new Error('media_fetch_failed');
