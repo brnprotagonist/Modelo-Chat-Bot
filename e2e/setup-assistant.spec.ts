@@ -180,15 +180,20 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
     });
   });
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar' });
+  await expect(beforeDialog).toBeVisible();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(
     page.getByText('Estamos preparando sua conexão, avisaremos em breve.'),
   ).toBeVisible();
 
   connectionAnswer = { status: 200, body: { url: '/conectar/retorno?status=failure' } };
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  await expect(beforeDialog).toBeVisible();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure$/);
   expect(context.pages()).toHaveLength(1);
-  await expect(page.getByRole('heading', { name: 'Não conectou, tente de novo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
   await expectNoVendorName(page);
   await expectFitsPhone(page);
 
@@ -198,6 +203,8 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   );
   connectionAnswer = { status: 200, body: { url: '/conectar/retorno?status=success' } };
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(beforeDialog).toBeVisible();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
   expect(connectionCalls).toBe(3);
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
@@ -236,7 +243,7 @@ test('a return that says success is not trusted until the backend confirms', asy
     ['Padaria Cadastro E2E'],
   );
   await page.goto('/conectar/retorno?status=success');
-  await expect(page.getByRole('heading', { name: 'Não conectou, tente de novo' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toHaveCount(0);

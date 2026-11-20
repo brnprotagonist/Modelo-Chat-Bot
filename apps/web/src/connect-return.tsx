@@ -25,8 +25,7 @@ export const connectionFailureErrors: Array<Omit<ConnectionFailureError, 'probab
   {
     reason: 'portfolio_limit',
     title: 'Limite de portfólios na Meta',
-    solution:
-      'Volte e selecione o portfólio empresarial que você já tem, em vez de criar outro.',
+    solution: 'Volte e selecione o portfólio empresarial que você já tem, em vez de criar outro.',
   },
   {
     reason: 'number_registered',
@@ -44,9 +43,7 @@ export const connectionFailureErrors: Array<Omit<ConnectionFailureError, 'probab
  * Destaca o motivo reconhecido pelo servidor e o coloca primeiro; sem motivo,
  * a ordem é a de sempre.
  */
-export function orderConnectionFailureErrors(
-  reason: string | null,
-): ConnectionFailureError[] {
+export function orderConnectionFailureErrors(reason: string | null): ConnectionFailureError[] {
   return connectionFailureErrors
     .map((error) => ({ ...error, probable: error.reason === reason }))
     .sort((left, right) => Number(right.probable) - Number(left.probable));

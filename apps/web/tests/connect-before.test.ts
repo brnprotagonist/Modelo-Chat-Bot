@@ -9,9 +9,7 @@ function html(markup: string) {
 
 describe('Antes de conectar', () => {
   const markup = html(
-    renderToStaticMarkup(
-      createElement(ConnectBefore, { onClose: () => {}, onError: () => {} }),
-    ),
+    renderToStaticMarkup(createElement(ConnectBefore, { onClose: () => {}, onError: () => {} })),
   );
 
   it('mostra o título e as três conferências, com a do portfólio em negrito', () => {

@@ -115,9 +115,7 @@ export async function startWhatsAppConnection(): Promise<ConnectionStart> {
 }
 
 export type WhatsAppConnectionFailureReason =
-  | 'portfolio_limit'
-  | 'number_registered'
-  | 'restricted_account';
+  'portfolio_limit' | 'number_registered' | 'restricted_account';
 
 export type WhatsAppConnectionFailure = {
   reason: WhatsAppConnectionFailureReason | null;
