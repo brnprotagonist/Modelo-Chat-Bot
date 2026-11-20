@@ -56,6 +56,21 @@ const fakeUsers: FakeUser[] = [
   { subject: 'auth-platform-admin', email: 'platform@example.test', name: 'Pulso Platform' },
   { subject: 'auth-platform-owner-a', email: 'owner-a@example.test', name: 'Owner A' },
   { subject: 'auth-platform-owner-b', email: 'owner-b@example.test', name: 'Owner B' },
+  {
+    subject: 'auth-whatsapp-failure-owner-a',
+    email: 'failure-owner-a@example.test',
+    name: 'Owner Falha A',
+  },
+  {
+    subject: 'auth-whatsapp-failure-owner-b',
+    email: 'failure-owner-b@example.test',
+    name: 'Owner Falha B',
+  },
+  {
+    subject: 'auth-whatsapp-failure-member-a',
+    email: 'failure-member-a@example.test',
+    name: 'Membro Falha A',
+  },
   { subject: 'auth-platform-e2e', email: 'platform-e2e@example.test', name: 'Admin Pulso' },
   { subject: 'auth-e2e-owner', email: 'daniel-e2e@example.test', name: 'Daniel Prado' },
   {
