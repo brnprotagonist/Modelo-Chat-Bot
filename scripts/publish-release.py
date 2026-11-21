@@ -26,7 +26,9 @@ NODE = ROOT / 'toolchain/bin/node'
 PNPM = ROOT / 'toolchain/bin/pnpm'
 ROOT_ENV = {'HOME': '/root', 'PATH': '/opt/pulso/toolchain/bin:/usr/sbin:/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 UBUNTU_ENV = {'HOME': '/home/ubuntu', 'PATH': '/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin',
-              'LANG': 'C.UTF-8', 'VITE_API_BASE_URL': 'https://pulsoadm.dashblock.fun'}
+              'LANG': 'C.UTF-8', 'VITE_API_BASE_URL': 'https://pulsoadm.dashblock.fun',
+              # Site key pública do widget Turnstile "Pulso painel" (#373); a secret fica no runtime.env.
+              'VITE_TURNSTILE_SITE_KEY': '0x4AAAAAAGLIUCj-1Be4365w'}
 PROTECTED_ROUTES = ['/api/me', '/api/conversations', '/api/crm/board']
 TASK = ''
 WORK = HOME
