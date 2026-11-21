@@ -208,15 +208,22 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
 
   const reconnect = tab.getByRole('button', { name: 'Reconectar' });
-  await reconnect.click();
+  const connectNow = async () => {
+    await reconnect.click();
+    await page
+      .getByRole('dialog', { name: 'Antes de conectar' })
+      .getByRole('button', { name: 'Conectar agora' })
+      .click();
+  };
+  await connectNow();
   await expect(tab.getByRole('alert')).toHaveText(
     'Assine a Pulso na aba Assinatura para conectar o WhatsApp.',
   );
-  await reconnect.click();
+  await connectNow();
   await expect(tab.getByRole('alert')).toHaveText(
     'Estamos preparando sua conexão, avisaremos em breve.',
   );
-  await reconnect.click();
+  await connectNow();
   await page.waitForURL(/conexao=e2e/);
   expect(context.pages()).toHaveLength(1);
 });
@@ -315,6 +322,10 @@ test('a self-service company with the trial over explains the pause when reconne
   await openProfile(page);
   await openTab(page, 'WhatsApp');
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Antes de conectar' })
+    .getByRole('button', { name: 'Conectar agora' })
+    .click();
   await expect(page.getByRole('tabpanel').getByRole('alert')).toHaveText(
     'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.',
   );

@@ -1,0 +1,230 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+/** Tenant semeado pelo e2e (mesmo de company-profile.spec.ts). */
+const seededTenantId = '60606060-6060-4060-8060-606060606060';
+const connectionRoute = '**/api/onboarding/whatsapp/connection';
+const failureRoute = '**/api/onboarding/whatsapp/connection-failures';
+const supportUrl = 'https://wa.me/5500000000000';
+
+let pool: Pool;
+
+test.beforeAll(async () => {
+  pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await pool.query(`DELETE FROM whatsapp_connection_failures WHERE tenant_id = $1`, [
+    seededTenantId,
+  ]);
+});
+
+test.afterAll(async () => {
+  await pool.query(`DELETE FROM whatsapp_connection_failures WHERE tenant_id = $1`, [
+    seededTenantId,
+  ]);
+  await pool.end();
+});
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function openWhatsAppTab(page: Page) {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+function beforeDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Antes de conectar' });
+}
+
+async function expectBeforeChecks(page: Page) {
+  const dialog = beforeDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Antes de conectar' })).toBeVisible();
+  await expect(dialog).toContainText('O número está no WhatsApp Business atualizado no celular.');
+  await expect(dialog).toContainText('Entre com o Facebook de quem administra a empresa.');
+  await expect(dialog).toContainText('Já tem um portfólio empresarial na Meta?');
+  await expect(dialog).toContainText('Selecione-o. Não crie outro.');
+  await expect(dialog.getByRole('button', { name: 'Conectar agora' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Voltar' })).toBeVisible();
+}
+
+test('Reconectar abre "Antes de conectar" e só "Conectar agora" sai para a conexão', async ({
+  page,
+}) => {
+  let connectionCalls = 0;
+  await page.route(connectionRoute, (route) => {
+    connectionCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ url: '/conectar/retorno?status=success' }),
+    });
+  });
+  await openWhatsAppTab(page);
+
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await expectBeforeChecks(page);
+  await expectNoHorizontalOverflow(page);
+
+  // Esc fecha sem sair da aba.
+  await page.keyboard.press('Escape');
+  await expect(beforeDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
+  expect(connectionCalls).toBe(0);
+
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await beforeDialog(page).getByRole('button', { name: 'Voltar' }).click();
+  await expect(beforeDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
+  expect(connectionCalls).toBe(0);
+
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await beforeDialog(page).getByRole('button', { name: 'Conectar agora' }).click();
+  await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
+  expect(connectionCalls).toBe(1);
+});
+
+test('a volta com falha explica os três erros, destaca o motivo e registra uma vez', async ({
+  page,
+}) => {
+  await page.route(connectionRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        url: `/conectar/retorno?status=failure&error_code=1690114&error_message=Limite+de+portfolio`,
+      }),
+    }),
+  );
+  await openWhatsAppTab(page);
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await beforeDialog(page).getByRole('button', { name: 'Conectar agora' }).click();
+
+  await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure/);
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+  const errors = page.locator('.connect-return-errors > li');
+  await expect(errors).toHaveCount(3);
+  await expect(errors.first()).toContainText('Limite de portfólios na Meta');
+  await expect(errors.first()).toContainText('Provável causa');
+  await expect(errors.first()).toContainText(
+    'Volte e selecione o portfólio empresarial que você já tem, em vez de criar outro.',
+  );
+  await expect(errors.nth(1)).toContainText('Número ligado a outra API ou provedor');
+  await expect(errors.nth(1)).toContainText('Desconecte o número lá antes de tentar de novo.');
+  await expect(errors.nth(2)).toContainText('Conta ou portfólio restrito');
+  await expect(errors.nth(2)).toContainText('Use outro portfólio ou resolva a restrição na Meta.');
+  await expect(page.getByRole('link', { name: 'Falar com a Pulso' })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+
+  await expect
+    .poll(async () => {
+      const rows = await pool.query<{ reason: string; params: Record<string, string> }>(
+        `SELECT reason, params FROM whatsapp_connection_failures WHERE tenant_id = $1`,
+        [seededTenantId],
+      );
+      return rows.rows;
+    })
+    .toEqual([
+      {
+        reason: 'portfolio_limit',
+        params: { error_code: '1690114', error_message: 'Limite de portfolio' },
+      },
+    ]);
+
+  // Recarregar a volta não duplica o registro (idempotência no servidor).
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const rows = await pool.query(
+        `SELECT 1 FROM whatsapp_connection_failures WHERE tenant_id = $1`,
+        [seededTenantId],
+      );
+      return rows.rowCount;
+    })
+    .toBe(1);
+
+  // "Tentar de novo" volta para a tela de conferências antes da Kapso.
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expectBeforeChecks(page);
+  await beforeDialog(page).getByRole('button', { name: 'Voltar' }).click();
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+});
+
+test('com link de suporte a volta oferece "Falar com a Pulso" e envia os parâmetros uma vez', async ({
+  page,
+}) => {
+  const posted: Array<Record<string, string>> = [];
+  await page.route(failureRoute, async (route) => {
+    posted.push((route.request().postDataJSON() as { params: Record<string, string> }).params);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ reason: 'restricted_account', supportUrl }),
+    });
+  });
+
+  await signIn(page);
+  await page.goto('/conectar/retorno?status=failure&error_code=131042&error_message=restrita');
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+
+  const errors = page.locator('.connect-return-errors > li');
+  await expect(errors.first()).toContainText('Conta ou portfólio restrito');
+  await expect(errors.first()).toContainText('Provável causa');
+  const support = page.getByRole('link', { name: 'Falar com a Pulso' });
+  await expect(support).toHaveAttribute('href', supportUrl);
+  await expect(support).toHaveAttribute('target', '_blank');
+  await expect(support).toHaveAttribute('rel', /noopener/);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ status: 'failure', error_code: '131042' });
+  await expectNoHorizontalOverflow(page);
+});
+
+test.describe('390px', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('as duas telas cabem no celular sem rolagem lateral', async ({ page }) => {
+    await page.route(connectionRoute, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ url: '/conectar/retorno?status=failure&error_code=1690114' }),
+      }),
+    );
+    await page.route(failureRoute, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ reason: 'portfolio_limit', supportUrl }),
+      }),
+    );
+    await openWhatsAppTab(page);
+    await page.getByRole('button', { name: 'Reconectar' }).click();
+    await expectBeforeChecks(page);
+    await expectNoHorizontalOverflow(page);
+
+    await beforeDialog(page).getByRole('button', { name: 'Conectar agora' }).click();
+    await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Falar com a Pulso' })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+});

@@ -5,9 +5,9 @@ import {
   type SetupProgress,
   loadCompanyProfile,
   loadSetupProgress,
-  requestWhatsAppConnection,
   saveCompanyProfile,
 } from './api.js';
+import { ConnectBeforeDialog } from './connect-before.js';
 import { Badge, Button, ErrorState, Field, Section, Skeleton, SkeletonText } from './ui/index.js';
 import './company-profile.css';
 
@@ -312,7 +312,7 @@ export function whatsappNumberLabel(state: WhatsAppState, number: string | null)
 
 export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const { profile, failed, retry } = useCompanyProfile();
-  const [connecting, setConnecting] = useState(false);
+  const [before, setBefore] = useState(false);
   const [error, setError] = useState('');
   const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
   const [setupError, setSetupError] = useState('');
@@ -349,19 +349,9 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   }
   if (!profile) return <ProfileTabSkeleton rows={3} />;
 
-  async function reconnect() {
-    setConnecting(true);
+  function openBefore() {
     setError('');
-    const result = await requestWhatsAppConnection().catch(() => ({ error: 'network' }));
-    if ('url' in result) {
-      window.location.assign(result.url);
-      return;
-    }
-    setError(
-      connectionErrorMessage(result.error, setupBilling) ??
-        'Não foi possível abrir a conexão. Tente novamente.',
-    );
-    setConnecting(false);
+    setBefore(true);
   }
 
   const state = whatsappState(whatsapp, profile.whatsapp);
@@ -392,8 +382,8 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
       ) : null}
       <div className="profile-form-actions">
         {profile.canEdit ? (
-          <Button variant="primary" disabled={connecting} onClick={() => void reconnect()}>
-            {connecting ? 'Abrindo…' : 'Reconectar'}
+          <Button variant="primary" onClick={openBefore}>
+            Reconectar
           </Button>
         ) : (
           <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
@@ -403,6 +393,13 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
         Recomendado: cadastre um cartão no Gerenciador do WhatsApp da Meta. Assim o número continua
         enviando mensagens quando passar do limite gratuito.
       </p>
+      {before ? (
+        <ConnectBeforeDialog
+          onClose={() => setBefore(false)}
+          onError={setError}
+          describeError={(code) => connectionErrorMessage(code, setupBilling)}
+        />
+      ) : null}
     </Section>
   );
 }

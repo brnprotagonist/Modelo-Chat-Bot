@@ -1,0 +1,113 @@
+/* "Antes de conectar" (#396) — três conferências antes do Embedded Signup.
+ *
+ * Só tokens `--ui-*` (apps/web/src/ui.css). A tela aparece em diálogo no Perfil
+ * e na volta com falha; a largura vem do container para caber em 390 px.
+ */
+
+.connect-before-dialog {
+  width: min(520px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100% - 24px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-pop);
+  overflow: auto;
+}
+
+.connect-before-dialog::backdrop {
+  background: var(--ui-backdrop);
+}
+
+.connect-before-sheet {
+  padding: var(--ui-space-5);
+}
+
+.connect-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.connect-before h2 {
+  margin: 0;
+  font-family: var(--ui-font);
+  font-size: var(--ui-title-2);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+
+.connect-before h2:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+  border-radius: var(--ui-radius-xs);
+}
+
+.connect-before-lead {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.connect-before-checks {
+  display: grid;
+  gap: var(--ui-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-before-checks > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.connect-before-checks strong {
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.connect-before-icon-frame {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.connect-before-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.connect-before-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
+}
+
+@media (max-width: 520px) {
+  .connect-before-sheet {
+    padding: var(--ui-space-4);
+  }
+
+  .connect-before-actions .ui-button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}
