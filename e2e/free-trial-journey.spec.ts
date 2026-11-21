@@ -199,6 +199,10 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   );
   await insertConnection(tenantId);
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Antes de conectar' })
+    .getByRole('button', { name: 'Conectar agora' })
+    .click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
   await expectNoVendorName(page);

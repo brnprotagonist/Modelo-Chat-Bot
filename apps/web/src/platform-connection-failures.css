@@ -1,0 +1,176 @@
+.platform-failure-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.platform-failure-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.platform-failure-table thead th {
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.platform-failure-table thead th:nth-child(1) {
+  width: 40%;
+}
+
+.platform-failure-table thead th:nth-child(2) {
+  width: 22%;
+}
+
+.platform-failure-table thead th:nth-child(3) {
+  width: 38%;
+}
+
+.platform-failure-item td {
+  padding: 14px 16px 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.platform-failure-item + .platform-failure-item > tr:first-child > td {
+  border-top: 1px solid var(--border);
+}
+
+.platform-failure-item td:first-child {
+  font-weight: 750;
+}
+
+.platform-failure-params-row td {
+  padding: 8px 16px 14px;
+}
+
+.platform-failure-params-row details {
+  display: grid;
+  gap: 8px;
+}
+
+.platform-failure-params-row summary {
+  width: fit-content;
+  color: var(--blue);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.platform-failure-params,
+.platform-failure-params-empty {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  color: var(--muted-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.platform-failure-params-empty {
+  font-family: inherit;
+}
+
+.platform-failure-error {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.platform-failure-error p {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .platform-failure-table {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .platform-failure-table caption,
+  .platform-failure-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .platform-failure-table,
+  .platform-failure-table tbody,
+  .platform-failure-table tr,
+  .platform-failure-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .platform-failure-item {
+    margin: 0 0 12px;
+    padding: 4px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .platform-failure-item + .platform-failure-item > tr:first-child > td {
+    border-top: 0;
+  }
+
+  .platform-failure-item td {
+    padding: 8px 14px 0;
+    font-size: 0.88rem;
+  }
+
+  .platform-failure-item td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .platform-failure-params-row td {
+    padding: 10px 14px 4px;
+  }
+
+  .platform-failure-params-row summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}

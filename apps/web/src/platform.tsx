@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 import { PlatformKapsoAccounts } from './platform-kapso-accounts.js';
+import { PlatformConnectionFailures } from './platform-connection-failures.js';
 import { ProfileMenu } from './profile-menu.js';
 
 type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
@@ -39,7 +40,7 @@ export function PlatformPage({
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
   const [showCreate, setShowCreate] = useState(false);
-  const [view, setView] = useState<'tenants' | 'kapso'>('tenants');
+  const [view, setView] = useState<'tenants' | 'kapso' | 'failures'>('tenants');
 
   async function refresh() {
     try {
@@ -219,6 +220,13 @@ export function PlatformPage({
           >
             Contas Kapso
           </button>
+          <button
+            type="button"
+            aria-current={view === 'failures' ? 'page' : undefined}
+            onClick={() => setView('failures')}
+          >
+            Conexões com falha
+          </button>
         </nav>
 
         {view === 'tenants' ? (
@@ -370,8 +378,10 @@ export function PlatformPage({
               </div>
             )}
           </>
-        ) : (
+        ) : view === 'kapso' ? (
           <PlatformKapsoAccounts />
+        ) : (
+          <PlatformConnectionFailures />
         )}
       </section>
     </main>

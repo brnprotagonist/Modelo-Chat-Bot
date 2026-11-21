@@ -41,6 +41,10 @@ test.beforeAll(async () => {
   pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test.afterAll(async () => {
   if (createdTenantIds.length) {
     await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1)`, [
@@ -322,6 +326,10 @@ async function runHappyPath(page: Page, label: string) {
   );
   await insertConnection(tenantId);
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Antes de conectar' })
+    .getByRole('button', { name: 'Conectar agora' })
+    .click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
   await expectNoVendorName(page);
@@ -405,6 +413,10 @@ test('an empty reserve asks the owner to wait instead of opening the connection'
     });
   });
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Antes de conectar' })
+    .getByRole('button', { name: 'Conectar agora' })
+    .click();
   await expect(
     page.getByText('Estamos preparando sua conexão, avisaremos em breve.'),
   ).toBeVisible();
@@ -435,13 +447,18 @@ test('a cancelled connection offers a retry that calls the connect route again',
     });
   });
   await page.getByRole('button', { name: 'Reconectar' }).click();
+  const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar' });
+  await expect(beforeDialog).toBeVisible();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure$/);
-  await expect(page.getByRole('heading', { name: 'Não conectou, tente de novo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
   await expectNoVendorName(page);
   expect(connectionCalls).toBe(1);
 
   await insertConnection(tenantId);
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(beforeDialog).toBeVisible();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
   expect(connectionCalls).toBe(2);
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();

@@ -36,6 +36,12 @@ import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
+import { createWhatsAppConnectionFailureStore } from './whatsapp-connection-failures.js';
+export type {
+  RecordWhatsAppConnectionFailureInput,
+  WhatsAppConnectionFailure,
+  WhatsAppConnectionFailureReason,
+} from './whatsapp-connection-failures.js';
 import { createWhatsAppChannelStore } from './whatsapp-channel.js';
 export type { WhatsAppChannel, WhatsAppChannelProvider } from './whatsapp-channel.js';
 import { createOperationalAlertStore } from './operational-alerts.js';
@@ -318,6 +324,7 @@ export function createDatabase(
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
   const kapsoConnection = createKapsoConnectionStore(pool);
+  const whatsappConnectionFailures = createWhatsAppConnectionFailureStore(pool);
   const whatsappChannel = createWhatsAppChannelStore(pool);
   const operationalAlerts = createOperationalAlertStore(pool);
   const appReplyPause = createAppReplyPauseStore(pool);
@@ -436,6 +443,7 @@ export function createDatabase(
   return {
     ...kapsoAccounts,
     ...kapsoConnection,
+    ...whatsappConnectionFailures,
     ...whatsappChannel,
     ...operationalAlerts,
     ...appReplyPause,

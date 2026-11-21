@@ -189,6 +189,7 @@ const app = await buildApp({
   logger: true,
   dataLifecycleWorker: true,
   ...(env.PANEL_PUBLIC_URL ? { panelPublicUrl: env.PANEL_PUBLIC_URL } : {}),
+  ...(env.PULSO_SUPPORT_WHATSAPP_URL ? { supportWhatsAppUrl: env.PULSO_SUPPORT_WHATSAPP_URL } : {}),
   ...(salesAdapters ? { salesAdapters } : {}),
   ...(providerEnv?.SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON
     ? {
