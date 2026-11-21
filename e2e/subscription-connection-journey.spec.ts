@@ -41,6 +41,10 @@ test.beforeAll(async () => {
   pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test.afterAll(async () => {
   if (createdTenantIds.length) {
     await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1)`, [
