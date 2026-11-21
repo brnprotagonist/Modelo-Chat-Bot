@@ -55,6 +55,14 @@ export function connectionFailureParams(search: string): Record<string, string> 
 }
 
 /**
+ * A volta declara falha? Quando declara, a tela ensina os tropeços da Meta
+ * mesmo que o backend já registre o WhatsApp conectado de antes.
+ */
+export function reportsConnectionFailure(search: string): boolean {
+  return new URLSearchParams(search).get('status') === 'failure';
+}
+
+/**
  * Volta da página de conexão. O `status` da URL só orienta a espera: quem
  * confirma a conexão é o backend. A falha também é registrada no backend uma
  * única vez, para a Pulso saber quem precisa de ajuda.
@@ -71,7 +79,8 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
     const search = window.location.search;
     const params = new URLSearchParams(search);
     const reportedSuccess = params.get('status') === 'success';
-    if (params.get('status') === 'failure' && !recorded.current) {
+    const reportedFailure = reportsConnectionFailure(search);
+    if (reportedFailure && !recorded.current) {
       recorded.current = true;
       void recordWhatsAppConnectionFailure(connectionFailureParams(search)).then((result) => {
         if (active && result) setFailure(result);
@@ -90,7 +99,10 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
       if (!reportedSuccess || attempt >= confirmationAttempts) return setOutcome('failed');
       window.setTimeout(() => void check(attempt + 1), confirmationIntervalMs);
     };
-    void check(1);
+    // A Meta já disse que não terminou: ensinar o caminho importa mais do que
+    // conferir o fato, que pode estar ligado de uma conexão anterior.
+    if (reportedFailure) setOutcome('failed');
+    else void check(1);
     return () => {
       active = false;
     };

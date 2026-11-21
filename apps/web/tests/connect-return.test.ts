@@ -3,6 +3,7 @@ import {
   connectionFailureErrors,
   connectionFailureParams,
   orderConnectionFailureErrors,
+  reportsConnectionFailure,
 } from '../src/connect-return.js';
 
 describe('volta com falha do WhatsApp', () => {
@@ -38,6 +39,12 @@ describe('volta com falha do WhatsApp', () => {
     const ordered = orderConnectionFailureErrors(null);
     expect(ordered.every((error) => !error.probable)).toBe(true);
     expect(ordered[0]!.reason).toBe('portfolio_limit');
+  });
+
+  it('a volta declara falha mesmo se o WhatsApp já constava conectado', () => {
+    expect(reportsConnectionFailure('?status=failure&error_code=1690114')).toBe(true);
+    expect(reportsConnectionFailure('?status=success')).toBe(false);
+    expect(reportsConnectionFailure('')).toBe(false);
   });
 
   it('manda todos os parâmetros da URL como texto', () => {
