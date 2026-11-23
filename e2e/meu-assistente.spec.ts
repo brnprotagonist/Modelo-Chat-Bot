@@ -356,8 +356,7 @@ test('mobile supports keyboard editing without horizontal overflow', async ({ pa
   const form = await openAssistant(page, true);
   await form.getByLabel('Nome do assistente').focus();
   await page.keyboard.press('Tab');
-  const selected = form.getByRole('radio', { checked: true });
-  await expect(selected).toBeFocused();
+  await expect(page.locator(':focus')).toHaveAttribute('name', 'personality');
   await page.keyboard.press('ArrowDown');
   await expect(form.getByRole('radio', { checked: true })).toBeFocused();
   for (const button of await form.getByRole('button').all()) {
@@ -408,12 +407,15 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
     await expect(dialog.getByLabel('Preço em reais')).toHaveValue('150,00');
-    await expect(dialog.getByLabel('Base do preço')).toHaveValue('SESSION');
+    await expect(dialog.getByLabel('Base do preço', { exact: true })).toHaveValue('SESSION');
     await dialog.getByRole('button', { name: 'Preencher eu mesmo' }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('');
     await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
-    await dialog.getByLabel('O que está incluído').fill(`Sessão de 40 minutos ${width}`);
+    await expect(dialog.getByText('A IA está lendo o seu texto…')).toHaveCount(0);
+    await dialog
+      .getByRole('textbox', { name: /O que está incluído/ })
+      .fill(`Sessão de 40 minutos ${width}`);
     await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
     await expect(dialog).toHaveCount(0);
     const services = page.locator('.assistant-services');

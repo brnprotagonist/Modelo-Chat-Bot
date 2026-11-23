@@ -61,11 +61,14 @@ export function AssistantServicePanel({
   onTextChange,
   existingNames,
   onSave,
+  submitRef,
 }: {
   text: string;
   onTextChange: (value: string) => void;
   existingNames: string[];
   onSave: (entry: Item) => void;
+  /** O rodapé fixo fica fora do formulário; ele chama esta ação. */
+  submitRef?: { current: () => void };
 }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Item['kind']>('SERVICE');
@@ -145,9 +148,11 @@ export function AssistantServicePanel({
       setFailed(true);
     }
   }
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (reading) return;
+  function attemptSave() {
+    if (reading) {
+      setError('Aguarde a IA terminar de preencher os campos.');
+      return;
+    }
     const clean = name.trim();
     const raw = price.trim();
     const validCurrency = !raw || /^\d{1,7}(?:[,.]\d{1,2})?$/.test(raw);
@@ -171,6 +176,11 @@ export function AssistantServicePanel({
       unit,
       ...(scope.trim() ? { scope: scope.trim() } : {}),
     });
+  }
+  if (submitRef) submitRef.current = attemptSave;
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    attemptSave();
   }
   return (
     <form id="assistant-service-form" noValidate onSubmit={save}>

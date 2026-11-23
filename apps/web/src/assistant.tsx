@@ -149,6 +149,7 @@ export function AssistantSettingsCard() {
   const [catalogVisited, setCatalogVisited] = useState(false);
   const [serviceText, setServiceText] = useState('');
   const [highlightService, setHighlightService] = useState('');
+  const serviceSubmit = useRef<() => void>(() => {});
   const [proposals, setProposals] = useState<ConfiguratorConfiguration['proposedCatalogEntries']>(
     [],
   );
@@ -1336,7 +1337,7 @@ export function AssistantSettingsCard() {
               ? {
                   footer: (
                     <>
-                      <Button type="submit" form="assistant-service-form">
+                      <Button type="button" onClick={() => serviceSubmit.current()}>
                         Salvar serviço
                       </Button>
                       <Button variant="ghost" onClick={closePanel}>
@@ -1355,6 +1356,7 @@ export function AssistantSettingsCard() {
                   (item) => item.name,
                 )}
                 onSave={saveService}
+                submitRef={serviceSubmit}
               />
             ) : (
               <AssistantCatalog key={getSessionGeneration()} proposals={proposals} />
@@ -1385,6 +1387,7 @@ export function AssistantSettingsCard() {
         </section>
         {panel && panel !== 'catalog' ? (
           <AssistantPanel
+            key={panel}
             title={
               panel === 'company'
                 ? 'Dados da empresa'
