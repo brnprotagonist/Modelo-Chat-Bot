@@ -35,6 +35,7 @@ import { registerCompanyProfileRoutes } from './company-profile-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
+import { createHealthProbeLimiter, type HealthProbeLimiter } from './kapso/health.js';
 import {
   decryptSecret as decryptKapsoSecret,
   parseEncryptionKey as parseKapsoEncryptionKey,
@@ -136,6 +137,10 @@ export type BuildAppOptions = {
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
+  /** Limitador único das sondas de saúde da Kapso; o teste pode injetar um. */
+  kapsoHealthProbeLimiter?: HealthProbeLimiter;
+  /** Recebe a sonda disparada por um evento para o teste poder esperá-la. */
+  onKapsoEventProbe?: (task: Promise<void>) => void;
   panelPublicUrl?: string;
   /** Link "Falar com a Pulso" da volta com falha; só `wa.me` e `api.whatsapp.com` valem. */
   supportWhatsAppUrl?: string | null;
@@ -552,6 +557,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         if (!(await database.ingestWhatsAppAppEchoes(phoneNumberId, items))) {
           return reply.code(422).send('Unknown phone number integration');
         }
+        // O eco do app do dono alimenta o lembrete de inatividade do canal.
+        const tenantId = await database.getWhatsAppIntegrationOwner(phoneNumberId);
+        if (tenantId) {
+          for (const echo of items) {
+            await database.recordAppEcho({
+              tenantId,
+              integrationId: phoneNumberId,
+              at: echo.sentAt,
+            });
+          }
+        }
       }
 
       for (const [phoneNumberId, messages] of batches) {
@@ -708,6 +724,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   const onboardingKapsoClient = options.kapsoClient ?? createKapsoClient();
+  // Um limitador por processo: todo probe da Kapso passa por ele.
+  const kapsoHealthProbeLimiter =
+    options.kapsoHealthProbeLimiter ?? createHealthProbeLimiter({ now: () => Date.now() });
   const kapsoOnboardingService =
     options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
       ? createOnboardingService({
@@ -717,6 +736,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
           kapsoWebhookUrl: options.kapsoWebhookUrl,
           alerts: operationalAlertsService,
+          limiter: kapsoHealthProbeLimiter,
+          ...(options.onKapsoEventProbe ? { onEventProbe: options.onKapsoEventProbe } : {}),
+          logProbeError: (error, context) => {
+            app.log.error({ err: error, ...context }, 'kapso health probe failed');
+          },
         })
       : null;
   registerOnboardingRoutes(app, {

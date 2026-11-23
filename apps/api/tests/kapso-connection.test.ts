@@ -1,18 +1,22 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import type {
-  KapsoClient,
-  KapsoCustomerInput,
-  KapsoPhoneHealth,
-  KapsoPhoneNumber,
-  KapsoPhoneNumberWebhookInput,
-  KapsoProjectWebhookInput,
-  KapsoSetupLinkInput,
+import type { OperationalAlertEmail } from '../src/alerts/messages.js';
+import {
+  KapsoApiError,
+  type KapsoClient,
+  type KapsoCustomerInput,
+  type KapsoPhoneHealth,
+  type KapsoPhoneHealthCheck,
+  type KapsoPhoneNumber,
+  type KapsoPhoneNumberWebhookInput,
+  type KapsoProjectWebhookInput,
+  type KapsoSetupLinkInput,
 } from '../src/kapso/client.js';
 import { decryptSecret, encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
+import type { HealthProbeLimiter } from '../src/kapso/health.js';
 import { PULSO_THEME_CONFIG } from '../src/onboarding/connection.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -59,6 +63,9 @@ class FakeKapsoClient implements KapsoClient {
     phoneNumberId: string;
     input: KapsoPhoneNumberWebhookInput;
   }> = [];
+  healthCalls: Array<{ apiKey: string; phoneNumberId: string }> = [];
+  /** Resposta da sonda; um `Error` simula falha da própria sonda. */
+  health: KapsoPhoneHealth | Error = new Error('health not configured');
   /** Atraso na criação de cliente para duas requisições se sobreporem. */
   customerDelayMs = 0;
   /** Segura a criação do cliente de uma empresa até o teste liberar. */
@@ -80,6 +87,8 @@ class FakeKapsoClient implements KapsoClient {
     this.setupLinks = [];
     this.webhookCalls = [];
     this.numberWebhooks = [];
+    this.healthCalls = [];
+    this.health = new Error('health not configured');
     this.customerDelayMs = 0;
     this.customerBlock = null;
     this.sequence = 0;
@@ -136,8 +145,10 @@ class FakeKapsoClient implements KapsoClient {
 
   async deletePhoneNumber() {}
 
-  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
-    throw new Error('not used');
+  async getPhoneNumberHealth(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneHealth> {
+    this.healthCalls.push({ apiKey, phoneNumberId });
+    if (this.health instanceof Error) throw this.health;
+    return this.health;
   }
 }
 
@@ -146,6 +157,11 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   const kapso = new FakeKapsoClient();
+  /** Sondas agendadas por evento, à espera de `flushProbes`. */
+  const queuedProbes: Array<() => void> = [];
+  const pendingProbes: Array<Promise<void>> = [];
+  const probeBackoffs: Array<{ projectKey: string; retryAfterSeconds: number }> = [];
+  const emails: OperationalAlertEmail[] = [];
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -174,6 +190,18 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       [tenantA, tenantB],
     );
     authServer = await startFakeNeonAuth();
+    const limiter: HealthProbeLimiter = {
+      schedule<T>(_projectKey: string, task: () => Promise<T>): Promise<T> {
+        return new Promise<T>((resolve, reject) => {
+          queuedProbes.push(() => {
+            task().then(resolve, reject);
+          });
+        });
+      },
+      backoff(projectKey, retryAfterSeconds) {
+        probeBackoffs.push({ projectKey, retryAfterSeconds });
+      },
+    };
     app = await buildApp({
       databaseUrl,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -185,20 +213,47 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       kapsoKeyEncryptionKey: keyEncryptionKey,
       kapsoWebhookUrl,
       panelPublicUrl,
+      operationalAlerts: {
+        panelPublicUrl,
+        platformAlertEmail: 'plataforma@example.test',
+        monthlyMessageLimit: 2000,
+        emailSender: async (email) => {
+          emails.push(email);
+        },
+        autoStart: false,
+      },
+      kapsoHealthProbeLimiter: limiter,
+      onKapsoEventProbe: (task) => {
+        pendingProbes.push(task);
+      },
     });
   });
 
   beforeEach(async () => {
     if (!databaseUrl) return;
     kapso.reset();
+    queuedProbes.length = 0;
+    pendingProbes.length = 0;
+    probeBackoffs.length = 0;
+    emails.length = 0;
     await pool.query(`DELETE FROM kapso_project_webhook_events`);
     await pool.query(`DELETE FROM conversations WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
     await pool.query(`DELETE FROM contacts WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
     await pool.query(`DELETE FROM whatsapp_integrations`);
     await pool.query(`DELETE FROM kapso_accounts`);
     await pool.query(`DELETE FROM billing_subscriptions`);
+    await pool.query(`DELETE FROM operational_alerts WHERE tenant_id IN ($1, $2)`, [
+      tenantA,
+      tenantB,
+    ]);
     await pool.query(`UPDATE tenants SET ai_enabled = false WHERE id = $1`, [tenantA]);
     await pool.query(`UPDATE tenants SET ai_enabled = true WHERE id = $1`, [tenantB]);
+  });
+
+  afterEach(async () => {
+    if (!databaseUrl) return;
+    // Sondas disparadas pelo teste terminam aqui, sem vazar para o próximo.
+    await flushProbes();
   });
 
   afterAll(async () => {
@@ -280,6 +335,64 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       },
       payload: input.body,
     });
+  }
+
+  function healthCheck(input: Partial<KapsoPhoneHealthCheck> = {}): KapsoPhoneHealthCheck {
+    return {
+      passed: input.passed ?? null,
+      overallStatus: input.overallStatus ?? null,
+      details: input.details ?? null,
+      error: input.error ?? null,
+    };
+  }
+
+  function phoneHealth(
+    input: {
+      status?: KapsoPhoneHealth['status'];
+      checks?: Record<string, KapsoPhoneHealthCheck>;
+    } = {},
+  ): KapsoPhoneHealth {
+    return {
+      status: input.status ?? 'healthy',
+      timestamp: '2026-11-22T10:00:00Z',
+      retryAfter: null,
+      error: null,
+      checks: input.checks ?? {},
+    };
+  }
+
+  /** Roda as sondas que os eventos agendaram e espera cada uma terminar. */
+  async function flushProbes() {
+    const pending = pendingProbes.splice(0);
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      while (queuedProbes.length > 0) {
+        queuedProbes.shift()!();
+      }
+      const settled = await Promise.race([
+        Promise.all(pending).then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5)),
+      ]);
+      if (settled) return;
+      if (Date.now() > deadline) throw new Error('probe flush timeout');
+    }
+  }
+
+  async function readIntegration(phoneNumberId: string) {
+    const result = await pool.query<{
+      tenant_id: string;
+      disconnected_at: Date | null;
+      health_status: string | null;
+      health_reason_code: string | null;
+      health_source_event: string | null;
+      last_app_echo_at: Date | null;
+    }>(
+      `SELECT tenant_id, disconnected_at, health_status, health_reason_code,
+              health_source_event, last_app_echo_at
+       FROM whatsapp_integrations WHERE phone_number_id = $1`,
+      [phoneNumberId],
+    );
+    return result.rows[0] ?? null;
   }
 
   it('returns a coexistence-only setup link and reuses account and customer', async () => {
@@ -799,5 +912,464 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       [tenantB],
     );
     expect(ai.rows[0]!.ai_enabled).toBe(true);
+  });
+
+  async function connectNumber(input: {
+    apiKey: string;
+    projectId: string;
+    number: PhoneNumber;
+    idempotencyKey: string;
+  }) {
+    kapso.seedNumber(input.apiKey, input.number);
+    const response = await sendProjectEvent({
+      body: JSON.stringify({
+        phone_number_id: input.number.phoneNumberId,
+        project: { id: input.projectId },
+        customer: { id: `customer-${input.projectId}` },
+      }),
+      secret: `project-secret-${input.projectId}`,
+      idempotencyKey: input.idempotencyKey,
+    });
+    expect(response.json()).toEqual({ status: 'processed' });
+  }
+
+  /** Um cenário típico: conta em uso com a empresa A e o número conectado. */
+  async function connectedTenantA() {
+    await createAccount({
+      apiKey: 'api-key-a',
+      projectId: 'project-a',
+      status: 'in_use',
+      tenantId: tenantA,
+    });
+    await connectNumber({
+      apiKey: 'api-key-a',
+      projectId: 'project-a',
+      number: numberA,
+      idempotencyKey: 'created-a',
+    });
+    // A sonda do `created` termina antes do cenário de estado.
+    await flushProbes();
+  }
+
+  function lifecycleBody(input: {
+    event: string;
+    projectId?: string;
+    phoneNumberId?: string;
+    phoneNumbers?: string[];
+    sourceEvent?: string;
+    reason?: string;
+    occurredAt?: string;
+  }) {
+    return JSON.stringify({
+      id: `wae-${input.event}`,
+      event: input.event,
+      occurred_at: input.occurredAt ?? '2026-11-23T12:00:00.000000Z',
+      ...(input.phoneNumberId ? { phone_number_id: input.phoneNumberId } : {}),
+      ...(input.phoneNumbers
+        ? {
+            phone_numbers: input.phoneNumbers.map((id) => ({
+              id,
+              display_phone_number: '+55 11 90000-0000',
+            })),
+          }
+        : {}),
+      project: { id: input.projectId ?? 'project-a' },
+      ...(input.sourceEvent
+        ? { source: { provider: 'meta', event: input.sourceEvent, business_account_id: 'waba-a' } }
+        : {}),
+      ...(input.reason ? { disconnection: { reason: input.reason, initiated_by: 'system' } } : {}),
+    });
+  }
+
+  function sendLifecycle(
+    input: { event: string; idempotencyKey: string },
+    body: string,
+    projectId = 'project-a',
+  ) {
+    return sendProjectEvent({
+      body,
+      secret: `project-secret-${projectId}`,
+      event: input.event,
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  async function connectionDownAlerts(tenantId = tenantA) {
+    const result = await pool.query<{ resolved_at: Date | null }>(
+      `SELECT resolved_at FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'connection_down' ORDER BY created_at`,
+      [tenantId],
+    );
+    return result.rows;
+  }
+
+  it('stores the disconnect reason with one alert and one e-mail, and ignores the replay', async () => {
+    await connectedTenantA();
+    const body = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'PRIMARY_INACTIVITY',
+    });
+
+    const first = await sendLifecycle(
+      { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'wa-event-down-1' },
+      body,
+    );
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ status: 'processed' });
+
+    const integration = await readIntegration(numberA.phoneNumberId);
+    expect(integration).toMatchObject({
+      tenant_id: tenantA,
+      health_status: 'disconnected',
+      health_reason_code: 'PRIMARY_INACTIVITY',
+      health_source_event: 'PARTNER_REMOVED',
+    });
+    expect(integration!.disconnected_at).not.toBeNull();
+    expect(await connectionDownAlerts()).toHaveLength(1);
+    expect(emails).toHaveLength(1);
+
+    const firstDownAt = integration!.disconnected_at;
+    const replay = await sendLifecycle(
+      { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'wa-event-down-1' },
+      body,
+    );
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual({ status: 'duplicate' });
+    expect(emails).toHaveLength(1);
+    expect(await connectionDownAlerts()).toHaveLength(1);
+    expect((await readIntegration(numberA.phoneNumberId))!.disconnected_at).toEqual(firstDownAt);
+  });
+
+  const downScenarios = [
+    {
+      event: 'whatsapp.phone_number.offboarded',
+      expectedReason: 'ACCOUNT_OFFBOARDED',
+      sourceEvent: 'ACCOUNT_OFFBOARDED',
+      payload: () => ({
+        phoneNumberId: numberA.phoneNumberId,
+        sourceEvent: 'ACCOUNT_OFFBOARDED',
+      }),
+    },
+    {
+      event: 'whatsapp.phone_number.deleted',
+      expectedReason: 'whatsapp.phone_number.deleted',
+      sourceEvent: undefined,
+      payload: () => ({ phoneNumberId: numberA.phoneNumberId }),
+    },
+    {
+      event: 'whatsapp.account.disabled',
+      expectedReason: 'DISABLED_UPDATE',
+      sourceEvent: 'DISABLED_UPDATE',
+      payload: () => ({
+        phoneNumbers: [numberA.phoneNumberId],
+        sourceEvent: 'DISABLED_UPDATE',
+      }),
+    },
+  ] as const;
+
+  for (const scenario of downScenarios) {
+    it(`marks the channel down on ${scenario.event} with its source event as reason`, async () => {
+      await connectedTenantA();
+      const body = lifecycleBody({ event: scenario.event, ...scenario.payload() });
+
+      const response = await sendLifecycle(
+        { event: scenario.event, idempotencyKey: `wa-event-${scenario.event}` },
+        body,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ status: 'processed' });
+
+      const integration = await readIntegration(numberA.phoneNumberId);
+      expect(integration).toMatchObject({
+        tenant_id: tenantA,
+        health_status: 'disconnected',
+        health_reason_code: scenario.expectedReason,
+        health_source_event: scenario.sourceEvent ?? scenario.event,
+      });
+      expect(integration!.disconnected_at).not.toBeNull();
+      expect(await connectionDownAlerts()).toHaveLength(1);
+      expect(emails).toHaveLength(1);
+    });
+  }
+
+  it('reconnects the channel and resolves the alert on reconnected', async () => {
+    await connectedTenantA();
+    const down = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'primary_inactivity',
+    });
+    expect(
+      (
+        await sendLifecycle(
+          { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'down-before-up' },
+          down,
+        )
+      ).json(),
+    ).toEqual({ status: 'processed' });
+
+    const up = lifecycleBody({
+      event: 'whatsapp.phone_number.reconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'ACCOUNT_RECONNECTED',
+      occurredAt: '2026-11-23T13:00:00.000000Z',
+    });
+    const response = await sendLifecycle(
+      { event: 'whatsapp.phone_number.reconnected', idempotencyKey: 'up-1' },
+      up,
+    );
+    expect(response.json()).toEqual({ status: 'processed' });
+
+    const integration = await readIntegration(numberA.phoneNumberId);
+    expect(integration).toMatchObject({
+      disconnected_at: null,
+      health_status: 'connected',
+      health_reason_code: null,
+      health_source_event: 'ACCOUNT_RECONNECTED',
+    });
+    expect((await connectionDownAlerts())[0]!.resolved_at).not.toBeNull();
+    expect(emails).toHaveLength(1);
+  });
+
+  it('reinstates the channel on account.reinstated and resolves the alert', async () => {
+    await connectedTenantA();
+    const down = lifecycleBody({
+      event: 'whatsapp.account.disabled',
+      phoneNumbers: [numberA.phoneNumberId],
+      sourceEvent: 'DISABLED_UPDATE',
+    });
+    expect(
+      (
+        await sendLifecycle(
+          { event: 'whatsapp.account.disabled', idempotencyKey: 'disabled-1' },
+          down,
+        )
+      ).json(),
+    ).toEqual({ status: 'processed' });
+
+    const up = lifecycleBody({
+      event: 'whatsapp.account.reinstated',
+      phoneNumbers: [numberA.phoneNumberId],
+      sourceEvent: 'DISABLED_UPDATE',
+    });
+    const response = await sendLifecycle(
+      { event: 'whatsapp.account.reinstated', idempotencyKey: 'reinstated-1' },
+      up,
+    );
+    expect(response.json()).toEqual({ status: 'processed' });
+
+    expect(await readIntegration(numberA.phoneNumberId)).toMatchObject({
+      disconnected_at: null,
+      health_status: 'connected',
+    });
+    expect((await connectionDownAlerts())[0]!.resolved_at).not.toBeNull();
+  });
+
+  const attentionScenarios = [
+    {
+      event: 'whatsapp.account.restricted',
+      expectedReason: 'ACCOUNT_RESTRICTION',
+    },
+    {
+      event: 'whatsapp.account.violation',
+      expectedReason: 'ACCOUNT_VIOLATION',
+    },
+  ] as const;
+
+  for (const scenario of attentionScenarios) {
+    it(`marks attention without disconnecting on ${scenario.event}`, async () => {
+      await connectedTenantA();
+      const body = lifecycleBody({
+        event: scenario.event,
+        phoneNumbers: [numberA.phoneNumberId],
+        sourceEvent: scenario.expectedReason,
+      });
+      const response = await sendLifecycle(
+        { event: scenario.event, idempotencyKey: `wa-event-${scenario.event}` },
+        body,
+      );
+      expect(response.json()).toEqual({ status: 'processed' });
+
+      expect(await readIntegration(numberA.phoneNumberId)).toMatchObject({
+        disconnected_at: null,
+        health_status: 'attention',
+        health_reason_code: scenario.expectedReason,
+      });
+      expect(await connectionDownAlerts()).toHaveLength(0);
+      expect(emails).toHaveLength(0);
+    });
+  }
+
+  it('probes after a handled event and never revives a number a down event marked', async () => {
+    await connectedTenantA();
+    kapso.health = phoneHealth({
+      checks: {
+        phone_number_connection: healthCheck({ passed: true, details: { status: 'CONNECTED' } }),
+      },
+    });
+
+    const down = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'primary_inactivity',
+    });
+    await sendLifecycle(
+      { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'probe-down-1' },
+      down,
+    );
+    await flushProbes();
+
+    // A sonda do `created` e a do evento de queda.
+    expect(kapso.healthCalls).toHaveLength(2);
+    expect(kapso.healthCalls.at(-1)).toEqual({
+      apiKey: 'api-key-a',
+      phoneNumberId: numberA.phoneNumberId,
+    });
+    const integration = await readIntegration(numberA.phoneNumberId);
+    // A sonda saudável não limpa a queda: só um evento de reconexão faz isso.
+    expect(integration).toMatchObject({
+      health_status: 'connected',
+      health_reason_code: null,
+    });
+    expect(integration!.disconnected_at).not.toBeNull();
+    const state = await pool.query<{ state: string }>(
+      `SELECT CASE WHEN disconnected_at IS NOT NULL OR health_status = 'disconnected'
+         THEN 'disconnected'
+         WHEN health_status = 'attention' THEN 'attention'
+         ELSE 'connected' END AS state
+       FROM whatsapp_integrations WHERE phone_number_id = $1`,
+      [numberA.phoneNumberId],
+    );
+    expect(state.rows[0]!.state).toBe('disconnected');
+  });
+
+  it('records probe_error and backs off with retry_after when the probe fails', async () => {
+    await connectedTenantA();
+    kapso.health = new KapsoApiError(429, 'rate limit exceeded', 12);
+
+    const body = lifecycleBody({
+      event: 'whatsapp.account.restricted',
+      phoneNumbers: [numberA.phoneNumberId],
+      sourceEvent: 'ACCOUNT_RESTRICTION',
+    });
+    await sendLifecycle(
+      { event: 'whatsapp.account.restricted', idempotencyKey: 'probe-error-1' },
+      body,
+    );
+    await flushProbes();
+
+    expect(await readIntegration(numberA.phoneNumberId)).toMatchObject({
+      health_status: 'attention',
+      health_reason_code: 'probe_error',
+    });
+    expect(probeBackoffs).toEqual([{ projectKey: 'project-a', retryAfterSeconds: 12 }]);
+  });
+
+  it('updates last_app_echo_at from an smb_message_echoes webhook', async () => {
+    await connectedTenantA();
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba-a',
+          changes: [
+            {
+              field: 'smb_message_echoes',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: '5511999990001',
+                  phone_number_id: numberA.phoneNumberId,
+                },
+                message_echoes: [
+                  {
+                    from: '5511999990001',
+                    to: '5511911112222',
+                    id: 'wamid.echo-kapso-1',
+                    timestamp: '1792670000',
+                    type: 'text',
+                    text: { body: 'Eu respondo pelo app' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const signature = `sha256=${createHmac('sha256', 'test-meta-app-secret').update(body).digest('hex')}`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/meta/whatsapp',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature },
+      payload: body,
+    });
+    expect(response.statusCode).toBe(200);
+
+    expect((await readIntegration(numberA.phoneNumberId))!.last_app_echo_at).toEqual(
+      new Date(1792670000000),
+    );
+  });
+
+  it('never touches another company when an event names its number', async () => {
+    await connectedTenantA();
+    await createAccount({
+      apiKey: 'api-key-b',
+      projectId: 'project-b',
+      status: 'in_use',
+      tenantId: tenantB,
+    });
+    await connectNumber({
+      apiKey: 'api-key-b',
+      projectId: 'project-b',
+      number: numberB,
+      idempotencyKey: 'created-b',
+    });
+    await flushProbes();
+    const tenantBBefore = await readIntegration(numberB.phoneNumberId);
+
+    const body = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: numberB.phoneNumberId,
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'primary_inactivity',
+    });
+    const response = await sendLifecycle(
+      { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'cross-tenant-down' },
+      body,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'conflict' });
+
+    expect(await readIntegration(numberB.phoneNumberId)).toEqual(tenantBBefore);
+    expect(await connectionDownAlerts(tenantB)).toHaveLength(0);
+    expect(emails).toHaveLength(0);
+  });
+
+  it('ignores an event for a number that belongs to no integration', async () => {
+    await createAccount({
+      apiKey: 'api-key-a',
+      projectId: 'project-a',
+      status: 'in_use',
+      tenantId: tenantA,
+    });
+    const body = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: 'phone-unknown',
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'primary_inactivity',
+    });
+    const response = await sendLifecycle(
+      { event: 'whatsapp.phone_number.disconnected', idempotencyKey: 'unknown-number' },
+      body,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'ignored' });
+    expect(await connectionDownAlerts()).toHaveLength(0);
+    expect(emails).toHaveLength(0);
   });
 });
