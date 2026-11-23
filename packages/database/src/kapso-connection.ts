@@ -30,9 +30,7 @@ export function whatsappConnectionStateSql(alias = 'whatsapp_integrations'): str
 
 /** `true` para conectado ou em atenção; `false` para queda. */
 export function whatsappConnectedSql(alias = 'whatsapp_integrations'): string {
-  const table = checkedAlias(alias);
-  return `(${table}.disconnected_at IS NULL
-    AND (${table}.health_status IS NULL OR ${table}.health_status <> 'disconnected'))`;
+  return `(${whatsappConnectionStateSql(alias)} <> 'disconnected')`;
 }
 
 export type RecordWhatsappHealthInput = {
