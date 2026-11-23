@@ -38,9 +38,28 @@ export type KapsoPhoneNumberWebhookInput = {
   kind: 'meta';
 };
 
+export type KapsoPhoneHealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'error';
+
+/** Um check da sonda. `passed` é `null` quando a Kapso não sabe responder (ex.: `UNKNOWN`). */
+export type KapsoPhoneHealthCheck = {
+  passed: boolean | null;
+  details: Record<string, unknown> | null;
+  error: string | null;
+};
+
+export type KapsoPhoneHealth = {
+  status: KapsoPhoneHealthStatus;
+  timestamp: string | null;
+  /** ISO devolvido pela Kapso enquanto o número está em backoff de erro de acesso. */
+  retryAfter: string | null;
+  error: string | null;
+  checks: Record<string, KapsoPhoneHealthCheck>;
+};
+
 export type KapsoClient = {
   listPhoneNumbers(apiKey: string): Promise<KapsoPhoneNumber[]>;
   getPhoneNumber(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneNumber | null>;
+  getPhoneNumberHealth(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneHealth>;
   createCustomer(apiKey: string, input: KapsoCustomerInput): Promise<{ id: string }>;
   createSetupLink(
     apiKey: string,
@@ -63,6 +82,8 @@ export class KapsoApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Segundos a esperar, do `Retry-After` ou do `retry_after` do corpo. */
+    readonly retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = 'KapsoApiError';
@@ -106,6 +127,22 @@ type RawPhoneNumberWebhookResponse = {
   data?: { id?: string };
 };
 
+type RawPhoneHealthCheck = {
+  passed?: boolean | null;
+  details?: Record<string, unknown> | null;
+  error?: string | null;
+};
+
+type RawPhoneHealth = {
+  status?: string;
+  timestamp?: string | null;
+  retry_after?: unknown;
+  error?: string | null;
+  checks?: Record<string, RawPhoneHealthCheck> | null;
+};
+
+type RawPhoneHealthResponse = RawPhoneHealth & { data?: RawPhoneHealth };
+
 /**
  * Um número sandbox compartilhado da Kapso não conta como número real do
  * projeto. A Kapso devolve `meta_app_id: null` para sandbox; o nome também é
@@ -118,6 +155,58 @@ export function isSandboxPhoneNumber(number: KapsoPhoneNumber): boolean {
 
 export function hasRealConnectedNumber(numbers: KapsoPhoneNumber[]): boolean {
   return numbers.some((number) => !isSandboxPhoneNumber(number));
+}
+
+/**
+ * `retry_after` da Kapso vem como ISO nas respostas de saúde e o `Retry-After`
+ * como segundos. Aceita os dois formatos e devolve sempre segundos.
+ */
+function parseRetryAfterSeconds(value: unknown, now = Date.now()): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.ceil(value)) : null;
+  }
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return null;
+  if (/^\d+(\.\d+)?$/.test(text)) return Math.max(0, Math.ceil(Number(text)));
+  const date = Date.parse(text);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, Math.ceil((date - now) / 1000));
+}
+
+function readBodyRetryAfter(body: string): unknown {
+  if (!body) return null;
+  try {
+    const parsed = JSON.parse(body) as { retry_after?: unknown; data?: { retry_after?: unknown } };
+    return parsed.retry_after ?? parsed.data?.retry_after ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const PHONE_HEALTH_STATUSES: readonly KapsoPhoneHealthStatus[] = [
+  'healthy',
+  'degraded',
+  'unhealthy',
+  'error',
+];
+
+function mapPhoneHealth(raw: RawPhoneHealth): KapsoPhoneHealth {
+  const status = PHONE_HEALTH_STATUSES.find((candidate) => candidate === raw.status) ?? 'error';
+  const checks: Record<string, KapsoPhoneHealthCheck> = {};
+  for (const [name, check] of Object.entries(raw.checks ?? {})) {
+    checks[name] = {
+      passed: typeof check?.passed === 'boolean' ? check.passed : null,
+      details: check?.details ?? null,
+      error: check?.error ?? null,
+    };
+  }
+  return {
+    status,
+    timestamp: raw.timestamp ?? null,
+    retryAfter: typeof raw.retry_after === 'string' ? raw.retry_after : null,
+    error: raw.error ?? null,
+    checks,
+  };
 }
 
 function mapPhoneNumber(raw: RawPhoneNumber): KapsoPhoneNumber {
@@ -155,6 +244,8 @@ export function createKapsoClient(
       throw new KapsoApiError(
         response.status,
         `Kapso request failed (${response.status})${body ? `: ${body.slice(0, 300)}` : ''}`,
+        parseRetryAfterSeconds(response.headers.get('Retry-After')) ??
+          parseRetryAfterSeconds(readBodyRetryAfter(body)),
       );
     }
     return response;
@@ -185,6 +276,15 @@ export function createKapsoClient(
         if (error instanceof KapsoApiError && error.status === 404) return null;
         throw error;
       }
+    },
+
+    async getPhoneNumberHealth(apiKey, phoneNumberId) {
+      const response = await request(
+        apiKey,
+        `/whatsapp/phone_numbers/${encodeURIComponent(phoneNumberId)}/health`,
+      );
+      const body = (await response.json()) as RawPhoneHealthResponse;
+      return mapPhoneHealth(body.data ?? body);
     },
 
     async createCustomer(apiKey, input) {
