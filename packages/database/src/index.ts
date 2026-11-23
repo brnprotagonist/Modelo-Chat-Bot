@@ -1831,6 +1831,23 @@ export function createDatabase(
     async resumeResolvedHandoffs(limit = 100) {
       return resumeResolvedHandoffs(HANDOFF_RESUME_DELAY_MS, limit);
     },
+    /**
+     * Quando fecha a próxima janela de 15 minutos de um Handoff ainda em
+     * contagem. Conversas com a janela já vencida, mas presas por uma
+     * Pendência ou envio em curso, não entram: elas voltam na varredura.
+     */
+    async nextHandoffResumeAt(): Promise<Date | null> {
+      return tenantTransaction.asWorker('lifecycle', null, async (client) => {
+        const result = await client.query<{ resume_at: Date | null }>(
+          `SELECT MIN(control_updated_at) + ($1 * interval '1 millisecond') AS resume_at
+           FROM conversations
+           WHERE control_state = 'HUMAN_ACTIVE'
+             AND control_updated_at > now() - ($1 * interval '1 millisecond')`,
+          [HANDOFF_RESUME_DELAY_MS],
+        );
+        return result.rows[0]?.resume_at ?? null;
+      });
+    },
     /** Fecha o silêncio quando uma Pendência acionável está aberta. */
     async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>

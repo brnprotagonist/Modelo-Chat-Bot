@@ -1,9 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createIdleWorkerScheduler } from '../src/idle-worker-scheduler.js';
+import {
+  createIdleWorkerScheduler,
+  IDLE_RECOVERY_SLOT_MS,
+  untilNextRecoverySlot,
+} from '../src/idle-worker-scheduler.js';
 
 describe('durable idle worker scheduler', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it('aligns idle sweeps of every worker to the top of the hour', () => {
+    const hour = Date.UTC(2026, 10, 23, 14);
+    expect(IDLE_RECOVERY_SLOT_MS).toBe(60 * 60_000);
+    expect(untilNextRecoverySlot(hour + 7 * 60_000)).toBe(53 * 60_000);
+    expect(untilNextRecoverySlot(hour + 59 * 60_000)).toBe(60_000);
+    expect(untilNextRecoverySlot(hour)).toBe(60 * 60_000);
+    // Workers que acordam em momentos diferentes caem no mesmo horário.
+    expect(hour + 7 * 60_000 + untilNextRecoverySlot(hour + 7 * 60_000)).toBe(
+      hour + 41 * 60_000 + untilNextRecoverySlot(hour + 41 * 60_000),
+    );
+  });
 
   it('does not poll constantly while idle and runs a recovery sweep', async () => {
     const run = vi.fn(async () => 15 * 60_000);

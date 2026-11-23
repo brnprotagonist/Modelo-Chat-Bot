@@ -1,4 +1,16 @@
 /**
+ * Idle recovery sweeps of every worker share one wall-clock slot. Neon suspends
+ * the compute after 5 minutes without queries; sweeps on independent clocks
+ * keep it awake all day and use up the Free compute quota (PM-20261110-981d91ea).
+ */
+export const IDLE_RECOVERY_SLOT_MS = 60 * 60_000;
+
+/** Milliseconds until the next shared recovery slot (top of the hour). */
+export function untilNextRecoverySlot(now = Date.now()) {
+  return IDLE_RECOVERY_SLOT_MS - (now % IDLE_RECOVERY_SLOT_MS);
+}
+
+/**
  * Runs a durable database worker only when there is work, with a bounded recovery
  * sweep so jobs survive restarts and missed in-process signals.
  *

@@ -1,5 +1,5 @@
 import { runMeteredAiCall, type AiUsageReporter } from './ai-usage.js';
-import { createIdleWorkerScheduler } from './idle-worker-scheduler.js';
+import { createIdleWorkerScheduler, untilNextRecoverySlot } from './idle-worker-scheduler.js';
 import type {
   ClaimedSalesJob,
   MediaObservation,
@@ -162,7 +162,7 @@ export function startMediaRetentionWorker(database: Database, adapters: MediaExt
   const scheduler = createIdleWorkerScheduler(
     async () => {
       await tick();
-      return Date.now() < warmUntil ? 1_000 : 15 * 60_000;
+      return Date.now() < warmUntil ? 1_000 : untilNextRecoverySlot();
     },
     (error) => console.error('media retention schedule failed:', error),
   );
