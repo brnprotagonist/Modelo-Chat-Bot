@@ -342,7 +342,13 @@ async function runHappyPath(page: Page, label: string) {
   await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
 
   await step(page, 'enable').getByRole('link').click();
-  await page.getByRole('button', { name: 'Ligar a IA' }).click();
+  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
+  await page
+    .getByRole('dialog', { name: 'Ligar a IA agora?' })
+    .getByRole('button', { name: 'Ligar a IA' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
   await expect(page).toHaveURL(/\/#hoje$/);
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');

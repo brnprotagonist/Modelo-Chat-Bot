@@ -228,3 +228,213 @@ test.describe('390px', () => {
     await expectNoHorizontalOverflow(page);
   });
 });
+
+const setupRoute = '**/api/setup-assistant';
+const enableAiRoute = '**/api/setup-assistant/enable-ai';
+const companyProfileRoute = '**/api/company-profile';
+/** Número de mentira só para provar que o sucesso mostra o que a Meta informou. */
+const mockNumber = '+00 00 0000-0000';
+
+const readyProgress = {
+  selfService: true,
+  step: 'enable_ai',
+  billingEnabled: true,
+  facts: {
+    assistantExplained: true,
+    assistantPublished: true,
+    questionsTested: 3,
+    simulatorTested: true,
+    subscriptionActive: true,
+    subscriptionAllowsAi: true,
+    whatsappConnected: true,
+    aiEnabled: false,
+    firstConversation: false,
+  },
+};
+
+/**
+ * A ativação é a única chamada que muda um fato: o resto da tela e da barra
+ * lateral usa o mesmo progresso pronto, para o teste falar só do #401/#402.
+ */
+async function mockActivation(page: Page) {
+  let calls = 0;
+  let status = 200;
+  let body: object = { ok: true };
+  await page.route(setupRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(readyProgress),
+    }),
+  );
+  await page.route(enableAiRoute, async (route) => {
+    calls += 1;
+    // Um instante de espera para a caixa mostrar a espera antes de comemorar.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+  return {
+    calls: () => calls,
+    refuse: (code: string) => {
+      status = 422;
+      body = { error: code };
+    },
+  };
+}
+
+function aiStep(page: Page) {
+  return page.locator('.ai-step');
+}
+
+function aiDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Ligar a IA agora?' });
+}
+
+test('a volta conectada abre dentro do painel, mostra o número e o aviso das tarefas da Meta', async ({
+  page,
+}) => {
+  await page.route(companyProfileRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Aurora E2E',
+        address: 'Rua E2E, 1',
+        phone: mockNumber,
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'connected', number: mockNumber },
+      }),
+    }),
+  );
+  await mockActivation(page);
+  await signIn(page);
+  await page.goto('/conectar/retorno?status=success');
+
+  await expect(page.locator('.app-sidebar')).toBeVisible();
+  await expect(page.locator('.app-header')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Seu número' })).toContainText(mockNumber);
+
+  const notice = page.getByTestId('meta-tasks-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(
+    'A Meta mostra uma lista de tarefas no Gerenciador do WhatsApp. Você não precisa fazer nenhuma para a Pulso funcionar.',
+  );
+  const why = notice.getByRole('button', { name: 'Por quê?' });
+  await expect(why).toHaveAttribute('aria-expanded', 'false');
+  await expect(notice.getByText(/não depende dessas tarefas/)).toBeHidden();
+
+  await why.focus();
+  await page.keyboard.press('Enter');
+  await expect(why).toHaveAttribute('aria-expanded', 'true');
+  await expect(notice.getByText(/não depende dessas tarefas/)).toBeVisible();
+
+  await page.keyboard.press('Space');
+  await expect(why).toHaveAttribute('aria-expanded', 'false');
+  await expect(notice.getByText(/não depende dessas tarefas/)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
+});
+
+test.describe('390px conectado', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('o sucesso e o aviso das tarefas cabem no celular', async ({ page }) => {
+    await mockActivation(page);
+    await signIn(page);
+    await page.goto('/conectar/retorno?status=success');
+
+    await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
+    await expect(page.getByTestId('meta-tasks-notice')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
+for (const viewport of [
+  { width: 1440, height: 960 },
+  { width: 390, height: 844 },
+]) {
+  test(`Ligar a IA é um passo dentro do painel em ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const activation = await mockActivation(page);
+    await signIn(page);
+    await page.goto('/ligar-ia');
+
+    await expect(page.locator('.app-sidebar')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
+    await expect(aiStep(page)).toContainText(
+      'A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.',
+    );
+    await expectNoHorizontalOverflow(page);
+
+    // Esc cancela sem ligar nada.
+    await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await expect(aiDialog(page)).toContainText('Ela começa a responder seus clientes no WhatsApp.');
+    await page.keyboard.press('Escape');
+    await expect(aiDialog(page)).toBeHidden();
+    expect(activation.calls()).toBe(0);
+
+    // Cancelar também.
+    await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await aiDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+    await expect(aiDialog(page)).toBeHidden();
+    expect(activation.calls()).toBe(0);
+
+    // Confirmar: espera, comemoração e passo concluído.
+    await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await aiDialog(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await expect(aiDialog(page).getByRole('button', { name: /Aguarde/ })).toBeVisible();
+    await expect(page.getByTestId('ai-celebration')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
+    expect(activation.calls()).toBe(1);
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole('button', { name: 'Ir para Hoje' }).click();
+    await expect(page).toHaveURL(/\/#hoje$/);
+    await expect(page.locator('.app-shell')).toBeVisible();
+  });
+}
+
+test('um erro ao ligar a IA mostra a mensagem e "Tentar de novo"', async ({ page }) => {
+  const activation = await mockActivation(page);
+  activation.refuse('assistant_not_tested');
+  await signIn(page);
+  await page.goto('/ligar-ia');
+
+  await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
+  await aiDialog(page).getByRole('button', { name: 'Ligar a IA' }).click();
+  await expect(aiDialog(page).getByRole('alert')).toContainText(
+    'Teste a IA com 3 perguntas antes de ligar.',
+  );
+  await expect(aiDialog(page).getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(aiDialog(page)).toBeVisible();
+});
+
+test.describe('movimento reduzido', () => {
+  test.use({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
+
+  test('a comemoração de Ligar a IA fica num check estático, sem confete', async ({ page }) => {
+    await mockActivation(page);
+    await signIn(page);
+    await page.goto('/ligar-ia');
+
+    await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await aiDialog(page).getByRole('button', { name: 'Ligar a IA' }).click();
+    await expect(page.getByTestId('ai-celebration')).toBeVisible();
+
+    const confetti = await page
+      .locator('.ai-confetti')
+      .evaluate((element) => getComputedStyle(element).display);
+    expect(confetti).toBe('none');
+    const check = await page
+      .locator('.ai-celebration-check')
+      .evaluate((element) => getComputedStyle(element).animationName);
+    expect(check).toBe('none');
+  });
+});
