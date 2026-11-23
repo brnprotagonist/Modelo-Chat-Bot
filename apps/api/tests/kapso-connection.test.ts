@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js';
 import type {
   KapsoClient,
   KapsoCustomerInput,
+  KapsoPhoneHealth,
   KapsoPhoneNumber,
   KapsoPhoneNumberWebhookInput,
   KapsoProjectWebhookInput,
@@ -134,6 +135,10 @@ class FakeKapsoClient implements KapsoClient {
   }
 
   async deletePhoneNumber() {}
+
+  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
+    throw new Error('not used');
+  }
 }
 
 describeWithDatabase('Kapso WhatsApp connection', () => {
