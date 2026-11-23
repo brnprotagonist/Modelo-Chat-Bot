@@ -1077,21 +1077,21 @@ export function App() {
   // destinos de ação (ligar a IA e voltar da conexão do WhatsApp) e agora
   // renderizam dentro do mesmo shell do painel (#401).
   const setupPath = window.location.pathname.replace(/\/+$/, '');
-  const routeWhatsappWarning = settingsSummary
-    ? whatsappStates[
-        whatsappState(
-          settingsSummary.whatsapp,
-          companyWhatsapp ?? { status: 'not_connected', number: null },
+  const whatsappConnection =
+    whatsappHealth || companyWhatsapp || settingsSummary
+      ? connectionView(
+          whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
+          settingsSummary?.whatsapp ?? null,
         )
-      ].label
-    : null;
+      : null;
+  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
   const setupShell = (page: PanelPage, children: ReactNode) => (
     <AppShell
       page={page}
       onNavigate={(next) => window.location.assign(`/#${next}`)}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
-      whatsappWarning={routeWhatsappWarning}
+      whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
     >
@@ -1118,15 +1118,6 @@ export function App() {
       </ErrorBoundary>
     );
   }
-
-  const whatsappConnection =
-    whatsappHealth || companyWhatsapp || settingsSummary
-      ? connectionView(
-          whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
-          settingsSummary?.whatsapp ?? null,
-        )
-      : null;
-  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
 
   return (
     <AppShell
