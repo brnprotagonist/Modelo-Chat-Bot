@@ -327,7 +327,11 @@ export function createKapsoConnectionStore(pool: Pool) {
       });
     },
 
-    /** Integrações vivas que o worker de alertas deve sondar a cada 15 min. */
+    /**
+     * Integrações que o worker de alertas deve sondar a cada 15 min. Inclui as
+     * caídas de propósito: é o probe que descobre a reconexão. Linhas sem Conta
+     * Kapso (Cloud API direto ou conta já liberada) vêm com as chaves nulas.
+     */
     async listIntegrationsForHealthProbe(): Promise<WhatsappHealthProbeTarget[]> {
       return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<{
