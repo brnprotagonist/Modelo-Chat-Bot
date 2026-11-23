@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { whatsappConnectionStateSql, type WhatsAppConnectionState } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, readMembershipAccess } from './tenant-transaction.js';
 
@@ -20,7 +21,14 @@ export type WhatsAppConnectionStatus = 'connected' | 'disconnected' | 'not_conne
 
 export type CompanyProfileView = CompanyProfileInput & {
   canEdit: boolean;
-  whatsapp: { status: WhatsAppConnectionStatus; number: string | null };
+  whatsapp: {
+    status: WhatsAppConnectionStatus;
+    number: string | null;
+    state: WhatsAppConnectionState;
+    checkedAt: Date | null;
+    reasonCode: string | null;
+    sourceEvent: string | null;
+  };
 };
 
 export function createCompanyProfileStore(pool: Pool) {
@@ -51,9 +59,16 @@ export function createCompanyProfileStore(pool: Pool) {
         if (!row) return null;
         const integration = await client.query<{
           display_phone_number: string | null;
-          disconnected_at: Date | null;
+          state: WhatsAppConnectionState;
+          health_checked_at: Date | null;
+          health_reason_code: string | null;
+          health_source_event: string | null;
         }>(
-          `SELECT display_phone_number, disconnected_at
+          `SELECT display_phone_number,
+                  ${whatsappConnectionStateSql('whatsapp_integrations')} AS state,
+                  health_checked_at,
+                  health_reason_code,
+                  health_source_event
            FROM whatsapp_integrations
            WHERE tenant_id = $1
            ORDER BY connected_at DESC NULLS LAST, phone_number_id
@@ -61,6 +76,7 @@ export function createCompanyProfileStore(pool: Pool) {
           [tenantId],
         );
         const number = integration.rows[0];
+        const state: WhatsAppConnectionState = number?.state ?? 'never';
         return {
           name: row.name,
           address: row.address ?? '',
@@ -68,12 +84,17 @@ export function createCompanyProfileStore(pool: Pool) {
           businessHours: row.business_hours ?? [],
           canEdit: scope === 'TENANT' && access.role === 'OWNER',
           whatsapp: {
-            status: !number
-              ? 'not_connected'
-              : number.disconnected_at
-                ? 'disconnected'
-                : 'connected',
+            status:
+              state === 'never'
+                ? 'not_connected'
+                : state === 'disconnected'
+                  ? 'disconnected'
+                  : 'connected',
             number: number?.display_phone_number ?? null,
+            state,
+            checkedAt: number?.health_checked_at ?? null,
+            reasonCode: number?.health_reason_code ?? null,
+            sourceEvent: number?.health_source_event ?? null,
           },
         };
       });

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { whatsappConnectedSql } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import {
   createTenantTransaction,
@@ -177,7 +178,8 @@ export function createSettingsStore(pool: Pool) {
         const whatsapp = await client.query<{ count: string }>(
           `SELECT count(*)::text AS count
            FROM whatsapp_integrations
-           WHERE tenant_id = $1`,
+           WHERE tenant_id = $1
+             AND ${whatsappConnectedSql('whatsapp_integrations')}`,
           [tenantId],
         );
         const playbook = await client.query<{

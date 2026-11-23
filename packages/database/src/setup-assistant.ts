@@ -7,6 +7,7 @@ import {
   type BillingTrial,
   type SubscriptionState,
 } from './billing.js';
+import { whatsappConnectedSql } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
 
@@ -121,7 +122,10 @@ async function readProgress(
                 ELSE 0
               END
             ) AS tested,
-            EXISTS (SELECT 1 FROM whatsapp_integrations w WHERE w.tenant_id = t.id) AS connected,
+            EXISTS (
+              SELECT 1 FROM whatsapp_integrations w
+              WHERE w.tenant_id = t.id AND ${whatsappConnectedSql('w')}
+            ) AS connected,
             EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = t.id LIMIT 1) AS first_conversation,
             b.status AS subscription_status,
             b.current_period_end

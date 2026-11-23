@@ -1,6 +1,87 @@
 import type { Pool } from 'pg';
 import { createTenantTransaction } from './tenant-transaction.js';
 
+/** Estados que o produto mostra para o canal WhatsApp. */
+export type WhatsAppConnectionState = 'connected' | 'attention' | 'disconnected' | 'never';
+
+/** Estado de saúde que o probe e os eventos gravam; `never` não é persistido. */
+export type WhatsAppHealthStatus = Exclude<WhatsAppConnectionState, 'never'>;
+
+function checkedAlias(alias: string): string {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error(`Invalid SQL alias: ${alias}`);
+  return alias;
+}
+
+/**
+ * Regra única do estado real do canal a partir de uma linha de
+ * `whatsapp_integrations`: queda quando `disconnected_at` está marcado ou o
+ * último probe/evento diz `disconnected`; atenção quando o último estado diz
+ * `attention`; nos demais casos (inclusive ainda não verificado) conectado.
+ */
+export function whatsappConnectionStateSql(alias = 'whatsapp_integrations'): string {
+  const table = checkedAlias(alias);
+  return `CASE
+    WHEN ${table}.disconnected_at IS NOT NULL OR ${table}.health_status = 'disconnected'
+      THEN 'disconnected'
+    WHEN ${table}.health_status = 'attention' THEN 'attention'
+    ELSE 'connected'
+  END`;
+}
+
+/** `true` para conectado ou em atenção; `false` para queda. */
+export function whatsappConnectedSql(alias = 'whatsapp_integrations'): string {
+  return `(${whatsappConnectionStateSql(alias)} <> 'disconnected')`;
+}
+
+export type RecordWhatsappHealthInput = {
+  tenantId: string;
+  /** Chave da integração: `whatsapp_integrations.phone_number_id`. */
+  integrationId: string;
+  status: WhatsAppHealthStatus;
+  checks: unknown;
+  checkedAt: Date;
+  reasonCode: string | null;
+};
+
+export type ApplyWhatsappLifecycleEventInput = {
+  tenantId: string;
+  /** Chave da integração: `whatsapp_integrations.phone_number_id`. */
+  integrationId: string;
+  kind: 'down' | 'up';
+  reasonCode: string | null;
+  sourceEvent: string;
+  at: Date;
+};
+
+export type RecordAppEchoInput = {
+  tenantId: string;
+  /** Chave da integração: `whatsapp_integrations.phone_number_id`. */
+  integrationId: string;
+  at: Date;
+};
+
+export type WhatsappHealthProbeTarget = {
+  tenantId: string;
+  integrationId: string;
+  phoneNumberId: string;
+  kapsoAccountId: string | null;
+  /** Chave do projeto Kapso, usada para limitar a taxa do probe. */
+  kapsoProjectId: string | null;
+  /** Coexistência ainda não é uma coluna do schema; o probe recebe `null`. */
+  coexistence: boolean | null;
+  healthCheckedAt: Date | null;
+  lastAppEchoAt: Date | null;
+  echoReminderSentAt: Date | null;
+};
+
+export type WhatsappConnectionStateView = {
+  state: WhatsAppConnectionState;
+  checkedAt: Date | null;
+  reasonCode: string | null;
+  sourceEvent: string | null;
+  integrationId: string | null;
+};
+
 export type KapsoPhoneNumberCreatedInput = {
   projectId: string;
   phoneNumberId: string;
@@ -131,6 +212,198 @@ export function createKapsoConnectionStore(pool: Pool) {
         );
 
         return { status: 'processed' as const, tenantId };
+      });
+    },
+
+    /**
+     * Grava o resultado do probe de saúde. Um probe saudável limpa o motivo
+     * anterior, mas nunca `disconnected_at`: só um evento de reconexão devolve
+     * o canal à vida.
+     */
+    async recordWhatsappHealth(input: RecordWhatsappHealthInput): Promise<boolean> {
+      return transactions.asWorker('alerts', input.tenantId, async (client) => {
+        const updated = await client.query(
+          `UPDATE whatsapp_integrations
+           SET health_status = $3,
+               health_checks = $4::jsonb,
+               health_checked_at = $5,
+               health_reason_code = CASE WHEN $3 = 'connected' THEN NULL ELSE $6 END
+           WHERE tenant_id = $1 AND phone_number_id = $2`,
+          [
+            input.tenantId,
+            input.integrationId,
+            input.status,
+            input.checks === null || input.checks === undefined
+              ? null
+              : JSON.stringify(input.checks),
+            input.checkedAt,
+            input.reasonCode,
+          ],
+        );
+        return (updated.rowCount ?? 0) > 0;
+      });
+    },
+
+    /**
+     * Evento de ciclo de vida da Kapso. `down` marca a queda sem sobrescrever
+     * a primeira data; `up` reconecta e encerra o alerta de conexão caída da
+     * empresa. Devolve `true` quando o estado efetivo mudou.
+     */
+    async applyWhatsappLifecycleEvent(input: ApplyWhatsappLifecycleEventInput): Promise<boolean> {
+      return transactions.asWorker('alerts', input.tenantId, async (client) => {
+        const current = await client.query<{
+          disconnected_at: Date | null;
+          health_status: WhatsAppHealthStatus | null;
+        }>(
+          `SELECT disconnected_at, health_status
+           FROM whatsapp_integrations
+           WHERE tenant_id = $1 AND phone_number_id = $2
+           FOR UPDATE`,
+          [input.tenantId, input.integrationId],
+        );
+        const row = current.rows[0];
+        if (!row) return false;
+
+        const previousState: WhatsAppConnectionState =
+          row.disconnected_at !== null || row.health_status === 'disconnected'
+            ? 'disconnected'
+            : row.health_status === 'attention'
+              ? 'attention'
+              : 'connected';
+        const nextState: WhatsAppConnectionState =
+          input.kind === 'down' ? 'disconnected' : 'connected';
+
+        await client.query(
+          `UPDATE whatsapp_integrations
+           SET disconnected_at = $3,
+               health_status = $4,
+               health_checked_at = $5,
+               health_reason_code = $6,
+               health_source_event = $7
+           WHERE tenant_id = $1 AND phone_number_id = $2`,
+          [
+            input.tenantId,
+            input.integrationId,
+            input.kind === 'down' ? (row.disconnected_at ?? input.at) : null,
+            nextState,
+            input.at,
+            input.kind === 'down' ? input.reasonCode : null,
+            input.sourceEvent,
+          ],
+        );
+
+        if (input.kind === 'up') {
+          await client.query(
+            `UPDATE operational_alerts SET resolved_at = $2
+             WHERE tenant_id = $1 AND kind = 'connection_down' AND resolved_at IS NULL`,
+            [input.tenantId, input.at],
+          );
+        }
+
+        return previousState !== nextState;
+      });
+    },
+
+    /**
+     * Eco do app do dono no número. Guarda o eco mais recente e abre um novo
+     * ciclo de lembrete quando ele chega depois do lembrete anterior.
+     */
+    async recordAppEcho(input: RecordAppEchoInput): Promise<boolean> {
+      return transactions.asWorker('kapso', input.tenantId, async (client) => {
+        const updated = await client.query(
+          `UPDATE whatsapp_integrations
+           SET last_app_echo_at = GREATEST(last_app_echo_at, $3),
+               echo_reminder_sent_at = CASE
+                 WHEN echo_reminder_sent_at IS NOT NULL AND $3 > echo_reminder_sent_at
+                   THEN NULL
+                 ELSE echo_reminder_sent_at
+               END
+           WHERE tenant_id = $1 AND phone_number_id = $2`,
+          [input.tenantId, input.integrationId, input.at],
+        );
+        return (updated.rowCount ?? 0) > 0;
+      });
+    },
+
+    /**
+     * Integrações que o worker de alertas deve sondar a cada 15 min. Inclui as
+     * caídas de propósito: é o probe que descobre a reconexão. Linhas sem Conta
+     * Kapso (Cloud API direto ou conta já liberada) vêm com as chaves nulas.
+     */
+    async listIntegrationsForHealthProbe(): Promise<WhatsappHealthProbeTarget[]> {
+      return transactions.asWorker('alerts', null, async (client) => {
+        const result = await client.query<{
+          tenant_id: string;
+          phone_number_id: string;
+          kapso_account_id: string | null;
+          kapso_project_id: string | null;
+          health_checked_at: Date | null;
+          last_app_echo_at: Date | null;
+          echo_reminder_sent_at: Date | null;
+        }>(
+          `SELECT whatsapp_integrations.tenant_id,
+                  whatsapp_integrations.phone_number_id,
+                  whatsapp_integrations.kapso_account_id,
+                  kapso_accounts.kapso_project_id,
+                  whatsapp_integrations.health_checked_at,
+                  whatsapp_integrations.last_app_echo_at,
+                  whatsapp_integrations.echo_reminder_sent_at
+           FROM whatsapp_integrations
+           LEFT JOIN kapso_accounts
+             ON kapso_accounts.id = whatsapp_integrations.kapso_account_id
+           ORDER BY whatsapp_integrations.tenant_id, whatsapp_integrations.phone_number_id`,
+        );
+        return result.rows.map((row) => ({
+          tenantId: row.tenant_id,
+          integrationId: row.phone_number_id,
+          phoneNumberId: row.phone_number_id,
+          kapsoAccountId: row.kapso_account_id,
+          kapsoProjectId: row.kapso_project_id,
+          coexistence: null,
+          healthCheckedAt: row.health_checked_at,
+          lastAppEchoAt: row.last_app_echo_at,
+          echoReminderSentAt: row.echo_reminder_sent_at,
+        }));
+      });
+    },
+
+    /** Estado real do canal principal da empresa; `never` quando não há integração. */
+    async getWhatsappConnectionState(tenantId: string): Promise<WhatsappConnectionStateView> {
+      return transactions.asWorker('alerts', tenantId, async (client) => {
+        const result = await client.query<{
+          phone_number_id: string;
+          state: WhatsAppConnectionState;
+          health_checked_at: Date | null;
+          health_reason_code: string | null;
+          health_source_event: string | null;
+        }>(
+          `SELECT phone_number_id,
+                  ${whatsappConnectionStateSql('whatsapp_integrations')} AS state,
+                  health_checked_at,
+                  health_reason_code,
+                  health_source_event
+           FROM whatsapp_integrations
+           WHERE tenant_id = $1
+           ORDER BY connected_at DESC NULLS LAST, phone_number_id
+           LIMIT 1`,
+          [tenantId],
+        );
+        const row = result.rows[0];
+        return row
+          ? {
+              state: row.state,
+              checkedAt: row.health_checked_at,
+              reasonCode: row.health_reason_code,
+              sourceEvent: row.health_source_event,
+              integrationId: row.phone_number_id,
+            }
+          : {
+              state: 'never' as const,
+              checkedAt: null,
+              reasonCode: null,
+              sourceEvent: null,
+              integrationId: null,
+            };
       });
     },
   };

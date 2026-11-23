@@ -68,9 +68,17 @@ export {
   type IncomingWhatsAppAppEcho,
 };
 export type {
+  ApplyWhatsappLifecycleEventInput,
   KapsoPhoneNumberCreatedInput,
   KapsoPhoneNumberCreatedResult,
+  RecordAppEchoInput,
+  RecordWhatsappHealthInput,
+  WhatsAppConnectionState,
+  WhatsAppHealthStatus,
+  WhatsappConnectionStateView,
+  WhatsappHealthProbeTarget,
 } from './kapso-connection.js';
+export { whatsappConnectedSql, whatsappConnectionStateSql } from './kapso-connection.js';
 import { createCompanyProfileStore } from './company-profile.js';
 export type {
   BusinessHoursDay,
