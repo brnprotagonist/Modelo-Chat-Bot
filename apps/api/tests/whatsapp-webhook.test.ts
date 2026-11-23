@@ -3,7 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
 import { configureWhatsAppIntegration, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import { parseWhatsAppStatuses, parseWhatsAppWebhook } from '../src/whatsapp/webhook.js';
+import {
+  parseWhatsAppEchoes,
+  parseWhatsAppStatuses,
+  parseWhatsAppWebhook,
+} from '../src/whatsapp/webhook.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 import { webhookHelpers } from './test-helpers.js';
 
@@ -88,6 +92,68 @@ describe('Meta webhook parsing', () => {
         textBody: 'Quero contratar',
         interaction: { id: 'HIRE', title: 'Quero contratar' },
       }),
+    ]);
+  });
+
+  it('ignores group and community messages and keeps the individual chat', () => {
+    const payload = messagePayload('phone-groups', ['wamid.private'], '5511999990001', 'Cliente');
+    const value = payload.entry[0]!.changes[0]!.value;
+    value.messages.push(
+      {
+        ...value.messages[0]!,
+        id: 'wamid.group',
+        group_id: '120363000000000001',
+      } as (typeof value.messages)[number],
+      {
+        ...value.messages[0]!,
+        id: 'wamid.jid',
+        from: '120363000000000002@g.us',
+      },
+    );
+    const raw = Buffer.from(JSON.stringify(payload));
+
+    expect(
+      parseWhatsAppWebhook(raw)
+        .get('phone-groups')
+        ?.map((m) => m.externalMessageId),
+    ).toEqual(['wamid.private']);
+  });
+
+  it('does not let an owner message in a group pause a customer chat', () => {
+    const echo = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      to: '5511999990001',
+      timestamp: '1725000000',
+      type: 'text',
+      text: { body: 'Bom dia, pessoal' },
+      ...extra,
+    });
+    const raw = Buffer.from(
+      JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'smb_message_echoes',
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { phone_number_id: 'phone-groups' },
+                  message_echoes: [
+                    echo('wamid.echo.private', {}),
+                    echo('wamid.echo.group', { group_id: '120363000000000001' }),
+                    echo('wamid.echo.jid', { to: '120363000000000002@g.us' }),
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(parseWhatsAppEchoes(raw).map((item) => item.externalMessageId)).toEqual([
+      'wamid.echo.private',
     ]);
   });
 });
