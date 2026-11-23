@@ -39,12 +39,12 @@ withDatabase('assistant catalog interpret API', () => {
   beforeAll(async () => {
     await migrate(databaseUrl!);
     pool = new Pool({ connectionString: databaseUrl });
-    await pool.query(`INSERT INTO admin_identities (auth_subject,email) VALUES
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject,email) VALUES
       ($1,'catalog-interpret-owner@example.test'),
-      ($2,'catalog-interpret-member@example.test') ON CONFLICT DO NOTHING`, [
-      ownerId,
-      memberId,
-    ]);
+      ($2,'catalog-interpret-member@example.test') ON CONFLICT DO NOTHING`,
+      [ownerId, memberId],
+    );
     await pool.query(
       `INSERT INTO tenants (id,slug,name) VALUES ($1,'catalog-interpret','Empresa Interpret')
        ON CONFLICT DO NOTHING`,
@@ -131,7 +131,9 @@ withDatabase('assistant catalog interpret API', () => {
   it('accepts the price written as "150,00" or "150 reais"', async () => {
     answer = { name: 'Peeling', type: 'SERVICE', priceCents: 15000, unit: 'UNIT' };
     expect((await call(owner(), 'Peeling de diamante por 150,00')).json().priceCents).toBe(15000);
-    expect((await call(owner(), 'Peeling de diamante por 150 reais')).json().priceCents).toBe(15000);
+    expect((await call(owner(), 'Peeling de diamante por 150 reais')).json().priceCents).toBe(
+      15000,
+    );
   });
 
   it('falls back to the local reading when the model fails', async () => {

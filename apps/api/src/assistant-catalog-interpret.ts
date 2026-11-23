@@ -60,11 +60,7 @@ export function readCatalogExample(text: string): CatalogInterpret | null {
   if (!match) return null;
   const name = match[1]?.trim() ?? '';
   const priceCents = Number(match[2]) * 100 + Number(match[3] ?? 0);
-  if (
-    !/^[\p{L}\p{N} .,&/()-]{2,100}$/u.test(name) ||
-    priceCents < 100 ||
-    priceCents > 100_000_000
-  )
+  if (!/^[\p{L}\p{N} .,&/()-]{2,100}$/u.test(name) || priceCents < 100 || priceCents > 100_000_000)
     return null;
   return {
     name,
