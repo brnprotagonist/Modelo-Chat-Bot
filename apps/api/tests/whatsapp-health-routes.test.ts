@@ -49,6 +49,9 @@ class FakeKapsoClient implements KapsoClient {
       displayPhoneNumber: '+55 13 90000 0000',
     };
   }
+  async findCustomerByExternalId() {
+    return null;
+  }
   async createCustomer() {
     return { id: 'customer-health' };
   }
