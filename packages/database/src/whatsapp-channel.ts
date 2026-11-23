@@ -81,8 +81,8 @@ export function createWhatsAppChannelStore(pool: Pool) {
           `SELECT phone_number_id, tenant_id, provider, webhook_secret_ciphertext
            FROM whatsapp_integrations
            WHERE tenant_id = $1
-           ORDER BY (health_reason_code IS NOT DISTINCT FROM 'owner_number_swap'),
-                    (disconnected_at IS NOT NULL),
+             AND health_reason_code IS DISTINCT FROM 'owner_number_swap'
+           ORDER BY (disconnected_at IS NOT NULL),
                     connected_at NULLS LAST, phone_number_id
            LIMIT 1`,
           [tenantId],

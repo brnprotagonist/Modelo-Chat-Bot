@@ -415,7 +415,8 @@ export function App() {
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [companyWhatsapp, setCompanyWhatsapp] = useState<CompanyProfile['whatsapp'] | null>(null);
   const [whatsappHealth, setWhatsappHealth] = useState<WhatsAppConnectionView | null>(null);
-  const healthCheckedRef = useRef(false);
+  // Chave da sessão já sondada: troca de empresa na mesma aba sonda de novo.
+  const healthCheckedRef = useRef<string | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -453,6 +454,7 @@ export function App() {
     setSettingsSummary(null);
     setCompanyWhatsapp(null);
     setWhatsappHealth(null);
+    healthCheckedRef.current = null;
     setPanelLoading(true);
     setPanelError('');
     setSupportError('');
@@ -569,15 +571,16 @@ export function App() {
 
   // Sonda o canal uma vez ao abrir o painel. Ela não bloqueia a tela e uma
   // falha não muda nada visível; o backend respeita o cache de 3 min.
+  const healthSessionKey = sessionContextKey(session);
   useEffect(() => {
-    if (healthCheckedRef.current) return;
     if (
       !session ||
       session.scope === 'PLATFORM' ||
       session.tenant.operationalStatus === 'SUSPENDED'
     )
       return;
-    healthCheckedRef.current = true;
+    if (healthCheckedRef.current === healthSessionKey) return;
+    healthCheckedRef.current = healthSessionKey;
     let active = true;
     void checkWhatsappHealth().then((view) => {
       if (active && view) setWhatsappHealth(view);
@@ -585,7 +588,9 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [session]);
+    // Só a chave da sessão importa: uma atualização do mesmo objeto de sessão
+    // não pode descartar a sonda em andamento.
+  }, [healthSessionKey]);
 
   useEffect(() => {
     if (
