@@ -94,7 +94,14 @@ describeWithDatabase('company profile', () => {
       phone: '',
       businessHours: [],
       canEdit: true,
-      whatsapp: { status: 'not_connected', number: null },
+      whatsapp: {
+        status: 'not_connected',
+        number: null,
+        state: 'never',
+        checkedAt: null,
+        reasonCode: null,
+        sourceEvent: null,
+      },
     });
 
     const saved = await app.inject({
