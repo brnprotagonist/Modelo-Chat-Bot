@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { whatsappConnectedSql } from './kapso-connection.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export type PlatformTenantSummary = {
@@ -76,6 +77,7 @@ const platformTenantProjection = `
   EXISTS (
     SELECT 1 FROM whatsapp_integrations
     WHERE whatsapp_integrations.tenant_id = tenants.id
+      AND ${whatsappConnectedSql('whatsapp_integrations')}
   ) AS whatsapp_connected,
   owner.email AS owner_email,
   owner.display_name AS owner_display_name,
