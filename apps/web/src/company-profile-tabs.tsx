@@ -1,6 +1,8 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import {
+  disconnectWhatsappNumber,
   isWhatsAppConnectionState,
+  WhatsAppDisconnectError,
   type BusinessHoursDay,
   type CompanyProfile,
   type SetupProgress,
@@ -11,7 +13,16 @@ import {
   saveCompanyProfile,
 } from './api.js';
 import { ConnectBeforeDialog } from './connect-before.js';
-import { Badge, Button, ErrorState, Field, Section, Skeleton, SkeletonText } from './ui/index.js';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  ErrorState,
+  Field,
+  Section,
+  Skeleton,
+  SkeletonText,
+} from './ui/index.js';
 import './company-profile.css';
 
 export const profileTabs = [
@@ -293,7 +304,7 @@ export const whatsappStates: Record<
   never: {
     label: 'Nenhum número conectado',
     tone: 'neutral',
-    hint: 'Nenhum número conectado ainda. Use Reconectar para iniciar a conexão com a Meta.',
+    hint: 'Nenhum número conectado ainda. Use Conectar o WhatsApp para iniciar a conexão com a Meta.',
   },
 };
 
@@ -332,6 +343,39 @@ export function whatsappNumberLabel(state: WhatsAppState, number: string | null)
   return state === 'never' ? 'Nenhum número conectado' : 'Ainda não informado pela Meta';
 }
 
+/** O primeiro número se conecta; um número que caiu se reconecta. */
+export function connectActionLabel(state: WhatsAppState) {
+  return state === 'never' ? 'Conectar o WhatsApp' : 'Reconectar';
+}
+
+/** Textos da confirmação de troca de número. */
+export const swapNumberConfirmation = {
+  title: 'Trocar o número do WhatsApp?',
+  text: 'A IA para de responder neste número até você conectar o novo. As conversas e os contatos continuam no painel.',
+  confirmLabel: 'Desconectar número',
+  cancelLabel: 'Cancelar',
+};
+
+export const swapNumberKapsoError =
+  'Não foi possível desconectar agora. Tente de novo em alguns minutos.';
+
+/**
+ * Só o dono troca o número, e só quando há um número conectado. Todo número do
+ * produto entra pela conta Kapso da empresa, então "há número" é o mesmo que
+ * "conectado pela Kapso".
+ */
+export function canSwapWhatsappNumber(
+  profile: Pick<CompanyProfile, 'canEdit' | 'whatsapp'>,
+  summary?: WhatsAppSummary | null,
+) {
+  const state = whatsappState(profile.whatsapp, summary);
+  return (
+    profile.canEdit &&
+    Boolean(profile.whatsapp.number) &&
+    (state === 'connected' || state === 'attention')
+  );
+}
+
 /** Hora da última checagem em texto curto: "verificado agora", "verificado há 5 min". */
 export function connectionCheckLabel(checkedAt: string | null, now = Date.now()) {
   if (!checkedAt) return null;
@@ -351,6 +395,7 @@ export function whatsappFooterStatus(view: WhatsAppConnectionView, now = Date.no
 export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const { profile, failed, retry } = useCompanyProfile();
   const [before, setBefore] = useState(false);
+  const [swap, setSwap] = useState(false);
   const [error, setError] = useState('');
   const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
   const [setupError, setSetupError] = useState('');
@@ -392,10 +437,33 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
     setBefore(true);
   }
 
+  /**
+   * A troca recarrega o painel: a aba e o rodapé leem o mesmo perfil, e só um
+   * carregamento novo garante que os dois mostrem "Nenhum número conectado".
+   * Uma falha da Kapso fica só na confirmação, com "Tentar de novo".
+   */
+  async function swapNumber() {
+    try {
+      await disconnectWhatsappNumber();
+    } catch (cause) {
+      const code = cause instanceof WhatsAppDisconnectError ? cause.code : 'failed';
+      throw new Error(
+        code === 'kapso_error'
+          ? swapNumberKapsoError
+          : code === 'owner_required'
+            ? 'Somente o proprietário pode desconectar o número.'
+            : 'Não foi possível desconectar o número. Tente de novo.',
+        { cause },
+      );
+    }
+    window.location.reload();
+  }
+
   const view = connectionView(profile.whatsapp, whatsapp);
   const { label, tone, hint } = whatsappStates[view.state];
   const checked = connectionCheckLabel(view.checkedAt);
   const showProblem = view.state === 'attention' || view.state === 'disconnected';
+  const canSwap = canSwapWhatsappNumber(profile, whatsapp);
   return (
     <Section title="Conexão do WhatsApp" meta={label}>
       <dl className="profile-facts">
@@ -437,11 +505,12 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
       <div className="profile-form-actions">
         {profile.canEdit ? (
           <Button variant="primary" onClick={openBefore}>
-            Reconectar
+            {connectActionLabel(view.state)}
           </Button>
         ) : (
           <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
         )}
+        {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
       </div>
       <p className="profile-hint whatsapp-card-tip">
         Recomendado: cadastre um cartão no Gerenciador do WhatsApp da Meta. Assim o número continua
@@ -452,6 +521,17 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
           onClose={() => setBefore(false)}
           onError={setError}
           describeError={(code) => connectionErrorMessage(code, setupBilling)}
+        />
+      ) : null}
+      {swap ? (
+        <ConfirmDialog
+          title={swapNumberConfirmation.title}
+          text={swapNumberConfirmation.text}
+          confirmLabel={swapNumberConfirmation.confirmLabel}
+          cancelLabel={swapNumberConfirmation.cancelLabel}
+          tone="danger"
+          onConfirm={swapNumber}
+          onClose={() => setSwap(false)}
         />
       ) : null}
     </Section>
