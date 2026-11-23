@@ -35,7 +35,7 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await expect(chat).toContainText('Vamos configurar sua empresa');
   await expect(chat).toContainText('Preços fixos ou sob orçamento');
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
-  await expect(page.locator('.assistant-catalog')).toHaveCount(0);
+  await expect(page.locator('.assistant-services .assistant-catalog')).toBeVisible();
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toHaveCount(0);
   const company = page.getByRole('button', { name: 'Dados da empresa', exact: true });
   await company.click();
@@ -118,7 +118,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: 'Testar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-light-mobile-preview.png',
@@ -293,12 +293,12 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toBeVisible();
   await page
-    .getByLabel('Conte a novidade em suas palavras')
+    .getByLabel('Conte o serviço como você falaria')
     .fill('Rascunho de serviço preservado ao fechar');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(page.getByLabel('Conte a novidade em suas palavras')).toHaveValue(
+  await expect(page.getByLabel('Conte o serviço como você falaria')).toHaveValue(
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
@@ -583,6 +583,9 @@ test('os quatro pop-ups do assistente abrem como painel lateral em 390 e 1440 px
       const panel = page.getByRole('dialog', { name: title });
       await expect(panel).toBeVisible();
       await expect(panel).toHaveClass(/ui-side-panel/);
+      await panel.evaluate((node) =>
+        Promise.all(node.getAnimations().map((animation) => animation.finished)),
+      );
       const box = (await panel.boundingBox())!;
       expect(Math.round(box.width)).toBe(width === 390 ? 390 : 480);
       expect(box.x + box.width).toBeLessThanOrEqual(width);

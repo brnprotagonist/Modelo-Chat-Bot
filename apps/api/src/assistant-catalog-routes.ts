@@ -7,9 +7,23 @@ import {
   publishCatalogSchema,
   type CatalogAvailability,
 } from './assistant-catalog.js';
+import {
+  catalogInterpretSchema,
+  priceFromOwnerText,
+  readCatalogExample,
+  type CatalogInterpret,
+} from './assistant-catalog-interpret.js';
+import type { ConfiguratorProvider } from './assistant-configurator.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
+type CatalogRouteOptions = CatalogAvailability & {
+  /** O mesmo cliente de IA da configuradora; ausente desliga só a leitura automática. */
+  assistantConfiguratorProvider?: ConfiguratorProvider;
+};
+
 const emptyQuery = z.object({}).strict();
+const interpretInput = z.object({ text: z.string().trim().min(1).max(500) }).strict();
+const interpretTimeoutMs = 8_000;
 const rollbackInput = z
   .object({
     expectedVersion: z.number().int().min(1).max(2147483646),
@@ -22,7 +36,7 @@ export function registerAssistantCatalogRoutes(
   app: FastifyInstance,
   database: ReturnType<typeof createDatabase>,
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
-  availability: CatalogAvailability,
+  availability: CatalogRouteOptions,
 ) {
   const tenantRoute = createTenantRoute({ resolveActor: resolve });
   const disabled = { status: 404, body: { error: 'assistant_catalog_disabled' } };
@@ -35,6 +49,44 @@ export function registerAssistantCatalogRoutes(
     if (!catalogAvailable(availability)) return disabled;
     return actor.scope === 'TENANT' && actor.tenant.role === 'OWNER' ? null : forbidden;
   };
+
+  /** Pede a leitura ao modelo; devolve `null` para qualquer falha ou demora. */
+  async function interpretWithModel(text: string): Promise<CatalogInterpret | null> {
+    const provider = availability.assistantConfiguratorProvider;
+    if (!provider?.interpretService) return null;
+    const signal = AbortSignal.timeout(interpretTimeoutMs);
+    try {
+      const result = await provider.interpretService({ text, signal });
+      const parsed = catalogInterpretSchema.safeParse(result?.output);
+      if (!parsed.success) return null;
+      // Regra inviolável: o preço só sai da frase escrita pelo dono.
+      return { ...parsed.data, priceCents: priceFromOwnerText(text, parsed.data.priceCents) };
+    } catch {
+      return null;
+    }
+  }
+
+  app.post(
+    '/api/settings/assistant/catalog/interpret',
+    tenantRoute({
+      gate: canRead,
+      query: emptyQuery,
+      body: interpretInput,
+      invalid: 'invalid_catalog_interpret',
+      handle: async ({ body }) => {
+        const fromModel = await interpretWithModel(body.text);
+        if (fromModel) return { ...fromModel, source: 'ai' as const };
+        const local = readCatalogExample(body.text);
+        return {
+          name: local?.name ?? '',
+          type: local?.type ?? ('SERVICE' as const),
+          priceCents: local ? priceFromOwnerText(body.text, local.priceCents) : null,
+          unit: local?.unit ?? ('UNSPECIFIED' as const),
+          source: 'fallback' as const,
+        };
+      },
+    }),
+  );
   app.get(
     '/api/settings/assistant/catalog',
     tenantRoute({

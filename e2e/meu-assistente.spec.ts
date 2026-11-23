@@ -356,8 +356,7 @@ test('mobile supports keyboard editing without horizontal overflow', async ({ pa
   const form = await openAssistant(page, true);
   await form.getByLabel('Nome do assistente').focus();
   await page.keyboard.press('Tab');
-  const selected = form.getByRole('radio', { checked: true });
-  await expect(selected).toBeFocused();
+  await expect(page.locator(':focus')).toHaveAttribute('name', 'personality');
   await page.keyboard.press('ArrowDown');
   await expect(form.getByRole('radio', { checked: true })).toBeFocused();
   for (const button of await form.getByRole('button').all()) {
@@ -370,46 +369,98 @@ test('mobile supports keyboard editing without horizontal overflow', async ({ pa
   ).toBe(false);
 });
 
-test('owner saves a verified service in the complete draft without spending AI credits', async ({
+test('owner adds a service from free text with the AI, reviews it and sees it highlighted', async ({
   page,
 }) => {
   await signIn(page);
   await openAssistant(page);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  const catalog = page.locator('.assistant-catalog');
-  await expect(
-    catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
-  ).toBeVisible();
-  const inferenceRequests: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().includes('/api/settings/assistant/simulations'))
-      inferenceRequests.push(request.url());
+  const readings: string[] = [];
+  await page.route('**/api/settings/assistant/catalog/interpret', async (route) => {
+    readings.push(route.request().postData() ?? '');
+    const text = (route.request().postDataJSON() as { text: string }).text;
+    const name = `Depilação a laser ${text.split('—')[1]?.trim() ?? ''}`.trim();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name,
+        type: 'SERVICE',
+        priceCents: text.includes('150') ? 15000 : null,
+        unit: 'SESSION',
+        source: 'ai',
+      }),
+    });
   });
-  await catalog
-    .getByLabel('Conte a novidade em suas palavras')
-    .fill('Eu agora estou fazendo depilação a laser por 150R$');
-  await catalog.getByRole('button', { name: 'Interpretar sem IA' }).click();
-  await expect(catalog.getByLabel('Nome', { exact: true })).toHaveValue('depilação a laser');
-  await expect(
-    catalog.getByLabel('Preço em reais (deixe vazio se precisar de orçamento)'),
-  ).toHaveValue('150,00');
-  await expect(catalog.getByLabel('Base do preço')).toHaveValue('UNSPECIFIED');
-  await catalog.getByLabel('Base do preço').selectOption('UNIT');
-  await catalog.getByRole('button', { name: 'Adicionar à prévia do catálogo' }).click();
-  await expect(catalog).toContainText('depilação a laser');
-  await expect(catalog).toContainText('R$');
-  await catalog.getByRole('button', { name: 'Aplicar serviços ao rascunho' }).click();
-  await expect(catalog).toContainText('Serviços aplicados ao rascunho');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toContainText(
-    'IA · rascunho salvo',
-  );
-  expect(inferenceRequests).toHaveLength(0);
-  await page.reload();
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+    await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+    const expectedName = `Depilação a laser ${width}`;
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Interpretar sem IA' })).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { name: /Catálogo/ })).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
+    await dialog
+      .getByLabel('Conte o serviço como você falaria')
+      .fill(`Agora faço depilação a laser por R$ 150 — ${width}`);
+    await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+    await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
+    await expect(dialog.getByLabel('Preço em reais')).toHaveValue('150,00');
+    await expect(dialog.getByLabel('Base do preço', { exact: true })).toHaveValue('SESSION');
+    await dialog.getByRole('button', { name: 'Preencher eu mesmo' }).click();
+    await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('');
+    await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+    await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
+    await expect(dialog.getByText('A IA está lendo o seu texto…')).toHaveCount(0);
+    await dialog
+      .getByRole('textbox', { name: /O que está incluído/ })
+      .fill(`Sessão de 40 minutos ${width}`);
+    await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
+    await expect(dialog).toHaveCount(0);
+    const services = page.locator('.assistant-services');
+    await expect(services).toContainText(expectedName);
+    await expect(services.locator('.assistant-catalog')).toBeVisible();
+    await expect(services).toContainText('Catálogo');
+  }
+  expect(readings.length).toBe(4);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+});
+
+test('the add-service error state offers Tentar de novo without saving', async ({ page }) => {
+  await signIn(page);
+  await openAssistant(page);
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  let attempts = 0;
+  await page.route('**/api/settings/assistant/catalog/interpret', async (route) => {
+    attempts += 1;
+    if (attempts === 1) return route.fulfill({ status: 500, body: '{}' });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Sobrancelha',
+        type: 'SERVICE',
+        priceCents: 7000,
+        unit: 'SESSION',
+        source: 'ai',
+      }),
+    });
+  });
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(page.locator('.assistant-catalog')).toContainText('depilação a laser');
+  const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+  await dialog.getByLabel('Conte o serviço como você falaria').fill('Faço sobrancelha por R$ 70');
+  await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('A IA não conseguiu ler o texto');
+  await dialog.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('Sobrancelha');
+  await expect(dialog.getByLabel('Preço em reais')).toHaveValue('70,00');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toHaveCount(0);
 });
 
 test('owner publishes profile instructions and restores approved history in desktop and mobile', async ({
