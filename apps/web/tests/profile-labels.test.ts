@@ -52,8 +52,10 @@ describe('estado da conexão do WhatsApp', () => {
 });
 
 describe('rodapé do estado do WhatsApp', () => {
-  const view = (state: 'connected' | 'attention' | 'disconnected' | 'never', checkedAt: string | null) =>
-    ({ state, checkedAt, reason: null }) as const;
+  const view = (
+    state: 'connected' | 'attention' | 'disconnected' | 'never',
+    checkedAt: string | null,
+  ) => ({ state, checkedAt, reason: null }) as const;
 
   it('mostra o texto com a hora da última checagem nos quatro estados', () => {
     expect(whatsappFooterStatus(view('connected', '2026-11-23T12:05:00.000Z'), now)).toEqual({

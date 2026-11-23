@@ -1101,16 +1101,13 @@ export function App() {
     );
   }
 
-  const whatsappConnection = useMemo(
-    () =>
-      whatsappHealth || companyWhatsapp || settingsSummary?.whatsappConnection
-        ? connectionView(
-            whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
-            settingsSummary?.whatsapp ?? null,
-          )
-        : null,
-    [whatsappHealth, companyWhatsapp, settingsSummary],
-  );
+  const whatsappConnection =
+    whatsappHealth || companyWhatsapp || settingsSummary
+      ? connectionView(
+          whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
+          settingsSummary?.whatsapp ?? null,
+        )
+      : null;
   const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
 
   return (

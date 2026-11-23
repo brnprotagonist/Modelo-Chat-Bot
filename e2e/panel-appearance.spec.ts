@@ -394,6 +394,6 @@ test('does not claim operational WhatsApp connectivity from a stored integration
 }) => {
   await fixture(page, true);
   await page.goto('/');
-  await expect(page.getByText('WhatsApp aguardando verificação', { exact: true })).toBeVisible();
-  await expect(page.getByText('WhatsApp conectado', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Atenção', { exact: true })).toBeVisible();
+  await expect(page.getByText('Conectado', { exact: true })).toHaveCount(0);
 });
