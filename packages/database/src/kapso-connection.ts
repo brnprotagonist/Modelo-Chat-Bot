@@ -206,6 +206,8 @@ export function createKapsoConnectionStore(pool: Pool) {
         );
         if (claimed.rowCount === 0) return { status: 'duplicate' as const };
 
+        // Um número criado de novo volta a ser canal: a marca de queda ou de
+        // troca anterior não pode mantê-lo fora do monitor e da ingestão.
         const integration = await client.query<{ tenant_id: string }>(
           `INSERT INTO whatsapp_integrations (
              phone_number_id, tenant_id, business_account_id, display_phone_number,
@@ -218,7 +220,12 @@ export function createKapsoConnectionStore(pool: Pool) {
              kapso_account_id = EXCLUDED.kapso_account_id,
              webhook_secret_ciphertext = EXCLUDED.webhook_secret_ciphertext,
              connected_at = now(),
-             disconnected_at = NULL
+             disconnected_at = NULL,
+             health_status = NULL,
+             health_checks = NULL,
+             health_checked_at = NULL,
+             health_reason_code = NULL,
+             health_source_event = NULL
            WHERE whatsapp_integrations.tenant_id = EXCLUDED.tenant_id
            RETURNING tenant_id`,
           [

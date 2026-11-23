@@ -188,6 +188,12 @@ function createFakeKapso() {
       customerSequence += 1;
       return json({ data: { id: `customer-${customerSequence}` } });
     }
+    if (method === 'GET' && url.pathname === '/platform/v1/customers') {
+      return json({
+        data: [],
+        meta: { page: 1, per_page: 100, total_pages: 0, total_count: 0 },
+      });
+    }
     const setupLink = /^\/platform\/v1\/customers\/([^/]+)\/setup_links$/.exec(url.pathname);
     if (method === 'POST' && setupLink) {
       linkSequence += 1;

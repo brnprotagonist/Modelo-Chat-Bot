@@ -412,6 +412,46 @@ describeWithDatabase('WhatsApp number swap', () => {
     await expect(connections.isWhatsappNumberSwapped(oldPhoneA)).resolves.toBe(true);
   });
 
+  it('brings the old number back when Kapso creates it again', async () => {
+    const accountId = await createAccount({
+      tenantId: tenantA,
+      phoneNumberId: oldPhoneA,
+      customerId: 'customer-swap-a',
+      projectId: 'project-swap-a',
+    });
+    await insertIntegration({
+      tenantId: tenantA,
+      phoneNumberId: oldPhoneA,
+      kapsoAccountId: accountId,
+    });
+    await accounts.disconnectKapsoNumberForTenant(ownerA, tenantA);
+
+    await expect(
+      connections.recordKapsoPhoneNumberCreated(accountId, {
+        projectId: 'project-swap-a',
+        phoneNumberId: oldPhoneA,
+        businessAccountId: 'waba-swap-a',
+        displayPhoneNumber: '+55 11 90000 0001',
+        customerId: 'customer-swap-a',
+        eventKey: 'created-again-a',
+        eventType: 'whatsapp.phone_number.created',
+        webhookSecretCiphertext: 'cipher-number-secret-2',
+      }),
+    ).resolves.toEqual({ status: 'processed', tenantId: tenantA });
+    await expect(connections.isWhatsappNumberSwapped(oldPhoneA)).resolves.toBe(false);
+    await expect(readIntegration(oldPhoneA)).resolves.toMatchObject({
+      kapso_account_id: accountId,
+      disconnected_at: null,
+      health_status: null,
+      health_reason_code: null,
+      health_source_event: null,
+    });
+    await expect(connections.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'connected',
+      integrationId: oldPhoneA,
+    });
+  });
+
   it('accepts and ignores a message for the old number', async () => {
     const accountId = await createAccount({
       tenantId: tenantA,

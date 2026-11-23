@@ -25,6 +25,9 @@ function sessionCookie(header: string | string[] | undefined): string {
 }
 
 const kapsoClient = {
+  async findCustomerByExternalId() {
+    return null;
+  },
   async createCustomer(_apiKey: string, input: { externalCustomerId: string }) {
     return { id: `customer-${input.externalCustomerId}` };
   },
