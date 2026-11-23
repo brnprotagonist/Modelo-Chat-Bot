@@ -21,6 +21,7 @@ const messageSchema = z.object({
   audio: mediaSchema.optional(),
   document: mediaSchema.optional(),
   history_context: z.unknown().optional(),
+  group_id: z.string().optional(),
   kapso: z.object({ origin: z.string() }).passthrough().optional(),
   interactive: z
     .object({
@@ -103,6 +104,17 @@ function isHistoryMessage(message: {
   return message.history_context !== undefined || message.kapso?.origin === 'history_sync';
 }
 
+/**
+ * Grupos e comunidades ficam fora do atendimento. A Meta marca a mensagem de
+ * grupo com `group_id`, e o `from` é quem escreveu: sem este filtro, a IA
+ * responderia no privado a um participante do grupo. Um id com `@` (como
+ * `...@g.us`) também é grupo, nunca uma pessoa.
+ */
+export function isGroupConversation(item: { group_id?: unknown; from?: unknown; to?: unknown }) {
+  if (item.group_id !== undefined) return true;
+  return [item.from, item.to].some((id) => typeof id === 'string' && id.includes('@'));
+}
+
 const historyThreadSchema = z
   .object({
     id: z.string().optional(),
@@ -144,13 +156,14 @@ export function parseWhatsAppHistoryContacts(
         for (const chunk of history.data)
           for (const thread of chunk.threads ?? []) {
             const from = thread.context?.wa_id ?? thread.id;
-            if (from) add(phoneNumberId, { from, contactName: null });
+            if (from && !isGroupConversation({ ...thread, from }))
+              add(phoneNumberId, { from, contactName: null });
           }
         continue;
       }
       if (change.field !== 'messages') continue;
       for (const message of change.value.messages ?? [])
-        if (isHistoryMessage(message) && message.from)
+        if (isHistoryMessage(message) && message.from && !isGroupConversation(message))
           add(phoneNumberId, {
             from: message.from,
             contactName: null,
@@ -202,7 +215,7 @@ export function parseWhatsAppWebhook(rawBody: Buffer) {
       const messages = batches.get(phoneNumberId) ?? [];
       for (const message of change.value.messages) {
         // Importa��o de hist�rico nunca vira atendimento nem corpo persistido.
-        if (isHistoryMessage(message) || !message.from) continue;
+        if (isHistoryMessage(message) || !message.from || isGroupConversation(message)) continue;
         const timestamp = Number(message.timestamp) * 1000;
         const sentAt = new Date(timestamp);
         if (!Number.isFinite(timestamp) || Number.isNaN(sentAt.getTime())) {
@@ -275,7 +288,14 @@ export function parseWhatsAppEchoes(rawBody: Buffer) {
   for (const entry of payload.entry) {
     for (const change of entry.changes) {
       if (change.field !== 'smb_message_echoes') continue;
-      const messageEchoes = z.array(echoSchema).safeParse(change.value.message_echoes);
+      // O dono escrevendo num grupo pelo app não pausa conversa nenhuma.
+      const individual = Array.isArray(change.value.message_echoes)
+        ? change.value.message_echoes.filter(
+            (echo: unknown) =>
+              !(typeof echo === 'object' && echo !== null && isGroupConversation(echo)),
+          )
+        : change.value.message_echoes;
+      const messageEchoes = z.array(echoSchema).safeParse(individual);
       if (!messageEchoes.success) throw new Error('Invalid WhatsApp message echo');
       for (const echo of messageEchoes.data) {
         const sentAt = new Date(Number(echo.timestamp) * 1000);
