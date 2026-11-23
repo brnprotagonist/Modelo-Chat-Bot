@@ -216,7 +216,13 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   await step(page, 'enable').getByRole('link').click();
   await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
   await expect(page.getByText('Ao ligar a IA, começa seu teste grátis de 7 dias.')).toBeVisible();
-  await page.getByRole('button', { name: 'Ligar a IA' }).click();
+  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
+  await page
+    .getByRole('dialog', { name: 'Ligar a IA agora?' })
+    .getByRole('button', { name: 'Ligar a IA' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
   await expect(page).toHaveURL(/\/#hoje$/);
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');

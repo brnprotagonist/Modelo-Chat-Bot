@@ -1,5 +1,6 @@
 import {
   type FormEvent,
+  type ReactNode,
   lazy,
   Suspense,
   useCallback,
@@ -52,6 +53,7 @@ import {
   useGoogleAuthAvailable,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
+import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { myAccountHash, signOutOfPanel } from './profile-menu.js';
@@ -1067,36 +1069,52 @@ export function App() {
   }
 
   if (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') {
-    return (
-      <main className="suspended-page">
-        <section className="suspended-card" aria-labelledby="suspended-title">
-          <span className="brand-wordmark" role="img" aria-label="Pulso" />
-          <span className="status-chip danger">Empresa suspensa</span>
-          <h1 id="suspended-title">Acesso operacional temporariamente suspenso</h1>
-          <p>
-            O painel de {session.tenant.name} está em modo suspenso. Mensagens recebidas continuam
-            registradas, mas o bot e as ações comerciais ficam parados até a reativação pela Pulso.
-          </p>
-        </section>
-      </main>
-    );
+    return <SuspendedCompanyPage companyName={session.tenant.name} />;
   }
 
   // O assistente de configuração não é mais um portão: os passos abrem as
   // páginas reais do painel. Estas duas rotas continuam de pé por serem
-  // destinos de ação (ligar a IA e voltar da conexão do WhatsApp).
+  // destinos de ação (ligar a IA e voltar da conexão do WhatsApp) e agora
+  // renderizam dentro do mesmo shell do painel (#401).
   const setupPath = window.location.pathname.replace(/\/+$/, '');
+  const routeWhatsappWarning = settingsSummary
+    ? whatsappStates[
+        whatsappState(
+          settingsSummary.whatsapp,
+          companyWhatsapp ?? { status: 'not_connected', number: null },
+        )
+      ].label
+    : null;
+  const setupShell = (page: PanelPage, children: ReactNode) => (
+    <AppShell
+      page={page}
+      onNavigate={(next) => window.location.assign(`/#${next}`)}
+      companyName={session.tenant.name}
+      crmEnabled={Boolean(session.crmEnabled)}
+      whatsappWarning={routeWhatsappWarning}
+      user={session.user}
+      onSignOut={signOut}
+    >
+      {children}
+    </AppShell>
+  );
   if (session.scope === 'TENANT' && setupPath === '/ligar-ia') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        <AiActivationPage onDone={() => window.location.assign('/#hoje')} />
+        {setupShell(
+          'assistente',
+          <AiActivationPage onDone={() => window.location.assign('/#hoje')} />,
+        )}
       </ErrorBoundary>
     );
   }
   if (session.scope === 'TENANT' && setupPath === '/conectar/retorno') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />
+        {setupShell(
+          'perfil',
+          <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />,
+        )}
       </ErrorBoundary>
     );
   }

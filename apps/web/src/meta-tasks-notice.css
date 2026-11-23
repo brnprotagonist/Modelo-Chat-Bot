@@ -1,0 +1,72 @@
+/* Aviso das tarefas da Meta (#402). Só tokens `--ui-*` de ui.css. */
+
+.meta-tasks-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-4);
+  border-radius: var(--ui-radius);
+  background: var(--ui-info-soft);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+}
+
+.meta-tasks-notice-lead {
+  margin: 0;
+  max-width: 62ch;
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.meta-tasks-notice-toggle {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ui-info-ink);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.meta-tasks-notice-toggle:hover {
+  color: var(--ui-text);
+}
+
+.meta-tasks-notice-toggle:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+  border-radius: var(--ui-radius-xs);
+}
+
+.meta-tasks-notice-why {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+}
+
+.meta-tasks-notice[data-collapsed='true'] {
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3);
+  background: var(--ui-surface-soft);
+}
+
+.meta-tasks-notice[data-collapsed='true'] .meta-tasks-notice-lead {
+  font-size: var(--ui-text-xs);
+}
+
+.meta-tasks-notice[data-collapsed='true'] .meta-tasks-notice-toggle {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-brand-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meta-tasks-notice-toggle {
+    transition: none;
+  }
+}

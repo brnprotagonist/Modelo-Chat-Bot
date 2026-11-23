@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  loadCompanyProfile,
   loadSetupProgress,
   recordWhatsAppConnectionFailure,
   type WhatsAppConnectionFailure,
   type WhatsAppConnectionFailureReason,
 } from './api.js';
 import { ConnectBeforeDialog } from './connect-before.js';
+import { MetaTasksNotice } from './meta-tasks-notice.js';
+import { Button, Page, Section } from './ui/index.js';
+import './setup-assistant.css';
 
 export const connectReturnPath = '/conectar/retorno';
 export const reserveEmptyMessage = 'Estamos preparando sua conexão, avisaremos em breve';
+export const connectNumberFallback = 'Número confirmado pela Meta';
 
 const confirmationAttempts = 5;
 const confirmationIntervalMs = 1500;
@@ -70,9 +75,24 @@ export function reportsConnectionFailure(search: string): boolean {
 export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
   const [outcome, setOutcome] = useState<'checking' | 'connected' | 'failed' | 'error'>('checking');
   const [failure, setFailure] = useState<WhatsAppConnectionFailure | null>(null);
+  const [number, setNumber] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [before, setBefore] = useState(false);
   const recorded = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    // O número vem do mesmo perfil que a aba WhatsApp mostra; sem ele, o
+    // sucesso continua valendo e a tela diz que a Meta ainda não informou.
+    void loadCompanyProfile()
+      .then((profile) => {
+        if (active) setNumber(profile.whatsapp.number);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -123,70 +143,96 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
 
   const errors = orderConnectionFailureErrors(failure?.reason ?? null);
 
-  return (
-    <section className="setup-step" aria-labelledby="connect-return-title">
-      {outcome === 'checking' ? (
-        <h1 id="connect-return-title" role="status">
-          Conferindo a conexão…
-        </h1>
-      ) : outcome === 'connected' ? (
-        <>
-          <h1 id="connect-return-title">Conectado ✓</h1>
-          <p>Seu WhatsApp está conectado. Falta só ligar a IA.</p>
-          <button className="setup-primary" type="button" onClick={onContinue}>
+  if (outcome === 'checking') {
+    return (
+      <Page title="Conferindo a conexão…">
+        <p className="connect-return-status" role="status">
+          Isso leva alguns segundos.
+        </p>
+      </Page>
+    );
+  }
+
+  if (outcome === 'connected') {
+    return (
+      <Page
+        title="Conectado ✓"
+        description="Seu WhatsApp está conectado. Falta só ligar a IA."
+        actions={
+          <Button variant="primary" onClick={onContinue}>
             Continuar
-          </button>
-        </>
-      ) : outcome === 'error' ? (
-        <>
-          <h1 id="connect-return-title">Não foi possível conferir a conexão</h1>
-          <p>Verifique sua conexão e tente de novo. Nada foi perdido.</p>
-          <button className="setup-primary" type="button" onClick={checkAgain}>
+          </Button>
+        }
+      >
+        <Section title="Seu número">
+          <p className="connect-return-number">{number ?? connectNumberFallback}</p>
+        </Section>
+        <MetaTasksNotice />
+      </Page>
+    );
+  }
+
+  if (outcome === 'error') {
+    return (
+      <Page
+        title="Não foi possível conferir a conexão"
+        description="Verifique sua conexão e tente de novo. Nada foi perdido."
+      >
+        <div className="connect-return-actions">
+          <Button variant="primary" onClick={checkAgain}>
             Tentar de novo
-          </button>
-          <button className="setup-secondary" type="button" onClick={onContinue}>
+          </Button>
+          <Button variant="ghost" onClick={onContinue}>
             Voltar ao passo a passo
-          </button>
-        </>
-      ) : (
-        <>
-          <h1 id="connect-return-title">A conexão não terminou</h1>
-          <p>
-            Nada foi perdido. Na maioria dos casos, um destes três pontos resolve antes de tentar de
-            novo.
-          </p>
-          <ul className="connect-return-errors">
-            {errors.map((error) => (
-              <li key={error.reason} data-probable={error.probable}>
-                <p className="connect-return-error-title">
-                  {error.title}
-                  {error.probable ? (
-                    <span className="connect-return-probable">Provável causa</span>
-                  ) : null}
-                </p>
-                <p>{error.solution}</p>
-              </li>
-            ))}
-          </ul>
-          {notice ? <p role="status">{notice}</p> : null}
-          <button className="setup-primary" type="button" onClick={() => setBefore(true)}>
-            Tentar de novo
-          </button>
-          {failure?.supportUrl ? (
-            <a
-              className="setup-secondary connect-return-support"
-              href={failure.supportUrl}
-              target="_blank"
-              rel="noopener"
-            >
-              Falar com a Pulso
-            </a>
-          ) : null}
-          <button className="setup-secondary" type="button" onClick={onContinue}>
-            Voltar ao passo a passo
-          </button>
-        </>
-      )}
+          </Button>
+        </div>
+      </Page>
+    );
+  }
+
+  return (
+    <Page
+      title="A conexão não terminou"
+      description="Nada foi perdido. Na maioria dos casos, um destes três pontos resolve antes de tentar de novo."
+    >
+      <Section title="O que conferir antes de tentar de novo">
+        <ul className="connect-return-errors">
+          {errors.map((error) => (
+            <li key={error.reason} data-probable={error.probable}>
+              <p className="connect-return-error-title">
+                {error.title}
+                {error.probable ? (
+                  <span className="connect-return-probable">Provável causa</span>
+                ) : null}
+              </p>
+              <p>{error.solution}</p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      {notice ? (
+        <p className="connect-return-notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+      <div className="connect-return-actions">
+        <Button variant="primary" onClick={() => setBefore(true)}>
+          Tentar de novo
+        </Button>
+        {failure?.supportUrl ? (
+          <a
+            className="connect-return-support"
+            href={failure.supportUrl}
+            target="_blank"
+            rel="noopener"
+          >
+            Falar com a Pulso
+          </a>
+        ) : null}
+        <Button variant="ghost" onClick={onContinue}>
+          Voltar ao passo a passo
+        </Button>
+      </div>
       {before ? (
         <ConnectBeforeDialog
           onClose={() => setBefore(false)}
@@ -200,6 +246,6 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
           }
         />
       ) : null}
-    </section>
+    </Page>
   );
 }
