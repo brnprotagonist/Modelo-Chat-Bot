@@ -7,6 +7,7 @@ import {
   type MonitorClassification,
   type ProbeResult,
 } from '../src/alerts/connection-monitor.js';
+import type { KapsoPhoneHealth } from '../src/kapso/client.js';
 import { createHealthProbeLimiter } from '../src/kapso/health.js';
 import { createConnectionCheckRegistry } from '../src/whatsapp-health.js';
 
@@ -46,6 +47,10 @@ function result(
   reasonCode: string | null = null,
 ): ProbeResult {
   return { classification: { status, reasonCode }, checks: null };
+}
+
+function health(status: KapsoPhoneHealth['status']): KapsoPhoneHealth {
+  return { status, timestamp: null, retryAfter: null, error: null, checks: {} };
 }
 
 function build(input: {
@@ -217,7 +222,7 @@ describe('connection monitor', () => {
       client: {
         async getPhoneNumberHealth() {
           starts.push(time);
-          return { status: 'healthy', checks: {} };
+          return health('healthy');
         },
       },
       limiter,

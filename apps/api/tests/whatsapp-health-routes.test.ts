@@ -27,8 +27,12 @@ const encryptionKey = parseEncryptionKey(key);
 const panelPublicUrl = 'https://painel.pulso.example.test';
 const platformAlertEmail = 'platform-health@example.test';
 
+function health(status: KapsoPhoneHealth['status']): KapsoPhoneHealth {
+  return { status, timestamp: null, retryAfter: null, error: null, checks: {} };
+}
+
 class FakeKapsoClient implements KapsoClient {
-  health: KapsoPhoneHealth = { status: 'healthy', checks: {} };
+  health: KapsoPhoneHealth = health('healthy');
   failure: Error | null = null;
   calls: string[] = [];
 
@@ -131,7 +135,7 @@ describeWithDatabase('whatsapp connection contract', () => {
     if (!databaseUrl) return;
     emails.length = 0;
     kapso.calls = [];
-    kapso.health = { status: 'healthy', checks: {} };
+    kapso.health = health('healthy');
     kapso.failure = null;
     await admin.query(`DELETE FROM operational_alerts`);
     await admin.query(`DELETE FROM kapso_accounts`);
@@ -190,7 +194,7 @@ describeWithDatabase('whatsapp connection contract', () => {
   }
 
   it('serves the contract view, caches Kapso for 3 minutes and lists the drop with reason', async () => {
-    kapso.health = { status: 'unhealthy', checks: {} };
+    kapso.health = health('unhealthy');
     const checked = await healthCheck(ownerA);
     expect(checked.statusCode).toBe(200);
     expect(checked.json()).toMatchObject({
@@ -285,7 +289,7 @@ describeWithDatabase('whatsapp connection contract', () => {
       `SELECT health_checked_at AS checked_at FROM whatsapp_integrations WHERE tenant_id = $1`,
       [tenantA],
     );
-    kapso.health = { status: 'degraded', checks: {} };
+    kapso.health = health('degraded');
     const response = await healthCheck(ownerB);
     expect(response.statusCode).toBe(200);
     expect(response.json().state).toBe('attention');
