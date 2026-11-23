@@ -327,8 +327,11 @@ async function runHappyPath(page: Page, label: string) {
       body: JSON.stringify({ url: '/conectar/retorno?status=success' }),
     }),
   );
+  // Sem número, o botão é "Conectar o WhatsApp". O número entra no banco só
+  // depois do clique: um recarregamento do painel no meio do caminho trocaria
+  // o rótulo para "Reconectar" antes de o teste clicar.
+  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
   await insertConnection(tenantId);
-  await page.getByRole('button', { name: 'Reconectar' }).click();
   await page
     .getByRole('dialog', { name: 'Antes de conectar' })
     .getByRole('button', { name: 'Conectar agora' })
@@ -421,7 +424,7 @@ test('an empty reserve asks the owner to wait instead of opening the connection'
       body: JSON.stringify({ error: 'reserve_empty' }),
     });
   });
-  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
   await page
     .getByRole('dialog', { name: 'Antes de conectar' })
     .getByRole('button', { name: 'Conectar agora' })
@@ -455,7 +458,7 @@ test('a cancelled connection offers a retry that calls the connect route again',
       }),
     });
   });
-  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
   const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar' });
   await expect(beforeDialog).toBeVisible();
   await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();

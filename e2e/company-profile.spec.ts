@@ -50,13 +50,19 @@ async function mockWhatsAppSummary(page: Page, integrationCount: number) {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();
     const body = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({
-      response,
-      body: JSON.stringify({
-        ...body,
-        whatsapp: { connected: integrationCount > 0, integrationCount },
-      }),
-    });
+    // Um reload troca o mock enquanto a busca real anda; o pedido antigo
+    // pode já ter sido atendido pelo handler novo.
+    await route
+      .fulfill({
+        response,
+        body: JSON.stringify({
+          ...body,
+          whatsapp: { connected: integrationCount > 0, integrationCount },
+        }),
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || !error.message.includes('already handled')) throw error;
+      });
   });
 }
 
@@ -272,12 +278,24 @@ test('the WhatsApp tab shows the same single state as the side menu footer', asy
   await page.unroute('**/api/settings');
   await mockProfile({ status: 'not_connected', number: null });
   await mockWhatsAppSummary(page, 0);
+  // A sonda da abertura do painel tem prioridade no rodapé: ela também diz
+  // que não há número, senão o canal real da semente responderia conectado.
+  await page.route('**/api/whatsapp/health-check', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ state: 'never', checkedAt: null, reason: null }),
+    }),
+  );
   await page.reload();
   await expect(footer).toHaveText('Nenhum número conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
   await expect(tab).toContainText('Nenhum número conectado');
   await expect(tab.getByTestId('ui-badge')).toHaveText('Nenhum número conectado');
+  // O mock de /api/settings busca a resposta real; uma busca em andamento no
+  // fim do teste não pode vazar para o teste seguinte.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a self-service company with the trial over explains the pause when reconnecting', async ({
