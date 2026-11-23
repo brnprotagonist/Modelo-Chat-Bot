@@ -1,4 +1,5 @@
 import type { OperationalAlert } from '@pulso/database';
+import { describeConnectionReason } from '../onboarding/connection-reasons.js';
 
 /** 800 mensagens do bot no mês num número: o dono cadastra cartão na Meta. */
 export const BOT_MESSAGE_ALERT_THRESHOLD = 800;
@@ -10,6 +11,8 @@ export const META_BILLING_URL = 'https://business.facebook.com/billing_hub/payme
 export const AI_PAUSED_MESSAGE = 'Atendimento automático pausado, fale com a Pulso';
 export const CONNECTION_DOWN_MESSAGE =
   'A conexão do WhatsApp caiu. Reconecte para a IA voltar a atender.';
+export const CONNECTION_ATTENTION_MESSAGE =
+  'A conexão do WhatsApp precisa de atenção. Abra o painel para ver o que fazer.';
 export const BOT_MESSAGE_LIMIT_MESSAGE =
   'A IA já enviou 800 mensagens neste mês. Cadastre um cartão na Meta para manter o atendimento.';
 
@@ -49,6 +52,22 @@ export function buildAlertEmail(
         'Abra o painel e clique em Reconectar:',
         actionUrl,
         'Ao reconectar, a IA volta a atender as mensagens novas.',
+      ].join('\n'),
+    };
+  }
+
+  if (alert.kind === 'connection_attention') {
+    if (!context.tenantName) return null;
+    const reason = describeConnectionReason(alert.reasonCode);
+    return {
+      to: context.ownerEmail!,
+      subject: `O WhatsApp da ${context.tenantName} precisa de atenção`,
+      text: [
+        `A conexão do WhatsApp da ${context.tenantName} precisa de atenção.`,
+        reason.title,
+        reason.step,
+        'Abra o painel:',
+        actionUrl,
       ].join('\n'),
     };
   }

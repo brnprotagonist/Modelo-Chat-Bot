@@ -50,13 +50,19 @@ async function mockWhatsAppSummary(page: Page, integrationCount: number) {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();
     const body = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({
-      response,
-      body: JSON.stringify({
-        ...body,
-        whatsapp: { connected: integrationCount > 0, integrationCount },
-      }),
-    });
+    // Um reload troca o mock enquanto a busca real anda; o pedido antigo
+    // pode já ter sido atendido pelo handler novo.
+    await route
+      .fulfill({
+        response,
+        body: JSON.stringify({
+          ...body,
+          whatsapp: { connected: integrationCount > 0, integrationCount },
+        }),
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || !error.message.includes('already handled')) throw error;
+      });
   });
 }
 
@@ -202,7 +208,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await openTab(page, 'WhatsApp');
   const tab = page.getByRole('tabpanel');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab).toContainText('WhatsApp desconectado');
+  await expect(tab).toContainText('Desconectado');
   await expect(tab).not.toContainText('Nenhum número conectado');
   await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
@@ -248,37 +254,48 @@ test('the WhatsApp tab shows the same single state as the side menu footer', asy
     );
 
   await signIn(page);
-  await expect(footer).toHaveText('WhatsApp aguardando verificação');
+  await expect(footer).toHaveText('Conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp aguardando verificação');
+  await expect(tab).toContainText('Conectado');
   await expect(tab).toContainText('Ainda não informado pela Meta');
   await expect(tab).not.toContainText('Nenhum número conectado');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp aguardando verificação');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
 
   await page.unroute('**/api/company-profile');
   await page.unroute('**/api/settings');
   await mockProfile({ status: 'connected', number: '+55 13 99999-0352' });
   await mockWhatsAppSummary(page, 1);
   await page.reload();
-  await expect(footer).toHaveText('WhatsApp conectado');
+  await expect(footer).toHaveText('Conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp conectado');
+  await expect(tab).toContainText('Conectado');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp conectado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
 
   await page.unroute('**/api/company-profile');
   await page.unroute('**/api/settings');
   await mockProfile({ status: 'not_connected', number: null });
   await mockWhatsAppSummary(page, 0);
+  // A sonda da abertura do painel tem prioridade no rodapé: ela também diz
+  // que não há número, senão o canal real da semente responderia conectado.
+  await page.route('**/api/whatsapp/health-check', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ state: 'never', checkedAt: null, reason: null }),
+    }),
+  );
   await page.reload();
-  await expect(footer).toHaveText('WhatsApp não configurado');
+  await expect(footer).toHaveText('Nenhum número conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp não configurado');
   await expect(tab).toContainText('Nenhum número conectado');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp não configurado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Nenhum número conectado');
+  // O mock de /api/settings busca a resposta real; uma busca em andamento no
+  // fim do teste não pode vazar para o teste seguinte.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a self-service company with the trial over explains the pause when reconnecting', async ({

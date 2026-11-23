@@ -129,8 +129,11 @@ async function publishAssistant(page: Page) {
   const panel = page.getByRole('dialog', { name: 'Mais ajustes' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  page.once('dialog', (dialog) => void dialog.accept());
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await expect(publication).toContainText(/\d+ publicada para o atendimento/);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
 }
@@ -213,7 +216,13 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   await step(page, 'enable').getByRole('link').click();
   await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
   await expect(page.getByText('Ao ligar a IA, começa seu teste grátis de 7 dias.')).toBeVisible();
-  await page.getByRole('button', { name: 'Ligar a IA' }).click();
+  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
+  await page
+    .getByRole('dialog', { name: 'Ligar a IA agora?' })
+    .getByRole('button', { name: 'Ligar a IA' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
   await expect(page).toHaveURL(/\/#hoje$/);
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');

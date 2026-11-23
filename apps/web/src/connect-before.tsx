@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { requestWhatsAppConnection } from './api.js';
-import { Button } from './ui/index.js';
+import { Button, SidePanel } from './ui/index.js';
 import './connect-before.css';
 
 export const connectBeforeTitle = 'Antes de conectar';
+export const connectBeforeLead = 'Confira estes três pontos antes de ir para a Meta.';
 
 const genericConnectError = 'Não foi possível abrir a conexão. Tente novamente.';
 
@@ -69,18 +70,33 @@ export type ConnectBeforeProps = {
   describeError?: (code: string) => string | null | undefined;
 };
 
-/**
- * Conferências antes do Embedded Signup da Meta. A tela não abre nada sozinha:
- * só "Conectar agora" pede o link à API e sai para a Kapso.
- */
-export function ConnectBefore({ onClose, onError, describeError }: ConnectBeforeProps) {
-  const [connecting, setConnecting] = useState(false);
-  const titleId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
+/** As três conferências, para quem quiser só o conteúdo (testes e reuso). */
+export function ConnectBeforeChecks() {
+  return (
+    <>
+      <p className="connect-before-lead">{connectBeforeLead}</p>
+      <ul className="connect-before-checks">
+        {checks.map((check) => (
+          <li key={check.icon}>
+            <span className="connect-before-icon-frame">
+              <CheckIcon name={check.icon} />
+            </span>
+            <span>{check.text}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
+/**
+ * Conferências antes do Embedded Signup da Meta, no painel lateral do design
+ * system (#401): título, lista com respiro e a ação principal fixa no rodapé.
+ * A tela não abre nada sozinha: só "Conectar agora" pede o link à API e sai
+ * para a Kapso.
+ */
+export function ConnectBeforeDialog({ onClose, onError, describeError }: ConnectBeforeProps) {
+  const [connecting, setConnecting] = useState(false);
 
   async function connect() {
     setConnecting(true);
@@ -95,66 +111,21 @@ export function ConnectBefore({ onClose, onError, describeError }: ConnectBefore
   }
 
   return (
-    <section className="connect-before" aria-labelledby={titleId}>
-      <h2 id={titleId} ref={heading} tabIndex={-1}>
-        {connectBeforeTitle}
-      </h2>
-      <p className="connect-before-lead">Confira estes três pontos antes de ir para a Meta.</p>
-      <ul className="connect-before-checks">
-        {checks.map((check) => (
-          <li key={check.icon}>
-            <span className="connect-before-icon-frame">
-              <CheckIcon name={check.icon} />
-            </span>
-            <span>{check.text}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="connect-before-actions">
-        <Button variant="primary" disabled={connecting} onClick={() => void connect()}>
-          {connecting ? 'Abrindo…' : 'Conectar agora'}
-        </Button>
-        <Button variant="ghost" onClick={onClose}>
-          Voltar
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-/** A tela em diálogo modal: o foco vai para o título e `Esc` fecha. */
-export function ConnectBeforeDialog(props: ConnectBeforeProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    returnFocus.current = document.activeElement as HTMLElement | null;
-    element.showModal();
-    return () => {
-      if (element.open) element.close();
-      const previous = returnFocus.current;
-      if (previous?.isConnected) previous.focus();
-    };
-  }, []);
-
-  return (
-    <dialog
-      ref={dialog}
-      className="connect-before-dialog"
-      aria-label={connectBeforeTitle}
-      onCancel={(event) => {
-        event.preventDefault();
-        props.onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) props.onClose();
-      }}
+    <SidePanel
+      title={connectBeforeTitle}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="primary" disabled={connecting} onClick={() => void connect()}>
+            {connecting ? 'Abrindo…' : 'Conectar agora'}
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            Voltar
+          </Button>
+        </>
+      }
     >
-      <div className="connect-before-sheet">
-        <ConnectBefore {...props} />
-      </div>
-    </dialog>
+      <ConnectBeforeChecks />
+    </SidePanel>
   );
 }

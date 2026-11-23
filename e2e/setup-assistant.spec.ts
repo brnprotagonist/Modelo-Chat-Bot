@@ -97,8 +97,11 @@ async function saveTestPublish(page: Page) {
   panel = page.getByRole('dialog', { name: 'Mais ajustes' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  page.once('dialog', (dialog) => void dialog.accept());
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await expect(publication).toContainText(/\d+ publicada para o atendimento/);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
 }
@@ -214,8 +217,16 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await goHome(page);
   await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
   await step(page, 'enable').getByRole('link').click();
-  await page.getByRole('button', { name: 'Ligar a IA' }).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
+  await page
+    .getByRole('dialog', { name: 'Ligar a IA agora?' })
+    .getByRole('button', { name: 'Ligar a IA' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
   await expect(page).toHaveURL(/\/#hoje$/);
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.locator('.app-shell')).toBeVisible();
 
   const tenant = await pool.query<{ ai_enabled: boolean; ai_enabled_at: Date | null }>(

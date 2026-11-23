@@ -886,55 +886,8 @@ button.assistant-send-button {
   background: var(--ui-surface-soft);
 }
 
-/* Painéis laterais (dados da empresa, revisão, ajustes) */
-.assistant-panel {
-  width: min(680px, 100vw);
-  max-width: 100vw;
-  height: 100dvh;
-  max-height: 100dvh;
-  margin: 0 0 0 auto;
-  padding: 0;
-  border: 0;
-  background: var(--ui-page-bg);
-  color: var(--ui-text);
-  overflow: hidden;
-  box-shadow: var(--ui-shadow-pop);
-  animation: assistant-panel-enter var(--ui-duration-pop) var(--ui-ease-out);
-}
-
-.assistant-panel::backdrop {
-  background: var(--ui-backdrop);
-}
-
-.assistant-panel-sheet {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.assistant-panel-sheet > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-  padding: var(--ui-space-4) var(--ui-space-5);
-  background: none;
-}
-
-.assistant-panel-sheet > header h2 {
-  margin: 0;
-  font-size: var(--ui-title-2);
-}
-
-.assistant-panel-content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--ui-space-5);
-}
-
-.assistant-panel-content .assistant-configurator-summary {
+/* Resumo da configuradora dentro do painel lateral (ui/side-panel.tsx) */
+.ui-side-panel-content .assistant-configurator-summary {
   padding: 0;
   border: 0;
   background: none;
@@ -1087,7 +1040,7 @@ button.assistant-send-button {
   padding-top: var(--ui-space-4);
 }
 
-body:has(.assistant-panel[open]) {
+body:has(.ui-side-panel[open]) {
   overflow: hidden;
 }
 
@@ -1099,17 +1052,6 @@ body:has(.assistant-panel[open]) {
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes assistant-panel-enter {
-  from {
-    opacity: 0;
-    transform: translateX(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
   }
 }
 
@@ -1232,9 +1174,147 @@ body:has(.assistant-panel[open]) {
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-page *,
-  .assistant-panel,
-  .assistant-panel * {
+  .ui-side-panel,
+  .ui-side-panel * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* "Adicionar serviço": frase livre, preenchimento animado e revisão (#401). */
+#assistant-service-form {
+  display: grid;
+  gap: var(--ui-space-5);
+}
+
+#assistant-service-form label {
+  display: grid;
+  gap: 6px;
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+#assistant-service-form input,
+#assistant-service-form select,
+#assistant-service-form textarea {
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+#assistant-service-form small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.assistant-service-actions .ui-button {
+  flex: 1 1 160px;
+}
+
+.assistant-service-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-service-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--ui-line);
+  border-top-color: var(--ui-brand);
+  border-radius: 50%;
+  animation: assistant-service-spin 0.8s linear infinite;
+}
+
+.assistant-service-error {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-danger-line, #b34444);
+  border-radius: 10px;
+  background: var(--ui-danger-soft, #fdf1f1);
+}
+
+.assistant-service-error p {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-service-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.assistant-service-examples button {
+  padding: 5px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font: inherit;
+  font-size: var(--ui-text-xs);
+  cursor: pointer;
+}
+
+.assistant-service-examples button:hover {
+  border-color: var(--ui-brand);
+  color: var(--ui-text);
+}
+
+.assistant-service-optional {
+  margin-left: 6px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 500;
+}
+
+.assistant-services {
+  display: grid;
+  gap: var(--ui-space-4);
+  margin-top: var(--ui-space-6);
+}
+
+.assistant-services > header h3 {
+  margin: 0;
+}
+
+.assistant-services > header p {
+  margin: 4px 0 0;
+  color: var(--ui-muted);
+}
+
+.assistant-catalog li.is-new {
+  animation: assistant-service-added 1.8s var(--ui-ease-out);
+  border-radius: 10px;
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
+@keyframes assistant-service-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes assistant-service-added {
+  from {
+    background: color-mix(in srgb, var(--ui-brand) 18%, transparent);
+  }
+  to {
+    background: transparent;
   }
 }

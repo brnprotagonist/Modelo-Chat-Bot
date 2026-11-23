@@ -68,9 +68,24 @@ export {
   type IncomingWhatsAppAppEcho,
 };
 export type {
+  ApplyWhatsappLifecycleEventInput,
   KapsoPhoneNumberCreatedInput,
   KapsoPhoneNumberCreatedResult,
+  RecordAppEchoInput,
+  RecordWhatsappHealthInput,
+  WhatsAppConnectionState,
+  WhatsAppHealthStatus,
+  WhatsappConnectionStateView,
+  WhatsappHealthProbeTarget,
 } from './kapso-connection.js';
+export {
+  OWNER_NUMBER_SWAP_REASON,
+  whatsappConnectedSql,
+  whatsappConnectionStateSql,
+  whatsappLiveSql,
+  whatsappSwappedSql,
+} from './kapso-connection.js';
+import { whatsappSwappedSql } from './kapso-connection.js';
 import { createCompanyProfileStore } from './company-profile.js';
 export type {
   BusinessHoursDay,
@@ -471,12 +486,17 @@ export function createDatabase(
     async ingestWhatsAppMessages(phoneNumberId: string, messages: IncomingWhatsAppMessage[]) {
       if (messages.length === 0) return true;
       return tenantTransaction.asWebhookPhoneNumber(phoneNumberId, async (client) => {
-        const integration = await client.query<{ tenant_id: string }>(
-          'SELECT tenant_id FROM whatsapp_integrations WHERE phone_number_id = $1',
+        const integration = await client.query<{ tenant_id: string; swapped: boolean }>(
+          `SELECT tenant_id, ${whatsappSwappedSql('whatsapp_integrations')} AS swapped
+           FROM whatsapp_integrations WHERE phone_number_id = $1`,
           [phoneNumberId],
         );
-        const tenantId = integration.rows[0]?.tenant_id;
-        if (!tenantId) return false;
+        const row = integration.rows[0];
+        if (!row) return false;
+        // Número antigo trocado pelo dono: o webhook é aceito e ignorado,
+        // sem criar Contato, Conversa, mensagem ou job.
+        if (row.swapped) return true;
+        const tenantId = row.tenant_id;
         await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(

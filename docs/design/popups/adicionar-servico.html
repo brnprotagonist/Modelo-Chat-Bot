@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulso — protótipo · Adicionar serviço</title>
+    <link rel="stylesheet" href="prototype.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-hoje" viewBox="0 0 24 24">
+        <path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1V9.5Z" />
+      </symbol>
+      <symbol id="i-atendimento" viewBox="0 0 24 24">
+        <path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" />
+      </symbol>
+      <symbol id="i-crm" viewBox="0 0 24 24">
+        <rect x="3.5" y="4" width="17" height="16" rx="2" />
+        <path d="M3.5 9h17M9 9v11" />
+      </symbol>
+      <symbol id="i-assistente" viewBox="0 0 24 24">
+        <path d="m12 3 1.7 4.5L18 9.2l-4.3 1.7L12 15.4l-1.7-4.5L6 9.2l4.3-1.7L12 3Z" />
+        <path d="m18.5 15 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3Z" />
+      </symbol>
+      <symbol id="i-perfil" viewBox="0 0 24 24">
+        <circle cx="12" cy="8.5" r="3.5" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="m12 3 2 5.5L19.5 11 14 13.5 12 19l-2-5.5L4.5 11 10 8.5 12 3Z" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 6.5" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 3 2.8 20h18.4L12 3Z" />
+        <path d="M12 9v5M12 17.2v.3" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </symbol>
+    </svg>
+
+    <div class="app">
+      <aside class="sidebar" aria-label="Menu principal">
+        <a class="brand" href="index.html">
+          <span class="brand__mark" aria-hidden="true">
+            <svg class="icon"><use href="#i-spark" /></svg>
+          </span>
+          <span class="brand__word">pulso</span>
+        </a>
+        <nav class="nav">
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-hoje" /></svg>
+            Hoje
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-atendimento" /></svg>
+            Atendimento
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-crm" /></svg>
+            CRM
+          </a>
+          <a class="nav__item is-current" href="#" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-assistente" /></svg>
+            Meu Assistente
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-perfil" /></svg>
+            Perfil da empresa
+          </a>
+        </nav>
+        <div class="sidebar__foot">
+          <strong>Meu Assistente</strong>
+          <span>Preço, prazo e condição só saem do que estiver aqui.</span>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div class="topbar__crumb">Meu Assistente <b>· Serviços</b></div>
+          <div class="topbar__company"><span class="dot" aria-hidden="true"></span> Clínica Aurora</div>
+        </header>
+
+        <main class="content">
+          <div class="page-head">
+            <div class="page-head__text">
+              <h1>Serviços</h1>
+              <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
+            </div>
+            <button class="btn btn--primary" type="button" data-open-service>
+              <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+              Adicionar serviço
+            </button>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <div>
+                <h2>Serviços publicados</h2>
+                <p>4 serviços · usados pela IA nas conversas</p>
+              </div>
+            </div>
+            <ul class="rows" data-service-list>
+              <li class="row">
+                <div class="row__text">
+                  <strong>Limpeza de pele profunda</strong>
+                  <span>Com extração e máscara calmante</span>
+                </div>
+                <div class="row__meta">
+                  <span>R$ 180</span>
+                  <span class="badge">por sessão</span>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row__text">
+                  <strong>Massagem relaxante</strong>
+                  <span>Sessão de 50 minutos</span>
+                </div>
+                <div class="row__meta">
+                  <span>R$ 220</span>
+                  <span class="badge">por sessão</span>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row__text">
+                  <strong>Peeling de diamante</strong>
+                  <span>Inclui avaliação antes da primeira sessão</span>
+                </div>
+                <div class="row__meta">
+                  <span>R$ 260</span>
+                  <span class="badge">por sessão</span>
+                </div>
+              </li>
+              <li class="row">
+                <div class="row__text">
+                  <strong>Design de sobrancelha</strong>
+                  <span>Com design personalizado</span>
+                </div>
+                <div class="row__meta">
+                  <span>R$ 70</span>
+                  <span class="badge">por sessão</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <p class="sr-only" role="status" data-announce></p>
+        </main>
+
+        <nav class="mobilebar" aria-label="Menu principal">
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-hoje" /></svg>
+            Hoje
+          </a>
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-atendimento" /></svg>
+            Atendimento
+          </a>
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-crm" /></svg>
+            CRM
+          </a>
+          <a class="is-current" href="#" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-assistente" /></svg>
+            Assistente
+          </a>
+        </nav>
+      </div>
+    </div>
+
+    <div class="backdrop" data-backdrop="servico" hidden></div>
+
+    <aside
+      class="panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="servico-title"
+      data-panel="servico"
+      tabindex="-1"
+    >
+      <header class="panel__head">
+        <div>
+          <h2 id="servico-title">Adicionar serviço</h2>
+          <p>Conte como você falaria. A IA preenche e você revisa antes de salvar.</p>
+        </div>
+        <button class="panel__close" type="button" data-close-panel aria-label="Fechar">
+          <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+        </button>
+      </header>
+
+      <form class="panel__body" id="servico-form" data-service-form novalidate>
+        <section class="panel__section">
+          <h3 class="panel__section-title">O que você vende</h3>
+          <div class="field">
+            <label class="field__label" for="relato">Conte o serviço como você falaria</label>
+            <textarea
+              class="field__area"
+              id="relato"
+              name="relato"
+              data-field="relato"
+              placeholder="Agora faço depilação a laser por R$ 150"
+              data-autofocus
+            ></textarea>
+            <p class="field__hint">Escreva com suas palavras, como explicaria no balcão.</p>
+          </div>
+          <div class="panel__actions">
+            <button class="btn btn--soft" type="button" data-ai-fill>
+              <span class="btn__spinner" aria-hidden="true"></span>
+              <svg class="icon" aria-hidden="true"><use href="#i-spark" /></svg>
+              Preencher com a IA
+            </button>
+            <button class="btn btn--ghost" type="button" data-ai-manual>Preencher eu mesmo</button>
+          </div>
+          <p class="panel__status" data-ai-status hidden>
+            <span class="btn__spinner" aria-hidden="true"></span>
+            A IA está lendo o seu texto…
+          </p>
+          <div class="panel__error" data-ai-error hidden>
+            <strong>
+              <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+              A IA não conseguiu ler o texto
+            </strong>
+            <p>Nada foi salvo. Tente de novo ou preencha você mesmo.</p>
+            <button class="btn" type="button" data-retry>Tentar de novo</button>
+          </div>
+        </section>
+
+        <section class="panel__section">
+          <h3 class="panel__section-title">Serviço</h3>
+          <div class="field">
+            <label class="field__label" for="nome">Nome do serviço</label>
+            <input
+              class="field__input"
+              id="nome"
+              name="nome"
+              data-field="nome"
+              placeholder="Como a IA chama este serviço"
+            />
+          </div>
+          <div class="field">
+            <label class="field__label" for="tipo">Tipo</label>
+            <select class="field__input" id="tipo" name="tipo" data-field="tipo">
+              <option value="">Escolha o tipo</option>
+              <option value="servico">Serviço</option>
+              <option value="pacote">Pacote</option>
+              <option value="avaliacao">Avaliação</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="panel__section">
+          <h3 class="panel__section-title">Preço e condição</h3>
+          <div class="field">
+            <label class="field__label" for="preco">Preço</label>
+            <input
+              class="field__input"
+              id="preco"
+              name="preco"
+              data-field="preco"
+              inputmode="decimal"
+              placeholder="R$ 0"
+            />
+            <p class="field__hint">A IA só repete o valor que estiver aqui.</p>
+            <div class="field__examples" aria-label="Exemplos de preço">
+              <button class="field__example" type="button" data-example="#preco">R$ 150</button>
+              <button class="field__example" type="button" data-example="#preco">
+                a partir de R$ 120
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="base">Base do preço</label>
+            <select class="field__input" id="base" name="base" data-field="base">
+              <option value="">Escolha a base</option>
+              <option value="sessao">por sessão</option>
+              <option value="hora">por hora</option>
+              <option value="pacote">por pacote de 5</option>
+              <option value="mes">por mês</option>
+            </select>
+            <div class="field__examples" aria-label="Exemplos de base do preço">
+              <button class="field__example" type="button" data-example="#base" data-value="sessao">
+                por sessão
+              </button>
+              <button class="field__example" type="button" data-example="#base" data-value="mes">
+                por mês
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel__section">
+          <h3 class="panel__section-title">O que a IA pode dizer</h3>
+          <div class="field">
+            <label class="field__label" for="incluido">
+              O que está incluído
+              <span class="field__optional">opcional</span>
+            </label>
+            <textarea
+              class="field__area"
+              id="incluido"
+              name="incluido"
+              data-field="incluido"
+              placeholder="Ex.: sessão de 40 minutos com avaliação"
+            ></textarea>
+            <div class="field__examples" aria-label="Exemplos do que está incluído">
+              <button class="field__example" type="button" data-example="#incluido">
+                Sessão de 40 minutos
+              </button>
+              <button class="field__example" type="button" data-example="#incluido">
+                Avaliação inclusa
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="handoff">
+              Quando chamar você
+              <span class="field__optional">opcional</span>
+            </label>
+            <textarea
+              class="field__area"
+              id="handoff"
+              name="handoff"
+              data-field="handoff"
+              placeholder="Ex.: se o cliente pedir desconto"
+            ></textarea>
+            <div class="field__examples" aria-label="Exemplos de quando chamar você">
+              <button class="field__example" type="button" data-example="#handoff">
+                Se pedir desconto
+              </button>
+              <button class="field__example" type="button" data-example="#handoff">
+                Se estiver grávida
+              </button>
+            </div>
+          </div>
+          <p class="proto-note">
+            Só no protótipo:
+            <label>
+              <input type="checkbox" data-simulate-error />
+              Simular erro da IA
+            </label>
+          </p>
+        </section>
+      </form>
+
+      <footer class="panel__footer">
+        <button class="btn btn--primary" type="submit" form="servico-form" data-save>
+          Salvar serviço
+        </button>
+        <button class="btn" type="button" data-close-panel>Cancelar</button>
+      </footer>
+    </aside>
+
+    <script src="prototype.js"></script>
+  </body>
+</html>

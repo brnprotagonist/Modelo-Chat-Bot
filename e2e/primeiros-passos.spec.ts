@@ -99,14 +99,49 @@ async function saveTestPublish(page: Page) {
   panel = page.getByRole('dialog', { name: 'Mais ajustes' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  page.once('dialog', (dialog) => void dialog.accept());
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await expect(publication).toContainText(/\d+ publicada para o atendimento/);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
 }
 
 test.describe('desktop 1440', () => {
   test.use({ viewport: { width: 1440, height: 960 } });
+
+  test('o passo do WhatsApp pede Reconectar quando o canal caiu', async ({ page }) => {
+    await page.route('**/api/company-profile', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          name: 'Primeiros reconectar',
+          address: '',
+          phone: '',
+          businessHours: [],
+          canEdit: true,
+          whatsapp: {
+            status: 'disconnected',
+            number: '+55 13 99999-0352',
+            state: 'disconnected',
+            checkedAt: '2026-11-22T12:00:00.000Z',
+            reason: {
+              code: 'primary_inactivity',
+              title: 'O WhatsApp Business ficou 14 dias sem ser aberto no celular.',
+              step: 'Abra o app e toque em Reconectar.',
+            },
+          },
+        }),
+      }),
+    );
+    await signUp(page, 'reconectar');
+    await page.goto('/#hoje');
+    const connect = step(page, 'connect');
+    await expect(connect).toHaveAttribute('data-done', 'false');
+    await expect(connect).toContainText('Reconectar');
+  });
 
   test('a lista fixa mostra os seis passos e comemora a publicação', async ({ page }) => {
     await signUp(page, 'desktop');

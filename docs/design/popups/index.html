@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulso — protótipo dos pop-ups</title>
+    <link rel="stylesheet" href="prototype.css" />
+  </head>
+  <body>
+    <div class="hub">
+      <p class="hub__eyebrow">Protótipo · issue #401</p>
+      <h1>Dois fluxos para aprovar</h1>
+      <p>
+        Protótipo estático do painel da Pulso, com dados fictícios de uma clínica de estética. Nenhuma
+        ação toca o backend.
+      </p>
+
+      <div class="hub__grid">
+        <a class="hub__card" href="adicionar-servico.html">
+          <strong>
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Adicionar serviço
+          </strong>
+          <span>
+            Olhe o painel lateral: o dono escreve como fala, a IA preenche nome, tipo, preço e base, e o
+            rodapé com “Salvar serviço” fica sempre à vista.
+          </span>
+        </a>
+        <a class="hub__card" href="ligar-ia.html">
+          <strong>
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m12 3 2 5.5L19.5 11 14 13.5 12 19l-2-5.5L4.5 11 10 8.5 12 3Z" />
+            </svg>
+            Ligar a IA
+          </strong>
+          <span>
+            Olhe o passo em Primeiros passos, a confirmação curta e a comemoração. O passo termina com uma
+            próxima ação clara.
+          </span>
+        </a>
+      </div>
+
+      <p class="hub__note">
+        Abre direto do arquivo, sem rede. Redimensione para 390 px e 1440 px: no celular o painel ocupa a
+        tela inteira e o rodapé continua alcançável. <kbd>Esc</kbd> fecha painel e confirmação, o foco fica
+        preso dentro e volta para o botão que abriu. Com “reduzir movimento” no sistema, as animações
+        param.
+      </p>
+    </div>
+  </body>
+</html>

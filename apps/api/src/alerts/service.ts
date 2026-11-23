@@ -1,9 +1,16 @@
-import type { createDatabase, OperationalAlert } from '@pulso/database';
+import { randomUUID } from 'node:crypto';
+import type {
+  createDatabase,
+  OperationalAlert,
+  OperationalAlertKind,
+  WhatsAppHealthStatus,
+} from '@pulso/database';
 import {
   ACCOUNT_MESSAGE_ALERT_THRESHOLD,
   AI_PAUSED_MESSAGE,
   BOT_MESSAGE_ALERT_THRESHOLD,
   BOT_MESSAGE_LIMIT_MESSAGE,
+  CONNECTION_ATTENTION_MESSAGE,
   CONNECTION_DOWN_MESSAGE,
   META_BILLING_URL,
   buildAlertEmail,
@@ -44,7 +51,19 @@ export function createOperationalAlertsService(options: {
   } = options;
   const reconectarUrl = connectionDownActionUrl(panelPublicUrl);
 
-  async function deliver(alert: OperationalAlert): Promise<boolean> {
+  async function deliver(alert: OperationalAlert, at: Date = clock()): Promise<boolean> {
+    return send(alert, (id) => database.claimAlertEmail(id, at));
+  }
+
+  /** Lembrete de 24 h de um alerta de conexão que continua aberto. */
+  async function deliverReminder(alert: OperationalAlert, at: Date): Promise<boolean> {
+    return send(alert, (id) => database.claimAlertReminder(id, at));
+  }
+
+  async function send(
+    alert: OperationalAlert,
+    claim: (id: string) => Promise<OperationalAlert | null>,
+  ): Promise<boolean> {
     if (!emailSender) return false;
     const owner = alert.tenantId ? await database.getTenantOwnerContact(alert.tenantId) : null;
     const email = buildAlertEmail(alert, {
@@ -59,7 +78,7 @@ export function createOperationalAlertsService(options: {
       );
       return false;
     }
-    const claimed = await database.claimAlertEmail(alert.id);
+    const claimed = await claim(alert.id);
     if (!claimed) return false;
     try {
       await emailSender(email);
@@ -83,6 +102,16 @@ export function createOperationalAlertsService(options: {
     let emailed = 0;
     for (const alert of pending) {
       if (await deliver(alert)) emailed += 1;
+    }
+    return emailed;
+  }
+
+  /** Lembretes de 24 h enquanto o canal segue caído ou em atenção. */
+  async function notifyConnectionReminders(now: Date): Promise<number> {
+    const due = await database.listConnectionAlertsDue(now);
+    let emailed = 0;
+    for (const alert of due) {
+      if (await deliverReminder(alert, now)) emailed += 1;
     }
     return emailed;
   }
@@ -169,13 +198,53 @@ export function createOperationalAlertsService(options: {
         });
       }
 
-      const emailed = await notifyPendingAlerts();
+      const emailed = (await notifyPendingAlerts()) + (await notifyConnectionReminders(now));
       return { created, emailed };
     },
 
     /** Envia os alertas pendentes, respeitando um envio por alerta. */
     async notifyPending(): Promise<number> {
       return notifyPendingAlerts();
+    },
+
+    /**
+     * Resultado do probe de conexão. Conectado encerra os alertas; queda abre
+     * `connection_down` e substitui a atenção; atenção abre `connection_attention`
+     * (exceto uma falha isolada da sonda, que o monitor só escala na terceira).
+     */
+    async applyConnectionResult(input: {
+      tenantId: string;
+      state: WhatsAppHealthStatus;
+      reasonCode: string | null;
+      alert: boolean;
+      now: Date;
+    }): Promise<{ opened: OperationalAlertKind | null; emailed: boolean }> {
+      if (input.state === 'connected') {
+        await database.resolveConnectionAlerts(input.tenantId, input.now);
+        return { opened: null, emailed: false };
+      }
+      if (input.state === 'attention' && !input.alert) {
+        return { opened: null, emailed: false };
+      }
+      const kind: OperationalAlertKind =
+        input.state === 'disconnected' ? 'connection_down' : 'connection_attention';
+      if (kind === 'connection_down') {
+        // A queda é o estado mais grave; a atenção anterior não fica pendurada.
+        await database.resolveConnectionAlerts(input.tenantId, input.now, ['connection_attention']);
+      }
+      const opened = await database.openConnectionAlert({
+        kind,
+        tenantId: input.tenantId,
+        period: operationalPeriod(input.now),
+        occurrence: `${input.now.toISOString()}:${randomUUID()}`,
+        message:
+          kind === 'connection_down' ? CONNECTION_DOWN_MESSAGE : CONNECTION_ATTENTION_MESSAGE,
+        actionUrl: reconectarUrl,
+        reasonCode: input.reasonCode,
+        createdAt: input.now,
+      });
+      const emailed = opened ? await deliver(opened, input.now) : false;
+      return { opened: opened ? kind : null, emailed };
     },
 
     /** Envio imediato do alerta criado pelo webhook de conexão. */

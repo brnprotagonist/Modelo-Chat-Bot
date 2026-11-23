@@ -1,11 +1,28 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { apiFetch } from './api.js';
+import { apiFetch, type CompanyProfile, type WhatsAppConnectionState } from './api.js';
+import { connectionView } from './company-profile-tabs.js';
 import { subscriptionUpdatedEvent } from './subscription-panel.js';
 import { Badge, Button, Skeleton } from './ui/index.js';
 import './first-steps.css';
 
 export const firstStepsReopenEvent = 'pulso:first-steps-reopen';
 const testedQuestionsRequired = 3;
+
+/**
+ * O passo do WhatsApp lê o fato do backend. O estado do canal vem do Perfil da
+ * empresa uma vez por carga, só para explicar o "Reconectar" quando caiu.
+ */
+let connectionStatePromise: Promise<WhatsAppConnectionState | null> | null = null;
+function loadConnectionState(): Promise<WhatsAppConnectionState | null> {
+  connectionStatePromise ??= apiFetch('/api/company-profile')
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const profile = (await response.json()) as { whatsapp?: CompanyProfile['whatsapp'] };
+      return profile.whatsapp ? connectionView(profile.whatsapp).state : null;
+    })
+    .catch(() => null);
+  return connectionStatePromise;
+}
 
 type SetupStep =
   | 'explain'
@@ -180,9 +197,13 @@ type StepView = {
   href: string;
 };
 
-function stepsFromProgress(progress: Progress): StepView[] {
+function stepsFromProgress(
+  progress: Progress,
+  connectionState: WhatsAppConnectionState | null = null,
+): StepView[] {
   const facts = progress.facts;
   const questions = Math.min(facts.questionsTested, testedQuestionsRequired);
+  const connectDone = facts.whatsappConnected && facts.subscriptionAllowsAi;
   return [
     {
       key: 'explain',
@@ -206,7 +227,8 @@ function stepsFromProgress(progress: Progress): StepView[] {
     {
       key: 'connect',
       label: progress.billingEnabled ? 'Assinar e conectar' : 'Conectar o WhatsApp',
-      done: facts.whatsappConnected && facts.subscriptionAllowsAi,
+      hint: !connectDone && connectionState === 'disconnected' ? 'Reconectar' : undefined,
+      done: connectDone,
       href:
         progress.billingEnabled && !facts.subscriptionAllowsAi
           ? '#perfil/assinatura'
@@ -285,8 +307,18 @@ function ErrorBanner({ error }: { error: string }) {
 
 export function FirstSteps({ variant }: { variant: 'sidebar' | 'card' }): ReactNode {
   const [view, setView] = useState(state);
+  const [connectionState, setConnectionState] = useState<WhatsAppConnectionState | null>(null);
 
   useEffect(() => subscribe(() => setView(state)), []);
+  useEffect(() => {
+    let active = true;
+    void loadConnectionState().then((next) => {
+      if (active) setConnectionState(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (view.status === 'hidden') return null;
   if (!view.progress) {
@@ -317,7 +349,7 @@ export function FirstSteps({ variant }: { variant: 'sidebar' | 'card' }): ReactN
     );
   }
 
-  const steps = stepsFromProgress(view.progress);
+  const steps = stepsFromProgress(view.progress, connectionState);
   const done = steps.filter((step) => step.done).length;
   const complete = done === steps.length;
   if (complete && !view.reopened && !view.celebration) return null;

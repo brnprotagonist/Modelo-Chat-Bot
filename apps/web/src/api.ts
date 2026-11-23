@@ -164,13 +164,42 @@ export type BusinessHoursDay = {
   closesAt: string;
 };
 
+export type WhatsAppConnectionState = 'connected' | 'attention' | 'disconnected' | 'never';
+
+/** Motivo da queda em português claro, com o passo para resolver. */
+export type WhatsAppConnectionReason = { code: string; title: string; step: string };
+
+/** Estado real do canal, com a hora da última checagem. */
+export type WhatsAppConnectionView = {
+  state: WhatsAppConnectionState;
+  checkedAt: string | null;
+  reason: WhatsAppConnectionReason | null;
+};
+
+export const whatsappConnectionStates: WhatsAppConnectionState[] = [
+  'connected',
+  'attention',
+  'disconnected',
+  'never',
+];
+
+export function isWhatsAppConnectionState(value: unknown): value is WhatsAppConnectionState {
+  return whatsappConnectionStates.includes(value as WhatsAppConnectionState);
+}
+
+/** O perfil mantém `status`/`number` e ganha os campos do estado real. */
+export type CompanyWhatsApp = {
+  status: 'connected' | 'disconnected' | 'not_connected';
+  number: string | null;
+} & Partial<Pick<WhatsAppConnectionView, 'state' | 'checkedAt' | 'reason'>>;
+
 export type CompanyProfile = {
   name: string;
   address: string;
   phone: string;
   businessHours: BusinessHoursDay[];
   canEdit: boolean;
-  whatsapp: { status: 'connected' | 'disconnected' | 'not_connected'; number: string | null };
+  whatsapp: CompanyWhatsApp;
 };
 
 export async function loadCompanyProfile(signal?: AbortSignal) {
@@ -199,4 +228,68 @@ export async function requestWhatsAppConnection(): Promise<{ url: string } | { e
   } | null;
   if (response.ok && body?.url) return { url: body.url };
   return { error: body?.error ?? 'connection_failed' };
+}
+
+export type WhatsAppDisconnectStatus = 'disconnected' | 'already_disconnected';
+
+export type WhatsAppDisconnectFailureCode = 'kapso_error' | 'owner_required' | 'failed';
+
+/**
+ * Falha ao desconectar o número. O código separa o tropeço do provedor, que
+ * pede nova tentativa em minutos, da falta de permissão.
+ */
+export class WhatsAppDisconnectError extends Error {
+  readonly code: WhatsAppDisconnectFailureCode;
+
+  constructor(code: WhatsAppDisconnectFailureCode) {
+    super(code);
+    this.name = 'WhatsAppDisconnectError';
+    this.code = code;
+  }
+}
+
+/**
+ * Desconecta o número do canal e deixa a conta pronta para o número novo. A
+ * rota é idempotente: sem número conectado devolve `already_disconnected`.
+ */
+export async function disconnectWhatsappNumber(): Promise<WhatsAppDisconnectStatus> {
+  const response = await apiFetch('/api/onboarding/whatsapp/disconnect', { method: 'POST' });
+  if (response.ok) {
+    const body = (await response.json().catch(() => null)) as { status?: unknown } | null;
+    return body?.status === 'already_disconnected' ? 'already_disconnected' : 'disconnected';
+  }
+  if (response.status === 502) throw new WhatsAppDisconnectError('kapso_error');
+  if (response.status === 403) throw new WhatsAppDisconnectError('owner_required');
+  throw new WhatsAppDisconnectError('failed');
+}
+
+function readConnectionReason(value: unknown): WhatsAppConnectionReason | null {
+  if (!value || typeof value !== 'object') return null;
+  const reason = value as Record<string, unknown>;
+  if (typeof reason.code !== 'string') return null;
+  return {
+    code: reason.code,
+    title: typeof reason.title === 'string' ? reason.title : '',
+    step: typeof reason.step === 'string' ? reason.step : '',
+  };
+}
+
+/**
+ * Sonda o canal ao abrir o painel. O backend respeita o cache de 3 min e nunca
+ * devolve 5xx para falha de sonda; a tela trata qualquer erro como "nada mudou".
+ */
+export async function checkWhatsappHealth(): Promise<WhatsAppConnectionView | null> {
+  try {
+    const response = await apiFetch('/api/whatsapp/health-check', { method: 'POST' });
+    if (!response.ok) return null;
+    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || !isWhatsAppConnectionState(body.state)) return null;
+    return {
+      state: body.state,
+      checkedAt: typeof body.checkedAt === 'string' ? body.checkedAt : null,
+      reason: readConnectionReason(body.reason),
+    };
+  } catch {
+    return null;
+  }
 }

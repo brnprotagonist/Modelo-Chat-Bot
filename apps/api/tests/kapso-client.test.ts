@@ -107,6 +107,43 @@ describe('Kapso client', () => {
     );
   });
 
+  it('finds the existing customer by the company external id', async () => {
+    const requests: Array<{ url: string; apiKey: string | null }> = [];
+    const client = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async (url, init) => {
+        requests.push({ url, apiKey: new Headers(init?.headers).get('X-API-Key') });
+        return jsonResponse({
+          data: [
+            { id: 'customer-other', external_customer_id: 'another-tenant' },
+            { id: 'customer-tenant', external_customer_id: 'tenant-1' },
+          ],
+          meta: { page: 1, per_page: 100, total_pages: 1, total_count: 2 },
+        });
+      },
+    });
+
+    await expect(client.findCustomerByExternalId('kapso-key', 'tenant-1')).resolves.toEqual({
+      id: 'customer-tenant',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'https://kapso.test/platform/v1/customers?external_customer_id=tenant-1&per_page=100',
+        apiKey: 'kapso-key',
+      },
+    ]);
+
+    const empty = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () =>
+        jsonResponse({
+          data: [],
+          meta: { page: 1, per_page: 100, total_pages: 0, total_count: 0 },
+        }),
+    });
+    await expect(empty.findCustomerByExternalId('kapso-key', 'tenant-1')).resolves.toBeNull();
+  });
+
   it('ignores the shared sandbox number when checking for a real connection', () => {
     expect(hasRealConnectedNumber([sandboxNumber()])).toBe(false);
     expect(
@@ -122,6 +159,107 @@ describe('Kapso client', () => {
         },
       ]),
     ).toBe(true);
+  });
+
+  it('checks phone health on the documented URL with the project API key', async () => {
+    const requests: Array<{ url: string; apiKey: string | null }> = [];
+    const client = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async (url, init) => {
+        requests.push({ url, apiKey: new Headers(init?.headers).get('X-API-Key') });
+        return jsonResponse({
+          status: 'unhealthy',
+          timestamp: '2026-11-22T10:00:00Z',
+          checks: {
+            phone_number_connection: { passed: false, details: { status: 'DISCONNECTED' } },
+            messaging_health: {
+              passed: true,
+              overall_status: 'AVAILABLE',
+              details: { can_send_message: 'AVAILABLE' },
+            },
+            webhook_verified: { passed: false, details: null, error: 'not verified' },
+          },
+        });
+      },
+    });
+
+    const health = await client.getPhoneNumberHealth('kapso-key', 'phone-1');
+
+    expect(requests).toEqual([
+      {
+        url: 'https://kapso.test/platform/v1/whatsapp/phone_numbers/phone-1/health',
+        apiKey: 'kapso-key',
+      },
+    ]);
+    expect(health).toMatchObject({
+      status: 'unhealthy',
+      timestamp: '2026-11-22T10:00:00Z',
+      retryAfter: null,
+      error: null,
+    });
+    expect(health.checks.phone_number_connection).toEqual({
+      passed: false,
+      overallStatus: null,
+      details: { status: 'DISCONNECTED' },
+      error: null,
+    });
+    expect(health.checks.messaging_health?.overallStatus).toBe('AVAILABLE');
+    expect(health.checks.webhook_verified).toEqual({
+      passed: false,
+      overallStatus: null,
+      details: null,
+      error: 'not verified',
+    });
+  });
+
+  it('surfaces retry_after from the Retry-After header and from the body', async () => {
+    const rateLimited = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () =>
+        new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'Retry-After': '7' },
+        }),
+    });
+    const limited = await rateLimited.getPhoneNumberHealth('kapso-key', 'phone-1').catch((e) => e);
+    expect(limited).toBeInstanceOf(KapsoApiError);
+    expect(limited).toMatchObject({ status: 429, retryAfterSeconds: 7 });
+
+    const unauthorized = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () =>
+        new Response(JSON.stringify({ error: 'Unauthorized', retry_after: 12 }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+    });
+    const rejected = await unauthorized
+      .getPhoneNumberHealth('kapso-key', 'phone-1')
+      .catch((e) => e);
+    expect(rejected).toBeInstanceOf(KapsoApiError);
+    expect(rejected).toMatchObject({ status: 401, retryAfterSeconds: 12 });
+
+    const withoutHint = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () => new Response('boom', { status: 500 }),
+    });
+    const failed = await withoutHint.getPhoneNumberHealth('kapso-key', 'phone-1').catch((e) => e);
+    expect(failed).toMatchObject({ status: 500, retryAfterSeconds: null });
+  });
+
+  it('accepts retry_after as an ISO date for health backoff', async () => {
+    const retryAt = new Date(Date.now() + 30_000).toISOString();
+    const client = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () =>
+        new Response(JSON.stringify({ status: 'unhealthy', retry_after: retryAt }), {
+          status: 503,
+        }),
+    });
+    const failed = await client.getPhoneNumberHealth('kapso-key', 'phone-1').catch((e) => e);
+    expect(failed).toBeInstanceOf(KapsoApiError);
+    expect((failed as KapsoApiError).retryAfterSeconds).toBeGreaterThanOrEqual(28);
+    expect((failed as KapsoApiError).retryAfterSeconds).toBeLessThanOrEqual(30);
   });
 });
 

@@ -1,4 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
+import { whatsappConnectedSql, whatsappConnectionStateSql } from './kapso-connection.js';
+import type { WhatsAppConnectionState } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import {
   createTenantTransaction,
@@ -177,7 +179,24 @@ export function createSettingsStore(pool: Pool) {
         const whatsapp = await client.query<{ count: string }>(
           `SELECT count(*)::text AS count
            FROM whatsapp_integrations
-           WHERE tenant_id = $1`,
+           WHERE tenant_id = $1
+             AND ${whatsappConnectedSql('whatsapp_integrations')}`,
+          [tenantId],
+        );
+        const whatsappConnection = await client.query<{
+          integration_id: string;
+          state: WhatsAppConnectionState;
+          health_checked_at: Date | null;
+          health_reason_code: string | null;
+        }>(
+          `SELECT phone_number_id AS integration_id,
+                  ${whatsappConnectionStateSql('whatsapp_integrations')} AS state,
+                  health_checked_at,
+                  health_reason_code
+           FROM whatsapp_integrations
+           WHERE tenant_id = $1
+           ORDER BY connected_at DESC NULLS LAST, phone_number_id
+           LIMIT 1`,
           [tenantId],
         );
         const playbook = await client.query<{
@@ -233,7 +252,14 @@ export function createSettingsStore(pool: Pool) {
           paymentMethods,
           paymentNotIdentifiedText:
             paymentSettings.rows[0]?.not_identified_message ?? DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT,
-          whatsapp: { connected: integrationCount > 0, integrationCount },
+          whatsapp: {
+            connected: integrationCount > 0,
+            integrationCount,
+            state: whatsappConnection.rows[0]?.state ?? 'never',
+            checkedAt: whatsappConnection.rows[0]?.health_checked_at ?? null,
+            reasonCode: whatsappConnection.rows[0]?.health_reason_code ?? null,
+            integrationId: whatsappConnection.rows[0]?.integration_id ?? null,
+          },
           retention: DEFAULT_RETENTION_POLICY,
           playbook: activePlaybook
             ? {

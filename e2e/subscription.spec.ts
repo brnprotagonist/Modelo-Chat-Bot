@@ -282,18 +282,19 @@ test('cancel asks for confirmation and keeps the plan active until the paid mont
   const panel = page.getByRole('region', { name: 'Assinatura' });
   const cancel = panel.getByRole('button', { name: 'Cancelar assinatura' });
 
-  let message = '';
-  page.once('dialog', async (dialog) => {
-    message = dialog.message();
-    await dialog.dismiss();
-  });
   await cancel.click();
-  await expect.poll(() => message).toContain('O plano continua ativo até 15/12/2026');
+  const cancelDialog = page.getByRole('dialog', { name: 'Cancelar a assinatura?' });
+  await expect(cancelDialog).toContainText('O plano continua ativo até 15/12/2026');
+  await cancelDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(cancelDialog).toHaveCount(0);
   await expect(cancel).toBeVisible();
   expect(state.cancelRequests).toBe(0);
 
-  page.once('dialog', (dialog) => dialog.accept());
   await cancel.click();
+  await page
+    .getByRole('dialog', { name: 'Cancelar a assinatura?' })
+    .getByRole('button', { name: 'Cancelar assinatura', exact: true })
+    .click();
   await expect(panel.getByText('Assinatura ativa até 15/12/2026.')).toBeVisible();
   expect(state.cancelRequests).toBe(1);
 });

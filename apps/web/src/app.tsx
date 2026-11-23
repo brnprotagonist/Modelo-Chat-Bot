@@ -1,5 +1,6 @@
 import {
   type FormEvent,
+  type ReactNode,
   lazy,
   Suspense,
   useCallback,
@@ -11,14 +12,20 @@ import {
 import {
   advanceSessionGeneration,
   apiFetch,
+  checkWhatsappHealth,
   getSessionGeneration,
   loadCompanyProfile,
   sessionExpiredEvent,
   setSupportTenantId,
   type CompanyProfile,
+  type WhatsAppConnectionView,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
-import { whatsappState, whatsappStates } from './company-profile-tabs.js';
+import {
+  connectionView,
+  whatsappFooterStatus,
+  type WhatsAppSummary,
+} from './company-profile-tabs.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
@@ -46,6 +53,7 @@ import {
   useGoogleAuthAvailable,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
+import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { myAccountHash, signOutOfPanel } from './profile-menu.js';
@@ -151,7 +159,8 @@ type ActionCenter = {
 };
 
 type SettingsSummary = {
-  whatsapp: { connected: boolean; integrationCount: number };
+  whatsapp: WhatsAppSummary;
+  whatsappConnection?: WhatsAppConnectionView;
 };
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
@@ -405,6 +414,9 @@ export function App() {
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [companyWhatsapp, setCompanyWhatsapp] = useState<CompanyProfile['whatsapp'] | null>(null);
+  const [whatsappHealth, setWhatsappHealth] = useState<WhatsAppConnectionView | null>(null);
+  // Chave da sessão já sondada: troca de empresa na mesma aba sonda de novo.
+  const healthCheckedRef = useRef<string | null>(null);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -441,6 +453,8 @@ export function App() {
     setActionCenter(null);
     setSettingsSummary(null);
     setCompanyWhatsapp(null);
+    setWhatsappHealth(null);
+    healthCheckedRef.current = null;
     setPanelLoading(true);
     setPanelError('');
     setSupportError('');
@@ -554,6 +568,29 @@ export function App() {
     classifyError: () => null,
     wakeOnFocus: true,
   });
+
+  // Sonda o canal uma vez ao abrir o painel. Ela não bloqueia a tela e uma
+  // falha não muda nada visível; o backend respeita o cache de 3 min.
+  const healthSessionKey = sessionContextKey(session);
+  useEffect(() => {
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      session.tenant.operationalStatus === 'SUSPENDED'
+    )
+      return;
+    if (healthCheckedRef.current === healthSessionKey) return;
+    healthCheckedRef.current = healthSessionKey;
+    let active = true;
+    void checkWhatsappHealth().then((view) => {
+      if (active && view) setWhatsappHealth(view);
+    });
+    return () => {
+      active = false;
+    };
+    // Só a chave da sessão importa: uma atualização do mesmo objeto de sessão
+    // não pode descartar a sonda em andamento.
+  }, [healthSessionKey]);
 
   useEffect(() => {
     if (
@@ -1037,46 +1074,55 @@ export function App() {
   }
 
   if (session.scope === 'TENANT' && session.tenant.operationalStatus === 'SUSPENDED') {
-    return (
-      <main className="suspended-page">
-        <section className="suspended-card" aria-labelledby="suspended-title">
-          <span className="brand-wordmark" role="img" aria-label="Pulso" />
-          <span className="status-chip danger">Empresa suspensa</span>
-          <h1 id="suspended-title">Acesso operacional temporariamente suspenso</h1>
-          <p>
-            O painel de {session.tenant.name} está em modo suspenso. Mensagens recebidas continuam
-            registradas, mas o bot e as ações comerciais ficam parados até a reativação pela Pulso.
-          </p>
-        </section>
-      </main>
-    );
+    return <SuspendedCompanyPage companyName={session.tenant.name} />;
   }
 
   // O assistente de configuração não é mais um portão: os passos abrem as
   // páginas reais do painel. Estas duas rotas continuam de pé por serem
-  // destinos de ação (ligar a IA e voltar da conexão do WhatsApp).
+  // destinos de ação (ligar a IA e voltar da conexão do WhatsApp) e agora
+  // renderizam dentro do mesmo shell do painel (#401).
   const setupPath = window.location.pathname.replace(/\/+$/, '');
+  const whatsappConnection =
+    whatsappHealth || companyWhatsapp || settingsSummary
+      ? connectionView(
+          whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
+          settingsSummary?.whatsapp ?? null,
+        )
+      : null;
+  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
+  const setupShell = (page: PanelPage, children: ReactNode) => (
+    <AppShell
+      page={page}
+      onNavigate={(next) => window.location.assign(`/#${next}`)}
+      companyName={session.tenant.name}
+      crmEnabled={Boolean(session.crmEnabled)}
+      whatsappStatus={whatsappFooter}
+      user={session.user}
+      onSignOut={signOut}
+    >
+      {children}
+    </AppShell>
+  );
   if (session.scope === 'TENANT' && setupPath === '/ligar-ia') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        <AiActivationPage onDone={() => window.location.assign('/#hoje')} />
+        {setupShell(
+          'assistente',
+          <AiActivationPage onDone={() => window.location.assign('/#hoje')} />,
+        )}
       </ErrorBoundary>
     );
   }
   if (session.scope === 'TENANT' && setupPath === '/conectar/retorno') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />
+        {setupShell(
+          'perfil',
+          <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />,
+        )}
       </ErrorBoundary>
     );
   }
-
-  const whatsappFooterState = settingsSummary
-    ? whatsappState(
-        settingsSummary.whatsapp,
-        companyWhatsapp ?? { status: 'not_connected', number: null },
-      )
-    : null;
 
   return (
     <AppShell
@@ -1084,7 +1130,7 @@ export function App() {
       onNavigate={setPage}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
-      whatsappWarning={whatsappFooterState ? whatsappStates[whatsappFooterState].label : null}
+      whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
       headerActions={

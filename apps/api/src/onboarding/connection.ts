@@ -1,11 +1,17 @@
 import { randomBytes, createHash } from 'node:crypto';
 import type { createDatabase } from '@pulso/database';
-import type { ActorScope, OperationalAlert } from '@pulso/database';
+import type { ActorScope, KapsoAccountSecret, OperationalAlert } from '@pulso/database';
 import { CONNECTION_DOWN_MESSAGE, connectionDownActionUrl } from '../alerts/messages.js';
 import { operationalPeriod } from '../alerts/period.js';
 import { KapsoApiError, type KapsoClient } from '../kapso/client.js';
 import { decryptSecret, encryptSecret } from '../kapso/crypto.js';
-import { parseKapsoProjectEvent, validKapsoSignature } from './kapso-webhook.js';
+import type { HealthProbeLimiter } from '../kapso/health.js';
+import { probeIntegrationHealth } from './connection-health.js';
+import {
+  parseKapsoProjectEvent,
+  validKapsoSignature,
+  type KapsoProjectEvent,
+} from './kapso-webhook.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -42,6 +48,12 @@ export type OnboardingConnectionResult =
   | { status: 'kapso_error' }
   | { status: 'forbidden' };
 
+export type OnboardingDisconnectResult =
+  | { status: 'disconnected' }
+  | { status: 'already_disconnected' }
+  | { status: 'kapso_error' }
+  | { status: 'forbidden' };
+
 export type KapsoProjectWebhookResult =
   | { status: 'processed' }
   | { status: 'duplicate' }
@@ -56,6 +68,26 @@ export type OnboardingService = ReturnType<typeof createOnboardingService>;
 
 export const DISCONNECTED_EVENT = 'whatsapp.phone_number.disconnected';
 
+/** Eventos que derrubam o canal. */
+export const KAPSO_DOWN_EVENTS: ReadonlySet<string> = new Set([
+  'whatsapp.phone_number.disconnected',
+  'whatsapp.phone_number.offboarded',
+  'whatsapp.phone_number.deleted',
+  'whatsapp.account.disabled',
+]);
+
+/** Eventos que devolvem o canal. */
+export const KAPSO_UP_EVENTS: ReadonlySet<string> = new Set([
+  'whatsapp.phone_number.reconnected',
+  'whatsapp.account.reinstated',
+]);
+
+/** Eventos que pedem atenção sem derrubar o canal. */
+export const KAPSO_ATTENTION_EVENTS: ReadonlySet<string> = new Set([
+  'whatsapp.account.restricted',
+  'whatsapp.account.violation',
+]);
+
 export type OperationalAlertNotifier = {
   notifyAlert(alert: OperationalAlert): Promise<boolean>;
 };
@@ -67,6 +99,12 @@ export function createOnboardingService(options: {
   panelPublicUrl: string;
   kapsoWebhookUrl: string;
   alerts?: OperationalAlertNotifier | null;
+  /** Limitador compartilhado com a varredura de saúde. */
+  limiter: HealthProbeLimiter;
+  /** Recebe a sonda disparada por um evento para o teste poder esperá-la. */
+  onEventProbe?: (task: Promise<void>) => void;
+  /** Falha de sonda some do webhook; o log é opcional. */
+  logProbeError?: (error: unknown, context: { tenantId: string; phoneNumberId: string }) => void;
 }) {
   const {
     database,
@@ -75,6 +113,9 @@ export function createOnboardingService(options: {
     panelPublicUrl,
     kapsoWebhookUrl,
     alerts = null,
+    limiter,
+    onEventProbe,
+    logProbeError,
   } = options;
   const whatsappWebhookUrl = deriveWhatsAppWebhookUrl(kapsoWebhookUrl);
   const panelOrigin = new URL(panelPublicUrl).origin;
@@ -83,6 +124,142 @@ export function createOnboardingService(options: {
     const url = new URL(CONNECTION_RETURN_PATH, panelOrigin);
     url.searchParams.set('status', status);
     return url.toString();
+  }
+
+  /**
+   * Sonda em segundo plano depois de um evento. O webhook responde sem
+   * esperar a Kapso; o teste recebe a promessa pelo gancho.
+   */
+  function scheduleProbe(tenantId: string, phoneNumberId: string, kapsoProjectId: string) {
+    const task = probeIntegrationHealth(
+      { database, client, encryptionKey, limiter },
+      {
+        tenantId,
+        integrationId: phoneNumberId,
+        phoneNumberId,
+        kapsoProjectId,
+      },
+    )
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        logProbeError?.(error, { tenantId, phoneNumberId });
+      });
+    onEventProbe?.(task);
+  }
+
+  /**
+   * Eventos de ciclo de vida e de conta da Kapso. O motivo vem do
+   * `disconnection.reason`, senão do evento bruto da Meta e, por fim, do
+   * próprio evento da Kapso. Alerta e e-mail só saem quando o estado muda.
+   */
+  async function handleLifecycleEvent(
+    parsed: KapsoProjectEvent,
+    account: KapsoAccountSecret,
+  ): Promise<KapsoProjectWebhookResult> {
+    if (!account.tenantId) return { status: 'ignored' };
+    if (parsed.phoneNumberIds.length === 0) return { status: 'invalid_payload' };
+    const tenantId = account.tenantId;
+    const occurredAt = parsed.occurredAt ?? new Date();
+    const reasonCode = parsed.reason ?? parsed.sourceEvent ?? parsed.event;
+    const sourceEvent = parsed.sourceEvent ?? parsed.event;
+    const down = KAPSO_DOWN_EVENTS.has(parsed.event);
+    const up = KAPSO_UP_EVENTS.has(parsed.event);
+    // Replay de um evento já tratado não muda nada: sem isso, uma queda
+    // reenviada pela Kapso derrubaria de novo um canal que já voltou.
+    if (await database.hasKapsoProjectWebhookEvent(account.id, parsed.eventKey)) {
+      return { status: 'duplicate' };
+    }
+
+    let handled = 0;
+    let conflict = false;
+    let changedPhoneNumberId: string | null = null;
+    for (const phoneNumberId of parsed.phoneNumberIds) {
+      const owner = await database.getWhatsAppIntegrationOwner(phoneNumberId);
+      if (!owner) continue;
+      if (owner !== tenantId) {
+        conflict = true;
+        continue;
+      }
+      handled += 1;
+      // Número antigo trocado pelo dono: o evento é esperado e não pode
+      // derrubar o canal, criar alerta, e-mail ou sonda.
+      if (await database.isWhatsappNumberSwapped(phoneNumberId)) continue;
+      if (down) {
+        const changed = await database.applyWhatsappLifecycleEvent({
+          tenantId,
+          integrationId: phoneNumberId,
+          kind: 'down',
+          reasonCode,
+          sourceEvent,
+          at: occurredAt,
+        });
+        if (changed && !changedPhoneNumberId) changedPhoneNumberId = phoneNumberId;
+      } else if (up) {
+        await database.applyWhatsappLifecycleEvent({
+          tenantId,
+          integrationId: phoneNumberId,
+          kind: 'up',
+          reasonCode,
+          sourceEvent,
+          at: occurredAt,
+        });
+      } else {
+        // Restrição e violação não derrubam o número; pedem atenção.
+        await database.recordWhatsappHealth({
+          tenantId,
+          integrationId: phoneNumberId,
+          status: 'attention',
+          checks: null,
+          checkedAt: occurredAt,
+          reasonCode,
+        });
+      }
+      // A saúde da Kapso não vê restrição nem violação da conta: uma sonda
+      // logo depois apagaria o motivo do evento de atenção.
+      if (down || up) scheduleProbe(tenantId, phoneNumberId, parsed.projectId);
+    }
+
+    if (handled === 0) return conflict ? { status: 'conflict' } : { status: 'ignored' };
+
+    if (down) {
+      if (changedPhoneNumberId) {
+        // Mesma transação do vínculo: o alerta nasce com o evento e o e-mail
+        // sai uma única vez. O evento fica gravado para o replay seguinte.
+        const recorded = await database.recordPhoneNumberDisconnected({
+          accountId: account.id,
+          tenantId,
+          phoneNumberId: changedPhoneNumberId,
+          eventKey: parsed.eventKey,
+          eventType: parsed.event,
+          occurredAt,
+          alert: {
+            kind: 'connection_down',
+            period: operationalPeriod(occurredAt),
+            occurrence: createHash('sha256').update(parsed.eventKey).digest('hex').slice(0, 40),
+            message: CONNECTION_DOWN_MESSAGE,
+            actionUrl: connectionDownActionUrl(panelPublicUrl),
+            createdAt: occurredAt,
+          },
+        });
+        if (recorded.status === 'duplicate') return { status: 'duplicate' };
+        if (recorded.status === 'not_linked') return { status: 'not_linked' };
+        if (recorded.alert && alerts) {
+          // Falha de e-mail não derruba o webhook: a varredura tenta de novo.
+          await alerts.notifyAlert(recorded.alert).catch(() => false);
+        }
+        return { status: 'processed' };
+      }
+    }
+
+    // Queda sem mudança, volta e atenção também guardam a chave do evento.
+    const claimed = await database.claimKapsoProjectWebhookEvent({
+      accountId: account.id,
+      eventKey: parsed.eventKey,
+      eventType: parsed.event,
+      phoneNumberId: parsed.phoneNumberIds[0] ?? null,
+    });
+    if (!claimed) return { status: 'duplicate' };
+    return { status: 'processed' };
   }
 
   return {
@@ -120,10 +297,17 @@ export function createOnboardingService(options: {
             account = creation.creation.account;
             customerId = creation.creation.customerId;
             if (!customerId) {
-              const customer = await client.createCustomer(
-                decryptSecret(account.apiKeyCiphertext, encryptionKey),
-                { name: tenant.name, externalCustomerId: tenant.id },
-              );
+              const apiKey = decryptSecret(account.apiKeyCiphertext, encryptionKey);
+              // O cliente pode já existir na Kapso, por exemplo depois de
+              // "Liberar conta" ou de uma troca de número. Reaproveitar evita
+              // o erro de cliente duplicado para a mesma empresa.
+              const existing = await client.findCustomerByExternalId(apiKey, tenant.id);
+              const customer =
+                existing ??
+                (await client.createCustomer(apiKey, {
+                  name: tenant.name,
+                  externalCustomerId: tenant.id,
+                }));
               // O lock é por empresa: o vínculo persistido é o único cliente
               // possível e vence para não trocar o cliente da conta.
               customerId = (await creation.creation.complete(customer.id)) ?? customer.id;
@@ -147,6 +331,40 @@ export function createOnboardingService(options: {
         if (error instanceof KapsoApiError) return { status: 'kapso_error' };
         throw error;
       }
+    },
+
+    /**
+     * Troca de número pelo dono: desconecta o número atual na Kapso e guarda a
+     * Conta e o cliente Kapso para o número novo. O banco só muda depois do
+     * sucesso da Kapso; sem número conectado, a troca é idempotente.
+     */
+    async disconnectNumber(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<OnboardingDisconnectResult> {
+      const account = await database.readKapsoAccountForTenant(authSubject, tenantId, scope);
+      if (!account) return { status: 'already_disconnected' };
+      if (!account.phoneNumberId) return { status: 'already_disconnected' };
+
+      try {
+        await client.deletePhoneNumber(
+          decryptSecret(account.apiKeyCiphertext, encryptionKey),
+          account.phoneNumberId,
+        );
+      } catch (error) {
+        if (error instanceof KapsoApiError) return { status: 'kapso_error' };
+        throw error;
+      }
+
+      const result = await database.disconnectKapsoNumberForTenant(authSubject, tenantId, scope);
+      if (result === 'not_found') return { status: 'forbidden' };
+      if (result === 'disconnected') {
+        // A troca não é queda: avisos abertos do número antigo (atenção ou
+        // queda) param aqui, senão o lembrete de 24 h seguiria para sempre.
+        await database.resolveConnectionAlerts(tenantId, new Date());
+      }
+      return { status: result };
     },
 
     /**
@@ -177,40 +395,19 @@ export function createOnboardingService(options: {
       if (!validKapsoSignature(input.rawBody, input.signature, webhookSecret)) {
         return { status: 'invalid_signature' };
       }
-      // Conexão caída: mesma assinatura e idempotência do `created`. O alerta
-      // nasce na mesma transação do vínculo e o e-mail sai uma única vez.
-      if (parsed.event === DISCONNECTED_EVENT) {
-        if (!account.tenantId) return { status: 'not_linked' };
-        if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
-        const owner = await database.getWhatsAppIntegrationOwner(parsed.phoneNumberId);
-        if (owner && owner !== account.tenantId) return { status: 'conflict' };
-        const occurredAt = parsed.occurredAt ?? new Date();
-        const recorded = await database.recordPhoneNumberDisconnected({
-          accountId: account.id,
-          tenantId: account.tenantId,
-          phoneNumberId: parsed.phoneNumberId,
-          eventKey: parsed.eventKey,
-          eventType: parsed.event,
-          occurredAt,
-          alert: {
-            kind: 'connection_down',
-            period: operationalPeriod(occurredAt),
-            occurrence: createHash('sha256').update(parsed.eventKey).digest('hex').slice(0, 40),
-            message: CONNECTION_DOWN_MESSAGE,
-            actionUrl: connectionDownActionUrl(panelPublicUrl),
-            createdAt: occurredAt,
-          },
-        });
-        if (recorded.status === 'duplicate') return { status: 'duplicate' };
-        if (recorded.status === 'not_linked') return { status: 'not_linked' };
-        if (recorded.alert && alerts) {
-          // Falha de e-mail não derruba o webhook: a varredura tenta de novo.
-          await alerts.notifyAlert(recorded.alert).catch(() => false);
+
+      if (parsed.event !== 'whatsapp.phone_number.created') {
+        if (
+          !KAPSO_DOWN_EVENTS.has(parsed.event) &&
+          !KAPSO_UP_EVENTS.has(parsed.event) &&
+          !KAPSO_ATTENTION_EVENTS.has(parsed.event)
+        ) {
+          return { status: 'ignored' };
         }
-        return { status: 'processed' };
+        return handleLifecycleEvent(parsed, account);
       }
 
-      if (parsed.event !== 'whatsapp.phone_number.created') return { status: 'ignored' };
+      // `created` mantém o caminho de hoje: vínculo e webhook do número.
       if (!account.tenantId) return { status: 'not_linked' };
       if (!parsed.phoneNumberId) return { status: 'invalid_payload' };
       const owner = await database.getWhatsAppIntegrationOwner(parsed.phoneNumberId);
@@ -239,7 +436,10 @@ export function createOnboardingService(options: {
           eventType: parsed.event,
           webhookSecretCiphertext: encryptSecret(numberSecret, encryptionKey),
         });
-        if (recorded.status === 'processed') return { status: 'processed' };
+        if (recorded.status === 'processed') {
+          scheduleProbe(recorded.tenantId, parsed.phoneNumberId, parsed.projectId);
+          return { status: 'processed' };
+        }
         if (recorded.status === 'duplicate') return { status: 'duplicate' };
         if (recorded.status === 'conflict') return { status: 'conflict' };
         return { status: 'not_linked' };

@@ -1,0 +1,192 @@
+/* Confirmação do design system (issue #401).
+ * Visual copiado do protótipo aprovado em docs/design/popups/prototype.css
+ * (.dialog, .dialog__box, .dialog__actions). Usa os tokens `--ui-*` de ui.css.
+ */
+
+.ui-confirm-dialog {
+  width: min(400px, calc(100vw - 40px));
+  max-width: calc(100vw - 40px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: transparent;
+  color: var(--ui-text);
+  overflow: visible;
+}
+
+.ui-confirm-dialog[open] {
+  animation: ui-confirm-in var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-confirm-dialog::backdrop {
+  background: var(--ui-backdrop);
+  animation: ui-confirm-veil var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-confirm-box {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-5);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-pop);
+  text-align: center;
+}
+
+.ui-confirm-title {
+  margin: 0;
+  font-size: var(--ui-title-2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-confirm-text {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.ui-confirm-error {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-1);
+  padding: var(--ui-space-3);
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 32%, var(--ui-line));
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-danger-soft);
+  text-align: left;
+}
+
+.ui-confirm-error p {
+  margin: 0;
+  color: var(--ui-danger-ink);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.ui-confirm-retry {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-danger-ink);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ui-confirm-actions {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-3);
+}
+
+.ui-confirm-primary,
+.ui-confirm-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 var(--ui-space-4);
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-confirm-primary {
+  background: var(--ui-brand);
+  color: var(--ui-surface);
+}
+
+.ui-confirm-primary:hover:not(:disabled) {
+  background: var(--ui-brand-strong);
+}
+
+.ui-confirm-primary[data-tone='danger'] {
+  background: var(--ui-danger);
+}
+
+.ui-confirm-primary[data-tone='danger']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-danger) 82%, #000);
+}
+
+.ui-confirm-cancel {
+  background: transparent;
+  color: var(--ui-muted-strong);
+}
+
+.ui-confirm-cancel:hover:not(:disabled) {
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+}
+
+.ui-confirm-primary:focus-visible,
+.ui-confirm-cancel:focus-visible,
+.ui-confirm-retry:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-confirm-primary:disabled,
+.ui-confirm-cancel:disabled,
+.ui-confirm-retry:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.ui-confirm-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ui-confirm-spin 700ms linear infinite;
+}
+
+@keyframes ui-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-confirm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ui-confirm-veil {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-confirm-dialog[open],
+  .ui-confirm-dialog::backdrop {
+    animation: none;
+  }
+
+  .ui-confirm-spinner {
+    animation-duration: 1.4s;
+  }
+}

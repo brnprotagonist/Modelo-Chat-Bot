@@ -267,6 +267,22 @@
   overflow-wrap: anywhere;
 }
 
+.whatsapp-connection-reason {
+  display: grid;
+  gap: var(--ui-space-1);
+  margin-top: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.whatsapp-connection-reason strong {
+  font-weight: 700;
+}
+
 /* Listas (chaves Pix, equipe, convites): linhas separadas por divisória. */
 .profile-list {
   display: grid;

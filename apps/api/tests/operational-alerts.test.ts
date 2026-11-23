@@ -11,7 +11,7 @@ import {
   type OperationalAlertEmail,
 } from '../src/alerts/messages.js';
 import { encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
-import type { KapsoClient } from '../src/kapso/client.js';
+import type { KapsoClient, KapsoPhoneHealth } from '../src/kapso/client.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -56,6 +56,12 @@ class FakeKapsoClient implements KapsoClient {
   }
   async createCustomer() {
     return { id: 'customer-alerts' };
+  }
+  async findCustomerByExternalId() {
+    return null;
+  }
+  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
+    throw new Error('not used');
   }
   async createSetupLink() {
     return { id: 'link-alerts', url: 'https://example.test/setup' };
@@ -612,8 +618,16 @@ describeWithDatabase('operational alerts', () => {
       headers: { cookie: fakeNeonSessionCookie(platformAdmin) },
     });
     expect(platform.statusCode).toBe(200);
-    expect(platform.json().alerts).toEqual([
-      expect.objectContaining({ kind: 'reserve_low', message: 'Reserva com 1 conta' }),
-    ]);
+    expect(platform.json().alerts).toHaveLength(2);
+    expect(platform.json().alerts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'reserve_low', message: 'Reserva com 1 conta' }),
+        expect.objectContaining({
+          kind: 'connection_down',
+          tenantName: 'Empresa Alerta B',
+          reason: null,
+        }),
+      ]),
+    );
   });
 });

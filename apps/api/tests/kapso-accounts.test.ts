@@ -8,6 +8,7 @@ import { decryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import {
   KapsoApiError,
   type KapsoClient,
+  type KapsoPhoneHealth,
   type KapsoPhoneNumber,
   type KapsoProjectWebhookInput,
 } from '../src/kapso/client.js';
@@ -52,7 +53,15 @@ class FakeKapsoClient implements KapsoClient {
     throw new Error('not used');
   }
 
+  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
+    throw new Error('not used');
+  }
+
   async createCustomer(): Promise<{ id: string }> {
+    throw new Error('not used');
+  }
+
+  async findCustomerByExternalId(): Promise<{ id: string } | null> {
     throw new Error('not used');
   }
 
@@ -171,7 +180,14 @@ describeWithDatabase('Kapso account administration', () => {
     expect(webhook.input.url).toBe(webhookUrl);
     expect(webhook.input.events).toEqual([
       'whatsapp.phone_number.created',
+      'whatsapp.phone_number.deleted',
+      'whatsapp.phone_number.offboarded',
       'whatsapp.phone_number.disconnected',
+      'whatsapp.phone_number.reconnected',
+      'whatsapp.account.disabled',
+      'whatsapp.account.restricted',
+      'whatsapp.account.reinstated',
+      'whatsapp.account.violation',
     ]);
     expect(webhook.input.secret).toHaveLength(64);
     expect(decryptSecret(stored.webhook_secret_ciphertext, encryptionKey)).toBe(
