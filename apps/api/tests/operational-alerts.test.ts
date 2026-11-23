@@ -11,7 +11,7 @@ import {
   type OperationalAlertEmail,
 } from '../src/alerts/messages.js';
 import { encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
-import type { KapsoClient } from '../src/kapso/client.js';
+import type { KapsoClient, KapsoPhoneHealth } from '../src/kapso/client.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -56,6 +56,9 @@ class FakeKapsoClient implements KapsoClient {
   }
   async createCustomer() {
     return { id: 'customer-alerts' };
+  }
+  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
+    throw new Error('not used');
   }
   async createSetupLink() {
     return { id: 'link-alerts', url: 'https://example.test/setup' };
