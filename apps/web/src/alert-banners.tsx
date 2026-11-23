@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
+import {
+  apiFetch,
+  getSessionGeneration,
+  loadSetupProgress,
+  type SetupProgress,
+  type WhatsAppConnectionReason,
+} from './api.js';
 import { loadBillingCapability } from './subscription-panel.js';
 import './alerts.css';
 
@@ -8,6 +14,8 @@ type TenantAlert = {
   kind: string;
   message: string;
   actionUrl: string | null;
+  /** Só os avisos de conexão trazem o motivo e o passo. */
+  reason?: WhatsAppConnectionReason | null;
 };
 
 type TrialBilling = {
@@ -28,6 +36,7 @@ type BannerStyle = {
 
 const bannerStyles: Record<string, BannerStyle> = {
   connection_down: { tone: 'danger', action: { label: 'Reconectar' } },
+  connection_attention: { tone: 'warning' },
   number_message_limit: {
     tone: 'warning',
     action: { label: 'Cadastrar cartão na Meta', newTab: true },
@@ -117,6 +126,7 @@ export function AlertBanners() {
       ) : null}
       {banners.map((alert) => {
         const { tone, action } = bannerStyles[alert.kind]!;
+        const reason = alert.reason ?? null;
         return (
           <div
             className={`subscription-alert ${tone}`}
@@ -124,7 +134,14 @@ export function AlertBanners() {
             data-alert-kind={alert.kind}
             key={alert.id}
           >
-            <span>{alert.message}</span>
+            {reason ? (
+              <>
+                <span>{reason.title || alert.message}</span>
+                {reason.step ? <span className="alert-reason-step">{reason.step}</span> : null}
+              </>
+            ) : (
+              <span>{alert.message}</span>
+            )}
             {action && alert.actionUrl ? (
               <a
                 href={alert.actionUrl}

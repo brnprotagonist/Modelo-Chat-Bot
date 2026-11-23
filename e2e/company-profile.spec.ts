@@ -202,7 +202,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await openTab(page, 'WhatsApp');
   const tab = page.getByRole('tabpanel');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab).toContainText('WhatsApp desconectado');
+  await expect(tab).toContainText('Desconectado');
   await expect(tab).not.toContainText('Nenhum número conectado');
   await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
@@ -248,37 +248,36 @@ test('the WhatsApp tab shows the same single state as the side menu footer', asy
     );
 
   await signIn(page);
-  await expect(footer).toHaveText('WhatsApp aguardando verificação');
+  await expect(footer).toHaveText('Conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp aguardando verificação');
+  await expect(tab).toContainText('Conectado');
   await expect(tab).toContainText('Ainda não informado pela Meta');
   await expect(tab).not.toContainText('Nenhum número conectado');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp aguardando verificação');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
 
   await page.unroute('**/api/company-profile');
   await page.unroute('**/api/settings');
   await mockProfile({ status: 'connected', number: '+55 13 99999-0352' });
   await mockWhatsAppSummary(page, 1);
   await page.reload();
-  await expect(footer).toHaveText('WhatsApp conectado');
+  await expect(footer).toHaveText('Conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp conectado');
+  await expect(tab).toContainText('Conectado');
   await expect(tab).toContainText('+55 13 99999-0352');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp conectado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
 
   await page.unroute('**/api/company-profile');
   await page.unroute('**/api/settings');
   await mockProfile({ status: 'not_connected', number: null });
   await mockWhatsAppSummary(page, 0);
   await page.reload();
-  await expect(footer).toHaveText('WhatsApp não configurado');
+  await expect(footer).toHaveText('Nenhum número conectado');
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await expect(tab).toContainText('WhatsApp não configurado');
   await expect(tab).toContainText('Nenhum número conectado');
-  await expect(tab.getByTestId('ui-badge')).toHaveText('WhatsApp não configurado');
+  await expect(tab.getByTestId('ui-badge')).toHaveText('Nenhum número conectado');
 });
 
 test('a self-service company with the trial over explains the pause when reconnecting', async ({

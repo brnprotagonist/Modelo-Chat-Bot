@@ -61,6 +61,11 @@ function navTo(
   onNavigate(page);
 }
 
+export type WhatsAppFooterStatus = {
+  tone: 'success' | 'warning' | 'danger' | 'neutral';
+  text: string;
+};
+
 /**
  * Menu lateral do computador. Recolhido mostra só os ícones; o estado é
  * salvo no navegador por `AppShell`.
@@ -72,7 +77,7 @@ export function SideMenu({
   onToggleMenu,
   onNavigate,
   companyName,
-  whatsappWarning,
+  whatsappStatus,
 }: {
   page: PanelPage;
   crmEnabled: boolean;
@@ -80,7 +85,7 @@ export function SideMenu({
   onToggleMenu: () => void;
   onNavigate: (page: PanelPage) => void;
   companyName: string;
-  whatsappWarning: string | null;
+  whatsappStatus: WhatsAppFooterStatus | null;
 }) {
   const items = navItemsFor(crmEnabled);
   const initials = companyName.trim().slice(0, 2).toUpperCase();
@@ -163,10 +168,14 @@ export function SideMenu({
         <FirstSteps variant="sidebar" />
       </div>
 
-      {whatsappWarning ? (
-        <div className="app-sidebar-status">
+      {whatsappStatus ? (
+        <div
+          className="app-sidebar-status"
+          data-tone={whatsappStatus.tone}
+          data-testid="whatsapp-footer"
+        >
           <span className="status-dot" aria-hidden="true" />
-          <span className="app-sidebar-status-copy">{whatsappWarning}</span>
+          <span className="app-sidebar-status-copy">{whatsappStatus.text}</span>
         </div>
       ) : null}
     </aside>
@@ -371,7 +380,7 @@ export function AppShell({
   onNavigate,
   companyName,
   crmEnabled,
-  whatsappWarning,
+  whatsappStatus,
   headerActions,
   banners,
   user,
@@ -382,7 +391,7 @@ export function AppShell({
   onNavigate: (page: PanelPage) => void;
   companyName: string;
   crmEnabled: boolean;
-  whatsappWarning: string | null;
+  whatsappStatus: WhatsAppFooterStatus | null;
   headerActions?: ReactNode;
   banners?: ReactNode;
   user: { name: string | null; email: string };
@@ -406,7 +415,7 @@ export function AppShell({
         }
         onNavigate={onNavigate}
         companyName={companyName}
-        whatsappWarning={whatsappWarning}
+        whatsappStatus={whatsappStatus}
       />
       <main className="app-main" id={page} tabIndex={-1}>
         <div className="app-main-inner">

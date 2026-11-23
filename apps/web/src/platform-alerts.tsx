@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiFetch } from './api.js';
+import { apiFetch, type WhatsAppConnectionReason } from './api.js';
 import './alerts.css';
 
 type PlatformAlert = {
@@ -12,6 +12,7 @@ type PlatformAlert = {
   /** Só os 4 últimos dígitos; o número completo nunca chega ao painel. */
   phoneLast4: string | null;
   kapsoAccountLabel: string | null;
+  reason?: WhatsAppConnectionReason | null;
 };
 
 /** Empresa, número e conta como aparecem em "Contas Kapso". */
@@ -25,6 +26,8 @@ function alertOrigin(alert: PlatformAlert) {
 
 const kindLabels: Record<string, string> = {
   account_message_limit: 'Conta com 1.600 mensagens',
+  connection_attention: 'WhatsApp com atenção',
+  connection_down: 'WhatsApp desconectado',
   reserve_low: 'Reserva com 1 conta',
   reserve_empty: 'Reserva vazia',
 };
@@ -73,6 +76,12 @@ export function PlatformAlerts() {
               <li key={alert.id}>
                 <strong>{kindLabels[alert.kind] ?? 'Alerta'}</strong>
                 <span>{alert.message}</span>
+                {alert.reason ? (
+                  <span data-testid="platform-alert-reason">
+                    {alert.reason.title}
+                    {alert.reason.step ? ` · ${alert.reason.step}` : ''}
+                  </span>
+                ) : null}
                 {origin ? <small data-testid="platform-alert-origin">{origin}</small> : null}
                 <small>
                   Mês {formatPeriod(alert.period)} · Criado em{' '}

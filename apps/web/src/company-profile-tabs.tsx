@@ -1,8 +1,11 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import {
+  isWhatsAppConnectionState,
   type BusinessHoursDay,
   type CompanyProfile,
   type SetupProgress,
+  type WhatsAppConnectionState,
+  type WhatsAppConnectionView,
   loadCompanyProfile,
   loadSetupProgress,
   saveCompanyProfile,
@@ -266,48 +269,83 @@ function connectionErrorMessage(code: string, setup: SetupBilling | null) {
 /** O estado vem da mesma resposta de configurações que o rodapé do menu usa. */
 export type WhatsAppSummary = { connected: boolean; integrationCount: number };
 
-export type WhatsAppState =
-  'not_configured' | 'waiting_verification' | 'connected' | 'disconnected';
+export type WhatsAppState = WhatsAppConnectionState;
 
 export const whatsappStates: Record<
-  WhatsAppState,
-  { label: string; tone: 'warning' | 'success' | 'danger'; hint: string }
+  WhatsAppConnectionState,
+  { label: string; tone: 'warning' | 'success' | 'danger' | 'neutral'; hint: string }
 > = {
-  not_configured: {
-    label: 'WhatsApp não configurado',
-    tone: 'warning',
-    hint: 'Nenhum número conectado ainda. Use Reconectar para iniciar a conexão com a Meta.',
-  },
-  waiting_verification: {
-    label: 'WhatsApp aguardando verificação',
-    tone: 'warning',
-    hint: 'A conexão foi registrada. A Meta ainda verifica o número; ele aparece aqui quando a verificação terminar.',
-  },
   connected: {
-    label: 'WhatsApp conectado',
+    label: 'Conectado',
     tone: 'success',
     hint: 'Número verificado pela Meta. A IA atende por ele quando estiver ligada.',
   },
+  attention: {
+    label: 'Atenção',
+    tone: 'warning',
+    hint: 'A conexão precisa de atenção. Veja o motivo e o passo para resolver.',
+  },
   disconnected: {
-    label: 'WhatsApp desconectado',
+    label: 'Desconectado',
     tone: 'danger',
     hint: 'A conexão caiu. Use Reconectar para voltar a atender.',
   },
+  never: {
+    label: 'Nenhum número conectado',
+    tone: 'neutral',
+    hint: 'Nenhum número conectado ainda. Use Reconectar para iniciar a conexão com a Meta.',
+  },
 };
 
+/**
+ * Lê o estado real da API. Uma API antiga não manda `state`: nesse caso o
+ * estado vem do `status` legado, como manda o contrato.
+ */
+export function connectionView(
+  source: (Partial<WhatsAppConnectionView> & { status?: string }) | null | undefined,
+  summary?: WhatsAppSummary | null,
+): WhatsAppConnectionView {
+  const legacy: WhatsAppConnectionState =
+    source?.status === 'disconnected'
+      ? 'disconnected'
+      : source?.status === 'connected'
+        ? 'connected'
+        : summary?.integrationCount
+          ? 'attention'
+          : 'never';
+  return {
+    state: isWhatsAppConnectionState(source?.state) ? source.state : legacy,
+    checkedAt: typeof source?.checkedAt === 'string' ? source.checkedAt : null,
+    reason: source?.reason ?? null,
+  };
+}
+
 export function whatsappState(
-  summary: WhatsAppSummary,
   connection: CompanyProfile['whatsapp'],
+  summary?: WhatsAppSummary | null,
 ): WhatsAppState {
-  if (summary.integrationCount === 0) return 'not_configured';
-  if (connection.status === 'disconnected') return 'disconnected';
-  if (connection.number) return 'connected';
-  return 'waiting_verification';
+  return connectionView(connection, summary).state;
 }
 
 export function whatsappNumberLabel(state: WhatsAppState, number: string | null) {
   if (number) return number;
-  return state === 'not_configured' ? 'Nenhum número conectado' : 'Ainda não informado pela Meta';
+  return state === 'never' ? 'Nenhum número conectado' : 'Ainda não informado pela Meta';
+}
+
+/** Hora da última checagem em texto curto: "verificado agora", "verificado há 5 min". */
+export function connectionCheckLabel(checkedAt: string | null, now = Date.now()) {
+  if (!checkedAt) return null;
+  const time = Date.parse(checkedAt);
+  if (Number.isNaN(time)) return null;
+  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
+  return minutes < 1 ? 'verificado agora' : `verificado há ${minutes} min`;
+}
+
+/** Rótulo e tom do rodapé: a cor nunca é o único sinal, o texto sempre acompanha. */
+export function whatsappFooterStatus(view: WhatsAppConnectionView, now = Date.now()) {
+  const { label, tone } = whatsappStates[view.state];
+  const checked = connectionCheckLabel(view.checkedAt, now);
+  return { tone, text: checked ? `${label} · ${checked}` : label };
 }
 
 export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
@@ -354,14 +392,16 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
     setBefore(true);
   }
 
-  const state = whatsappState(whatsapp, profile.whatsapp);
-  const { label, tone, hint } = whatsappStates[state];
+  const view = connectionView(profile.whatsapp, whatsapp);
+  const { label, tone, hint } = whatsappStates[view.state];
+  const checked = connectionCheckLabel(view.checkedAt);
+  const showProblem = view.state === 'attention' || view.state === 'disconnected';
   return (
     <Section title="Conexão do WhatsApp" meta={label}>
       <dl className="profile-facts">
         <div>
           <dt>Número</dt>
-          <dd>{whatsappNumberLabel(state, profile.whatsapp.number)}</dd>
+          <dd>{whatsappNumberLabel(view.state, profile.whatsapp.number)}</dd>
         </div>
         <div>
           <dt>Status</dt>
@@ -369,7 +409,21 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
             <Badge tone={tone}>{label}</Badge>
           </dd>
         </div>
+        <div>
+          <dt>Última verificação</dt>
+          <dd data-testid="whatsapp-checked-at">{checked ?? 'Ainda sem verificação'}</dd>
+        </div>
       </dl>
+      {showProblem ? (
+        <div
+          className="whatsapp-connection-reason"
+          data-testid="whatsapp-connection-reason"
+          role="status"
+        >
+          <strong>{view.reason?.title ?? 'A conexão precisa de atenção.'}</strong>
+          {view.reason?.step ? <span>{view.reason.step}</span> : null}
+        </div>
+      ) : null}
       <p className="profile-hint">{hint}</p>
       {error ? <Feedback tone="error">{error}</Feedback> : null}
       {setupError ? (

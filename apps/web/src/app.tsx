@@ -11,14 +11,20 @@ import {
 import {
   advanceSessionGeneration,
   apiFetch,
+  checkWhatsappHealth,
   getSessionGeneration,
   loadCompanyProfile,
   sessionExpiredEvent,
   setSupportTenantId,
   type CompanyProfile,
+  type WhatsAppConnectionView,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
-import { whatsappState, whatsappStates } from './company-profile-tabs.js';
+import {
+  connectionView,
+  whatsappFooterStatus,
+  type WhatsAppSummary,
+} from './company-profile-tabs.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
@@ -151,7 +157,8 @@ type ActionCenter = {
 };
 
 type SettingsSummary = {
-  whatsapp: { connected: boolean; integrationCount: number };
+  whatsapp: WhatsAppSummary;
+  whatsappConnection?: WhatsAppConnectionView;
 };
 
 async function getJson<T>(path: string, message: string, init: RequestInit = {}): Promise<T> {
@@ -405,6 +412,8 @@ export function App() {
   const [actionCenter, setActionCenter] = useState<ActionCenter | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [companyWhatsapp, setCompanyWhatsapp] = useState<CompanyProfile['whatsapp'] | null>(null);
+  const [whatsappHealth, setWhatsappHealth] = useState<WhatsAppConnectionView | null>(null);
+  const healthCheckedRef = useRef(false);
   const [panelLoading, setPanelLoading] = useState(true);
   const [panelError, setPanelError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -441,6 +450,7 @@ export function App() {
     setActionCenter(null);
     setSettingsSummary(null);
     setCompanyWhatsapp(null);
+    setWhatsappHealth(null);
     setPanelLoading(true);
     setPanelError('');
     setSupportError('');
@@ -554,6 +564,26 @@ export function App() {
     classifyError: () => null,
     wakeOnFocus: true,
   });
+
+  // Sonda o canal uma vez ao abrir o painel. Ela não bloqueia a tela e uma
+  // falha não muda nada visível; o backend respeita o cache de 3 min.
+  useEffect(() => {
+    if (healthCheckedRef.current) return;
+    if (
+      !session ||
+      session.scope === 'PLATFORM' ||
+      session.tenant.operationalStatus === 'SUSPENDED'
+    )
+      return;
+    healthCheckedRef.current = true;
+    let active = true;
+    void checkWhatsappHealth().then((view) => {
+      if (active && view) setWhatsappHealth(view);
+    });
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   useEffect(() => {
     if (
@@ -1071,12 +1101,14 @@ export function App() {
     );
   }
 
-  const whatsappFooterState = settingsSummary
-    ? whatsappState(
-        settingsSummary.whatsapp,
-        companyWhatsapp ?? { status: 'not_connected', number: null },
-      )
-    : null;
+  const whatsappConnection =
+    whatsappHealth || companyWhatsapp || settingsSummary
+      ? connectionView(
+          whatsappHealth ?? companyWhatsapp ?? settingsSummary?.whatsappConnection ?? null,
+          settingsSummary?.whatsapp ?? null,
+        )
+      : null;
+  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
 
   return (
     <AppShell
@@ -1084,7 +1116,7 @@ export function App() {
       onNavigate={setPage}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
-      whatsappWarning={whatsappFooterState ? whatsappStates[whatsappFooterState].label : null}
+      whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
       headerActions={
