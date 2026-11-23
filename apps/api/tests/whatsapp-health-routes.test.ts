@@ -52,6 +52,9 @@ class FakeKapsoClient implements KapsoClient {
   async createCustomer() {
     return { id: 'customer-health' };
   }
+  async findCustomerByExternalId(): Promise<{ id: string } | null> {
+    return null;
+  }
   async getPhoneNumberHealth(_apiKey: string, phoneNumberId: string): Promise<KapsoPhoneHealth> {
     this.calls.push(phoneNumberId);
     if (this.failure) throw this.failure;
