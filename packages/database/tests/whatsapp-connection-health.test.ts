@@ -458,7 +458,7 @@ describeWithDatabase('WhatsApp connection health', () => {
       phoneNumberId: phoneA,
       disconnectedAt: droppedAt,
       healthStatus: 'disconnected',
-      healthReasonCode: 'phone_disconnected',
+      healthReasonCode: 'PRIMARY_INACTIVITY',
     });
 
     const checks = { phone_number_connection: 'CONNECTED', messaging_health: 'AVAILABLE' };
@@ -474,13 +474,14 @@ describeWithDatabase('WhatsApp connection health', () => {
     ).resolves.toBe(true);
     await expect(readIntegration(phoneA)).resolves.toMatchObject({
       disconnected_at: droppedAt,
-      health_status: 'connected',
+      health_status: 'disconnected',
       health_checks: checks,
       health_checked_at: checkedAt,
-      health_reason_code: null,
+      health_reason_code: 'PRIMARY_INACTIVITY',
     });
     await expect(connections.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
       state: 'disconnected',
+      reasonCode: 'PRIMARY_INACTIVITY',
       integrationId: phoneA,
     });
 
@@ -495,6 +496,23 @@ describeWithDatabase('WhatsApp connection health', () => {
       }),
     ).resolves.toBe(true);
     await expect(readIntegration(phoneA)).resolves.toMatchObject({
+      health_status: 'disconnected',
+      health_reason_code: 'PRIMARY_INACTIVITY',
+    });
+
+    // Sem queda aberta, o probe grava o estado e o motivo que encontrou.
+    await insertIntegration({ tenantId: tenantB, phoneNumberId: 'phone-health-live' });
+    await expect(
+      connections.recordWhatsappHealth({
+        tenantId: tenantB,
+        integrationId: 'phone-health-live',
+        status: 'attention',
+        checks: { status: 'degraded' },
+        checkedAt,
+        reasonCode: 'degraded',
+      }),
+    ).resolves.toBe(true);
+    await expect(readIntegration('phone-health-live')).resolves.toMatchObject({
       health_status: 'attention',
       health_reason_code: 'degraded',
     });

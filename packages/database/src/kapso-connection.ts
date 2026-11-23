@@ -218,16 +218,23 @@ export function createKapsoConnectionStore(pool: Pool) {
     /**
      * Grava o resultado do probe de saúde. Um probe saudável limpa o motivo
      * anterior, mas nunca `disconnected_at`: só um evento de reconexão devolve
-     * o canal à vida.
+     * o canal à vida. Enquanto a queda de um evento está aberta, o probe só
+     * grava as checagens: o estado e o motivo da queda (por exemplo
+     * `PRIMARY_INACTIVITY`) ficam para o painel explicar o que aconteceu.
      */
     async recordWhatsappHealth(input: RecordWhatsappHealthInput): Promise<boolean> {
       return transactions.asWorker('alerts', input.tenantId, async (client) => {
         const updated = await client.query(
           `UPDATE whatsapp_integrations
-           SET health_status = $3,
+           SET health_status = CASE WHEN disconnected_at IS NOT NULL
+                                    THEN 'disconnected' ELSE $3 END,
                health_checks = $4::jsonb,
                health_checked_at = $5,
-               health_reason_code = CASE WHEN $3 = 'connected' THEN NULL ELSE $6 END
+               health_reason_code = CASE
+                 WHEN disconnected_at IS NOT NULL THEN health_reason_code
+                 WHEN $3 = 'connected' THEN NULL
+                 ELSE $6
+               END
            WHERE tenant_id = $1 AND phone_number_id = $2`,
           [
             input.tenantId,

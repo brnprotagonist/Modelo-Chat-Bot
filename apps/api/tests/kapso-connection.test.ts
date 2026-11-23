@@ -1230,10 +1230,11 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       phoneNumberId: numberA.phoneNumberId,
     });
     const integration = await readIntegration(numberA.phoneNumberId);
-    // A sonda saudável não limpa a queda: só um evento de reconexão faz isso.
+    // A sonda saudável não limpa a queda nem o motivo dela: só um evento de
+    // reconexão faz isso.
     expect(integration).toMatchObject({
-      health_status: 'connected',
-      health_reason_code: null,
+      health_status: 'disconnected',
+      health_reason_code: 'primary_inactivity',
     });
     expect(integration!.disconnected_at).not.toBeNull();
     const state = await pool.query<{ state: string }>(
