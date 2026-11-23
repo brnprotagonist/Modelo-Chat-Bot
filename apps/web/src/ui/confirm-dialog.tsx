@@ -202,32 +202,38 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
   );
 }
 
-type ConfirmRequest = { options: ConfirmOptions; resolve: (accepted: boolean) => void };
+type ConfirmRequest = { id: number; options: ConfirmOptions; resolve: (accepted: boolean) => void };
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 let active: ConfirmRequest | null = null;
 let lastOptions: ConfirmOptions = { title: '' };
+let nextId = 1;
 const queue: ConfirmRequest[] = [];
 
 function settle(accepted: boolean) {
   const current = active;
-  active = null;
-  current?.resolve(accepted);
   active = queue.shift() ?? null;
   if (active) lastOptions = active.options;
+  current?.resolve(accepted);
   renderHost();
 }
 
 function renderHost() {
   if (!root) return;
-  const options = active?.options ?? lastOptions;
+  const current = active;
+  const options = current?.options ?? lastOptions;
   root.render(
     <ConfirmDialog
-      open={Boolean(active)}
+      key={current?.id ?? 'closed'}
+      open={Boolean(current)}
       {...options}
-      onConfirm={() => settle(true)}
-      onClose={() => settle(false)}
+      onConfirm={() => {
+        if (active === current) settle(true);
+      }}
+      onClose={() => {
+        if (active === current) settle(false);
+      }}
     />,
   );
 }
@@ -247,7 +253,7 @@ function ensureHost() {
 export function confirm(options: ConfirmOptions): Promise<boolean> {
   if (typeof document === 'undefined') return Promise.resolve(false);
   return new Promise((resolve) => {
-    queue.push({ options, resolve });
+    queue.push({ id: nextId++, options, resolve });
     if (!active) {
       active = queue.shift()!;
       lastOptions = active.options;
