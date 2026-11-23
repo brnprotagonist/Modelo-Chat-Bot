@@ -99,6 +99,7 @@ describeWithDatabase('company profile', () => {
         number: null,
         state: 'never',
         checkedAt: null,
+        reason: null,
         reasonCode: null,
         sourceEvent: null,
       },
@@ -172,6 +173,7 @@ describeWithDatabase('company profile', () => {
       number: '+55 13 99999-0352',
       state: 'connected',
       checkedAt: null,
+      reason: null,
       reasonCode: null,
       sourceEvent: null,
     });

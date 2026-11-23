@@ -28,6 +28,8 @@ export type CompanyProfileView = CompanyProfileInput & {
     checkedAt: Date | null;
     reasonCode: string | null;
     sourceEvent: string | null;
+    /** Chave do canal principal; a API usa para achar a hora em memória. */
+    integrationId: string | null;
   };
 };
 
@@ -58,13 +60,15 @@ export function createCompanyProfileStore(pool: Pool) {
         const row = profile.rows[0];
         if (!row) return null;
         const integration = await client.query<{
+          phone_number_id: string;
           display_phone_number: string | null;
           state: WhatsAppConnectionState;
           health_checked_at: Date | null;
           health_reason_code: string | null;
           health_source_event: string | null;
         }>(
-          `SELECT display_phone_number,
+          `SELECT phone_number_id,
+                  display_phone_number,
                   ${whatsappConnectionStateSql('whatsapp_integrations')} AS state,
                   health_checked_at,
                   health_reason_code,
@@ -95,6 +99,7 @@ export function createCompanyProfileStore(pool: Pool) {
             checkedAt: number?.health_checked_at ?? null,
             reasonCode: number?.health_reason_code ?? null,
             sourceEvent: number?.health_source_event ?? null,
+            integrationId: number?.phone_number_id ?? null,
           },
         };
       });

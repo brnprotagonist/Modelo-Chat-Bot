@@ -47,7 +47,10 @@ import {
   type OperationalAlertEmailSender,
 } from './alerts/service.js';
 import { startOperationalAlertsWorker } from './alerts/worker.js';
+import { createConnectionMonitor, createKapsoHealthProbe } from './alerts/connection-monitor.js';
 import { registerAlertRoutes } from './alerts/routes.js';
+import { registerWhatsAppHealthRoutes } from './whatsapp-health-routes.js';
+import { createConnectionCheckRegistry } from './whatsapp-health.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
 import { registerSetupAssistantRoutes } from './setup-assistant-routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
@@ -264,6 +267,39 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         logger: app.log,
       })
     : null;
+  const kapsoClient = options.kapsoClient ?? createKapsoClient();
+  // Um limitador por processo: todo probe da Kapso passa por ele.
+  const kapsoHealthProbeLimiter =
+    options.kapsoHealthProbeLimiter ?? createHealthProbeLimiter({ now: () => Date.now() });
+  const connectionCheckRegistry = createConnectionCheckRegistry();
+  // O probe de 15 min mantém alvos e última checagem em memória: o Neon só é
+  // acordado quando o estado muda ou uma vez por hora.
+  const connectionMonitor =
+    operationalAlertsService && kapsoEncryptionKey
+      ? createConnectionMonitor({
+          listTargets: () => database.listIntegrationsForHealthProbe(),
+          listDisconnectedIntegrationIds: () => database.listDisconnectedWhatsAppIntegrations(),
+          resolveApiKey: async (projectId) => {
+            const account = await database.getKapsoAccountByProjectId(projectId);
+            return account
+              ? decryptKapsoSecret(account.apiKeyCiphertext, kapsoEncryptionKey)
+              : null;
+          },
+          probe: createKapsoHealthProbe({ client: kapsoClient, limiter: kapsoHealthProbeLimiter }),
+          recordWhatsappHealth: (input) => database.recordWhatsappHealth(input),
+          markEchoReminderSent: (tenantId, integrationId, at) =>
+            database.markEchoReminderSent(tenantId, integrationId, at),
+          applyConnectionResult: (input) => operationalAlertsService.applyConnectionResult(input),
+          getConnectionState: (tenantId) => database.getWhatsappConnectionState(tenantId),
+          registry: connectionCheckRegistry,
+          logger: app.log,
+        })
+      : null;
+  if (connectionMonitor && options.operationalAlerts?.autoStart !== false) {
+    void connectionMonitor.start().catch((error: unknown) => {
+      app.log.error({ err: error }, 'connection monitor failed to start');
+    });
+  }
   const operationalAlertsWorker =
     operationalAlertsService && options.operationalAlerts?.autoStart !== false
       ? startOperationalAlertsWorker(operationalAlertsService, app.log)
@@ -370,8 +406,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
   registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService, {
     billingEnabled,
+    registry: connectionCheckRegistry,
   });
-  registerCompanyProfileRoutes(app, database, resolveTenantRequestActor);
+  registerCompanyProfileRoutes(app, database, resolveTenantRequestActor, {
+    registry: connectionCheckRegistry,
+  });
+  registerWhatsAppHealthRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    registry: connectionCheckRegistry,
+    ...(connectionMonitor
+      ? { probeTenant: (tenantId: string) => connectionMonitor.probeForTenant(tenantId) }
+      : {}),
+  });
   registerAssistantSettingsRoutes(app, {
     database,
     resolveActor: resolveTenantRequestActor,
@@ -566,6 +613,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
               integrationId: phoneNumberId,
               at: echo.sentAt,
             });
+            // O eco reinicia o ciclo do lembrete de 10 dias sem tocar no banco.
+            connectionMonitor?.noteAppEcho(tenantId, phoneNumberId, echo.sentAt);
           }
         }
       }
@@ -723,21 +772,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     requirePlatformAdmin,
   });
 
-  const onboardingKapsoClient = options.kapsoClient ?? createKapsoClient();
-  // Um limitador por processo: todo probe da Kapso passa por ele.
-  const kapsoHealthProbeLimiter =
-    options.kapsoHealthProbeLimiter ?? createHealthProbeLimiter({ now: () => Date.now() });
   const kapsoOnboardingService =
     options.kapsoKeyEncryptionKey && options.kapsoWebhookUrl
       ? createOnboardingService({
           database,
-          client: onboardingKapsoClient,
+          client: kapsoClient,
           encryptionKey: parseKapsoEncryptionKey(options.kapsoKeyEncryptionKey),
           panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
           kapsoWebhookUrl: options.kapsoWebhookUrl,
           alerts: operationalAlertsService,
           limiter: kapsoHealthProbeLimiter,
-          ...(options.onKapsoEventProbe ? { onEventProbe: options.onKapsoEventProbe } : {}),
+          onEventProbe: (task) => {
+            // O evento pode mudar a elegibilidade do número; a lista em memória
+            // é renovada antes do próximo palpite do probe de 15 min.
+            void connectionMonitor?.refreshTargets().catch(() => undefined);
+            options.onKapsoEventProbe?.(task);
+          },
           logProbeError: (error, context) => {
             app.log.error({ err: error, ...context }, 'kapso health probe failed');
           },
@@ -985,6 +1035,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await mediaRetentionWorker?.stop();
     await billingWorker?.stop();
     await operationalAlertsWorker?.stop();
+    await connectionMonitor?.stop();
     await dataLifecycleWorker?.stop();
     await database.close();
   });

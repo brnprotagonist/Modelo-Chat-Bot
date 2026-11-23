@@ -615,8 +615,16 @@ describeWithDatabase('operational alerts', () => {
       headers: { cookie: fakeNeonSessionCookie(platformAdmin) },
     });
     expect(platform.statusCode).toBe(200);
-    expect(platform.json().alerts).toEqual([
-      expect.objectContaining({ kind: 'reserve_low', message: 'Reserva com 1 conta' }),
-    ]);
+    expect(platform.json().alerts).toHaveLength(2);
+    expect(platform.json().alerts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'reserve_low', message: 'Reserva com 1 conta' }),
+        expect.objectContaining({
+          kind: 'connection_down',
+          tenantName: 'Empresa Alerta B',
+          reason: null,
+        }),
+      ]),
+    );
   });
 });
