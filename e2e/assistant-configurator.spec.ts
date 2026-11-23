@@ -293,12 +293,12 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toBeVisible();
   await page
-    .getByLabel('Conte a novidade em suas palavras')
+    .getByLabel('Conte o serviço como você falaria')
     .fill('Rascunho de serviço preservado ao fechar');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(page.getByLabel('Conte a novidade em suas palavras')).toHaveValue(
+  await expect(page.getByLabel('Conte o serviço como você falaria')).toHaveValue(
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
