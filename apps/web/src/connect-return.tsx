@@ -210,7 +210,11 @@ export function ConnectReturnPage({ onContinue }: { onContinue: () => void }) {
           ))}
         </ul>
       </Section>
-      {notice ? <p className="connect-return-notice" role="status">{notice}</p> : null}
+      {notice ? (
+        <p className="connect-return-notice" role="status">
+          {notice}
+        </p>
+      ) : null}
       <div className="connect-return-actions">
         <Button variant="primary" onClick={() => setBefore(true)}>
           Tentar de novo

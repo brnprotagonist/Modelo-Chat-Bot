@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { MetaTasksNotice, metaTasksLead, metaTasksWhy } from '../src/meta-tasks-notice.js';
 
 function html(collapsed?: boolean) {
-  return renderToStaticMarkup(createElement(MetaTasksNotice, collapsed === undefined ? {} : { collapsed }));
+  return renderToStaticMarkup(
+    createElement(MetaTasksNotice, collapsed === undefined ? {} : { collapsed }),
+  );
 }
 
 describe('aviso das tarefas da Meta (#402)', () => {

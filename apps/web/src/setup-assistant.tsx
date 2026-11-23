@@ -191,7 +191,9 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
               ) : null}
               {!progress.facts.whatsappConnected ? <li>Conecte o WhatsApp.</li> : null}
               {!progress.facts.subscriptionAllowsAi ? (
-                <li>{progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}</li>
+                <li>
+                  {progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}
+                </li>
               ) : null}
             </ul>
             <a className="ai-step-link" href="/#assistente">
