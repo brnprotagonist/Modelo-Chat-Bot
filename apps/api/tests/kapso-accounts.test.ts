@@ -176,7 +176,14 @@ describeWithDatabase('Kapso account administration', () => {
     expect(webhook.input.url).toBe(webhookUrl);
     expect(webhook.input.events).toEqual([
       'whatsapp.phone_number.created',
+      'whatsapp.phone_number.deleted',
+      'whatsapp.phone_number.offboarded',
       'whatsapp.phone_number.disconnected',
+      'whatsapp.phone_number.reconnected',
+      'whatsapp.account.disabled',
+      'whatsapp.account.restricted',
+      'whatsapp.account.reinstated',
+      'whatsapp.account.violation',
     ]);
     expect(webhook.input.secret).toHaveLength(64);
     expect(decryptSecret(stored.webhook_secret_ciphertext, encryptionKey)).toBe(

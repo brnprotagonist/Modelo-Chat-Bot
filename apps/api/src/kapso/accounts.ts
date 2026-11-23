@@ -5,6 +5,23 @@ import { hasRealConnectedNumber, KapsoApiError, type KapsoClient } from './clien
 
 type Database = ReturnType<typeof createDatabase>;
 
+/**
+ * Eventos do webhook de projeto que interessam ao canal. Todos exigem payload
+ * v2 na Kapso: os de conta e os de `offboarded`/`reconnected` respondem 422 em
+ * v1.
+ */
+export const KAPSO_PROJECT_WEBHOOK_EVENTS = [
+  'whatsapp.phone_number.created',
+  'whatsapp.phone_number.deleted',
+  'whatsapp.phone_number.offboarded',
+  'whatsapp.phone_number.disconnected',
+  'whatsapp.phone_number.reconnected',
+  'whatsapp.account.disabled',
+  'whatsapp.account.restricted',
+  'whatsapp.account.reinstated',
+  'whatsapp.account.violation',
+] as const;
+
 export type KapsoAccountService = ReturnType<typeof createKapsoAccountService>;
 
 export type CreateAccountResult =
@@ -48,7 +65,7 @@ export function createKapsoAccountService(options: {
         webhook = await client.createProjectWebhook(input.apiKey, {
           url: webhookUrl,
           secret: webhookSecret,
-          events: ['whatsapp.phone_number.created', 'whatsapp.phone_number.disconnected'],
+          events: [...KAPSO_PROJECT_WEBHOOK_EVENTS],
         });
       } catch (error) {
         if (error instanceof KapsoApiError) return { status: 'kapso_error' };
