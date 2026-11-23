@@ -13,6 +13,7 @@ import {
   saveCompanyProfile,
 } from './api.js';
 import { ConnectBeforeDialog } from './connect-before.js';
+import { MetaTasksNotice } from './meta-tasks-notice.js';
 import {
   Badge,
   Button,
@@ -516,6 +517,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
         Recomendado: cadastre um cartão no Gerenciador do WhatsApp da Meta. Assim o número continua
         enviando mensagens quando passar do limite gratuito.
       </p>
+      {view.state === 'never' ? null : <MetaTasksNotice collapsed />}
       {before ? (
         <ConnectBeforeDialog
           onClose={() => setBefore(false)}

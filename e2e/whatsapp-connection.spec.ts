@@ -185,6 +185,34 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await expect(problem).toContainText(reason.step);
     await expect(tab.getByRole('button', { name: 'Reconectar' })).toBeVisible();
   });
+
+  test('mostra o aviso das tarefas da Meta e abre o "Por quê?" pelo teclado', async ({ page }) => {
+    await mockChannel(page, 'connected', { checkedAt: fiveMinutesAgo(), mockSettings: false });
+    await signIn(page);
+    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+
+    const notice = page.getByTestId('meta-tasks-notice');
+    await expect(notice).toHaveAttribute('data-collapsed', 'true');
+    await expect(notice).toContainText('Você não precisa fazer nenhuma para a Pulso funcionar.');
+    const why = notice.getByRole('button', { name: 'Por quê?' });
+    await expect(why).toHaveAttribute('aria-expanded', 'false');
+    await why.focus();
+    await page.keyboard.press('Enter');
+    await expect(why).toHaveAttribute('aria-expanded', 'true');
+    await expect(notice).toContainText('A Pulso responde quem chama primeiro');
+    await page.keyboard.press('Enter');
+    await expect(why).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('não mostra o aviso da Meta sem número conectado', async ({ page }) => {
+    await mockChannel(page, 'never', { mockSettings: false });
+    await signIn(page);
+    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Conexão do WhatsApp' })).toBeVisible();
+    await expect(page.getByTestId('meta-tasks-notice')).toHaveCount(0);
+  });
 });
 
 test.describe('banners de conexão', () => {
