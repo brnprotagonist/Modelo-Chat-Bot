@@ -1,12 +1,11 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import {
   APP_REPLY_PAUSE_REASON,
-  HANDOFF_RESUME_DELAY_MS,
   type ClaimedSalesJob,
   type createDatabase,
   type SalesJobSettlement,
 } from '@pulso/database';
-import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
+import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 import { operationalPeriod } from '../alerts/period.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -571,8 +570,6 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   return { outcome: 'delivered', replyPartCount: decision.reply_parts.length };
 }
 
-const HANDOFF_SWEEP_MS = 60_000;
-
 export function startSalesWorker(
   database: Database,
   adapters: SalesExternalAdapters,
@@ -673,13 +670,29 @@ export function startSalesWorker(
     await activeTick;
   }
 
+  // The handoff sweep runs only when a conversation can return to the AI: at
+  // boot, after a wake (a human action restarts the 15 minutes) and when the
+  // earliest window closes. A blocked conversation waits for the shared slot.
+  let handoffDueAt = 0;
+  async function sweepHandoffsWhenDue() {
+    if (Date.now() < handoffDueAt) return;
+    await sweepResolvedHandoffs();
+    const next = await database.nextHandoffResumeAt();
+    handoffDueAt = Math.min(
+      next ? next.getTime() + 250 : Infinity,
+      Date.now() + untilNextRecoverySlot(),
+    );
+  }
+
   let warmUntil = Date.now() + 60_000;
   const scheduler = createIdleWorkerScheduler(
     async () => {
       await tick();
+      await sweepHandoffsWhenDue();
       const next = await database.nextSalesWakeAt();
       const dueIn = next ? Math.max(250, next.getTime() - Date.now() + 50) : Infinity;
-      return Math.min(dueIn, Date.now() < warmUntil ? 250 : 15 * 60_000);
+      const handoffIn = Math.max(250, handoffDueAt - Date.now());
+      return Math.min(dueIn, handoffIn, Date.now() < warmUntil ? 250 : untilNextRecoverySlot());
     },
     (error) => {
       const reason = error instanceof Error ? error.message : 'unknown error';
@@ -689,34 +702,20 @@ export function startSalesWorker(
       );
     },
   );
-  const handoffTimer = setInterval(() => void sweepResolvedHandoffs(), HANDOFF_SWEEP_MS);
-  handoffTimer.unref();
-  void sweepResolvedHandoffs();
-
-  const handoffWakes = new Map<string, ReturnType<typeof setTimeout>>();
-  function scheduleHandoffSweep(conversationId: string) {
-    const previous = handoffWakes.get(conversationId);
-    if (previous) clearTimeout(previous);
-    const timer = setTimeout(() => {
-      handoffWakes.delete(conversationId);
-      void sweepResolvedHandoffs().then(() => scheduler.wake(1_300));
-    }, HANDOFF_RESUME_DELAY_MS + 250);
-    timer.unref();
-    handoffWakes.set(conversationId, timer);
-  }
-
   return {
     wake(delayMs = 0) {
       warmUntil = Date.now() + 60_000;
+      handoffDueAt = 0;
       scheduler.wake(delayMs);
     },
-    scheduleHandoffSweep,
+    /** A panel action may open or restart a handoff window: recompute it once. */
+    refreshHandoffs() {
+      handoffDueAt = 0;
+      scheduler.wake();
+    },
     async stop() {
       stopped = true;
       scheduler.stop();
-      clearInterval(handoffTimer);
-      for (const timer of handoffWakes.values()) clearTimeout(timer);
-      handoffWakes.clear();
       await Promise.all([activeTick, activeHandoffSweep]);
     },
   };

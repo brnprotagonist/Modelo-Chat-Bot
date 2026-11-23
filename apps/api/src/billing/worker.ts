@@ -1,4 +1,4 @@
-import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
+import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 import type { BillingService } from './service.js';
 
 export type BillingWorkerLogger = {
@@ -12,14 +12,14 @@ export type BillingWorkerLogger = {
 export function startBillingLifecycleWorker(
   service: Pick<BillingService, 'runLifecycle'>,
   logger?: BillingWorkerLogger,
-  intervalMs = 60 * 60_000,
+  intervalMs?: number,
 ) {
   let stopped = false;
   const scheduler = createIdleWorkerScheduler(
     async () => {
-      if (stopped) return intervalMs;
+      if (stopped) return intervalMs ?? untilNextRecoverySlot();
       await service.runLifecycle();
-      return intervalMs;
+      return intervalMs ?? untilNextRecoverySlot();
     },
     (error) => {
       logger?.error(

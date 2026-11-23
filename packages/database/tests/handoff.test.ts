@@ -167,12 +167,21 @@ describeWithDatabase('handoff', () => {
     // Resolvida agora: a janela de 15 minutos ainda não passou.
     await expect(database.resumeResolvedHandoffs()).resolves.toBe(0);
     expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
+    // O worker acorda quando a janela fecha, sem varrer a cada minuto.
+    const windowEnd = Date.now() + 15 * 60_000;
+    const resumeAt = await database.nextHandoffResumeAt();
+    expect(resumeAt).not.toBeNull();
+    expect(resumeAt!.getTime()).toBeLessThanOrEqual(windowEnd + 5_000);
+    expect(resumeAt!.getTime()).toBeGreaterThan(Date.now());
 
     await admin.query(
       `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
        WHERE id = $1`,
       [conversationA],
     );
+    // Janela vencida não vira horário no passado: o worker não entra em laço.
+    const staleResumeAt = await database.nextHandoffResumeAt();
+    if (staleResumeAt) expect(staleResumeAt.getTime()).toBeGreaterThan(Date.now());
     await expect(database.resumeResolvedHandoffs()).resolves.toBe(1);
     expect(await controlState(conversationA)).toBe('AI_ACTIVE');
     expect(await controlState(conversationB)).toBe('AI_ACTIVE');

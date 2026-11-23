@@ -1,7 +1,9 @@
 import type { createDatabase } from '@pulso/database';
+import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
+/** Retenção e pedidos de privacidade: no boot e no horário comum dos workers ociosos. */
 export function startDataLifecycleWorker(database: Database) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -20,14 +22,18 @@ export function startDataLifecycleWorker(database: Database) {
     await activeTick;
   }
 
-  const timer = setInterval(() => void tick(), 60 * 60 * 1_000);
-  timer.unref();
-  void tick();
+  const scheduler = createIdleWorkerScheduler(
+    async () => {
+      await tick();
+      return untilNextRecoverySlot();
+    },
+    () => {},
+  );
 
   return {
     async stop() {
       stopped = true;
-      clearInterval(timer);
+      scheduler.stop();
       await activeTick;
     },
   };

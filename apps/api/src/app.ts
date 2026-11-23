@@ -401,7 +401,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     exposedHeaders: ['x-correlation-id'],
   });
 
-  // Every successful admin mutation may create or resolve a notification.
+  // Every successful admin mutation may create or resolve a notification or
+  // restart a handoff window.
   // Idle notifications remain on the durable database schedule.
   app.addHook('onResponse', async (request, reply) => {
     if (
@@ -413,6 +414,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ) {
       notificationWorker?.wake();
       mediaRetentionWorker?.wake();
+      salesWorker?.refreshHandoffs();
     }
   });
 
