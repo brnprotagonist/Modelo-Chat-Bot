@@ -107,6 +107,43 @@ describe('Kapso client', () => {
     );
   });
 
+  it('finds the existing customer by the company external id', async () => {
+    const requests: Array<{ url: string; apiKey: string | null }> = [];
+    const client = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async (url, init) => {
+        requests.push({ url, apiKey: new Headers(init?.headers).get('X-API-Key') });
+        return jsonResponse({
+          data: [
+            { id: 'customer-other', external_customer_id: 'another-tenant' },
+            { id: 'customer-tenant', external_customer_id: 'tenant-1' },
+          ],
+          meta: { page: 1, per_page: 100, total_pages: 1, total_count: 2 },
+        });
+      },
+    });
+
+    await expect(client.findCustomerByExternalId('kapso-key', 'tenant-1')).resolves.toEqual({
+      id: 'customer-tenant',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'https://kapso.test/platform/v1/customers?external_customer_id=tenant-1&per_page=100',
+        apiKey: 'kapso-key',
+      },
+    ]);
+
+    const empty = createKapsoClient({
+      baseUrl: 'https://kapso.test/platform/v1',
+      fetch: async () =>
+        jsonResponse({
+          data: [],
+          meta: { page: 1, per_page: 100, total_pages: 0, total_count: 0 },
+        }),
+    });
+    await expect(empty.findCustomerByExternalId('kapso-key', 'tenant-1')).resolves.toBeNull();
+  });
+
   it('ignores the shared sandbox number when checking for a real connection', () => {
     expect(hasRealConnectedNumber([sandboxNumber()])).toBe(false);
     expect(

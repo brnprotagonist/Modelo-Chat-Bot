@@ -51,6 +51,14 @@ const numberB: PhoneNumber = {
   businessAccountId: 'waba-b',
   displayPhoneNumber: '+55 11 99999 0002',
 };
+const numberC: PhoneNumber = {
+  phoneNumberId: 'phone-kapso-c',
+  name: 'Linha C',
+  status: 'CONNECTED',
+  metaAppId: 'meta-app-c',
+  businessAccountId: 'waba-c',
+  displayPhoneNumber: '+55 11 99999 0003',
+};
 
 class FakeKapsoClient implements KapsoClient {
   numbers = new Map<string, PhoneNumber[]>();
@@ -172,6 +180,7 @@ class FakeKapsoClient implements KapsoClient {
 
 describeWithDatabase('Kapso WhatsApp connection', () => {
   let pool: Pool;
+  let database: ReturnType<typeof createDatabase>;
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   const kapso = new FakeKapsoClient();
@@ -185,6 +194,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     if (!databaseUrl) return;
     await migrate(databaseUrl);
     pool = new Pool({ connectionString: databaseUrl });
+    database = createDatabase(databaseUrl);
     await pool.query(
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
          ('auth-platform-owner-a', 'owner-a@example.test', 'Dono A'),
@@ -264,6 +274,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
       tenantA,
       tenantB,
     ]);
+    await pool.query(`DELETE FROM audit_events WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
     await pool.query(`UPDATE tenants SET ai_enabled = false WHERE id = $1`, [tenantA]);
     await pool.query(`UPDATE tenants SET ai_enabled = true WHERE id = $1`, [tenantB]);
   });
@@ -278,6 +289,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     if (!databaseUrl) return;
     await app.close();
     await authServer.close();
+    await database.close();
     await pool.end();
   });
 
@@ -330,6 +342,14 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     return app.inject({
       method: 'POST',
       url: '/api/onboarding/whatsapp/connection',
+      headers: { cookie },
+    });
+  }
+
+  function disconnect(cookie = ownerCookie) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/onboarding/whatsapp/disconnect',
       headers: { cookie },
     });
   }
@@ -399,18 +419,42 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
   async function readIntegration(phoneNumberId: string) {
     const result = await pool.query<{
       tenant_id: string;
+      kapso_account_id: string | null;
       disconnected_at: Date | null;
       health_status: string | null;
       health_reason_code: string | null;
       health_source_event: string | null;
       last_app_echo_at: Date | null;
     }>(
-      `SELECT tenant_id, disconnected_at, health_status, health_reason_code,
+      `SELECT tenant_id, kapso_account_id, disconnected_at, health_status, health_reason_code,
               health_source_event, last_app_echo_at
        FROM whatsapp_integrations WHERE phone_number_id = $1`,
       [phoneNumberId],
     );
     return result.rows[0] ?? null;
+  }
+
+  async function readKapsoAccount(accountId: string) {
+    const result = await pool.query<{
+      status: string;
+      tenant_id: string | null;
+      phone_number_id: string | null;
+      kapso_customer_id: string | null;
+    }>(
+      `SELECT status, tenant_id, phone_number_id, kapso_customer_id
+       FROM kapso_accounts WHERE id = $1`,
+      [accountId],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async function auditActions(tenantId = tenantA) {
+    const result = await pool.query<{ action: string; actor_auth_subject: string }>(
+      `SELECT action, actor_auth_subject FROM audit_events
+       WHERE tenant_id = $1 ORDER BY created_at, action`,
+      [tenantId],
+    );
+    return result.rows;
   }
 
   it('returns a coexistence-only setup link and reuses account and customer', async () => {
@@ -952,12 +996,13 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
   }
 
   /** Um cenário típico: conta em uso com a empresa A e o número conectado. */
-  async function connectedTenantA() {
-    await createAccount({
+  async function connectedTenantA(options: { customerId?: string } = {}) {
+    const accountId = await createAccount({
       apiKey: 'api-key-a',
       projectId: 'project-a',
       status: 'in_use',
       tenantId: tenantA,
+      customerId: options.customerId ?? null,
     });
     await connectNumber({
       apiKey: 'api-key-a',
@@ -967,6 +1012,7 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     });
     // A sonda do `created` termina antes do cenário de estado.
     await flushProbes();
+    return accountId;
   }
 
   function lifecycleBody(input: {
@@ -1390,5 +1436,286 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     expect(response.json()).toEqual({ status: 'ignored' });
     expect(await connectionDownAlerts()).toHaveLength(0);
     expect(emails).toHaveLength(0);
+  });
+
+  it('swaps the owner number inside the same Kapso account without a drop', async () => {
+    kapso.health = phoneHealth();
+    const accountId = await connectedTenantA({ customerId: 'customer-swap-a' });
+    await createAccount({
+      apiKey: 'api-key-b',
+      projectId: 'project-b',
+      status: 'in_use',
+      tenantId: tenantB,
+    });
+    await connectNumber({
+      apiKey: 'api-key-b',
+      projectId: 'project-b',
+      number: numberB,
+      idempotencyKey: 'created-b-before-swap',
+    });
+    await flushProbes();
+    const tenantBBefore = await readIntegration(numberB.phoneNumberId);
+
+    const response = await disconnect();
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'disconnected' });
+    expect(kapso.deleted).toEqual([{ apiKey: 'api-key-a', phoneNumberId: numberA.phoneNumberId }]);
+
+    await expect(readKapsoAccount(accountId)).resolves.toEqual({
+      status: 'in_use',
+      tenant_id: tenantA,
+      phone_number_id: null,
+      kapso_customer_id: 'customer-swap-a',
+    });
+    const integration = await readIntegration(numberA.phoneNumberId);
+    expect(integration).toMatchObject({
+      tenant_id: tenantA,
+      kapso_account_id: null,
+      health_status: 'disconnected',
+      health_reason_code: 'owner_number_swap',
+      health_source_event: 'owner_number_swap',
+    });
+    expect(integration!.disconnected_at).not.toBeNull();
+
+    await expect(auditActions()).resolves.toEqual([
+      { action: 'WHATSAPP_NUMBER_DISCONNECTED', actor_auth_subject: 'auth-platform-owner-a' },
+    ]);
+    expect(await connectionDownAlerts()).toHaveLength(0);
+    expect(emails).toHaveLength(0);
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toEqual({
+      state: 'never',
+      checkedAt: null,
+      reasonCode: null,
+      sourceEvent: null,
+      integrationId: null,
+    });
+
+    // A troca de A não toca a empresa B.
+    await expect(readIntegration(numberB.phoneNumberId)).resolves.toEqual(tenantBBefore);
+    await expect(database.getWhatsappConnectionState(tenantB)).resolves.toMatchObject({
+      state: 'connected',
+      integrationId: numberB.phoneNumberId,
+    });
+  });
+
+  it('refuses a member on the number swap and changes nothing', async () => {
+    kapso.health = phoneHealth();
+    await connectedTenantA({ customerId: 'customer-swap-a' });
+
+    const response = await disconnect(memberCookie);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'owner_required' });
+    expect(kapso.deleted).toHaveLength(0);
+
+    const accounts = await pool.query<{ phone_number_id: string; kapso_customer_id: string }>(
+      `SELECT phone_number_id, kapso_customer_id FROM kapso_accounts`,
+    );
+    expect(accounts.rows).toEqual([
+      { phone_number_id: numberA.phoneNumberId, kapso_customer_id: 'customer-swap-a' },
+    ]);
+    await expect(readIntegration(numberA.phoneNumberId)).resolves.toMatchObject({
+      disconnected_at: null,
+      health_reason_code: null,
+    });
+    await expect(auditActions()).resolves.toHaveLength(0);
+    expect(emails).toHaveLength(0);
+  });
+
+  it('keeps the database unchanged when Kapso refuses the disconnect', async () => {
+    kapso.health = phoneHealth();
+    await connectedTenantA({ customerId: 'customer-swap-a' });
+    kapso.deleteError = new KapsoApiError(500, 'kapso indisponível');
+
+    const response = await disconnect();
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toEqual({ error: 'kapso_error' });
+
+    const accounts = await pool.query<{ phone_number_id: string }>(
+      `SELECT phone_number_id FROM kapso_accounts`,
+    );
+    expect(accounts.rows).toEqual([{ phone_number_id: numberA.phoneNumberId }]);
+    await expect(readIntegration(numberA.phoneNumberId)).resolves.toMatchObject({
+      disconnected_at: null,
+      health_reason_code: null,
+    });
+    await expect(auditActions()).resolves.toHaveLength(0);
+    expect(await connectionDownAlerts()).toHaveLength(0);
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'connected',
+      integrationId: numberA.phoneNumberId,
+    });
+    kapso.deleteError = null;
+  });
+
+  it('repeats the swap without another Kapso call', async () => {
+    await connectedTenantA({ customerId: 'customer-swap-a' });
+    expect((await disconnect()).statusCode).toBe(200);
+
+    const repeated = await disconnect();
+    expect(repeated.statusCode).toBe(200);
+    expect(repeated.json()).toEqual({ status: 'already_disconnected' });
+    expect(kapso.deleted).toHaveLength(1);
+    await expect(auditActions()).resolves.toHaveLength(1);
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'never',
+    });
+  });
+
+  it('reconnects the new number on the same account and customer after a swap', async () => {
+    const accountId = await connectedTenantA({ customerId: 'customer-swap-a' });
+    expect((await disconnect()).statusCode).toBe(200);
+    // Uma conta livre na reserva não pode ser usada pela reconexão.
+    const spareId = await createAccount({ apiKey: 'api-key-spare', projectId: 'project-spare' });
+    await activeSubscription(tenantA);
+
+    const reconnect = await connect();
+    expect(reconnect.statusCode).toBe(200);
+    expect(kapso.customers).toHaveLength(0);
+    expect(kapso.customerLookups).toHaveLength(0);
+    expect(kapso.setupLinks.at(-1)?.customerId).toBe('customer-swap-a');
+    await expect(readKapsoAccount(accountId)).resolves.toMatchObject({
+      status: 'in_use',
+      tenant_id: tenantA,
+      kapso_customer_id: 'customer-swap-a',
+    });
+    await expect(readKapsoAccount(spareId)).resolves.toMatchObject({
+      status: 'available',
+      tenant_id: null,
+    });
+
+    kapso.seedNumber('api-key-a', numberC);
+    const created = await sendProjectEvent({
+      body: JSON.stringify({
+        phone_number_id: numberC.phoneNumberId,
+        project: { id: 'project-a' },
+        customer: { id: 'customer-swap-a' },
+      }),
+      secret: 'project-secret-project-a',
+      idempotencyKey: 'created-a-new-number',
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toEqual({ status: 'processed' });
+    await expect(readKapsoAccount(accountId)).resolves.toMatchObject({
+      phone_number_id: numberC.phoneNumberId,
+    });
+    await expect(readIntegration(numberC.phoneNumberId)).resolves.toMatchObject({
+      tenant_id: tenantA,
+      kapso_account_id: accountId,
+    });
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'connected',
+      integrationId: numberC.phoneNumberId,
+    });
+  });
+
+  it('reuses the Kapso customer after the account went back to the reserve', async () => {
+    await activeSubscription(tenantA);
+    await connectedTenantA({ customerId: 'customer-old' });
+    kapso.existingCustomers.set(tenantA, 'customer-old');
+    await expect(
+      database.releaseKapsoAccountForTenant(
+        'auth-platform-owner-a',
+        tenantA,
+        numberA.phoneNumberId,
+      ),
+    ).resolves.toBe('released');
+
+    const reconnect = await connect();
+    expect(reconnect.statusCode).toBe(200);
+    expect(kapso.customers).toHaveLength(0);
+    expect(kapso.customerLookups).toEqual([{ apiKey: 'api-key-a', externalCustomerId: tenantA }]);
+    expect(kapso.setupLinks.at(-1)?.customerId).toBe('customer-old');
+    const accounts = await pool.query<{
+      status: string;
+      tenant_id: string;
+      kapso_customer_id: string;
+    }>(`SELECT status, tenant_id, kapso_customer_id FROM kapso_accounts`);
+    expect(accounts.rows).toEqual([
+      { status: 'in_use', tenant_id: tenantA, kapso_customer_id: 'customer-old' },
+    ]);
+  });
+
+  it('treats the deleted event of a swapped number as expected', async () => {
+    await connectedTenantA({ customerId: 'customer-swap-a' });
+    expect((await disconnect()).statusCode).toBe(200);
+    const before = await readIntegration(numberA.phoneNumberId);
+    const healthCallsBefore = kapso.healthCalls.length;
+
+    const body = lifecycleBody({
+      event: 'whatsapp.phone_number.deleted',
+      phoneNumberId: numberA.phoneNumberId,
+    });
+    const response = await sendLifecycle(
+      { event: 'whatsapp.phone_number.deleted', idempotencyKey: 'swap-deleted-1' },
+      body,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'processed' });
+    await expect(readIntegration(numberA.phoneNumberId)).resolves.toEqual(before);
+    expect(await connectionDownAlerts()).toHaveLength(0);
+    expect(emails).toHaveLength(0);
+    await flushProbes();
+    expect(kapso.healthCalls).toHaveLength(healthCallsBefore);
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'never',
+    });
+  });
+
+  it('ignores a message webhook for the old number', async () => {
+    await connectedTenantA({ customerId: 'customer-swap-a' });
+    const numberSecret = kapso.numberWebhooks[0]!.input.secret;
+    expect((await disconnect()).statusCode).toBe(200);
+
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba-a',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: '5511999990001',
+                  phone_number_id: numberA.phoneNumberId,
+                },
+                contacts: [{ wa_id: '5511911112222', profile: { name: 'Cliente Antigo' } }],
+                messages: [
+                  {
+                    from: '5511911112222',
+                    id: 'wamid.swap-old-1',
+                    timestamp: '1792670000',
+                    type: 'text',
+                    text: { body: 'Oi, ainda atende por aqui?' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const signature = createHmac('sha256', numberSecret).update(body).digest('hex');
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/meta/whatsapp',
+      headers: { 'content-type': 'application/json', 'x-webhook-signature': signature },
+      payload: body,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const counts = await pool.query<{
+      contacts: string;
+      conversations: string;
+      messages: string;
+    }>(
+      `SELECT
+         (SELECT count(*)::text FROM contacts WHERE tenant_id = $1) AS contacts,
+         (SELECT count(*)::text FROM conversations WHERE tenant_id = $1) AS conversations,
+         (SELECT count(*)::text FROM messages WHERE tenant_id = $1) AS messages`,
+      [tenantA],
+    );
+    expect(counts.rows[0]).toEqual({ contacts: '0', conversations: '0', messages: '0' });
   });
 });
