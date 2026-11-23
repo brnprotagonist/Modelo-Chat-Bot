@@ -1,8 +1,5 @@
 import type { Pool } from 'pg';
-import {
-  whatsappConnectionStateSql,
-  type WhatsAppConnectionState,
-} from './kapso-connection.js';
+import { whatsappConnectionStateSql, type WhatsAppConnectionState } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, readMembershipAccess } from './tenant-transaction.js';
 
