@@ -124,7 +124,16 @@ describe('connection monitor', () => {
 
     fake.clock.advance(15 * 60_000);
     await fake.monitor.tick(fake.clock.date());
+    // Estado igual fora da janela do slot: nem saúde nem alertas tocam o banco.
     expect(fake.writes).toHaveLength(1);
+    expect(fake.applied).toHaveLength(1);
+
+    // Na janela do slot, a gravação de hora em hora também revisa os alertas
+    // (é ela que manda o lembrete de 24 h).
+    fake.clock.set(new Date('2026-11-23T15:00:00.000Z'));
+    await fake.monitor.tick(fake.clock.date());
+    expect(fake.writes).toHaveLength(2);
+    expect(fake.applied).toHaveLength(2);
     expect(fake.applied[1]).toMatchObject({ state: 'disconnected', alert: true });
 
     fake.clock.set(new Date('2026-11-23T14:30:00.000Z'));
@@ -163,8 +172,10 @@ describe('connection monitor', () => {
     await fake.monitor.tick(fake.clock.date());
     fake.clock.advance(15 * 60_000);
     await fake.monitor.tick(fake.clock.date());
-    expect(fake.applied.map((item) => item.alert)).toEqual([false, false, true]);
-    expect(fake.applied[2]).toMatchObject({ state: 'attention', reasonCode: 'probe_error' });
+    // A primeira falha muda o estado; a segunda não toca o banco; a terceira
+    // cruza o limite e abre o aviso.
+    expect(fake.applied.map((item) => item.alert)).toEqual([false, true]);
+    expect(fake.applied[1]).toMatchObject({ state: 'attention', reasonCode: 'probe_error' });
     expect(fake.writes).toHaveLength(1);
   });
 

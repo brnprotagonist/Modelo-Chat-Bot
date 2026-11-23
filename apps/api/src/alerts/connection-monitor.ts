@@ -197,21 +197,28 @@ export function createConnectionMonitor(options: ConnectionMonitorOptions) {
     }
 
     let alert = classification.status !== 'connected';
+    let crossedProbeErrorThreshold = false;
     if (isProbeError(classification)) {
       const failures = (probeErrors.get(target.integrationId) ?? 0) + 1;
       probeErrors.set(target.integrationId, failures);
       alert = failures >= PROBE_ERROR_ATTENTION_THRESHOLD;
+      crossedProbeErrorThreshold = failures === PROBE_ERROR_ATTENTION_THRESHOLD;
     } else {
       probeErrors.delete(target.integrationId);
     }
 
-    await options.applyConnectionResult({
-      tenantId: target.tenantId,
-      state: classification.status,
-      reasonCode: classification.reasonCode,
-      alert,
-      now,
-    });
+    // Os alertas só tocam o banco quando algo mudou, quando a sonda cruzou o
+    // limite de falhas ou na janela de gravação do slot (que também cobre o
+    // lembrete de 24 h). Um número estável não acorda o Neon a cada 15 min.
+    if (changed || slotWrite || crossedProbeErrorThreshold) {
+      await options.applyConnectionResult({
+        tenantId: target.tenantId,
+        state: classification.status,
+        reasonCode: classification.reasonCode,
+        alert,
+        now,
+      });
+    }
 
     if (classification.reasonCode === 'app_inactivity_reminder' && !target.echoReminderSentAt) {
       // Um lembrete por ciclo; o próximo eco do app zera a marca.
@@ -275,6 +282,17 @@ export function createConnectionMonitor(options: ConnectionMonitorOptions) {
     await tick();
   }
 
+  /**
+   * Sem intervalo injetado, as rodadas caem em múltiplos de 15 min a partir do
+   * horário comum dos workers ociosos. A gravação de hora em hora coincide
+   * com o momento em que eles já acordaram o Neon.
+   */
+  function nextDelay(): number {
+    if (options.intervalMs !== undefined) return intervalMs;
+    const delay = untilNextRecoverySlot(clock().getTime()) % intervalMs;
+    return delay === 0 ? intervalMs : delay;
+  }
+
   function schedule() {
     if (stopped) return;
     timer = setTimeout(() => {
@@ -290,7 +308,7 @@ export function createConnectionMonitor(options: ConnectionMonitorOptions) {
           );
         })
         .finally(schedule);
-    }, intervalMs);
+    }, nextDelay());
     timer.unref();
   }
 
