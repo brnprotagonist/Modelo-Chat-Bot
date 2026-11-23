@@ -378,6 +378,10 @@ describeWithDatabase('WhatsApp number swap', () => {
       state: 'connected',
       integrationId: newPhoneA,
     });
+    // As notificações da empresa saem pelo número novo, não pelo trocado.
+    await expect(database.getWhatsAppChannelForTenant(tenantA)).resolves.toMatchObject({
+      phoneNumberId: newPhoneA,
+    });
   });
 
   it('leaves the swapped number out of the probe and ignores its lifecycle events', async () => {
