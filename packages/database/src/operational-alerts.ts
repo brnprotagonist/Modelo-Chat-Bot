@@ -4,6 +4,7 @@ import { createTenantTransaction, readMembershipAccess } from './tenant-transact
 
 export const OPERATIONAL_ALERT_KINDS = [
   'connection_down',
+  'connection_attention',
   'number_message_limit',
   'account_message_limit',
   'account_message_limit_reached',
