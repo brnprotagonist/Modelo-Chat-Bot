@@ -230,6 +230,39 @@ export async function requestWhatsAppConnection(): Promise<{ url: string } | { e
   return { error: body?.error ?? 'connection_failed' };
 }
 
+export type WhatsAppDisconnectStatus = 'disconnected' | 'already_disconnected';
+
+export type WhatsAppDisconnectFailureCode = 'kapso_error' | 'owner_required' | 'failed';
+
+/**
+ * Falha ao desconectar o número. O código separa o tropeço do provedor, que
+ * pede nova tentativa em minutos, da falta de permissão.
+ */
+export class WhatsAppDisconnectError extends Error {
+  readonly code: WhatsAppDisconnectFailureCode;
+
+  constructor(code: WhatsAppDisconnectFailureCode) {
+    super(code);
+    this.name = 'WhatsAppDisconnectError';
+    this.code = code;
+  }
+}
+
+/**
+ * Desconecta o número do canal e deixa a conta pronta para o número novo. A
+ * rota é idempotente: sem número conectado devolve `already_disconnected`.
+ */
+export async function disconnectWhatsappNumber(): Promise<WhatsAppDisconnectStatus> {
+  const response = await apiFetch('/api/onboarding/whatsapp/disconnect', { method: 'POST' });
+  if (response.ok) {
+    const body = (await response.json().catch(() => null)) as { status?: unknown } | null;
+    return body?.status === 'already_disconnected' ? 'already_disconnected' : 'disconnected';
+  }
+  if (response.status === 502) throw new WhatsAppDisconnectError('kapso_error');
+  if (response.status === 403) throw new WhatsAppDisconnectError('owner_required');
+  throw new WhatsAppDisconnectError('failed');
+}
+
 function readConnectionReason(value: unknown): WhatsAppConnectionReason | null {
   if (!value || typeof value !== 'object') return null;
   const reason = value as Record<string, unknown>;
