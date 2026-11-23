@@ -13,7 +13,8 @@ import {
   readCatalogExample,
   type CatalogInterpret,
 } from './assistant-catalog-interpret.js';
-import type { ConfiguratorProvider } from './assistant-configurator.js';
+import { reportedUsage, runMeteredAiCall } from './ai-usage.js';
+import { CONFIGURATOR_MODEL, type ConfiguratorProvider } from './assistant-configurator.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
 type CatalogRouteOptions = CatalogAvailability & {
@@ -50,13 +51,32 @@ export function registerAssistantCatalogRoutes(
     return actor.scope === 'TENANT' && actor.tenant.role === 'OWNER' ? null : forbidden;
   };
 
-  /** Pede a leitura ao modelo; devolve `null` para qualquer falha ou demora. */
-  async function interpretWithModel(text: string): Promise<CatalogInterpret | null> {
+  /**
+   * Pede a leitura ao modelo, com medição e limite de uso de IA da empresa
+   * como as outras chamadas da configuradora. Devolve `null` para qualquer
+   * falha, demora ou limite atingido: a rota cai no interpretador local.
+   */
+  async function interpretWithModel(
+    tenantId: string,
+    text: string,
+  ): Promise<CatalogInterpret | null> {
     const provider = availability.assistantConfiguratorProvider;
-    if (!provider?.interpretService) return null;
+    const interpretService = provider?.interpretService?.bind(provider);
+    if (!interpretService) return null;
     const signal = AbortSignal.timeout(interpretTimeoutMs);
     try {
-      const result = await provider.interpretService({ text, signal });
+      const result = await runMeteredAiCall({
+        database,
+        tenantId,
+        source: 'CONFIGURATOR_TEXT',
+        model: provider?.configureModel ?? CONFIGURATOR_MODEL,
+        signal,
+        run: async (reportUsage) => {
+          const answer = await interpretService({ text, signal });
+          reportUsage(reportedUsage(answer));
+          return answer;
+        },
+      });
       const parsed = catalogInterpretSchema.safeParse(result?.output);
       if (!parsed.success) return null;
       // Regra inviolável: o preço só sai da frase escrita pelo dono.
@@ -69,12 +89,13 @@ export function registerAssistantCatalogRoutes(
   app.post(
     '/api/settings/assistant/catalog/interpret',
     tenantRoute({
-      gate: canRead,
+      // Só quem pode salvar o serviço gasta IA para preenchê-lo.
+      gate: canWrite,
       query: emptyQuery,
       body: interpretInput,
       invalid: 'invalid_catalog_interpret',
-      handle: async ({ body }) => {
-        const fromModel = await interpretWithModel(body.text);
+      handle: async ({ actor, body }) => {
+        const fromModel = await interpretWithModel(actor.tenant.id, body.text);
         if (fromModel) return { ...fromModel, source: 'ai' as const };
         const local = readCatalogExample(body.text);
         return {

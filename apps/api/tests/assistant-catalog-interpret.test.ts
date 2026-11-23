@@ -110,6 +110,12 @@ withDatabase('assistant catalog interpret API', () => {
       source: 'ai',
     });
     expect(calls).toBe(1);
+    // A leitura entra na conta de IA da empresa, como as outras da configuradora.
+    const usage = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM ai_usage_calls WHERE tenant_id = $1 AND source = 'CONFIGURATOR_TEXT'`,
+      [tenantId],
+    );
+    expect(Number(usage.rows[0]!.count)).toBeGreaterThan(0);
   });
 
   it('never fills a price the owner did not write', async () => {
@@ -161,9 +167,10 @@ withDatabase('assistant catalog interpret API', () => {
     });
   });
 
-  it('lets a member read but still requires a tenant session and the catalog gate', async () => {
+  it('is owner only, requires a tenant session and respects the catalog gate', async () => {
     answer = { name: 'Curso', type: 'SERVICE', priceCents: 55000, unit: 'COURSE' };
-    expect((await call(member(), 'Curso completo por 550 reais')).statusCode).toBe(200);
+    // Só quem salva o serviço gasta IA para preenchê-lo.
+    expect((await call(member(), 'Curso completo por 550 reais')).statusCode).toBe(403);
     expect(
       (
         await app.inject({
@@ -178,7 +185,7 @@ withDatabase('assistant catalog interpret API', () => {
         await app.inject({
           method: 'POST',
           url: '/api/settings/assistant/catalog/interpret',
-          headers: member(),
+          headers: owner(),
           payload: { text: 'x'.repeat(501) },
         })
       ).statusCode,

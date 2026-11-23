@@ -465,6 +465,9 @@ export type ConfiguratorProvider = {
    */
   interpretService?(input: { text: string; signal: AbortSignal }): Promise<{
     output: unknown;
+    inputTokens?: number | null | undefined;
+    outputTokens?: number | null | undefined;
+    actualCostUsd?: number | null;
   }>;
   transcribe(input: { bytes: Buffer; mimeType: string; signal: AbortSignal }): Promise<{
     text: string;
@@ -558,7 +561,11 @@ unit: SESSION (por sessão), UNIT (por unidade), COURSE (curso completo) ou UNSP
         { signal },
       );
       if (!result.output_parsed) throw new Error('catalog_interpret_invalid_output');
-      return { output: result.output_parsed };
+      return {
+        output: result.output_parsed,
+        inputTokens: result.usage?.input_tokens,
+        outputTokens: result.usage?.output_tokens,
+      };
     },
     async summarizeSite({ site, signal }) {
       const result = await client.responses.parse(
