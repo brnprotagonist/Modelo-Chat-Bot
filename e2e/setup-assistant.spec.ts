@@ -97,8 +97,11 @@ async function saveTestPublish(page: Page) {
   panel = page.getByRole('dialog', { name: 'Mais ajustes' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  page.once('dialog', (dialog) => void dialog.accept());
   await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await expect(publication).toContainText(/\d+ publicada para o atendimento/);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
 }

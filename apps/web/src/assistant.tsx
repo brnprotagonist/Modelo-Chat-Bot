@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
-import { Button, EmptyState, ErrorState, Page, Skeleton } from './ui/index.js';
+import { Button, EmptyState, ErrorState, Page, Skeleton, useConfirm } from './ui/index.js';
 import './assistant.css';
 import { AssistantSimulator } from './assistant-simulator.js';
 import { AssistantCatalog } from './assistant-catalog.js';
@@ -142,6 +142,7 @@ export function AssistantSettingsCard() {
   const [publicationUnconfirmed, setPublicationUnconfirmed] = useState(false);
   const [mobileView, setMobileView] = useState<'chat' | 'simulator'>('chat');
   const [panel, setPanel] = useState<'company' | 'catalog' | 'advanced' | 'review' | null>(null);
+  const confirm = useConfirm();
   const [configuratorState, setConfiguratorState] = useState<ConfiguratorState | null>(null);
   const [configuratorBusy, setConfiguratorBusy] = useState(false);
   const [catalogVisited, setCatalogVisited] = useState(false);
@@ -535,9 +536,11 @@ export function AssistantSettingsCard() {
     )
       return;
     if (action === 'publish') {
-      const accepted = window.confirm(
-        'Publicar esta configuração no WhatsApp agora? A partir da próxima mensagem, a IA usa esta versão.',
-      );
+      const accepted = await confirm({
+        title: 'Publicar esta configuração no WhatsApp agora?',
+        text: 'A partir da próxima mensagem, a IA usa esta versão.',
+        confirmLabel: 'Publicar',
+      });
       if (!accepted) {
         publishButtonRef.current?.focus();
         return;

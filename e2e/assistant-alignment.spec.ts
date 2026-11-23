@@ -7,7 +7,6 @@ test('saved business, prices and course scope reach the test before one coherent
   page,
 }) => {
   // Dedicated existing secondary tenant keeps the primary catalog/publication scenarios isolated.
-  page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
@@ -83,6 +82,10 @@ test('saved business, prices and course scope reach the test before one coherent
   });
   const published = page.waitForResponse(endpoint + '/publish');
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   await expect(
     page.getByRole('status', { name: 'Status da publicação', exact: true }),
   ).toContainText('Ativando configuração');

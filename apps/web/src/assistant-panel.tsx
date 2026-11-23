@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { SidePanel } from './ui/side-panel.js';
 
 export function AssistantIcon({ name }: { name: 'send' | 'mic' | 'attach' | 'bot' | 'close' }) {
   return (
@@ -24,62 +25,23 @@ export function AssistantIcon({ name }: { name: 'send' | 'mic' | 'attach' | 'bot
   );
 }
 
+/** Painel de edição do Meu Assistente: hoje só o `SidePanel` do design system. */
 export function AssistantPanel(props: {
   title: string;
   open?: boolean;
   onClose: () => void;
+  /** Ação principal fixa no rodapé, quando o pop-up tiver uma. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-  const close = useRef(props.onClose);
-  close.current = props.onClose;
-  useEffect(() => {
-    const element = dialog.current!;
-    if (props.open === false) {
-      if (element.open) element.close();
-      return;
-    }
-    const previous = document.activeElement as HTMLElement | null;
-    element.showModal();
-    return () => {
-      element.close();
-      previous?.focus();
-    };
-  }, [props.open]);
-  useEffect(() => {
-    if (dialog.current?.open) closeButton.current?.focus();
-  }, [props.title]);
   return (
-    <dialog
-      ref={dialog}
-      className="assistant-panel"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close.current();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close.current();
-      }}
+    <SidePanel
+      title={props.title}
+      open={props.open}
+      onClose={props.onClose}
+      {...(props.footer ? { footer: props.footer } : {})}
     >
-      <div className="assistant-panel-sheet">
-        <header>
-          <h2 id={titleId}>{props.title}</h2>
-          <button
-            type="button"
-            ref={closeButton}
-            className="secondary assistant-icon-button"
-            aria-label="Fechar painel"
-            onClick={props.onClose}
-            autoFocus
-          >
-            <AssistantIcon name="close" />
-          </button>
-        </header>
-        <div className="assistant-panel-content">{props.children}</div>
-      </div>
-    </dialog>
+      {props.children}
+    </SidePanel>
   );
 }
