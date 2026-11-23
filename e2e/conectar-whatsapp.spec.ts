@@ -366,7 +366,10 @@ for (const viewport of [
     await signIn(page);
     await page.goto('/ligar-ia');
 
-    await expect(page.locator('.app-sidebar')).toBeVisible();
+    await expect(page.locator('.app-shell')).toBeVisible();
+    await expect(page.locator('.app-header')).toBeVisible();
+    if (viewport.width >= 900) await expect(page.locator('.app-sidebar')).toBeVisible();
+    else await expect(page.locator('.mobile-navigation')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
     await expect(aiStep(page)).toContainText(
       'A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.',
@@ -421,8 +424,12 @@ test.describe('movimento reduzido', () => {
 
   test('a comemoração de Ligar a IA fica num check estático, sem confete', async ({ page }) => {
     await mockActivation(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);
     await page.goto('/ligar-ia');
+    expect(
+      await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    ).toBe(true);
 
     await aiStep(page).getByRole('button', { name: 'Ligar a IA' }).click();
     await aiDialog(page).getByRole('button', { name: 'Ligar a IA' }).click();
