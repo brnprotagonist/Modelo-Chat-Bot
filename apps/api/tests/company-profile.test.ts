@@ -94,7 +94,14 @@ describeWithDatabase('company profile', () => {
       phone: '',
       businessHours: [],
       canEdit: true,
-      whatsapp: { status: 'not_connected', number: null },
+      whatsapp: {
+        status: 'not_connected',
+        number: null,
+        state: 'never',
+        checkedAt: null,
+        reasonCode: null,
+        sourceEvent: null,
+      },
     });
 
     const saved = await app.inject({
@@ -163,6 +170,10 @@ describeWithDatabase('company profile', () => {
     expect(connected.json().whatsapp).toEqual({
       status: 'connected',
       number: '+55 13 99999-0352',
+      state: 'connected',
+      checkedAt: null,
+      reasonCode: null,
+      sourceEvent: null,
     });
 
     await pool.query(
@@ -174,6 +185,7 @@ describeWithDatabase('company profile', () => {
       headers: { cookie },
     });
     expect(dropped.json().whatsapp.status).toBe('disconnected');
+    expect(dropped.json().whatsapp.state).toBe('disconnected');
   });
 });
 
