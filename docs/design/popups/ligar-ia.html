@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulso — protótipo · Ligar a IA</title>
+    <link rel="stylesheet" href="prototype.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-hoje" viewBox="0 0 24 24">
+        <path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1V9.5Z" />
+      </symbol>
+      <symbol id="i-atendimento" viewBox="0 0 24 24">
+        <path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" />
+      </symbol>
+      <symbol id="i-crm" viewBox="0 0 24 24">
+        <rect x="3.5" y="4" width="17" height="16" rx="2" />
+        <path d="M3.5 9h17M9 9v11" />
+      </symbol>
+      <symbol id="i-assistente" viewBox="0 0 24 24">
+        <path d="m12 3 1.7 4.5L18 9.2l-4.3 1.7L12 15.4l-1.7-4.5L6 9.2l4.3-1.7L12 3Z" />
+        <path d="m18.5 15 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3Z" />
+      </symbol>
+      <symbol id="i-perfil" viewBox="0 0 24 24">
+        <circle cx="12" cy="8.5" r="3.5" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="m12 3 2 5.5L19.5 11 14 13.5 12 19l-2-5.5L4.5 11 10 8.5 12 3Z" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 6.5" />
+      </symbol>
+      <symbol id="i-whatsapp" viewBox="0 0 24 24">
+        <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" />
+        <path d="M9 8.5c1.4 3.6 2.8 5 6 6" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </symbol>
+    </svg>
+
+    <div class="app">
+      <aside class="sidebar" aria-label="Menu principal">
+        <a class="brand" href="index.html">
+          <span class="brand__mark" aria-hidden="true">
+            <svg class="icon"><use href="#i-spark" /></svg>
+          </span>
+          <span class="brand__word">pulso</span>
+        </a>
+        <nav class="nav">
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-hoje" /></svg>
+            Hoje
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-atendimento" /></svg>
+            Atendimento
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-crm" /></svg>
+            CRM
+          </a>
+          <a class="nav__item is-current" href="#" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-assistente" /></svg>
+            Meu Assistente
+          </a>
+          <a class="nav__item" href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-perfil" /></svg>
+            Perfil da empresa
+          </a>
+        </nav>
+        <div class="sidebar__foot">
+          <strong>Primeiros passos</strong>
+          <span>5 de 6 concluídos. Falta ligar a IA.</span>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div class="topbar__crumb">Meu Assistente <b>· Primeiros passos</b></div>
+          <div class="topbar__company"><span class="dot" aria-hidden="true"></span> Clínica Aurora</div>
+        </header>
+
+        <main class="content">
+          <div class="page-head">
+            <div class="page-head__text">
+              <h1>Primeiros passos</h1>
+              <p>Falta um passo para a IA atender seus clientes no WhatsApp.</p>
+            </div>
+            <span class="badge badge--yellow" data-ai-state>IA desligada</span>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <div>
+                <h2>Sua operação</h2>
+                <p>O progresso vem dos fatos do banco, não de um tour.</p>
+              </div>
+            </div>
+            <ol class="steps">
+              <li class="step step--done">
+                <span class="step__mark" aria-hidden="true">
+                  <svg class="icon"><use href="#i-check" /></svg>
+                </span>
+                <div class="step__body">
+                  <h3>Explicar o negócio</h3>
+                  <p>Você contou o que vende, os preços e como atende.</p>
+                </div>
+                <span class="badge badge--green">Concluído</span>
+              </li>
+              <li class="step step--done">
+                <span class="step__mark" aria-hidden="true">
+                  <svg class="icon"><use href="#i-check" /></svg>
+                </span>
+                <div class="step__body">
+                  <h3>Testar a IA com 3 perguntas</h3>
+                  <p>As respostas saíram do seu Playbook.</p>
+                </div>
+                <span class="badge badge--green">Concluído</span>
+              </li>
+              <li class="step step--done">
+                <span class="step__mark" aria-hidden="true">
+                  <svg class="icon"><use href="#i-check" /></svg>
+                </span>
+                <div class="step__body">
+                  <h3>Publicar o assistente</h3>
+                  <p>A versão publicada é a que responde agora.</p>
+                </div>
+                <span class="badge badge--green">Concluído</span>
+              </li>
+              <li class="step step--done">
+                <span class="step__mark" aria-hidden="true">
+                  <svg class="icon"><use href="#i-check" /></svg>
+                </span>
+                <div class="step__body">
+                  <h3>Conectar o WhatsApp</h3>
+                  <p>Seu número está conectado. Conectar não liga a IA.</p>
+                </div>
+                <span class="badge badge--green">WhatsApp conectado</span>
+              </li>
+              <li class="step step--current" data-step="ligar-ia">
+                <span class="step__mark" aria-hidden="true">5</span>
+                <div class="step__body">
+                  <h3>Ligar a IA</h3>
+                  <p>A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.</p>
+                  <p class="field__hint" data-step-note hidden></p>
+                  <button class="btn btn--primary" type="button" data-open-ai>
+                    <svg class="icon" aria-hidden="true"><use href="#i-spark" /></svg>
+                    Ligar a IA
+                  </button>
+                </div>
+                <span class="badge badge--yellow" data-step-badge>Agora</span>
+              </li>
+              <li class="step step--locked" data-next-step>
+                <span class="step__mark" aria-hidden="true">6</span>
+                <div class="step__body">
+                  <h3>Primeira conversa real</h3>
+                  <p>Quando um cliente escrever, a conversa aparece em Atendimento.</p>
+                  <div class="step__next">
+                    <button class="btn btn--primary" type="button" data-next-action hidden>
+                      <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+                      Abrir Atendimento
+                    </button>
+                    <span class="field__hint" data-next-hint hidden>
+                      Só no protótipo: aqui abre a conversa do cliente.
+                    </span>
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <p class="sr-only" role="status" data-announce></p>
+        </main>
+
+        <nav class="mobilebar" aria-label="Menu principal">
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-hoje" /></svg>
+            Hoje
+          </a>
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-atendimento" /></svg>
+            Atendimento
+          </a>
+          <a href="index.html">
+            <svg class="icon" aria-hidden="true"><use href="#i-crm" /></svg>
+            CRM
+          </a>
+          <a class="is-current" href="#" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-assistente" /></svg>
+            Assistente
+          </a>
+        </nav>
+      </div>
+    </div>
+
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ia-dialog-title" data-dialog="ligar-ia">
+      <div class="confetti" data-confetti aria-hidden="true"></div>
+      <div class="dialog__box" data-view="confirm">
+        <div class="dialog__icon" aria-hidden="true">
+          <svg class="icon"><use href="#i-spark" /></svg>
+        </div>
+        <h2 id="ia-dialog-title">Ligar a IA agora?</h2>
+        <p>Ela começa a responder seus clientes no WhatsApp.</p>
+        <div class="dialog__actions">
+          <button class="btn btn--primary" type="button" data-confirm-ai data-autofocus>Ligar a IA</button>
+          <button class="btn btn--ghost" type="button" data-cancel-ai>Cancelar</button>
+        </div>
+      </div>
+
+      <div class="dialog__box" data-view="loading" hidden>
+        <div class="dialog__icon" aria-hidden="true">
+          <span class="btn__spinner" style="display: block; width: 24px; height: 24px; border-width: 3px"></span>
+        </div>
+        <h2>Ligando a IA…</h2>
+        <p>Isso leva alguns segundos.</p>
+      </div>
+
+      <div class="dialog__box" data-view="done" hidden>
+        <div class="dialog__check" aria-hidden="true">
+          <svg class="icon"><use href="#i-check" /></svg>
+        </div>
+        <h2>IA ligada</h2>
+        <p>Seus clientes já podem ser atendidos no WhatsApp. A primeira conversa aparece em Atendimento.</p>
+        <div class="dialog__actions">
+          <button class="btn btn--primary" type="button" data-close-done data-autofocus>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+            Ver a primeira conversa
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="prototype.js"></script>
+  </body>
+</html>
