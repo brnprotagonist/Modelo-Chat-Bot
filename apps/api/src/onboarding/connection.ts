@@ -164,6 +164,11 @@ export function createOnboardingService(options: {
     const sourceEvent = parsed.sourceEvent ?? parsed.event;
     const down = KAPSO_DOWN_EVENTS.has(parsed.event);
     const up = KAPSO_UP_EVENTS.has(parsed.event);
+    // Replay de um evento já tratado não muda nada: sem isso, uma queda
+    // reenviada pela Kapso derrubaria de novo um canal que já voltou.
+    if (await database.hasKapsoProjectWebhookEvent(account.id, parsed.eventKey)) {
+      return { status: 'duplicate' };
+    }
 
     let handled = 0;
     let conflict = false;
@@ -209,7 +214,9 @@ export function createOnboardingService(options: {
           reasonCode,
         });
       }
-      scheduleProbe(tenantId, phoneNumberId, parsed.projectId);
+      // A saúde da Kapso não vê restrição nem violação da conta: uma sonda
+      // logo depois apagaria o motivo do evento de atenção.
+      if (down || up) scheduleProbe(tenantId, phoneNumberId, parsed.projectId);
     }
 
     if (handled === 0) return conflict ? { status: 'conflict' } : { status: 'ignored' };
@@ -240,12 +247,18 @@ export function createOnboardingService(options: {
           // Falha de e-mail não derruba o webhook: a varredura tenta de novo.
           await alerts.notifyAlert(recorded.alert).catch(() => false);
         }
-      } else if (await database.hasKapsoProjectWebhookEvent(account.id, parsed.eventKey)) {
-        // Nada mudou e o evento já foi processado: é replay.
-        return { status: 'duplicate' };
+        return { status: 'processed' };
       }
     }
 
+    // Queda sem mudança, volta e atenção também guardam a chave do evento.
+    const claimed = await database.claimKapsoProjectWebhookEvent({
+      accountId: account.id,
+      eventKey: parsed.eventKey,
+      eventType: parsed.event,
+      phoneNumberId: parsed.phoneNumberIds[0] ?? null,
+    });
+    if (!claimed) return { status: 'duplicate' };
     return { status: 'processed' };
   }
 
@@ -346,6 +359,11 @@ export function createOnboardingService(options: {
 
       const result = await database.disconnectKapsoNumberForTenant(authSubject, tenantId, scope);
       if (result === 'not_found') return { status: 'forbidden' };
+      if (result === 'disconnected') {
+        // A troca não é queda: avisos abertos do número antigo (atenção ou
+        // queda) param aqui, senão o lembrete de 24 h seguiria para sempre.
+        await database.resolveConnectionAlerts(tenantId, new Date());
+      }
       return { status: result };
     },
 

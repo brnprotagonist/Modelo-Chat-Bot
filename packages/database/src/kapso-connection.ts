@@ -139,6 +139,29 @@ export function createKapsoConnectionStore(pool: Pool) {
       });
     },
 
+    /**
+     * Registra a chave de um evento de projeto já tratado. Devolve `false`
+     * quando a chave já existia: o evento é replay e não pode mudar o canal.
+     */
+    async claimKapsoProjectWebhookEvent(input: {
+      accountId: string;
+      eventKey: string;
+      eventType: string;
+      phoneNumberId: string | null;
+    }): Promise<boolean> {
+      return transactions.asWorker('onboarding', null, async (client) => {
+        const claimed = await client.query(
+          `INSERT INTO kapso_project_webhook_events (
+             kapso_account_id, event_key, event_type, phone_number_id
+           ) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (kapso_account_id, event_key) DO NOTHING
+           RETURNING id`,
+          [input.accountId, input.eventKey, input.eventType, input.phoneNumberId],
+        );
+        return claimed.rowCount === 1;
+      });
+    },
+
     /** Empresa dona de um número já integrado; usada só para detectar conflito. */
     async getWhatsAppIntegrationOwner(phoneNumberId: string): Promise<string | null> {
       return transactions.asWorker('onboarding', null, async (client) => {
@@ -205,6 +228,18 @@ export function createKapsoConnectionStore(pool: Pool) {
           [accountId, input.eventKey, input.eventType, input.phoneNumberId],
         );
         if (claimed.rowCount === 0) return { status: 'duplicate' as const };
+
+        // Um número novo na mesma conta substitui o anterior da empresa (por
+        // exemplo, depois de uma queda por evento sem troca pelo dono). O
+        // número antigo sai do vínculo e fica caído; sem isso, o índice único
+        // de kapso_account_id recusaria o número novo.
+        await client.query(
+          `UPDATE whatsapp_integrations
+           SET kapso_account_id = NULL,
+               disconnected_at = COALESCE(disconnected_at, now())
+           WHERE tenant_id = $1 AND kapso_account_id = $2 AND phone_number_id <> $3`,
+          [tenantId, accountId, input.phoneNumberId],
+        );
 
         // Um número criado de novo volta a ser canal: a marca de queda ou de
         // troca anterior não pode mantê-lo fora do monitor e da ingestão.

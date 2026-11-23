@@ -1232,6 +1232,64 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     expect((await connectionDownAlerts())[0]!.resolved_at).not.toBeNull();
   });
 
+  it('ignores a replayed drop after the number came back', async () => {
+    await connectedTenantA();
+    const down = lifecycleBody({
+      event: 'whatsapp.phone_number.disconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'PARTNER_REMOVED',
+      reason: 'primary_inactivity',
+    });
+    const downHeaders = {
+      event: 'whatsapp.phone_number.disconnected',
+      idempotencyKey: 'down-replayed-after-up',
+    };
+    expect((await sendLifecycle(downHeaders, down)).json()).toEqual({ status: 'processed' });
+    const up = lifecycleBody({
+      event: 'whatsapp.phone_number.reconnected',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'ACCOUNT_RECONNECTED',
+    });
+    expect(
+      (
+        await sendLifecycle(
+          { event: 'whatsapp.phone_number.reconnected', idempotencyKey: 'up-before-replay' },
+          up,
+        )
+      ).json(),
+    ).toEqual({ status: 'processed' });
+
+    // A Kapso reenvia a queda antiga: o canal que voltou continua de pé.
+    expect((await sendLifecycle(downHeaders, down)).json()).toEqual({ status: 'duplicate' });
+    expect(await readIntegration(numberA.phoneNumberId)).toMatchObject({
+      disconnected_at: null,
+      health_status: 'connected',
+    });
+    expect(emails).toHaveLength(1);
+  });
+
+  it('keeps the reason of an attention event without a probe that would erase it', async () => {
+    kapso.health = phoneHealth();
+    await connectedTenantA();
+    await flushProbes();
+    const probesBefore = kapso.healthCalls.length;
+    const body = lifecycleBody({
+      event: 'whatsapp.account.restricted',
+      phoneNumbers: [numberA.phoneNumberId],
+      sourceEvent: 'ACCOUNT_RESTRICTION',
+    });
+    await sendLifecycle(
+      { event: 'whatsapp.account.restricted', idempotencyKey: 'restricted-no-probe' },
+      body,
+    );
+    await flushProbes();
+    expect(kapso.healthCalls).toHaveLength(probesBefore);
+    expect(await readIntegration(numberA.phoneNumberId)).toMatchObject({
+      health_status: 'attention',
+      health_reason_code: 'ACCOUNT_RESTRICTION',
+    });
+  });
+
   const attentionScenarios = [
     {
       event: 'whatsapp.account.restricted',
@@ -1316,13 +1374,14 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     await connectedTenantA();
     kapso.health = new KapsoApiError(429, 'rate limit exceeded', 12);
 
+    // A volta do número dispara a sonda; a sonda falha com retry_after.
     const body = lifecycleBody({
-      event: 'whatsapp.account.restricted',
+      event: 'whatsapp.account.reinstated',
       phoneNumbers: [numberA.phoneNumberId],
-      sourceEvent: 'ACCOUNT_RESTRICTION',
+      sourceEvent: 'DISABLED_UPDATE',
     });
     await sendLifecycle(
-      { event: 'whatsapp.account.restricted', idempotencyKey: 'probe-error-1' },
+      { event: 'whatsapp.account.reinstated', idempotencyKey: 'probe-error-1' },
       body,
     );
     await flushProbes();
@@ -1558,6 +1617,60 @@ describeWithDatabase('Kapso WhatsApp connection', () => {
     await expect(auditActions()).resolves.toHaveLength(1);
     await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
       state: 'never',
+    });
+  });
+
+  it('closes the open connection alerts of the old number on a swap', async () => {
+    await connectedTenantA({ customerId: 'customer-swap-alerts' });
+    await pool.query(
+      `INSERT INTO operational_alerts (kind, scope, tenant_id, period, occurrence, message)
+       VALUES ('connection_attention', $1, $2, '2026-11', 'swap-open-attention', 'Atenção')`,
+      [`tenant:${tenantA}`, tenantA],
+    );
+    expect((await disconnect()).statusCode).toBe(200);
+    const open = await pool.query(
+      `SELECT 1 FROM operational_alerts
+       WHERE tenant_id = $1 AND kind IN ('connection_down', 'connection_attention')
+         AND resolved_at IS NULL`,
+      [tenantA],
+    );
+    expect(open.rowCount).toBe(0);
+  });
+
+  it('connects a new number on the same account after an event dropped the old one', async () => {
+    const accountId = await connectedTenantA({ customerId: 'customer-drop-a' });
+    const down = lifecycleBody({
+      event: 'whatsapp.phone_number.offboarded',
+      phoneNumberId: numberA.phoneNumberId,
+      sourceEvent: 'ACCOUNT_OFFBOARDED',
+    });
+    await sendLifecycle(
+      { event: 'whatsapp.phone_number.offboarded', idempotencyKey: 'offboarded-before-new' },
+      down,
+    );
+
+    kapso.seedNumber('api-key-a', numberC);
+    const created = await sendProjectEvent({
+      body: JSON.stringify({
+        phone_number_id: numberC.phoneNumberId,
+        project: { id: 'project-a' },
+        customer: { id: 'customer-drop-a' },
+      }),
+      secret: 'project-secret-project-a',
+      idempotencyKey: 'created-a-after-drop',
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toEqual({ status: 'processed' });
+    await expect(readIntegration(numberC.phoneNumberId)).resolves.toMatchObject({
+      tenant_id: tenantA,
+      kapso_account_id: accountId,
+    });
+    await expect(readIntegration(numberA.phoneNumberId)).resolves.toMatchObject({
+      kapso_account_id: null,
+    });
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'connected',
+      integrationId: numberC.phoneNumberId,
     });
   });
 
