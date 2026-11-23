@@ -2,6 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
+import {
+  newestCheck,
+  whatsAppConnectionReason,
+  type ConnectionCheckRegistry,
+} from './whatsapp-health.js';
 
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const businessHoursDaySchema = z
@@ -28,8 +33,32 @@ export function registerCompanyProfileRoutes(
   app: FastifyInstance,
   database: ReturnType<typeof createDatabase>,
   resolveActor: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
+  options: { registry?: ConnectionCheckRegistry } = {},
 ) {
   const tenantRoute = createTenantRoute({ resolveActor });
+
+  function response(profile: NonNullable<Awaited<ReturnType<typeof database.getCompanyProfile>>>) {
+    const { integrationId, ...whatsapp } = profile.whatsapp;
+    const state = whatsapp.state;
+    return {
+      ...profile,
+      whatsapp: {
+        status: whatsapp.status,
+        number: whatsapp.number,
+        state,
+        checkedAt: newestCheck(
+          whatsapp.checkedAt,
+          options.registry?.lastCheckedAt(integrationId) ?? null,
+        ),
+        reason:
+          state === 'attention' || state === 'disconnected'
+            ? whatsAppConnectionReason(whatsapp.reasonCode ?? 'unknown')
+            : null,
+        reasonCode: whatsapp.reasonCode,
+        sourceEvent: whatsapp.sourceEvent,
+      },
+    };
+  }
 
   app.get(
     '/api/company-profile',
@@ -41,7 +70,7 @@ export function registerCompanyProfileRoutes(
           actor.scope,
         );
         if (!profile) throw new TenantRouteError(404, { error: 'company_profile_not_found' });
-        return profile;
+        return response(profile);
       },
     }),
   );
@@ -75,7 +104,7 @@ export function registerCompanyProfileRoutes(
           actor.scope,
         );
         if (!profile) throw new TenantRouteError(404, { error: 'company_profile_not_found' });
-        return profile;
+        return response(profile);
       },
     }),
   );

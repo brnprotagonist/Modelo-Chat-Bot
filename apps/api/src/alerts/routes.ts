@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { createDatabase, OperationalAlert, PlatformOperationalAlert } from '@pulso/database';
 import { createTenantRoute, type TenantActor } from '../tenant-route.js';
+import { whatsAppConnectionReason } from '../whatsapp-health.js';
 
 export type AlertRouteOptions = {
   database: ReturnType<typeof createDatabase>;
@@ -12,6 +13,7 @@ export type AlertRouteOptions = {
 };
 
 function alertView(alert: OperationalAlert) {
+  const connectionAlert = alert.kind === 'connection_down' || alert.kind === 'connection_attention';
   return {
     id: alert.id,
     kind: alert.kind,
@@ -19,6 +21,7 @@ function alertView(alert: OperationalAlert) {
     message: alert.message,
     actionUrl: alert.actionUrl,
     createdAt: alert.createdAt.toISOString(),
+    reason: connectionAlert ? whatsAppConnectionReason(alert.reasonCode) : null,
   };
 }
 

@@ -3,6 +3,11 @@ import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import { createInvitationService } from './invitations.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
+import {
+  newestCheck,
+  whatsAppConnectionView,
+  type ConnectionCheckRegistry,
+} from './whatsapp-health.js';
 
 const teamPermissionSchema = z.enum([
   'ASSUMIR_CHAT',
@@ -72,7 +77,7 @@ export function registerSettingsRoutes(
   database: ReturnType<typeof createDatabase>,
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
   invitationService: ReturnType<typeof createInvitationService>,
-  options: { billingEnabled: boolean },
+  options: { billingEnabled: boolean; registry?: ConnectionCheckRegistry },
 ) {
   const tenantRoute = createTenantRoute({ resolveActor: resolve });
 
@@ -96,7 +101,21 @@ export function registerSettingsRoutes(
         const pendingInvites = settings.canManageTeam
           ? await database.listPendingTenantInvitations(invitationManager(actor))
           : [];
-        return { ...settings, billingEnabled: options.billingEnabled, pendingInvites };
+        const { state, checkedAt, reasonCode, integrationId, ...whatsapp } = settings.whatsapp;
+        return {
+          ...settings,
+          whatsapp,
+          whatsappConnection: whatsAppConnectionView({
+            state,
+            checkedAt: newestCheck(
+              checkedAt,
+              options.registry?.lastCheckedAt(integrationId) ?? null,
+            ),
+            reasonCode,
+          }),
+          billingEnabled: options.billingEnabled,
+          pendingInvites,
+        };
       },
     }),
   );

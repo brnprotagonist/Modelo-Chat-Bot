@@ -27,6 +27,8 @@ export type OperationalAlert = {
   createdAt: Date;
   emailedAt: Date | null;
   resolvedAt: Date | null;
+  /** Motivo do canal nos alertas de conexão; `null` nos demais. */
+  reasonCode: string | null;
 };
 
 /** Alerta de conta ou reserva com a empresa e o número que o originaram. */
@@ -69,11 +71,27 @@ type AlertRow = {
   created_at: Date;
   emailed_at: Date | null;
   resolved_at: Date | null;
+  /** Preenchido só pelas leituras que cruzam a integração da empresa. */
+  reason_code?: string | null;
 };
 
 const projection = `
   id, kind, scope, tenant_id, kapso_account_id, period, occurrence,
   message, action_url, created_at, emailed_at, resolved_at`;
+
+/**
+ * Motivo atual do canal principal da empresa. O alerta de conexão não guarda o
+ * motivo na própria linha: o texto sai do último estado conhecido da integração.
+ */
+const tenantReasonJoin = `
+  LEFT JOIN LATERAL (
+    SELECT whatsapp_integrations.health_reason_code AS reason_code
+    FROM whatsapp_integrations
+    WHERE whatsapp_integrations.tenant_id = operational_alerts.tenant_id
+    ORDER BY whatsapp_integrations.connected_at DESC NULLS LAST,
+             whatsapp_integrations.phone_number_id
+    LIMIT 1
+  ) health ON true`;
 
 function mapAlert(row: AlertRow): OperationalAlert {
   return {
@@ -89,6 +107,7 @@ function mapAlert(row: AlertRow): OperationalAlert {
     createdAt: row.created_at,
     emailedAt: row.emailed_at,
     resolvedAt: row.resolved_at,
+    reasonCode: row.reason_code ?? null,
   };
 }
 
@@ -224,15 +243,133 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
+    /**
+     * Alerta de conexão aberto pelo probe. A empresa tem no máximo um alerta
+     * aberto por tipo; o lock por empresa serializa dois probes concorrentes.
+     */
+    async openConnectionAlert(input: {
+      kind: 'connection_down' | 'connection_attention';
+      tenantId: string;
+      period: string;
+      occurrence: string;
+      message: string;
+      actionUrl: string | null;
+      reasonCode: string | null;
+      createdAt: Date;
+    }): Promise<OperationalAlert | null> {
+      return transactions.asWorker('alerts', input.tenantId, async (client) => {
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('connection-alert'), hashtext($1))`,
+          [input.tenantId],
+        );
+        const open = await client.query(
+          `SELECT 1 FROM operational_alerts
+           WHERE tenant_id = $1 AND kind = $2 AND resolved_at IS NULL
+           LIMIT 1`,
+          [input.tenantId, input.kind],
+        );
+        if ((open.rowCount ?? 0) > 0) return null;
+        const inserted = await client.query<AlertRow>(
+          `INSERT INTO operational_alerts (
+             kind, scope, tenant_id, kapso_account_id, period, occurrence,
+             message, action_url, created_at
+           ) VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8)
+           ON CONFLICT (kind, scope, period, occurrence) DO NOTHING
+           RETURNING ${projection}`,
+          [
+            input.kind,
+            alertScope({ tenantId: input.tenantId, kapsoAccountId: null }),
+            input.tenantId,
+            input.period,
+            input.occurrence,
+            input.message,
+            input.actionUrl,
+            input.createdAt,
+          ],
+        );
+        const row = inserted.rows[0];
+        return row ? { ...mapAlert(row), reasonCode: input.reasonCode } : null;
+      });
+    },
+
+    /** Reconectado: queda e atenção abertas terminam juntas. */
+    async resolveConnectionAlerts(
+      tenantId: string,
+      resolvedAt: Date,
+      kinds: readonly OperationalAlertKind[] = ['connection_down', 'connection_attention'],
+    ): Promise<number> {
+      return transactions.asWorker('alerts', tenantId, async (client) => {
+        const result = await client.query(
+          `UPDATE operational_alerts SET resolved_at = $2
+           WHERE tenant_id = $1
+             AND kind = ANY($3::text[])
+             AND resolved_at IS NULL`,
+          [tenantId, resolvedAt, kinds],
+        );
+        return result.rowCount ?? 0;
+      });
+    },
+
+    /** Integrações marcadas como caídas: o probe as ignora até um evento de reconexão. */
+    async listDisconnectedWhatsAppIntegrations(): Promise<Set<string>> {
+      return transactions.asWorker('alerts', null, async (client) => {
+        const result = await client.query<{ phone_number_id: string }>(
+          `SELECT phone_number_id FROM whatsapp_integrations
+           WHERE disconnected_at IS NOT NULL`,
+        );
+        return new Set(result.rows.map((row) => row.phone_number_id));
+      });
+    },
+
+    /** Lembrete de 10 dias sem eco enviado; um por ciclo. */
+    async markEchoReminderSent(
+      tenantId: string,
+      integrationId: string,
+      at: Date,
+    ): Promise<boolean> {
+      return transactions.asWorker('alerts', tenantId, async (client) => {
+        const updated = await client.query(
+          `UPDATE whatsapp_integrations SET echo_reminder_sent_at = $3
+           WHERE tenant_id = $1 AND phone_number_id = $2 AND echo_reminder_sent_at IS NULL`,
+          [tenantId, integrationId, at],
+        );
+        return (updated.rowCount ?? 0) > 0;
+      });
+    },
+
     /** Alertas ainda não enviados, do mais antigo para o mais novo. */
     async listPendingAlerts(limit = 50): Promise<OperationalAlert[]> {
       return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<AlertRow>(
-          `SELECT ${projection} FROM operational_alerts
+          `SELECT ${projection}, health.reason_code AS reason_code
+           FROM operational_alerts
+           ${tenantReasonJoin}
            WHERE emailed_at IS NULL
            ORDER BY created_at, id
            LIMIT $1`,
           [limit],
+        );
+        return result.rows.map(mapAlert);
+      });
+    },
+
+    /**
+     * Alertas de conexão ainda abertos com o lembrete de 24 h vencido. O
+     * lembrete preventivo dos 10 dias sem eco fica de fora: é um por ciclo.
+     */
+    async listConnectionAlertsDue(now: Date, limit = 50): Promise<OperationalAlert[]> {
+      return transactions.asWorker('alerts', null, async (client) => {
+        const result = await client.query<AlertRow>(
+          `SELECT ${projection}, health.reason_code AS reason_code
+           FROM operational_alerts
+           ${tenantReasonJoin}
+           WHERE resolved_at IS NULL
+             AND kind IN ('connection_down', 'connection_attention')
+             AND (last_notified_at IS NULL OR last_notified_at <= $1::timestamptz - interval '24 hours')
+             AND COALESCE(health.reason_code, '') <> 'app_inactivity_reminder'
+           ORDER BY created_at, id
+           LIMIT $2`,
+          [now, limit],
         );
         return result.rows.map(mapAlert);
       });
@@ -245,8 +382,27 @@ export function createOperationalAlertStore(pool: Pool) {
     ): Promise<OperationalAlert | null> {
       return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<AlertRow>(
-          `UPDATE operational_alerts SET emailed_at = $2
+          `UPDATE operational_alerts
+           SET emailed_at = $2, last_notified_at = $2
            WHERE id = $1 AND emailed_at IS NULL
+           RETURNING ${projection}`,
+          [alertId, at],
+        );
+        return result.rows[0] ? mapAlert(result.rows[0]) : null;
+      });
+    },
+
+    /** Lembrete de 24 h: só um processo envia e nunca antes da janela. */
+    async claimAlertReminder(
+      alertId: string,
+      at: Date = new Date(),
+    ): Promise<OperationalAlert | null> {
+      return transactions.asWorker('alerts', null, async (client) => {
+        const result = await client.query<AlertRow>(
+          `UPDATE operational_alerts SET last_notified_at = $2
+           WHERE id = $1
+             AND resolved_at IS NULL
+             AND (last_notified_at IS NULL OR last_notified_at <= $2::timestamptz - interval '24 hours')
            RETURNING ${projection}`,
           [alertId, at],
         );
@@ -410,8 +566,10 @@ export function createOperationalAlertStore(pool: Pool) {
         const access = await readMembershipAccess(client, { authSubject, tenantId, scope });
         if (!access) return null;
         const result = await client.query<AlertRow>(
-          `SELECT ${projection} FROM operational_alerts
-           WHERE tenant_id = $1 AND resolved_at IS NULL
+          `SELECT ${projection}, health.reason_code AS reason_code
+           FROM operational_alerts
+           ${tenantReasonJoin}
+           WHERE operational_alerts.tenant_id = $1 AND resolved_at IS NULL
            ORDER BY created_at DESC, id DESC`,
           [tenantId],
         );
@@ -420,15 +578,20 @@ export function createOperationalAlertStore(pool: Pool) {
     },
 
     /**
-     * Alertas de conta e reserva para o PLATFORM_ADMIN, com a empresa e o
-     * número (só os 4 últimos dígitos) quando a conta está em uso.
+     * Alertas de conta, reserva e as quedas de conexão das empresas para o
+     * PLATFORM_ADMIN, com empresa, número (só os 4 últimos dígitos) e motivo.
+     * A autorização é checada antes; a leitura cruza empresas e usa o worker
+     * de alertas porque a RLS da plataforma só enxerga alertas sem empresa.
      */
     async listPlatformAlerts(authSubject: string): Promise<PlatformOperationalAlert[] | null> {
-      return transactions.asPulsoOperator(authSubject, async (client) => {
-        const allowed = await client.query<{ allowed: boolean }>(
+      const allowed = await transactions.asPulsoOperator(authSubject, async (client) => {
+        const result = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
         );
-        if (allowed.rows[0]?.allowed !== true) return null;
+        return result.rows[0]?.allowed === true;
+      });
+      if (!allowed) return null;
+      return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<
           AlertRow & {
             tenant_name: string | null;
@@ -442,18 +605,38 @@ export function createOperationalAlertStore(pool: Pool) {
              operational_alerts.occurrence, operational_alerts.message,
              operational_alerts.action_url, operational_alerts.created_at,
              operational_alerts.emailed_at, operational_alerts.resolved_at,
-             tenants.name AS tenant_name,
-             NULLIF(right(regexp_replace(whatsapp_integrations.display_phone_number,
-               '\\D', '', 'g'), 4), '') AS phone_last4,
-             kapso_accounts.label AS kapso_account_label
+             COALESCE(tenants.name, kapso_tenants.name) AS tenant_name,
+             COALESCE(tenant_number.phone_last4, account_number.phone_last4) AS phone_last4,
+             kapso_accounts.label AS kapso_account_label,
+             COALESCE(tenant_number.reason_code, account_number.reason_code) AS reason_code
            FROM operational_alerts
            LEFT JOIN kapso_accounts
              ON kapso_accounts.id = operational_alerts.kapso_account_id
-           LEFT JOIN tenants ON tenants.id = kapso_accounts.tenant_id
-           LEFT JOIN whatsapp_integrations
-             ON whatsapp_integrations.kapso_account_id = kapso_accounts.id
-           WHERE operational_alerts.tenant_id IS NULL
-             AND operational_alerts.resolved_at IS NULL
+           LEFT JOIN tenants ON tenants.id = operational_alerts.tenant_id
+           LEFT JOIN tenants kapso_tenants ON kapso_tenants.id = kapso_accounts.tenant_id
+           LEFT JOIN LATERAL (
+             SELECT NULLIF(right(regexp_replace(display_phone_number, '\\D', '', 'g'), 4), '')
+                      AS phone_last4,
+                    health_reason_code AS reason_code
+             FROM whatsapp_integrations
+             WHERE whatsapp_integrations.tenant_id = operational_alerts.tenant_id
+             ORDER BY connected_at DESC NULLS LAST, phone_number_id
+             LIMIT 1
+           ) tenant_number ON true
+           LEFT JOIN LATERAL (
+             SELECT NULLIF(right(regexp_replace(display_phone_number, '\\D', '', 'g'), 4), '')
+                      AS phone_last4,
+                    health_reason_code AS reason_code
+             FROM whatsapp_integrations
+             WHERE whatsapp_integrations.kapso_account_id = kapso_accounts.id
+             ORDER BY connected_at DESC NULLS LAST, phone_number_id
+             LIMIT 1
+           ) account_number ON true
+           WHERE operational_alerts.resolved_at IS NULL
+             AND (
+               operational_alerts.tenant_id IS NULL
+               OR operational_alerts.kind IN ('connection_down', 'connection_attention')
+             )
            ORDER BY operational_alerts.created_at DESC, operational_alerts.id DESC`,
         );
         return result.rows.map((row) => ({
@@ -461,6 +644,7 @@ export function createOperationalAlertStore(pool: Pool) {
           tenantName: row.tenant_name,
           phoneLast4: row.phone_last4,
           kapsoAccountLabel: row.kapso_account_label,
+          reasonCode: row.reason_code ?? null,
         }));
       });
     },
