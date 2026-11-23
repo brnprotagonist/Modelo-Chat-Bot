@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { apiFetch, readApiError } from './api.js';
 import { ConnectReturnPage } from './connect-return.js';
+import { Button, ConfirmDialog, ErrorState, Page } from './ui/index.js';
 import './setup-assistant.css';
 
 type Progress = {
@@ -30,15 +31,67 @@ const enableAiErrors: Record<string, string> = {
   whatsapp_not_connected: 'Conecte o WhatsApp antes de ligar a IA.',
 };
 
+/** A mensagem do erro da ativação: o servidor manda o código, a tela traduz. */
+export function enableAiErrorMessage(code: string | null | undefined): string {
+  if (code === 'subscription_required') return 'Ative a assinatura antes de ligar a IA.';
+  return enableAiErrors[code ?? ''] ?? 'Não foi possível ligar a IA. Tente de novo.';
+}
+
+function CheckMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m5 12.5 4.5 4.5L19 6.5" />
+    </svg>
+  );
+}
+
+const confettiColors = [
+  'var(--ui-brand)',
+  'var(--ui-success)',
+  'var(--ui-info)',
+  'var(--ui-warning)',
+  'var(--ui-danger)',
+];
+
+/** Pedacinhos estáveis (sem sorteio): a comemoração é CSS, não biblioteca. */
+const confetti = Array.from({ length: 18 }, (_, index) => ({
+  key: index,
+  style: {
+    '--x': `${(index * 37) % 100}%`,
+    '--delay': `${(index % 6) * 60}ms`,
+    '--dx': `${((index % 5) - 2) * 26}px`,
+    '--rot': `${180 + (index % 4) * 90}deg`,
+    '--c': confettiColors[index % confettiColors.length],
+  } as CSSProperties,
+}));
+
+function StepMark({ done }: { done: boolean }) {
+  return (
+    <span className="ai-step-mark" data-done={done ? 'true' : 'false'} aria-hidden="true">
+      {done ? <CheckMark /> : '5'}
+    </span>
+  );
+}
+
 /**
- * Página real do passo "Ligar a IA" dos Primeiros passos. Não é mais o portão
- * do painel: a empresa nova entra direto no painel e só chega aqui pelo passo.
+ * O passo "Ligar a IA" dos Primeiros passos, dentro do shell do painel (#401).
+ * A confirmação é a caixa do design system; a comemoração acontece no próprio
+ * passo, com confete em CSS e um check que pulsa (estático com movimento
+ * reduzido). As regras da ativação continuam todas no backend.
  */
 export function AiActivationPage({ onDone }: { onDone: () => void }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [activated, setActivated] = useState(false);
 
   const reload = useCallback(async () => {
     setLoadError('');
@@ -55,39 +108,35 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
     void reload();
   }, [reload]);
 
-  async function enableAi() {
-    setBusy(true);
-    setNotice('');
+  async function activate() {
+    let response: Response;
     try {
-      const response = await apiFetch('/api/setup-assistant/enable-ai', { method: 'POST' });
-      if (response.ok) {
-        onDone();
-        return;
-      }
-      const code = await readApiError(response);
-      setNotice(
-        code === 'subscription_required'
-          ? 'Ative a assinatura antes de ligar a IA.'
-          : (enableAiErrors[code ?? ''] ?? 'Não foi possível ligar a IA. Tente de novo.'),
-      );
-      await reload();
+      response = await apiFetch('/api/setup-assistant/enable-ai', { method: 'POST' });
     } catch {
-      setNotice('Não foi possível ligar a IA. Tente de novo.');
-    } finally {
-      setBusy(false);
+      throw new Error(enableAiErrorMessage(null));
     }
+    if (response.ok) {
+      setActivated(true);
+      return;
+    }
+    throw new Error(enableAiErrorMessage(await readApiError(response)));
   }
 
   if (!progress) {
     return (
-      <main className="center-card" role={loadError ? 'alert' : 'status'}>
-        <p>{loadError || 'Carregando os Primeiros passos…'}</p>
+      <Page title="Ligar a IA">
         {loadError ? (
-          <button className="setup-primary" type="button" onClick={() => void reload()}>
-            Tentar de novo
-          </button>
-        ) : null}
-      </main>
+          <ErrorState
+            title="Não foi possível carregar o seu progresso"
+            description={loadError}
+            onRetry={() => void reload()}
+          />
+        ) : (
+          <p className="ai-loading" role="status">
+            Carregando os Primeiros passos…
+          </p>
+        )}
+      </Page>
     );
   }
 
@@ -97,69 +146,100 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
     progress.facts.whatsappConnected &&
     progress.facts.subscriptionAllowsAi;
 
-  return (
-    <main className="setup-page">
-      <header className="setup-header">
-        <a className="setup-brand" href="/#hoje" aria-label="Voltar ao painel">
-          <span className="brand-wordmark" role="img" aria-label="Pulso" />
-        </a>
-        <a className="setup-secondary setup-back" href="/#hoje">
-          Voltar ao painel
-        </a>
-      </header>
-      <section className="setup-step" aria-labelledby="enable-ai-title">
-        <h1 id="enable-ai-title">{progress.facts.aiEnabled ? 'A IA está ligada' : 'Ligar a IA'}</h1>
-        {progress.facts.aiEnabled ? (
-          <>
-            <p>A IA já responde os novos clientes no WhatsApp.</p>
-            <button className="setup-primary" type="button" onClick={onDone}>
-              Ir para o painel
-            </button>
-          </>
-        ) : !ready ? (
-          <>
+  if (activated || progress.facts.aiEnabled) {
+    return (
+      <Page title="IA ligada" description="A IA já responde os novos clientes no WhatsApp.">
+        <section className="ai-step" data-state="done">
+          <StepMark done />
+          <div className="ai-step-body">
+            <div className="ai-celebration" data-testid="ai-celebration">
+              <span className="ai-confetti" aria-hidden="true">
+                {confetti.map((bit) => (
+                  <i key={bit.key} style={bit.style} />
+                ))}
+              </span>
+              <span className="ai-celebration-check" aria-hidden="true">
+                <CheckMark />
+              </span>
+              <p className="ai-celebration-text">
+                Seus clientes já podem ser atendidos no WhatsApp. A primeira conversa aparece em
+                Atendimento.
+              </p>
+            </div>
+            <div className="ai-step-actions">
+              <Button variant="primary" onClick={onDone}>
+                Ir para Hoje
+              </Button>
+            </div>
+          </div>
+        </section>
+      </Page>
+    );
+  }
+
+  if (!ready) {
+    return (
+      <Page title="Ligar a IA">
+        <section className="ai-step" data-state="blocked">
+          <StepMark done={false} />
+          <div className="ai-step-body">
             <p>Antes de ligar a IA, conclua os passos anteriores:</p>
-            <ul className="setup-walkthrough">
+            <ul className="ai-step-list">
               {!progress.facts.assistantPublished ? <li>Publique o assistente.</li> : null}
               {progress.facts.questionsTested < 3 ? (
                 <li>Teste a IA com 3 perguntas no Meu Assistente.</li>
               ) : null}
               {!progress.facts.whatsappConnected ? <li>Conecte o WhatsApp.</li> : null}
               {!progress.facts.subscriptionAllowsAi ? (
-                <li>
-                  {progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}
-                </li>
+                <li>{progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}</li>
               ) : null}
             </ul>
-            <a className="setup-primary setup-link" href="/#assistente">
+            <a className="ai-step-link" href="/#assistente">
               Voltar aos Primeiros passos
             </a>
-          </>
-        ) : (
-          <>
+          </div>
+        </section>
+      </Page>
+    );
+  }
+
+  return (
+    <>
+      <Page
+        title="Ligar a IA"
+        description="Falta um passo para a IA atender seus clientes no WhatsApp."
+      >
+        <section className="ai-step" data-state="current">
+          <StepMark done={false} />
+          <div className="ai-step-body">
             <p>
-              Está tudo pronto. Depois de ligada, a IA responde só as mensagens que chegarem a
-              partir de agora.
+              A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.
             </p>
             {!progress.billingEnabled ? (
               <p>Ao ligar a IA, começa seu teste grátis de 7 dias.</p>
             ) : null}
-            {notice ? <p role="status">{notice}</p> : null}
-            <button className="setup-primary" type="button" disabled={busy} onClick={enableAi}>
-              {busy ? 'Ligando…' : 'Ligar a IA'}
-            </button>
-          </>
-        )}
-      </section>
-    </main>
+            <div className="ai-step-actions">
+              <Button variant="primary" onClick={() => setConfirming(true)}>
+                Ligar a IA
+              </Button>
+            </div>
+          </div>
+        </section>
+      </Page>
+      <ConfirmDialog
+        open={confirming}
+        title="Ligar a IA agora?"
+        text="Ela começa a responder seus clientes no WhatsApp."
+        confirmLabel="Ligar a IA"
+        cancelLabel="Cancelar"
+        onConfirm={activate}
+        onClose={() => setConfirming(false)}
+      />
+    </>
   );
 }
 
 /** Volta do provedor de conexão; confirma o fato no backend antes de comemorar. */
 export function ConnectReturnRoute({ onContinue }: { onContinue: () => void }) {
-  return (
-    <main className="setup-page">
-      <ConnectReturnPage onContinue={onContinue} />
-    </main>
-  );
+  return <ConnectReturnPage onContinue={onContinue} />;
 }
