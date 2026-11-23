@@ -21,7 +21,7 @@ function sidebar(markup = 'expanded' as 'expanded' | 'collapsed') {
       onToggleMenu: () => {},
       onNavigate: () => {},
       companyName: 'Empresa de teste',
-      whatsappWarning: 'WhatsApp aguardando verificação',
+      whatsappStatus: { tone: 'warning' as const, text: 'Atenção · verificado há 5 min' },
     }),
   );
 }
@@ -35,7 +35,7 @@ function shell() {
         onNavigate: () => {},
         companyName: 'Empresa de teste',
         crmEnabled: true,
-        whatsappWarning: null,
+        whatsappStatus: null,
         user: { name: 'Ana', email: 'ana@exemplo.com' },
         onSignOut: async () => {},
       },
@@ -86,6 +86,12 @@ describe('menu lateral', () => {
     expect(markup).toContain('data-slot="primeiros-passos"');
     expect(markup).toContain('data-testid="first-steps-sidebar"');
     expect(markup).toContain('Primeiros passos');
+  });
+
+  it('mostra o estado do WhatsApp com tom e texto, nunca só a cor', () => {
+    const markup = sidebar();
+    expect(markup).toContain('data-tone="warning"');
+    expect(markup).toContain('Atenção · verificado há 5 min');
   });
 
   it('expõe o recolher como aria-expanded ligado ao menu', () => {

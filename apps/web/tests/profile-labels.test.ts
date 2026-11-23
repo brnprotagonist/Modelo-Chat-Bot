@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  connectionCheckLabel,
+  connectionView,
+  whatsappFooterStatus,
   whatsappNumberLabel,
   whatsappState,
   type WhatsAppSummary,
@@ -8,29 +11,79 @@ import { playbookSourceLabel } from '../src/settings.js';
 
 const withIntegration: WhatsAppSummary = { connected: true, integrationCount: 1 };
 const withoutIntegration: WhatsAppSummary = { connected: false, integrationCount: 0 };
+const now = Date.parse('2026-11-23T12:10:00.000Z');
 
 describe('estado da conexão do WhatsApp', () => {
   it('sem integração não conecta nenhum número', () => {
     const connection = { status: 'not_connected' as const, number: null };
-    expect(whatsappState(withoutIntegration, connection)).toBe('not_configured');
-    expect(whatsappNumberLabel('not_configured', null)).toBe('Nenhum número conectado');
+    expect(whatsappState(connection, withoutIntegration)).toBe('never');
+    expect(whatsappNumberLabel('never', null)).toBe('Nenhum número conectado');
   });
 
-  it('com integração e sem número da Meta fica aguardando verificação', () => {
+  it('API antiga com status conectado aparece como conectado, mesmo sem número', () => {
     const connection = { status: 'connected' as const, number: null };
-    expect(whatsappState(withIntegration, connection)).toBe('waiting_verification');
-    expect(whatsappNumberLabel('waiting_verification', null)).toBe('Ainda não informado pela Meta');
+    expect(whatsappState(connection, withIntegration)).toBe('connected');
+    expect(whatsappNumberLabel('connected', null)).toBe('Ainda não informado pela Meta');
   });
 
   it('com número informado fica conectado e nunca esconde o número', () => {
     const connection = { status: 'connected' as const, number: '+55 13 99999-0352' };
-    expect(whatsappState(withIntegration, connection)).toBe('connected');
+    expect(whatsappState(connection, withIntegration)).toBe('connected');
     expect(whatsappNumberLabel('connected', '+55 13 99999-0352')).toBe('+55 13 99999-0352');
   });
 
   it('integração caída aparece como desconectada mesmo com número', () => {
     const connection = { status: 'disconnected' as const, number: '+55 13 99999-0352' };
-    expect(whatsappState(withIntegration, connection)).toBe('disconnected');
+    expect(whatsappState(connection, withIntegration)).toBe('disconnected');
+  });
+
+  it('o estado do contrato vence o status legado', () => {
+    const connection = {
+      status: 'connected' as const,
+      number: '+55 13 99999-0352',
+      state: 'attention' as const,
+      checkedAt: '2026-11-23T12:05:00.000Z',
+      reason: { code: 'primary_inactivity', title: 'Abra o app', step: 'Abra e reconecte.' },
+    };
+    const view = connectionView(connection, withIntegration);
+    expect(view.state).toBe('attention');
+    expect(view.reason?.title).toBe('Abra o app');
+  });
+});
+
+describe('rodapé do estado do WhatsApp', () => {
+  const view = (state: 'connected' | 'attention' | 'disconnected' | 'never', checkedAt: string | null) =>
+    ({ state, checkedAt, reason: null }) as const;
+
+  it('mostra o texto com a hora da última checagem nos quatro estados', () => {
+    expect(whatsappFooterStatus(view('connected', '2026-11-23T12:05:00.000Z'), now)).toEqual({
+      tone: 'success',
+      text: 'Conectado · verificado há 5 min',
+    });
+    expect(whatsappFooterStatus(view('attention', '2026-11-23T12:05:00.000Z'), now)).toEqual({
+      tone: 'warning',
+      text: 'Atenção · verificado há 5 min',
+    });
+    expect(whatsappFooterStatus(view('disconnected', '2026-11-23T12:05:00.000Z'), now)).toEqual({
+      tone: 'danger',
+      text: 'Desconectado · verificado há 5 min',
+    });
+    expect(whatsappFooterStatus(view('never', null), now)).toEqual({
+      tone: 'neutral',
+      text: 'Nenhum número conectado',
+    });
+  });
+
+  it('nunca pinta de vermelho um texto de sucesso', () => {
+    const connected = whatsappFooterStatus(view('connected', null), now);
+    expect(connected.tone).toBe('success');
+    expect(connected.text).toBe('Conectado');
+  });
+
+  it('menos de um minuto vira "verificado agora"', () => {
+    expect(connectionCheckLabel('2026-11-23T12:09:40.000Z', now)).toBe('verificado agora');
+    expect(connectionCheckLabel(null, now)).toBeNull();
+    expect(connectionCheckLabel('sem data', now)).toBeNull();
   });
 });
 
