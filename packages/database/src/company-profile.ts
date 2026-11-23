@@ -1,5 +1,9 @@
 import type { Pool } from 'pg';
-import { whatsappConnectionStateSql, type WhatsAppConnectionState } from './kapso-connection.js';
+import {
+  whatsappConnectionStateSql,
+  whatsappLiveSql,
+  type WhatsAppConnectionState,
+} from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, readMembershipAccess } from './tenant-transaction.js';
 
@@ -75,6 +79,7 @@ export function createCompanyProfileStore(pool: Pool) {
                   health_source_event
            FROM whatsapp_integrations
            WHERE tenant_id = $1
+             AND ${whatsappLiveSql('whatsapp_integrations')}
            ORDER BY connected_at DESC NULLS LAST, phone_number_id
            LIMIT 1`,
           [tenantId],

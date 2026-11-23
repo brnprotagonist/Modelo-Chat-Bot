@@ -74,6 +74,31 @@ export function registerOnboardingRoutes(app: FastifyInstance, options: Onboardi
     }),
   );
 
+  // Troca de número pelo dono: a Conta Kapso continua da empresa e pronta
+  // para o número novo; o número antigo sai do canal.
+  app.post(
+    '/api/onboarding/whatsapp/disconnect',
+    tenantRoute({
+      gate: ownerOnly,
+      handle: async ({ actor }) => {
+        if (!options.service) throw new TenantRouteError(503, { error: 'kapso_not_configured' });
+        const result = await options.service.disconnectNumber(
+          actor.authSubject,
+          actor.tenant.id,
+          actor.scope,
+        );
+        if (result.status === 'forbidden') {
+          throw new TenantRouteError(403, { error: 'owner_required' });
+        }
+        if (result.status === 'kapso_error') {
+          throw new TenantRouteError(502, { error: 'kapso_error' });
+        }
+        // Sem número conectado a troca é idempotente e não chama a Kapso.
+        return { status: result.status };
+      },
+    }),
+  );
+
   // A volta com `status=failure` traz parâmetros que a Kapso não documenta.
   // A empresa vem da sessão: qualquer tenant no corpo é ignorado.
   app.post(

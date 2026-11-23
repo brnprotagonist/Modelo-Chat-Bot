@@ -48,6 +48,12 @@ export type OnboardingConnectionResult =
   | { status: 'kapso_error' }
   | { status: 'forbidden' };
 
+export type OnboardingDisconnectResult =
+  | { status: 'disconnected' }
+  | { status: 'already_disconnected' }
+  | { status: 'kapso_error' }
+  | { status: 'forbidden' };
+
 export type KapsoProjectWebhookResult =
   | { status: 'processed' }
   | { status: 'duplicate' }
@@ -170,6 +176,9 @@ export function createOnboardingService(options: {
         continue;
       }
       handled += 1;
+      // Número antigo trocado pelo dono: o evento é esperado e não pode
+      // derrubar o canal, criar alerta, e-mail ou sonda.
+      if (await database.isWhatsappNumberSwapped(phoneNumberId)) continue;
       if (down) {
         const changed = await database.applyWhatsappLifecycleEvent({
           tenantId,
@@ -275,10 +284,17 @@ export function createOnboardingService(options: {
             account = creation.creation.account;
             customerId = creation.creation.customerId;
             if (!customerId) {
-              const customer = await client.createCustomer(
-                decryptSecret(account.apiKeyCiphertext, encryptionKey),
-                { name: tenant.name, externalCustomerId: tenant.id },
-              );
+              const apiKey = decryptSecret(account.apiKeyCiphertext, encryptionKey);
+              // O cliente pode já existir na Kapso, por exemplo depois de
+              // "Liberar conta" ou de uma troca de número. Reaproveitar evita
+              // o erro de cliente duplicado para a mesma empresa.
+              const existing = await client.findCustomerByExternalId(apiKey, tenant.id);
+              const customer =
+                existing ??
+                (await client.createCustomer(apiKey, {
+                  name: tenant.name,
+                  externalCustomerId: tenant.id,
+                }));
               // O lock é por empresa: o vínculo persistido é o único cliente
               // possível e vence para não trocar o cliente da conta.
               customerId = (await creation.creation.complete(customer.id)) ?? customer.id;
@@ -302,6 +318,35 @@ export function createOnboardingService(options: {
         if (error instanceof KapsoApiError) return { status: 'kapso_error' };
         throw error;
       }
+    },
+
+    /**
+     * Troca de número pelo dono: desconecta o número atual na Kapso e guarda a
+     * Conta e o cliente Kapso para o número novo. O banco só muda depois do
+     * sucesso da Kapso; sem número conectado, a troca é idempotente.
+     */
+    async disconnectNumber(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<OnboardingDisconnectResult> {
+      const account = await database.readKapsoAccountForTenant(authSubject, tenantId, scope);
+      if (!account) return { status: 'already_disconnected' };
+      if (!account.phoneNumberId) return { status: 'already_disconnected' };
+
+      try {
+        await client.deletePhoneNumber(
+          decryptSecret(account.apiKeyCiphertext, encryptionKey),
+          account.phoneNumberId,
+        );
+      } catch (error) {
+        if (error instanceof KapsoApiError) return { status: 'kapso_error' };
+        throw error;
+      }
+
+      const result = await database.disconnectKapsoNumberForTenant(authSubject, tenantId, scope);
+      if (result === 'not_found') return { status: 'forbidden' };
+      return { status: result };
     },
 
     /**
