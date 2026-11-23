@@ -1,6 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
+import { OWNER_NUMBER_SWAP_REASON } from './kapso-connection.js';
 import { isOwner, createTenantTransaction } from './tenant-transaction.js';
 import { setTenantPrincipal, type ActorScope } from './principal.js';
+
+/** Ação de auditoria da troca de número pelo dono. */
+export const WHATSAPP_NUMBER_DISCONNECTED_ACTION = 'WHATSAPP_NUMBER_DISCONNECTED';
 
 export type KapsoAccountStatus = 'available' | 'in_use' | 'disabled';
 
@@ -475,6 +479,50 @@ export function createKapsoAccountStore(pool: Pool) {
         }
         const current = await readTenantSecret(client, tenantId, false);
         return current ? ('conflict' as const) : ('not_found' as const);
+      });
+    },
+
+    /**
+     * Troca de número pelo dono (#407). A Conta continua `in_use` com a
+     * empresa e o cliente Kapso; só o número sai do vínculo. O número antigo
+     * fica marcado como trocado e libera o índice único da conta para o novo.
+     */
+    async disconnectKapsoNumberForTenant(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<'disconnected' | 'already_disconnected' | 'not_found'> {
+      const actor = tenantActor(authSubject, tenantId, scope);
+      return transactions.asTenantActor(actor, async (client) => {
+        if (!(await isOwner(client, actor))) return 'not_found' as const;
+        await client.query(`SELECT set_config('app.worker', 'kapso', true)`);
+        const account = await readTenantSecret(client, tenantId, true);
+        if (!account) return 'not_found' as const;
+        const phoneNumberId = account.phoneNumberId;
+        if (!phoneNumberId) return 'already_disconnected' as const;
+
+        await client.query(
+          `UPDATE kapso_accounts
+           SET phone_number_id = NULL, updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND status = 'in_use'`,
+          [account.id, tenantId],
+        );
+        await client.query(
+          `UPDATE whatsapp_integrations
+           SET kapso_account_id = NULL,
+               disconnected_at = now(),
+               health_status = 'disconnected',
+               health_reason_code = $3,
+               health_source_event = $3
+           WHERE tenant_id = $1 AND phone_number_id = $2`,
+          [tenantId, phoneNumberId, OWNER_NUMBER_SWAP_REASON],
+        );
+        await client.query(
+          `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+           VALUES ($1, $2, $3, 'TENANT', $1)`,
+          [tenantId, authSubject, WHATSAPP_NUMBER_DISCONNECTED_ACTION],
+        );
+        return 'disconnected' as const;
       });
     },
 

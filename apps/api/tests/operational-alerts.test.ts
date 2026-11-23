@@ -57,6 +57,9 @@ class FakeKapsoClient implements KapsoClient {
   async createCustomer() {
     return { id: 'customer-alerts' };
   }
+  async findCustomerByExternalId() {
+    return null;
+  }
   async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
     throw new Error('not used');
   }

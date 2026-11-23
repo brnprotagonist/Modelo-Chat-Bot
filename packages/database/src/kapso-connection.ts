@@ -13,14 +13,34 @@ function checkedAlias(alias: string): string {
 }
 
 /**
+ * Marca da troca de número feita pelo dono (#407): a conta e o cliente Kapso
+ * ficam reservados, mas o número antigo não é canal nem queda.
+ */
+export const OWNER_NUMBER_SWAP_REASON = 'owner_number_swap';
+
+/** `true` na linha do número antigo trocado pelo dono. */
+export function whatsappSwappedSql(alias = 'whatsapp_integrations'): string {
+  const table = checkedAlias(alias);
+  return `(${table}.health_reason_code = '${OWNER_NUMBER_SWAP_REASON}')`;
+}
+
+/** Integração que ainda é o canal da empresa; exclui o número antigo trocado. */
+export function whatsappLiveSql(alias = 'whatsapp_integrations'): string {
+  const table = checkedAlias(alias);
+  return `(${table}.health_reason_code IS DISTINCT FROM '${OWNER_NUMBER_SWAP_REASON}')`;
+}
+
+/**
  * Regra única do estado real do canal a partir de uma linha de
- * `whatsapp_integrations`: queda quando `disconnected_at` está marcado ou o
- * último probe/evento diz `disconnected`; atenção quando o último estado diz
+ * `whatsapp_integrations`: número trocado pelo dono fica fora do canal
+ * (`never`); queda quando `disconnected_at` está marcado ou o último
+ * probe/evento diz `disconnected`; atenção quando o último estado diz
  * `attention`; nos demais casos (inclusive ainda não verificado) conectado.
  */
 export function whatsappConnectionStateSql(alias = 'whatsapp_integrations'): string {
   const table = checkedAlias(alias);
   return `CASE
+    WHEN ${whatsappSwappedSql(table)} THEN 'never'
     WHEN ${table}.disconnected_at IS NOT NULL OR ${table}.health_status = 'disconnected'
       THEN 'disconnected'
     WHEN ${table}.health_status = 'attention' THEN 'attention'
@@ -28,9 +48,9 @@ export function whatsappConnectionStateSql(alias = 'whatsapp_integrations'): str
   END`;
 }
 
-/** `true` para conectado ou em atenção; `false` para queda. */
+/** `true` para conectado ou em atenção; `false` para queda ou número trocado. */
 export function whatsappConnectedSql(alias = 'whatsapp_integrations'): string {
-  return `(${whatsappConnectionStateSql(alias)} <> 'disconnected')`;
+  return `(${whatsappConnectionStateSql(alias)} IN ('connected', 'attention'))`;
 }
 
 export type RecordWhatsappHealthInput = {
@@ -128,6 +148,22 @@ export function createKapsoConnectionStore(pool: Pool) {
           [phoneNumberId],
         );
         return result.rows[0]?.tenant_id ?? null;
+      });
+    },
+
+    /**
+     * O número foi trocado pelo dono e não é mais o canal da empresa. Lido
+     * antes de agir num evento ou na ingestão, para o número antigo não voltar.
+     */
+    async isWhatsappNumberSwapped(phoneNumberId: string): Promise<boolean> {
+      return transactions.asWorker('onboarding', null, async (client) => {
+        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
+        const result = await client.query<{ swapped: boolean }>(
+          `SELECT ${whatsappSwappedSql('whatsapp_integrations')} AS swapped
+           FROM whatsapp_integrations WHERE phone_number_id = $1`,
+          [phoneNumberId],
+        );
+        return result.rows[0]?.swapped === true;
       });
     },
 
@@ -261,8 +297,9 @@ export function createKapsoConnectionStore(pool: Pool) {
         const current = await client.query<{
           disconnected_at: Date | null;
           health_status: WhatsAppHealthStatus | null;
+          health_reason_code: string | null;
         }>(
-          `SELECT disconnected_at, health_status
+          `SELECT disconnected_at, health_status, health_reason_code
            FROM whatsapp_integrations
            WHERE tenant_id = $1 AND phone_number_id = $2
            FOR UPDATE`,
@@ -270,6 +307,8 @@ export function createKapsoConnectionStore(pool: Pool) {
         );
         const row = current.rows[0];
         if (!row) return false;
+        // Número trocado pelo dono não volta a ser canal nem vira queda.
+        if (row.health_reason_code === OWNER_NUMBER_SWAP_REASON) return false;
 
         const previousState: WhatsAppConnectionState =
           row.disconnected_at !== null || row.health_status === 'disconnected'
@@ -336,6 +375,7 @@ export function createKapsoConnectionStore(pool: Pool) {
      * Integrações que o worker de alertas deve sondar a cada 15 min. Inclui as
      * caídas de propósito: é o probe que descobre a reconexão. Linhas sem Conta
      * Kapso (Cloud API direto ou conta já liberada) vêm com as chaves nulas.
+     * O número antigo de uma troca do dono fica de fora: ele não é canal.
      */
     async listIntegrationsForHealthProbe(): Promise<WhatsappHealthProbeTarget[]> {
       return transactions.asWorker('alerts', null, async (client) => {
@@ -358,6 +398,7 @@ export function createKapsoConnectionStore(pool: Pool) {
            FROM whatsapp_integrations
            LEFT JOIN kapso_accounts
              ON kapso_accounts.id = whatsapp_integrations.kapso_account_id
+           WHERE ${whatsappLiveSql('whatsapp_integrations')}
            ORDER BY whatsapp_integrations.tenant_id, whatsapp_integrations.phone_number_id`,
         );
         return result.rows.map((row) => ({
@@ -374,7 +415,7 @@ export function createKapsoConnectionStore(pool: Pool) {
       });
     },
 
-    /** Estado real do canal principal da empresa; `never` quando não há integração. */
+    /** Estado real do canal principal da empresa; `never` quando não há integração viva. */
     async getWhatsappConnectionState(tenantId: string): Promise<WhatsappConnectionStateView> {
       return transactions.asWorker('alerts', tenantId, async (client) => {
         const result = await client.query<{
@@ -391,6 +432,7 @@ export function createKapsoConnectionStore(pool: Pool) {
                   health_source_event
            FROM whatsapp_integrations
            WHERE tenant_id = $1
+             AND ${whatsappLiveSql('whatsapp_integrations')}
            ORDER BY connected_at DESC NULLS LAST, phone_number_id
            LIMIT 1`,
           [tenantId],

@@ -56,6 +56,11 @@ class FakeKapsoClient implements KapsoClient {
   numbers = new Map<string, PhoneNumber[]>();
   projects = new Map<string, string>();
   customers: Array<{ apiKey: string; input: KapsoCustomerInput }> = [];
+  customerLookups: Array<{ apiKey: string; externalCustomerId: string }> = [];
+  /** Clientes que já existem na Kapso, por `external_customer_id`. */
+  existingCustomers = new Map<string, string>();
+  deleted: Array<{ apiKey: string; phoneNumberId: string }> = [];
+  deleteError: KapsoApiError | null = null;
   setupLinks: Array<{ apiKey: string; customerId: string; input: KapsoSetupLinkInput }> = [];
   webhookCalls: Array<{ apiKey: string; input: KapsoProjectWebhookInput }> = [];
   numberWebhooks: Array<{
@@ -84,6 +89,10 @@ class FakeKapsoClient implements KapsoClient {
     this.numbers.clear();
     this.projects.clear();
     this.customers = [];
+    this.customerLookups = [];
+    this.existingCustomers.clear();
+    this.deleted = [];
+    this.deleteError = null;
     this.setupLinks = [];
     this.webhookCalls = [];
     this.numberWebhooks = [];
@@ -118,6 +127,12 @@ class FakeKapsoClient implements KapsoClient {
     return { id: customerId };
   }
 
+  async findCustomerByExternalId(apiKey: string, externalCustomerId: string) {
+    this.customerLookups.push({ apiKey, externalCustomerId });
+    const id = this.existingCustomers.get(externalCustomerId);
+    return id ? { id } : null;
+  }
+
   async createSetupLink(apiKey: string, customerId: string, input: KapsoSetupLinkInput) {
     this.setupLinks.push({ apiKey, customerId, input });
     this.sequence += 1;
@@ -143,7 +158,10 @@ class FakeKapsoClient implements KapsoClient {
     return { id: `number-webhook-${this.numberWebhooks.length}` };
   }
 
-  async deletePhoneNumber() {}
+  async deletePhoneNumber(apiKey: string, phoneNumberId: string) {
+    if (this.deleteError) throw this.deleteError;
+    this.deleted.push({ apiKey, phoneNumberId });
+  }
 
   async getPhoneNumberHealth(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneHealth> {
     this.healthCalls.push({ apiKey, phoneNumberId });

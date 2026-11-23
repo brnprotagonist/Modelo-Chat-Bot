@@ -62,6 +62,11 @@ export type KapsoClient = {
   listPhoneNumbers(apiKey: string): Promise<KapsoPhoneNumber[]>;
   getPhoneNumber(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneNumber | null>;
   getPhoneNumberHealth(apiKey: string, phoneNumberId: string): Promise<KapsoPhoneHealth>;
+  /** Cliente Kapso já criado para a empresa (`external_customer_id`). */
+  findCustomerByExternalId(
+    apiKey: string,
+    externalCustomerId: string,
+  ): Promise<{ id: string } | null>;
   createCustomer(apiKey: string, input: KapsoCustomerInput): Promise<{ id: string }>;
   createSetupLink(
     apiKey: string,
@@ -115,6 +120,10 @@ type RawWebhookResponse = {
 
 type RawCustomerResponse = {
   data?: { id?: string };
+};
+
+type RawCustomerListResponse = {
+  data?: Array<{ id?: string; external_customer_id?: string | null }>;
 };
 
 type RawSetupLinkResponse = {
@@ -289,6 +298,21 @@ export function createKapsoClient(
       );
       const body = (await response.json()) as RawPhoneHealthResponse;
       return mapPhoneHealth(body.data ?? body);
+    },
+
+    async findCustomerByExternalId(apiKey, externalCustomerId) {
+      // A Kapso filtra pelo id da empresa; a conferência local evita
+      // reaproveitar um cliente de outra empresa por resposta parcial.
+      const query = new URLSearchParams({
+        external_customer_id: externalCustomerId,
+        per_page: '100',
+      });
+      const response = await request(apiKey, `/customers?${query.toString()}`);
+      const body = (await response.json()) as RawCustomerListResponse;
+      const customer = (body.data ?? []).find(
+        (item) => item.id && item.external_customer_id === externalCustomerId,
+      );
+      return customer?.id ? { id: customer.id } : null;
     },
 
     async createCustomer(apiKey, input) {

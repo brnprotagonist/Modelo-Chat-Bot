@@ -61,6 +61,10 @@ class FakeKapsoClient implements KapsoClient {
     throw new Error('not used');
   }
 
+  async findCustomerByExternalId(): Promise<{ id: string } | null> {
+    throw new Error('not used');
+  }
+
   async createSetupLink(): Promise<{ id: string; url: string }> {
     throw new Error('not used');
   }
