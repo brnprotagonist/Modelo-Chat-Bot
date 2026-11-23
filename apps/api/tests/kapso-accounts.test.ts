@@ -8,6 +8,7 @@ import { decryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import {
   KapsoApiError,
   type KapsoClient,
+  type KapsoPhoneHealth,
   type KapsoPhoneNumber,
   type KapsoProjectWebhookInput,
 } from '../src/kapso/client.js';
@@ -49,6 +50,10 @@ class FakeKapsoClient implements KapsoClient {
   }
 
   async getPhoneNumber(): Promise<KapsoPhoneNumber | null> {
+    throw new Error('not used');
+  }
+
+  async getPhoneNumberHealth(): Promise<KapsoPhoneHealth> {
     throw new Error('not used');
   }
 
