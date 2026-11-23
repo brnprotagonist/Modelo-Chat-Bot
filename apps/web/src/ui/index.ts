@@ -1,11 +1,32 @@
 export { Badge } from './badge';
 export { Button } from './button';
+export {
+  ConfirmBox,
+  ConfirmDialog,
+  confirm,
+  confirmErrorMessage,
+  runConfirmedAction,
+  useConfirm,
+  type ConfirmDialogProps,
+  type ConfirmOptions,
+  type ConfirmRunState,
+  type ConfirmTone,
+} from './confirm-dialog';
 export { EmptyState } from './empty-state';
 export { ErrorState } from './error-state';
 export { Field, type FieldControlProps } from './field';
 export { List, ListRow } from './list';
 export { Page } from './page';
 export { Section } from './section';
+export {
+  SidePanel,
+  SidePanelSection,
+  cycleFocus,
+  focusFirst,
+  restoreFocus,
+  sidePanelFocusableSelector,
+  type SidePanelProps,
+} from './side-panel';
 export { Skeleton, SkeletonText } from './skeleton';
 export { Tabs } from './tabs';
 export { Toast } from './toast';

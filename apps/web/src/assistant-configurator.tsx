@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
-import { Button } from './ui/index.js';
+import { Button, useConfirm } from './ui/index.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -126,6 +126,7 @@ export function AssistantConfigurator(props: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [siteUrl, setSiteUrl] = useState('');
+  const confirm = useConfirm();
   const [conflict, setConflict] = useState(false);
   const generation = useRef(getSessionGeneration());
   const controller = useRef<AbortController | null>(null);
@@ -441,13 +442,14 @@ export function AssistantConfigurator(props: {
     }
   }
   async function reset() {
-    if (
-      !state ||
-      busy ||
-      recording ||
-      !window.confirm('Apagar esta conversa e começar novamente? O rascunho salvo será preservado.')
-    )
-      return;
+    if (!state || busy || recording) return;
+    const accepted = await confirm({
+      title: 'Apagar esta conversa e começar novamente?',
+      text: 'O rascunho salvo será preservado.',
+      confirmLabel: 'Apagar conversa',
+      tone: 'danger',
+    });
+    if (!accepted) return;
     setBusy(true);
     try {
       const response = await apiFetch(endpoint, {

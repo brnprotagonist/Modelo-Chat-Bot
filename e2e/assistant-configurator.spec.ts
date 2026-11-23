@@ -541,11 +541,15 @@ test('reset discards pending price proposals while preserving the published cata
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');
   await page.getByRole('button', { name: 'Fechar painel' }).click();
-  page.once('dialog', (dialog) => dialog.accept());
   const reset = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'DELETE',
   );
   await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
+  const resetConfirm = page.getByRole('dialog', {
+    name: 'Apagar esta conversa e começar novamente?',
+  });
+  await expect(resetConfirm).toContainText('O rascunho salvo será preservado.');
+  await resetConfirm.getByRole('button', { name: 'Apagar conversa' }).click();
   expect((await reset).status()).toBe(200);
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.getByRole('button', { name: 'Preparar propostas para revisão' })).toHaveCount(
@@ -556,4 +560,35 @@ test('reset discards pending price proposals while preserving the published cata
   ).json();
   expect(after.entries).toEqual(before.entries);
   expect(after.version).toBe(before.version);
+});
+
+test('os quatro pop-ups do assistente abrem como painel lateral em 390 e 1440 px', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  const openers = [
+    { opener: 'Adicionar serviço', title: 'Adicionar serviço' },
+    { opener: 'Dados da empresa', title: 'Dados da empresa' },
+    { opener: 'Mais ajustes', title: 'Mais ajustes' },
+    { opener: 'Publicar', title: 'Revisar e publicar' },
+  ];
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+    for (const { opener, title } of openers) {
+      const button = page
+        .locator('.assistant-toolbar')
+        .getByRole('button', { name: opener, exact: true });
+      await button.click();
+      const panel = page.getByRole('dialog', { name: title });
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveClass(/ui-side-panel/);
+      const box = (await panel.boundingBox())!;
+      expect(Math.round(box.width)).toBe(width === 390 ? 390 : 480);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: title })).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+  }
 });

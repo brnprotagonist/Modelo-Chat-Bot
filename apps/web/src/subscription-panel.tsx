@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
-import { EmptyState } from './ui/index.js';
+import { EmptyState, useConfirm } from './ui/index.js';
 
 export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -193,6 +193,7 @@ export function SubscriptionPanel(props: {
     email: customerDefaults?.email ?? '',
   });
   const generation = useRef(getSessionGeneration());
+  const confirm = useConfirm();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -315,13 +316,14 @@ export function SubscriptionPanel(props: {
 
   async function cancelSubscription() {
     const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
-    const confirmed = window.confirm(
-      `Cancelar a assinatura? ${
-        periodEnd
-          ? `O plano continua ativo até ${periodEnd}.`
-          : 'O plano continua ativo até o fim do mês pago.'
-      }`,
-    );
+    const confirmed = await confirm({
+      title: 'Cancelar a assinatura?',
+      text: periodEnd
+        ? `O plano continua ativo até ${periodEnd}.`
+        : 'O plano continua ativo até o fim do mês pago.',
+      confirmLabel: 'Cancelar assinatura',
+      tone: 'danger',
+    });
     if (!confirmed) return;
     setBusy('cancel');
     setError('');

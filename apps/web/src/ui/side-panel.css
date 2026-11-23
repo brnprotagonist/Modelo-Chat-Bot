@@ -1,0 +1,198 @@
+/* Painel lateral de edição (issue #401).
+ * Visual copiado do protótipo aprovado em docs/design/popups/prototype.css
+ * (.panel, .panel__head, .panel__body, .panel__section, .panel__footer).
+ * Usa os tokens `--ui-*` de ui.css e o <dialog> nativo para prender o foco.
+ */
+
+.ui-side-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  overflow: hidden;
+  box-shadow: -18px 0 50px rgb(23 33 43 / 16%);
+  overscroll-behavior: contain;
+}
+
+.ui-side-panel[open] {
+  animation: ui-side-panel-in var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-side-panel::backdrop {
+  background: var(--ui-backdrop);
+  animation: ui-side-panel-veil var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-side-panel-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ui-side-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-4);
+  padding: var(--ui-space-5) var(--ui-space-5) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.ui-side-panel-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--ui-space-1);
+}
+
+.ui-side-panel-copy h2 {
+  margin: 0;
+  font-size: var(--ui-title-2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-side-panel-copy p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.ui-side-panel-close {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-muted-strong);
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-side-panel-close:hover {
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+}
+
+.ui-side-panel-close:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-side-panel-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-side-panel-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--ui-space-5);
+  padding: var(--ui-space-5);
+}
+
+.ui-side-panel-content > * {
+  min-width: 0;
+}
+
+.ui-side-panel-section {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding-bottom: var(--ui-space-5);
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.ui-side-panel-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ui-side-panel-section-title {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ui-side-panel-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-4) var(--ui-space-5);
+  padding-bottom: max(var(--ui-space-4), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ui-line-soft);
+  background: var(--ui-surface);
+}
+
+.ui-side-panel-footer > * {
+  flex: 1;
+  min-height: 40px;
+}
+
+/* O painel aberto trava o fundo, como o protótipo. */
+body:has(.ui-side-panel[open]) {
+  overflow: hidden;
+}
+
+@keyframes ui-side-panel-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(102%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-side-panel-veil {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .ui-side-panel {
+    width: 100%;
+  }
+
+  .ui-side-panel-head,
+  .ui-side-panel-content,
+  .ui-side-panel-footer {
+    padding-left: var(--ui-space-4);
+    padding-right: var(--ui-space-4);
+  }
+
+  .ui-side-panel-footer {
+    flex-direction: column-reverse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-side-panel[open],
+  .ui-side-panel::backdrop {
+    animation: none;
+  }
+}

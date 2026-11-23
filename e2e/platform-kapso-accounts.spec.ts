@@ -196,20 +196,21 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
   await expect(page.getByText('Disponíveis: 2')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Desativar conta Conta Um' })).toHaveCount(0);
 
-  let releaseMessage = '';
-  page.once('dialog', async (dialog) => {
-    releaseMessage = dialog.message();
-    await dialog.dismiss();
-  });
   await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
-  await expect
-    .poll(() => releaseMessage)
-    .toContain('O número de WhatsApp da empresa será desconectado na Kapso.');
+  const releaseDialog = page.getByRole('dialog', { name: 'Liberar a conta "Conta Dois"?' });
+  await expect(releaseDialog).toContainText(
+    'O número de WhatsApp da empresa será desconectado na Kapso.',
+  );
+  await releaseDialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(releaseDialog).toHaveCount(0);
   await expect(accountCard(page, 'Conta Dois')).toContainText('Em uso');
   expect(state.releaseRequests).toHaveLength(0);
 
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
+  await page
+    .getByRole('dialog', { name: 'Liberar a conta "Conta Dois"?' })
+    .getByRole('button', { name: 'Liberar conta', exact: true })
+    .click();
   await expect(
     page.getByText(/Conta "Conta Dois" liberada e disponível na reserva\./),
   ).toBeVisible();

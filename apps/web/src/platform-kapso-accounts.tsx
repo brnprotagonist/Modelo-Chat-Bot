@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
 import { PlatformAlerts } from './platform-alerts.js';
+import { useConfirm } from './ui/index.js';
 
 type KapsoAccountStatus = 'available' | 'in_use' | 'disabled';
 
@@ -61,6 +62,7 @@ export function PlatformKapsoAccounts() {
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const confirm = useConfirm();
 
   async function refresh() {
     try {
@@ -140,13 +142,13 @@ export function PlatformKapsoAccounts() {
   }
 
   async function releaseAccount(account: KapsoAccount) {
-    if (
-      !window.confirm(
-        `Liberar a conta "${account.label}"? O número de WhatsApp da empresa será desconectado na Kapso.`,
-      )
-    ) {
-      return;
-    }
+    const accepted = await confirm({
+      title: `Liberar a conta "${account.label}"?`,
+      text: 'O número de WhatsApp da empresa será desconectado na Kapso.',
+      confirmLabel: 'Liberar conta',
+      tone: 'danger',
+    });
+    if (!accepted) return;
     setBusyAccountId(account.id);
     setError('');
     setNotice('');

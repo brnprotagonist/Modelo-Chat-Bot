@@ -57,7 +57,6 @@ test.afterAll(async () => {
 test('empresa do cadastro salva a configuração e publica o assistente pelo painel', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => dialog.accept());
   await createSignupCompany(page);
 
   const firstSteps = page.getByTestId('first-steps-sidebar');
@@ -132,6 +131,10 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
   await review.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   const published = page.waitForResponse(`${api}/api/settings/assistant/publish`);
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
   expect((await published).status()).toBe(200);
   await expect(review).toContainText('publicada para o atendimento.');
 
