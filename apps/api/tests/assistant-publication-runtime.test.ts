@@ -1,7 +1,12 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssistantDraftInput } from '@pulso/database';
-import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
+import {
+  ASSISTANT_BASE_PLAYBOOK,
+  configureWhatsAppIntegration,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -20,13 +25,16 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const withDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = '33200000-0000-4000-8000-00000000000a';
 const tenantB = '33200000-0000-4000-8000-00000000000b';
+const tenantC = '33200000-0000-4000-8000-00000000000c';
 const phoneA = 'phone-332-assistant-a';
 const phoneB = 'phone-332-assistant-b';
+const phoneC = 'phone-332-assistant-c';
 const appSecret = 'meta-app-secret-assistant-publication-332';
 const verifyToken = 'verify-token-assistant-publication-332';
 const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
 const ownerA = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
 const ownerB = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
+const ownerC = { cookie: fakeNeonSessionCookie('auth-assistant-self-service') };
 
 const decision: SalesTurnDecision = {
   reply_parts: ['Claro, posso te ajudar com a reforma do seu sofá'],
@@ -101,6 +109,13 @@ const bV1 = {
   service: 'Higienização de poltrona Empresa B',
   priceCents: 4900,
   company: 'Empresa B',
+};
+const cV1 = {
+  name: 'Duda C',
+  instructions: 'Fale em nome da Empresa C e pergunte o tamanho do sofá.',
+  service: 'Impermeabilização de sofá Empresa C',
+  priceCents: 18000,
+  company: 'Empresa C',
 };
 
 function priceLabel(priceCents: number): string {
@@ -221,19 +236,23 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
     pool = new Pool({ connectionString: databaseUrl });
     await pool.query(`INSERT INTO admin_identities (auth_subject,email) VALUES
       ('auth-assistant-owner','assistant-owner@example.test'),
-      ('auth-assistant-other','assistant-other@example.test') ON CONFLICT DO NOTHING`);
+      ('auth-assistant-other','assistant-other@example.test'),
+      ('auth-assistant-self-service','assistant-self-service@example.test') ON CONFLICT DO NOTHING`);
     await pool.query(
       `INSERT INTO tenants (id,slug,name,ai_enabled) VALUES
       ($1,'assistant-publication-332-a','Empresa A',true),
-      ($2,'assistant-publication-332-b','Empresa B',true)`,
-      [tenantA, tenantB],
+      ($2,'assistant-publication-332-b','Empresa B',true),
+      ($3,'assistant-publication-332-c','Empresa C',true)`,
+      [tenantA, tenantB, tenantC],
     );
     await pool.query(
       `INSERT INTO memberships (tenant_id,auth_subject,role) VALUES
       ($1,'auth-assistant-owner','OWNER'),
-      ($2,'auth-assistant-other','OWNER')`,
-      [tenantA, tenantB],
+      ($2,'auth-assistant-other','OWNER'),
+      ($3,'auth-assistant-self-service','OWNER')`,
+      [tenantA, tenantB, tenantC],
     );
+    await configureWhatsAppIntegration(databaseUrl!, { tenantId: tenantC, phoneNumberId: phoneC });
     for (const [tenantId, label] of [
       [tenantA, 'Empresa A'],
       [tenantB, 'Empresa B'],
@@ -359,5 +378,28 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
     expect(runtimeContent).not.toContain(aV1.service);
     expect(runtimeContent).not.toContain(priceLabel(aV1.priceCents));
     expect(runtimeContent).not.toContain(priceLabel(aV2.priceCents));
+  });
+
+  it('answers on WhatsApp once a company without a curated Playbook publishes Meu Assistente', async () => {
+    const before = await postWebhook(
+      app,
+      payload(phoneC, '5513991110338', 'wamid.332.c.before', 'Oi, quero impermeabilizar'),
+    );
+    expect(before.statusCode).toBe(200);
+    const queued = await pool.query(`SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`, [
+      tenantC,
+    ]);
+    expect(queued.rowCount).toBe(0);
+
+    await publish(ownerC, 0, await saveDraft(ownerC, draft({ ...cV1, revision: 0 })));
+    const turn = await sendInbound({
+      phoneNumberId: phoneC,
+      from: '5513991110339',
+      id: 'wamid.332.c.after',
+    });
+
+    expect(turn.tenant.id).toBe(tenantC);
+    expect(turn.playbook.version).toBe(ASSISTANT_BASE_PLAYBOOK.version);
+    expectPublishedProfile(turn, cV1);
   });
 });
