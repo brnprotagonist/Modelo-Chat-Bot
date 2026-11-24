@@ -747,3 +747,9 @@ textarea.ui-field-control {
     transform: none;
   }
 }
+
+.ui-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}

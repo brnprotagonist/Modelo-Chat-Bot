@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
-import { Button, EmptyState, ErrorState, Page, Skeleton, useConfirm } from './ui/index.js';
+import { Button, EmptyState, ErrorState, Icon, Page, Skeleton, useConfirm } from './ui/index.js';
 import './assistant.css';
 import { AssistantSimulator } from './assistant-simulator.js';
 import { AssistantCatalog, AssistantServicePanel, type Item } from './assistant-catalog.js';
@@ -12,7 +12,10 @@ import {
   type ConfiguratorState,
 } from './assistant-configurator.js';
 import { AssistantPanel } from './assistant-panel.js';
-import { SidePanelSection } from './ui/side-panel.js';
+import { PopupSection } from './ui/popup.js';
+import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
+import { AssistantServiceList } from './assistant-service-list.js';
+import { timeAgo } from './relative-time.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
@@ -149,6 +152,7 @@ export function AssistantSettingsCard() {
   const [catalogVisited, setCatalogVisited] = useState(false);
   const [serviceText, setServiceText] = useState('');
   const [highlightService, setHighlightService] = useState('');
+  const [editingService, setEditingService] = useState<number | null>(null);
   const serviceSubmit = useRef<() => void>(() => {});
   const [proposals, setProposals] = useState<ConfiguratorConfiguration['proposedCatalogEntries']>(
     [],
@@ -249,7 +253,8 @@ export function AssistantSettingsCard() {
   function openAdvanced() {
     setPanel('review');
   }
-  function openCatalog() {
+  function openCatalog(index: number | null = null) {
+    setEditingService(index);
     setCatalogVisited(true);
     setPanel('catalog');
   }
@@ -277,11 +282,43 @@ export function AssistantSettingsCard() {
 
   function saveService(entry: Item) {
     const entries = companyConfiguration?.catalogEntries ?? proposals;
-    applyCatalogEntries([...entries, { ...entry, currency: 'BRL' }]);
+    const edited = editingService === null ? undefined : entries[editingService];
+    const next = {
+      ...entry,
+      currency: 'BRL' as const,
+      ...(edited?.durationDays && entry.unit === 'COURSE'
+        ? { durationDays: edited.durationDays }
+        : {}),
+    };
+    applyCatalogEntries(
+      edited
+        ? entries.map((item, index) => (index === editingService ? next : item))
+        : [...entries, next],
+    );
     setHighlightService(entry.name);
     setServiceText('');
+    setEditingService(null);
     closePanel();
-    setNotice(`Serviço "${entry.name}" adicionado à lista.`);
+    setNotice(
+      edited
+        ? `Serviço "${entry.name}" atualizado.`
+        : `Serviço "${entry.name}" adicionado à lista.`,
+    );
+  }
+
+  async function removeService(index: number) {
+    const entries = companyConfiguration?.catalogEntries ?? proposals;
+    const item = entries[index];
+    if (!item) return;
+    const accepted = await confirm({
+      title: `Remover "${item.name}"?`,
+      text: 'O serviço sai do rascunho. O WhatsApp só muda quando você publicar.',
+      confirmLabel: 'Remover',
+      tone: 'danger',
+    });
+    if (!accepted) return;
+    applyCatalogEntries(entries.filter((_, position) => position !== index));
+    setNotice(`Serviço "${item.name}" removido do rascunho.`);
   }
 
   const controller = useRef<AbortController | null>(null);
@@ -494,28 +531,27 @@ export function AssistantSettingsCard() {
     instructionsText,
     companyConfiguration,
   ]);
+  const savedRecently = savedAt !== null && clock - savedAt < 60_000;
   useEffect(() => {
     if (savedAt === null) return;
-    const interval = setInterval(() => setClock(Date.now()), 1000);
+    const interval = setInterval(() => setClock(Date.now()), savedRecently ? 1000 : 30_000);
     return () => clearInterval(interval);
-  }, [savedAt]);
+  }, [savedAt, savedRecently]);
   useEffect(() => {
     if (!publicationMessage || !focusPublicationMessage.current) return;
     focusPublicationMessage.current = false;
     publicationMessageRef.current?.focus();
   }, [publicationMessage]);
-  const elapsed = savedAt ? Math.max(0, Math.round((clock - savedAt) / 1000)) : 0;
+  const savedAgo = savedAt ? timeAgo(clock - savedAt) : null;
   const saveStatus = saving
     ? 'Salvando…'
     : saveFailed
       ? 'Não salvou'
       : dirty
         ? 'Alterações não salvas'
-        : elapsed <= 0
-          ? 'Salvo agora'
-          : elapsed < 60
-            ? `Salvo há ${elapsed} s`
-            : `Salvo há ${Math.round(elapsed / 60)} min`;
+        : savedAgo
+          ? `Salvo ${savedAgo}`
+          : 'Salvo agora';
 
   async function confirmPublication(expectedVersion?: number) {
     const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
@@ -895,149 +931,48 @@ export function AssistantSettingsCard() {
       {publishing ? 'Publicando…' : 'Publicar perfil no WhatsApp'}
     </button>
   );
-  const renderPublicationEditor = (withPublish = true) => (
-    <section className="assistant-guidance" aria-label="Publicação do perfil">
-      <h3>Configuração para o WhatsApp</h3>
-      <ol className="assistant-publish-progress" aria-label="Etapas da publicação">
-        <li className={savedMatchesEditor ? 'completed' : 'current'}>
-          1. Rascunho {savedMatchesEditor ? 'salvo' : 'para salvar'}
-        </li>
-        <li className={publishing ? 'current' : draftIsPublished ? 'completed' : ''}>
-          2. {publishing ? 'Publicando…' : 'Publicação'}
-        </li>
-        <li className={draftIsPublished && !publishing ? 'completed' : ''}>3. Ativo no WhatsApp</li>
-      </ol>
-      {companyConfiguration ? (
-        <section
-          aria-label="Configuração completa para testar e publicar"
-          className="settings-feedback"
-        >
-          <strong>
-            {savedMatchesEditor
-              ? `Configuração salva · revisão ${settings.draft?.revision}`
-              : 'Alterações no rascunho · salve antes de testar ou publicar'}
-          </strong>
-          <h4>{assistantName}</h4>
-          <ul>
-            {companyConfiguration.catalogEntries.map((item) => (
-              <li key={item.name}>
-                <strong>{item.name}</strong>:{' '}
-                {item.priceCents === null
-                  ? 'Sob orçamento'
-                  : (item.priceCents / 100).toLocaleString('pt-BR', {
-                      style: 'currency',
-                      currency: 'BRL',
-                    })}{' '}
-                {item.unit === 'COURSE'
-                  ? 'por curso completo'
-                  : item.unit === 'SESSION'
-                    ? 'por sessão'
-                    : item.unit === 'UNIT'
-                      ? 'por unidade'
-                      : ''}
-                {item.durationDays ? ` · ${item.durationDays} dias` : ''}
-                {item.scope ? ` · ${item.scope}` : ''}
-              </li>
-            ))}
-          </ul>
-          <details>
-            <summary>Ver regras e dados da empresa</summary>
-            <p>{companyConfiguration.businessSummary}</p>
-            <p>{objectiveText}</p>
-            <p>
-              Dados para atender:{' '}
-              {companyConfiguration.requiredCustomerData || 'Ainda não definidos'}
-            </p>
-            <p>
-              Encaminhamento e limites: {companyConfiguration.handoffRules || 'Ainda não definidos'}
-            </p>
-            {instructionsText ? <p>{instructionsText}</p> : null}
-          </details>
-        </section>
-      ) : null}
-      {configurationGaps.length ? (
-        <p role="note">
-          Há informações pendentes na conversa: {configurationGaps.length}. Revise o resumo da
-          configuradora e as lacunas antes de autorizar a publicação.
-        </p>
-      ) : null}
-      {settings.canEdit ? (
-        <>
-          <label className="assistant-publish-confirm">
-            <input
-              type="checkbox"
-              checked={publishApproved}
-              onChange={(e) => setPublishApproved(e.target.checked)}
-            />
-            <span>
-              Conferi o rascunho salvo e autorizo os serviços, preços e regras no WhatsApp.
-            </span>
-          </label>
-          {withPublish ? publishButton : null}
-          {settings.publishedHistory?.length ? (
-            <details className="assistant-publication-history">
-              <summary>Histórico e restauração</summary>
-              <label>
-                Recuperar versão anterior
-                <select
-                  value={restoreVersion}
-                  onChange={(e) => {
-                    setRestoreVersion(Number(e.target.value));
-                    setRestoreApproved(false);
-                  }}
-                >
-                  <option value={0}>Selecione uma versão</option>
-                  {settings.publishedHistory
-                    .filter((x) => x.version !== settings.publishedVersion)
-                    .filter(
-                      (x) =>
-                        !settings.publishedProfile?.companyConfiguration || x.companyConfiguration,
-                    )
-                    .map((x) => (
-                      <option value={x.version} key={x.version}>
-                        Versão {x.version} — {x.assistantName}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={restoreApproved}
-                  onChange={(e) => setRestoreApproved(e.target.checked)}
-                />
-                Confirmo restaurar a versão selecionada no atendimento.
-              </label>
-              <button
-                className="secondary"
-                type="button"
-                disabled={
-                  !restoreApproved || !restoreVersion || publishing || publicationUnconfirmed
-                }
-                onClick={() => void submitPublication('rollback')}
-              >
-                Restaurar versão aprovada
-              </button>
-            </details>
-          ) : null}
-        </>
-      ) : null}
-      {publicationMessage ? (
-        <p ref={publicationMessageRef} role="status" tabIndex={-1}>
-          {publicationMessage}
-        </p>
-      ) : null}
-      {publicationUnconfirmed ? (
-        <button
-          type="button"
-          className="secondary"
-          disabled={publishing}
-          onClick={() => void checkPublication()}
-        >
-          Consultar publicação
-        </button>
-      ) : null}
-    </section>
+  const renderPublicationEditor = (
+    withPublish = true,
+    draftActions: Pick<PublishReviewProps, 'onSave' | 'onEditDraft'> = {},
+  ) => (
+    <PublishReview
+      {...draftActions}
+      draftRevision={settings.draft?.revision ?? null}
+      saved={savedMatchesEditor}
+      saving={saving}
+      canSave={
+        !savedMatchesEditor && valid && !saving && !loading && !conflicted && !configuratorBusy
+      }
+      services={companyConfiguration?.catalogEntries ?? null}
+      company={companyConfiguration ?? null}
+      objectiveText={objectiveText}
+      instructionsText={instructionsText}
+      gaps={configurationGaps.length}
+      published={draftIsPublished}
+      publishing={publishing}
+      publishedVersion={settings.publishedVersion ?? null}
+      canEdit={Boolean(settings.canEdit)}
+      approved={publishApproved}
+      onApprovedChange={setPublishApproved}
+      {...(withPublish ? { publishButton } : {})}
+      history={(settings.publishedHistory ?? [])
+        .filter((x) => x.version !== settings.publishedVersion)
+        .filter((x) => !settings.publishedProfile?.companyConfiguration || x.companyConfiguration)
+        .map((x) => ({ version: x.version, label: `Versão ${x.version} — ${x.assistantName}` }))}
+      restoreVersion={restoreVersion}
+      onRestoreVersionChange={(value) => {
+        setRestoreVersion(value);
+        setRestoreApproved(false);
+      }}
+      restoreApproved={restoreApproved}
+      onRestoreApprovedChange={setRestoreApproved}
+      restoreDisabled={!restoreApproved || !restoreVersion || publishing || publicationUnconfirmed}
+      onRestore={() => void submitPublication('rollback')}
+      message={publicationMessage}
+      messageRef={publicationMessageRef}
+      unconfirmed={publicationUnconfirmed}
+      onCheckPublication={() => void checkPublication()}
+    />
   );
   const companyComplete = Boolean(
     configuratorState && companyBriefComplete(configuratorState.configuration),
@@ -1077,17 +1012,20 @@ export function AssistantSettingsCard() {
           <Button
             variant="ghost"
             disabled={configuratorBusy}
-            onClick={openCatalog}
+            onClick={() => openCatalog()}
             aria-label="Adicionar serviço"
           >
-            ＋ Adicionar serviço
+            <Icon name="plus" />
+            Adicionar serviço
           </Button>
           {studio ? (
             <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('company')}>
+              <Icon name="building" />
               Dados da empresa
             </Button>
           ) : null}
           <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('advanced')}>
+            <Icon name="sliders" />
             Mais ajustes
           </Button>
           {settings.canEdit ? (
@@ -1096,6 +1034,7 @@ export function AssistantSettingsCard() {
               disabled={configuratorBusy || !settings.capabilities?.publishing}
               onClick={openAdvanced}
             >
+              <Icon name="rocket" />
               Publicar
             </Button>
           ) : null}
@@ -1330,14 +1269,22 @@ export function AssistantSettingsCard() {
 
         {catalogVisited ? (
           <AssistantPanel
-            title="Adicionar serviço"
+            title={editingService === null ? 'Adicionar serviço' : 'Editar serviço'}
+            icon="tag"
+            description="Conte com suas palavras; a IA preenche e você confere."
+            size="wide"
             open={panel === 'catalog'}
             onClose={closePanel}
             {...(studio
               ? {
                   footer: (
                     <>
-                      <Button type="button" onClick={() => serviceSubmit.current()}>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => serviceSubmit.current()}
+                      >
+                        <Icon name="check" />
                         Salvar serviço
                       </Button>
                       <Button variant="ghost" onClick={closePanel}>
@@ -1350,11 +1297,16 @@ export function AssistantSettingsCard() {
           >
             {studio ? (
               <AssistantServicePanel
+                key={editingService ?? 'new'}
                 text={serviceText}
                 onTextChange={setServiceText}
-                existingNames={(companyConfiguration?.catalogEntries ?? proposals).map(
-                  (item) => item.name,
-                )}
+                existingNames={(companyConfiguration?.catalogEntries ?? proposals)
+                  .filter((_, index) => index !== editingService)
+                  .map((item) => item.name)}
+                {...(editingService !== null &&
+                (companyConfiguration?.catalogEntries ?? proposals)[editingService]
+                  ? { initial: (companyConfiguration?.catalogEntries ?? proposals)[editingService] }
+                  : {})}
                 onSave={saveService}
                 submitRef={serviceSubmit}
               />
@@ -1373,17 +1325,22 @@ export function AssistantSettingsCard() {
               Serviço &quot;{highlightService}&quot; adicionado à lista.
             </p>
           ) : null}
-          <AssistantCatalog
-            key={getSessionGeneration()}
-            proposals={proposals}
-            highlightName={highlightService}
-            {...(studio
-              ? {
-                  draftEntries: companyConfiguration?.catalogEntries ?? proposals,
-                  onDraftEntriesChange: applyCatalogEntries,
-                }
-              : {})}
-          />
+          {studio ? (
+            <AssistantServiceList
+              services={companyConfiguration?.catalogEntries ?? proposals}
+              highlightName={highlightService}
+              canEdit={Boolean(settings.canEdit) && !configuratorBusy}
+              onAdd={() => openCatalog()}
+              onEdit={(index) => openCatalog(index)}
+              onRemove={(index) => void removeService(index)}
+            />
+          ) : (
+            <AssistantCatalog
+              key={getSessionGeneration()}
+              proposals={proposals}
+              highlightName={highlightService}
+            />
+          )}
         </section>
         {panel && panel !== 'catalog' ? (
           <AssistantPanel
@@ -1395,12 +1352,22 @@ export function AssistantSettingsCard() {
                   ? 'Revisar e publicar'
                   : 'Mais ajustes'
             }
+            icon={panel === 'company' ? 'building' : panel === 'review' ? 'rocket' : 'sliders'}
+            description={
+              panel === 'company'
+                ? 'O que a IA aprendeu sobre a sua empresa na conversa.'
+                : panel === 'review'
+                  ? 'Confira os pontos abaixo e coloque a configuração no WhatsApp.'
+                  : 'Perfil, orientações e limites do assistente.'
+            }
+            {...(panel === 'advanced' ? { size: 'wide' as const } : {})}
             onClose={closePanel}
             footer={
               panel === 'company' ? (
                 <>
                   {configuratorState && proposalNeedsReview ? (
                     <Button
+                      variant="primary"
                       onClick={() => {
                         ownerProtection.current = false;
                         manualEdits.current = false;
@@ -1433,7 +1400,7 @@ export function AssistantSettingsCard() {
               ) : panel === 'advanced' ? (
                 <>
                   {studio ? (
-                    <Button type="submit" form="assistant-draft-form">
+                    <Button type="submit" variant="primary" form="assistant-draft-form">
                       Salvar rascunho
                     </Button>
                   ) : null}
@@ -1451,21 +1418,23 @@ export function AssistantSettingsCard() {
             }
           >
             {panel === 'company' ? (
-              <SidePanelSection title="Resumo do que a IA já sabe">
+              <PopupSection title="Resumo do que a IA já sabe" icon="sparkles">
                 <AssistantConfigurationSummary state={configuratorState} />
-              </SidePanelSection>
+              </PopupSection>
             ) : null}
             {panel === 'advanced' ? (
               <>
                 {studio ? (
-                  <SidePanelSection title="Perfil do assistente">{draftEditor}</SidePanelSection>
+                  <PopupSection title="Perfil do assistente" icon="person">
+                    {draftEditor}
+                  </PopupSection>
                 ) : null}
                 {settings.capabilities?.publishing ? (
-                  <SidePanelSection title="Publicação">
+                  <PopupSection title="Publicação" icon="rocket">
                     {renderPublicationEditor()}
-                  </SidePanelSection>
+                  </PopupSection>
                 ) : null}
-                <SidePanelSection title="Instruções de atendimento">
+                <PopupSection title="Instruções de atendimento" icon="chat">
                   <p>
                     Proprietários e funcionários podem enviar instruções sobre o atendimento. Elas
                     ficam pendentes de revisão e não mudam o bot automaticamente.
@@ -1530,7 +1499,7 @@ export function AssistantSettingsCard() {
                       </ul>
                     </div>
                   ) : null}
-                </SidePanelSection>
+                </PopupSection>
                 {configuratorState ? (
                   <details className="assistant-usage-details">
                     <summary>Uso e limites</summary>
@@ -1550,53 +1519,29 @@ export function AssistantSettingsCard() {
             ) : null}
             {panel === 'review' ? (
               <>
-                <SidePanelSection title="Antes de publicar">
-                  <div className="assistant-review-actions">
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setPanel('advanced')}
-                    >
-                      Editar rascunho
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        savedMatchesEditor ||
-                        !valid ||
-                        saving ||
-                        loading ||
-                        conflicted ||
-                        configuratorBusy
-                      }
-                      onClick={() => void save()}
-                    >
-                      {saving ? 'Salvando…' : 'Salvar rascunho'}
-                    </button>
-                  </div>
-                  {notice || error ? (
-                    <p role={error ? 'alert' : 'status'} className={error ? 'error' : ''}>
-                      {error || notice}
-                    </p>
-                  ) : null}
-                  {saveFailed ? (
-                    <button
-                      className="secondary"
-                      type="button"
-                      disabled={saving || loading}
-                      onClick={() => void save()}
-                    >
-                      {saving ? 'Salvando…' : 'Tentar de novo'}
-                    </button>
-                  ) : null}
-                </SidePanelSection>
-                <SidePanelSection title="Configuração para o WhatsApp">
-                  {settings.capabilities?.publishing ? (
-                    renderPublicationEditor(false)
-                  ) : (
-                    <p>A publicação ainda não está habilitada para esta empresa.</p>
-                  )}
-                </SidePanelSection>
+                {settings.capabilities?.publishing ? (
+                  renderPublicationEditor(false, {
+                    onEditDraft: () => setPanel('advanced'),
+                    onSave: () => void save(),
+                  })
+                ) : (
+                  <p>A publicação ainda não está habilitada para esta empresa.</p>
+                )}
+                {error ? (
+                  <p role="alert" className="error">
+                    {error}
+                  </p>
+                ) : null}
+                {saveFailed ? (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={saving || loading}
+                    onClick={() => void save()}
+                  >
+                    {saving ? 'Salvando…' : 'Tentar de novo'}
+                  </button>
+                ) : null}
               </>
             ) : null}
           </AssistantPanel>

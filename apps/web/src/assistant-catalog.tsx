@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
-import { Button, ErrorState, SidePanelSection, Skeleton, SkeletonText } from './ui/index.js';
+import { Button, ErrorState, PopupSection, Skeleton, SkeletonText } from './ui/index.js';
 
 export type Item = {
   kind: 'SERVICE' | 'PRODUCT';
@@ -62,19 +62,22 @@ export function AssistantServicePanel({
   existingNames,
   onSave,
   submitRef,
+  initial,
 }: {
   text: string;
+  /** Serviço que o dono está editando; sem ele, o pop-up começa vazio. */
+  initial?: Item;
   onTextChange: (value: string) => void;
   existingNames: string[];
   onSave: (entry: Item) => void;
   /** O rodapé fixo fica fora do formulário; ele chama esta ação. */
   submitRef?: { current: () => void };
 }) {
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<Item['kind']>('SERVICE');
-  const [price, setPrice] = useState('');
-  const [unit, setUnit] = useState<Item['unit']>('UNSPECIFIED');
-  const [scope, setScope] = useState('');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [kind, setKind] = useState<Item['kind']>(initial?.kind ?? 'SERVICE');
+  const [price, setPrice] = useState(servicePrice(initial?.priceCents ?? null));
+  const [unit, setUnit] = useState<Item['unit']>(initial?.unit ?? 'UNSPECIFIED');
+  const [scope, setScope] = useState(initial?.scope ?? '');
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
@@ -184,7 +187,7 @@ export function AssistantServicePanel({
   }
   return (
     <form id="assistant-service-form" noValidate onSubmit={save}>
-      <SidePanelSection title="O que você vende">
+      <PopupSection title="O que você vende" icon="sparkles">
         <label htmlFor="assistant-service-text">Conte o serviço como você falaria</label>
         <textarea
           id="assistant-service-text"
@@ -232,8 +235,8 @@ export function AssistantServicePanel({
             <Button onClick={() => void fillWithAi()}>Tentar de novo</Button>
           </div>
         ) : null}
-      </SidePanelSection>
-      <SidePanelSection title="Serviço">
+      </PopupSection>
+      <PopupSection title="Serviço" icon="tag">
         <label htmlFor="assistant-service-name">Nome do serviço</label>
         <input
           id="assistant-service-name"
@@ -251,8 +254,8 @@ export function AssistantServicePanel({
           <option value="SERVICE">Serviço</option>
           <option value="PRODUCT">Produto</option>
         </select>
-      </SidePanelSection>
-      <SidePanelSection title="Preço e condição">
+      </PopupSection>
+      <PopupSection title="Preço e condição" icon="briefcase">
         <label htmlFor="assistant-service-price">Preço em reais</label>
         <input
           id="assistant-service-price"
@@ -289,8 +292,8 @@ export function AssistantServicePanel({
             por curso completo
           </button>
         </div>
-      </SidePanelSection>
-      <SidePanelSection title="O que a IA pode dizer">
+      </PopupSection>
+      <PopupSection title="O que a IA pode dizer" icon="chat">
         <label htmlFor="assistant-service-scope">
           O que está incluído <span className="assistant-service-optional">opcional</span>
         </label>
@@ -310,7 +313,7 @@ export function AssistantServicePanel({
             Avaliação inclusa
           </button>
         </div>
-      </SidePanelSection>
+      </PopupSection>
       {error ? (
         <p className="error" role="alert">
           {error}
