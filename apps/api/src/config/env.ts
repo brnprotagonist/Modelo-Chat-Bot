@@ -14,11 +14,6 @@ const envSchema = z.object({
   NEON_AUTH_BASE_URL: z.string().url(),
   NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('strict'),
-  // Login social (#376). Desligado, o painel não mostra "Continuar com Google".
-  GOOGLE_AUTH_ENABLED: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
   WEB_ORIGIN: z.string().url(),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),

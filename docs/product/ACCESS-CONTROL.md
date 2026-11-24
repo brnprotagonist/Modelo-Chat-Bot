@@ -121,22 +121,15 @@ O pedido de código tem limite de 5 por hora por e-mail e por IP (`apps/api/src/
 
 "Minha conta" fica no menu do perfil e tem rota própria (`apps/web/src/profile-menu.tsx:6`, `:93-103`; `apps/web/src/app.tsx:195-196`).
 
-A tela permite trocar o nome e a senha (`apps/web/src/my-account.tsx:163-243`).
+A tela permite trocar o nome e a senha (`apps/web/src/my-account.tsx`).
 
 - O nome tem no máximo 120 caracteres (`apps/web/src/my-account.tsx:16`, `:83-117`).
 - O e-mail aparece só para leitura. Trocar e-mail fica fora (`apps/web/src/my-account.tsx:177-185`).
 - A troca de senha pede a senha atual e encerra as outras sessões (`apps/web/src/my-account.tsx:119-161`).
-- Numa conta só Google, a tela explica que não existe senha e aponta "Esqueci ou quero definir minha senha" (`apps/web/src/my-account.tsx:203-239`).
 
-### Continuar com Google
+### Sem login social
 
-"Continuar com Google" aparece no login, no cadastro e no convite (`apps/web/src/access-form.tsx:444-496`).
-
-O botão só aparece quando a API responde `google: true` em `/api/auth/capabilities`. A chave é `GOOGLE_AUTH_ENABLED`, desligada por padrão (`apps/api/src/config/env.ts:17-21`, `apps/api/src/auth/neon.ts:38-52`, `apps/web/src/access-form.tsx:411-442`).
-
-O Google nunca libera empresa sozinho. O backend continua exigindo e-mail confirmado e vínculo de membership (`apps/api/src/app.ts:767-786`).
-
-Quando o Neon Auth recusa vincular uma conta que já usa e-mail e senha, a tela mostra "Esta conta usa e-mail e senha — entre por aqui." (`apps/web/src/access-form.tsx:360-370`).
+O acesso é só por e-mail e senha. O "Continuar com Google" saiu em 24/11/2026, por decisão do Brian.
 
 ### Limites de tentativas
 

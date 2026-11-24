@@ -4,12 +4,7 @@ import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createDatabase } from '@pulso/database';
-import {
-  getAuthenticatedIdentity,
-  googleAuthEnabled,
-  proxyNeonAuth,
-  registerSocialAuthRoutes,
-} from './auth/neon.js';
+import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
 import { createAccessGuard } from './auth/access-guard.js';
 import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
 import { z } from 'zod';
@@ -120,8 +115,6 @@ export type BuildAppOptions = {
   };
   /** `undefined` lê TURNSTILE_SECRET_KEY; `null` desliga o captcha. */
   turnstileVerifier?: import('./auth/turnstile.js').TurnstileVerifier | null;
-  /** `undefined` lê GOOGLE_AUTH_ENABLED; liga "Continuar com Google" na tela de acesso. */
-  googleAuthEnabled?: boolean;
   /** Só o e2e desliga o eixo de IP; em produção o padrão é ligado. */
   accessRateLimitIp?: boolean;
   logger?: boolean | { write(message: string): void };
@@ -647,8 +640,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return proxyNeonAuth(request, reply, authConfig, path, request.body as Buffer | undefined);
     });
   });
-
-  registerSocialAuthRoutes(app, options.googleAuthEnabled ?? googleAuthEnabled());
 
   if (options.accessEmails) {
     await registerAccessEmailWebhook(app, options.accessEmails);

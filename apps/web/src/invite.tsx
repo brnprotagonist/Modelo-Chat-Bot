@@ -8,12 +8,9 @@ import {
   AccessShell,
   AccessSubmit,
   AccessTextField,
-  GoogleAuthButton,
-  completeSocialSignIn,
   normalizeEmail,
   passwordProblem,
   sendVerificationCode,
-  useGoogleAuthAvailable,
 } from './access-form.js';
 
 type InvitationView = {
@@ -38,13 +35,6 @@ async function readError(response: Response, fallback: string) {
   return (body?.error && invitationErrors[body.error]) || fallback;
 }
 
-/** O e-mail convidado continua sendo o único vínculo válido, inclusive no Google. */
-function inviteCallbackUrl(token: string) {
-  const url = new URL('/', window.location.origin);
-  url.hash = `invite=${encodeURIComponent(token)}`;
-  return url.toString();
-}
-
 export function InvitePage({
   token,
   onAccepted,
@@ -60,9 +50,6 @@ export function InvitePage({
   // A senha do cadastro/sign-in só fica em memória até o código certo.
   const [pendingPassword, setPendingPassword] = useState('');
   const [error, setError] = useState('');
-  // Voltou do Google com uma conta diferente da convidada: não entra na empresa.
-  const [googleAccountMismatch, setGoogleAccountMismatch] = useState(false);
-  const googleAvailable = useGoogleAuthAvailable();
 
   useEffect(() => {
     let active = true;
@@ -91,33 +78,28 @@ export function InvitePage({
   useEffect(() => {
     if (!invitation) return;
     let active = true;
-    void (async () => {
-      // No retorno do Google, a sessão só existe depois da troca do verificador.
-      const social = await completeSocialSignIn();
-      if (active && social.error) setError(social.error);
-      const response = await apiFetch('/api/auth/get-session?disableCookieCache=true');
-      if (!response.ok) return;
-      const body = (await response.json().catch(() => null)) as {
-        user?: { email?: unknown; emailVerified?: unknown };
-      } | null;
-      if (!active) return;
-      const sessionEmail = body?.user?.email;
-      if (typeof sessionEmail !== 'string' || !sessionEmail) return;
-      if (sessionEmail.toLowerCase() !== invitation.email.toLowerCase()) {
-        if (social.returnedFromProvider) {
-          setGoogleAccountMismatch(true);
-          setError('');
+    void apiFetch('/api/auth/get-session?disableCookieCache=true')
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json().catch(() => null)) as {
+          user?: { email?: unknown; emailVerified?: unknown };
+        } | null;
+        if (!active) return;
+        const sessionEmail = body?.user?.email;
+        if (
+          typeof sessionEmail !== 'string' ||
+          sessionEmail.toLowerCase() !== invitation.email.toLowerCase()
+        )
+          return;
+        if (body?.user?.emailVerified === true) {
+          await acceptInvitation();
+        } else {
+          setStep('verify');
         }
-        return;
-      }
-      if (body?.user?.emailVerified === true) {
-        await acceptInvitation();
-      } else {
-        setStep('verify');
-      }
-    })().catch(() => {
-      // Sem sessão: o convite segue no formulário de acesso.
-    });
+      })
+      .catch(() => {
+        // Sem sessão: o convite segue no formulário de acesso.
+      });
     return () => {
       active = false;
     };
@@ -240,7 +222,6 @@ export function InvitePage({
       body: '{}',
     }).catch(() => undefined);
     setPendingPassword('');
-    setGoogleAccountMismatch(false);
     setStep('access');
     setError('');
   }
@@ -274,13 +255,6 @@ export function InvitePage({
           onVerified={confirmInvitationCode}
           onSwitchEmail={switchInvitee}
         />
-      ) : googleAccountMismatch ? (
-        <>
-          <h1 id="invite-title">Este convite é para {invitation.email}</h1>
-          <p>{invitationErrors.invitation_email_mismatch}</p>
-          <AccessError message={error} />
-          <AccessLink onClick={() => void switchInvitee()}>Usar outra conta</AccessLink>
-        </>
       ) : (
         <>
           <h1 id="invite-title">Você foi convidado para acessar {invitation.tenantName}</h1>
@@ -289,11 +263,6 @@ export function InvitePage({
             <strong>{invitation.email}</strong>. O convite vence em{' '}
             {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}.
           </p>
-          <GoogleAuthButton
-            available={googleAvailable}
-            callbackURL={inviteCallbackUrl(token)}
-            onError={setError}
-          />
           {existingAccount ? (
             <form className="access-form" onSubmit={signInAndAccept}>
               <AccessTextField

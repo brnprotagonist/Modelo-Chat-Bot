@@ -13,7 +13,6 @@ Este runbook cobre:
 - webhook do Neon Auth para os e-mails de acesso;
 - verificação obrigatória de e-mail e revogação de sessão no Neon Auth;
 - Cloudflare Turnstile no cadastro e no pedido de código de "esqueci a senha";
-- Google OAuth do "Continuar com Google";
 - atendimento de cliente que não recebe o código;
 - migrations e limpeza de ambiente.
 
@@ -30,7 +29,6 @@ Execute na ordem. A ordem evita a janela em que ninguém recebe o código.
 - [ ] **Verificação obrigatória:** Neon Auth com e-mail obrigatório e confirmação por código. Ver seção 4.
 - [ ] **Revogação no reset:** Neon Auth com "Revoke sessions on password reset" ligado. Ver seção 4.
 - [ ] **Turnstile:** widget criado e as duas chaves nos lugares certos, no cadastro e no "esqueci a senha". Ver seção 5.
-- [ ] **Google:** OAuth Client e trusted domain configurados, `GOOGLE_AUTH_ENABLED=true`. Ver seção 6.
 - [ ] **Limpeza:** remover `ASSISTANT_CATALOG_TENANT_SLUG` de `/etc/pulso/runtime.env`. O código não lê mais essa variável.
 - [ ] **Smoke real:** um cadastro de teste recebe o código em português de `nao-responda@dashblock.fun`, confirma o e-mail e cria a empresa. Um reset de senha encerra outra sessão aberta.
 
@@ -163,20 +161,9 @@ Se o widget não carregar, a tela do cadastro ou da redefinição mostra "Não f
 
 Para desligar o captcha sem mudar código, remova as duas variáveis e publique de novo.
 
-## 6. Google OAuth
+## 6. Sem login social
 
-1. No Google Cloud Console, crie um projeto e uma tela de consentimento externa com nome "Pulso", logo e e-mail de suporte.
-2. Crie um OAuth Client do tipo Web.
-3. Use o redirect URI `{NEON_AUTH_BASE_URL}/callback/google`.
-4. No Neon Console, cadastre o provider Google com o Client ID e o secret.
-5. Inclua a origem do painel (`WEB_ORIGIN`) nos trusted domains do Neon Auth.
-6. Ligue `GOOGLE_AUTH_ENABLED=true` em `/etc/pulso/runtime.env` e reinicie a API.
-
-O botão "Continuar com Google" só aparece quando `/api/auth/capabilities` responde `google: true`. Desligado é o padrão, e o login por e-mail e senha continua igual.
-
-O Google não libera empresa sozinho. O backend continua exigindo e-mail confirmado e membership.
-
-Se o Neon Auth recusar vincular uma conta que já usa e-mail e senha, a tela mostra "Esta conta usa e-mail e senha — entre por aqui.".
+O acesso é só por e-mail e senha, com a base de contas do Neon Auth. O Brian decidiu em 24/11/2026 tirar o "Continuar com Google". Não há botão, rota `/api/auth/capabilities` nem chave `GOOGLE_AUTH_ENABLED`.
 
 ## 7. Cliente que não recebe o código
 
@@ -204,7 +191,6 @@ Se o Resend estiver fora do ar por muito tempo, a saída de emergência é desli
 
 - **E-mails de acesso:** remova `RESEND_API_KEY` e `RESEND_FROM`, reinicie a API e desligue o webhook no Neon Auth. Os convites voltam ao link manual.
 - **Turnstile:** remova as duas chaves e publique o painel.
-- **Google:** `GOOGLE_AUTH_ENABLED=false` e reinicie a API. O botão some.
 - **Verificação obrigatória:** volte para opcional no Neon Console, com autorização do Brian.
 
 Nenhuma reversão pede migration destrutiva. A tabela `access_rate_limits` pode ficar no banco.
