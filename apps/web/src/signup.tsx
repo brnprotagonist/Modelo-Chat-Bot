@@ -9,14 +9,12 @@ import {
   AccessShell,
   AccessSubmit,
   AccessTextField,
-  GoogleAuthButton,
   TurnstileWidget,
   normalizeEmail,
   passwordProblem,
   readAuthError,
   sendVerificationCode,
   turnstileSiteKey,
-  useGoogleAuthAvailable,
 } from './access-form.js';
 import { signOutOfPanel } from './profile-menu.js';
 
@@ -61,7 +59,6 @@ export function SignupPage({
   const [error, setError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const turnstileRequired = turnstileSiteKey !== '';
-  const googleAvailable = useGoogleAuthAvailable();
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -167,11 +164,6 @@ export function SignupPage({
           <h1 id="signup-title">Criar conta</h1>
           <p>Comece grátis: você só paga na hora de conectar o WhatsApp.</p>
           <form className="access-form" onSubmit={createAccount}>
-            <GoogleAuthButton
-              available={googleAvailable}
-              callbackURL={`${window.location.origin}/cadastro`}
-              onError={setError}
-            />
             <AccessTextField name="name" label="Seu nome" autoComplete="name" autoFocus />
             <AccessTextField name="email" label="E-mail" type="email" autoComplete="email" />
             <AccessPasswordField

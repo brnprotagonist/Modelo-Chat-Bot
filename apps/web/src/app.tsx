@@ -43,15 +43,12 @@ import {
   AccessSubmit,
   AccessTextField,
   ForgotPasswordForm,
-  GoogleAuthButton,
   TurnstileWidget,
   authErrorMessage,
-  completeSocialSignIn,
   normalizeEmail,
   passwordProblem,
   readAuthError,
   turnstileSiteKey,
-  useGoogleAuthAvailable,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
@@ -393,7 +390,6 @@ export function App() {
   const [error, setError] = useState('');
   const [page, setPageState] = useState<Page>(pageFromLocation);
   const [myAccount, setMyAccount] = useState(() => window.location.hash === myAccountHash);
-  const googleAvailable = useGoogleAuthAvailable();
   const setPage = useCallback((next: Page) => {
     setPageState(next);
     setMyAccount(false);
@@ -502,17 +498,14 @@ export function App() {
   }, [clearPanelData, commitSession]);
 
   useEffect(() => {
-    void (async () => {
-      // Retorno do Google: troca o verificador por sessão antes de ler o painel.
-      const social = await completeSocialSignIn();
-      if (social.error) setError(social.error);
-      const nextSession = await loadSession();
-      commitSession(nextSession);
-      if (!nextSession) {
-        const resume = await signupResume();
-        if (resume) setSignup(resume);
-      }
-    })()
+    loadSession()
+      .then(async (nextSession) => {
+        commitSession(nextSession);
+        if (!nextSession) {
+          const resume = await signupResume();
+          if (resume) setSignup(resume);
+        }
+      })
       .catch(() => setError('Não foi possível conectar ao painel.'))
       .finally(() => setChecking(false));
   }, [commitSession]);
@@ -1019,11 +1012,6 @@ export function App() {
             <h1 id="login-title">Entrar no painel</h1>
             <p>Use o acesso administrativo da sua empresa.</p>
             <form className="access-form" onSubmit={signIn}>
-              <GoogleAuthButton
-                available={googleAvailable}
-                callbackURL={`${window.location.origin}/`}
-                onError={setError}
-              />
               <AccessTextField
                 name="email"
                 label="E-mail"

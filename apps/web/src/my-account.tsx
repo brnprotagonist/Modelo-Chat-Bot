@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
 import {
   AccessError,
@@ -25,18 +25,6 @@ export async function myAccountErrorMessage(response: Response, fallback: string
   return authErrorMessage(code) ?? fallback;
 }
 
-/** Formas de acesso ligadas à identidade, como `/list-accounts` devolve. */
-export function accountSignInMethods(body: unknown): { password: boolean; google: boolean } | null {
-  if (!Array.isArray(body)) return null;
-  const providers = body
-    .map((item) =>
-      item && typeof item === 'object' ? (item as { providerId?: unknown }).providerId : null,
-    )
-    .filter((value): value is string => typeof value === 'string');
-  if (providers.length === 0) return null;
-  return { password: providers.includes('credential'), google: providers.includes('google') };
-}
-
 export function MyAccountPage({
   user,
   onNameSaved,
@@ -53,32 +41,6 @@ export function MyAccountPage({
   const [passwordError, setPasswordError] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordFormKey, setPasswordFormKey] = useState(0);
-  const [signInMethods, setSignInMethods] = useState<
-    { password: boolean; google: boolean } | null | 'loading'
-  >('loading');
-
-  useEffect(() => {
-    let active = true;
-    void apiFetch('/api/auth/list-accounts')
-      .then(async (response) => {
-        if (!active) return;
-        setSignInMethods(
-          response.ok ? accountSignInMethods(await response.json().catch(() => null)) : null,
-        );
-      })
-      .catch(() => {
-        if (active) setSignInMethods(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const googleOnly =
-    signInMethods !== 'loading' &&
-    signInMethods !== null &&
-    signInMethods.google &&
-    !signInMethods.password;
 
   async function saveName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,41 +164,25 @@ export function MyAccountPage({
 
         <section className="my-account-card">
           <Section title="Senha">
-            {signInMethods === 'loading' ? (
-              <p role="status">Verificando sua forma de acesso…</p>
-            ) : googleOnly ? (
-              <>
-                <p>Sua conta entra pelo Google e não tem senha.</p>
-                <p>
-                  Para criar uma senha, saia e use “Esqueci ou quero definir minha senha” na tela de
-                  entrada.
-                </p>
-              </>
-            ) : (
-              <form className="my-account-form" key={passwordFormKey} onSubmit={changePassword}>
-                <AccessPasswordField
-                  name="currentPassword"
-                  label="Senha atual"
-                  autoComplete="current-password"
-                />
-                <AccessPasswordField
-                  name="newPassword"
-                  label="Nova senha"
-                  autoComplete="new-password"
-                  hint="As outras sessões abertas serão encerradas."
-                  showStrength
-                />
-                <AccessError message={passwordError} />
-                <AccessNotice message={passwordNotice} />
-                <div className="my-account-actions">
-                  <AccessSubmit
-                    busy={savingPassword}
-                    label="Alterar senha"
-                    busyLabel="Alterando…"
-                  />
-                </div>
-              </form>
-            )}
+            <form className="my-account-form" key={passwordFormKey} onSubmit={changePassword}>
+              <AccessPasswordField
+                name="currentPassword"
+                label="Senha atual"
+                autoComplete="current-password"
+              />
+              <AccessPasswordField
+                name="newPassword"
+                label="Nova senha"
+                autoComplete="new-password"
+                hint="As outras sessões abertas serão encerradas."
+                showStrength
+              />
+              <AccessError message={passwordError} />
+              <AccessNotice message={passwordNotice} />
+              <div className="my-account-actions">
+                <AccessSubmit busy={savingPassword} label="Alterar senha" busyLabel="Alterando…" />
+              </div>
+            </form>
           </Section>
         </section>
       </div>
