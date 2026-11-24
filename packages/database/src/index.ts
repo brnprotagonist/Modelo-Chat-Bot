@@ -507,8 +507,15 @@ export function createDatabase(
           'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
           [tenantId],
         );
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+        const publishedAssistant = await client.query(
+          'SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1',
+          [tenantId],
+        );
+        await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         const salesReady =
-          tenant.rows[0]?.operational_status === 'ACTIVE' && activePlaybook.rowCount === 1;
+          tenant.rows[0]?.operational_status === 'ACTIVE' &&
+          (activePlaybook.rowCount === 1 || publishedAssistant.rowCount === 1);
 
         for (const message of messages) {
           const contact = await client.query<{ id: string }>(
@@ -2120,7 +2127,7 @@ export async function configureWhatsAppIntegration(
   }
 }
 
-export { publishPlaybookVersion } from './sales.js';
+export { ASSISTANT_BASE_PLAYBOOK, publishPlaybookVersion } from './sales.js';
 export type {
   ClaimedSalesJob,
   PlaybookEntryButton,
