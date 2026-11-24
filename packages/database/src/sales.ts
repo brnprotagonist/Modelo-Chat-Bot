@@ -8,6 +8,15 @@ import { closeActionablePendencies, ensureActionablePendency } from './notificat
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export const BURST_WINDOW_MS = 1_200;
+
+/** Conhecimento-base de quem publicou o Meu Assistente sem um Playbook curado. */
+export const ASSISTANT_BASE_PLAYBOOK = {
+  version: 'no-approved-knowledge',
+  contentMarkdown:
+    '# Conhecimento\nNão há conhecimento aprovado. Colete a necessidade e encaminhe para a equipe, sem inventar informações.',
+  sourceRefs: [] as string[],
+};
+
 const CLAIM_LEASE_SECONDS = 120;
 const MAX_SALES_RETRY_COUNT = 3;
 
@@ -678,9 +687,9 @@ export function createSalesStore(pool: Pool) {
           published_profile: SalesContextData['profile'];
           display_name: string | null;
           whatsapp_user_id: string;
-          version: string;
-          content_markdown: string;
-          source_refs: string[];
+          version: string | null;
+          content_markdown: string | null;
+          source_refs: string[] | null;
           entry_flow: PlaybookEntryFlow | null;
           entry_flow_sent: boolean;
           reentry_after_idle: boolean;
@@ -732,7 +741,7 @@ export function createSalesStore(pool: Pool) {
                     AND first_inbound_after_outbound.received_at >= previous_outbound.received_at + interval '30 minutes'
                     AS reentry_after_idle,
                   opportunities.started_at IS NOT NULL
-                    AND (active_playbooks.activated_at > opportunities.started_at
+                    AND (COALESCE(active_playbooks.activated_at > opportunities.started_at, false)
                       OR EXISTS (SELECT 1 FROM assistant_catalog_active ca
                         WHERE ca.tenant_id=conversations.tenant_id AND ca.activated_at > opportunities.started_at)
                       OR EXISTS (SELECT 1 FROM assistant_profile_active pa
@@ -773,8 +782,8 @@ export function createSalesStore(pool: Pool) {
            JOIN contacts
              ON contacts.tenant_id = conversations.tenant_id
             AND contacts.id = conversations.contact_id
-           JOIN active_playbooks ON active_playbooks.tenant_id = conversations.tenant_id
-           JOIN playbook_versions
+           LEFT JOIN active_playbooks ON active_playbooks.tenant_id = conversations.tenant_id
+           LEFT JOIN playbook_versions
              ON playbook_versions.tenant_id = active_playbooks.tenant_id
             AND playbook_versions.id = active_playbooks.playbook_version_id
            JOIN messages AS target
@@ -805,11 +814,16 @@ export function createSalesStore(pool: Pool) {
              ON opportunities.tenant_id = conversations.tenant_id
             AND opportunities.conversation_id = conversations.id
             AND opportunities.result IS NULL
-           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+             AND (playbook_versions.id IS NOT NULL OR EXISTS (
+               SELECT 1 FROM assistant_profile_active pa WHERE pa.tenant_id = conversations.tenant_id))`,
           [job.tenantId, job.conversationId, job.latestExternalMessageId],
         );
         const row = header.rows[0];
-        if (!row) throw new Error('Sales job has no active Playbook or conversation context');
+        if (!row)
+          throw new Error(
+            'Sales job has no published Playbook or Meu Assistente, or no conversation',
+          );
 
         const payment = await client.query<{
           label: string;
@@ -907,9 +921,9 @@ export function createSalesStore(pool: Pool) {
             stage: row.contact_stage,
           },
           playbook: {
-            version: row.version,
-            contentMarkdown: row.content_markdown,
-            sourceRefs: row.source_refs,
+            version: row.version ?? ASSISTANT_BASE_PLAYBOOK.version,
+            contentMarkdown: row.content_markdown ?? ASSISTANT_BASE_PLAYBOOK.contentMarkdown,
+            sourceRefs: row.source_refs ?? ASSISTANT_BASE_PLAYBOOK.sourceRefs,
             entryFlow: row.entry_flow,
           },
           entryFlowSent: row.entry_flow_sent,
