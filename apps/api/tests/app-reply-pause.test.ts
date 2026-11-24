@@ -292,6 +292,7 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
 
     const job = await claimJob(conversationId!);
     const sends: string[] = [];
+    const order: string[] = [];
     const outcome = await processSalesJob({
       database,
       job,
@@ -299,12 +300,19 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
         decide: async () => validDecision,
         sendWhatsAppText: async ({ body }) => {
           sends.push(body);
+          order.push('send');
           return { messageId: `wamid.out.after.${sends.length}` };
         },
+      },
+      onSettling: () => {
+        order.push('settling');
       },
     });
     expect(outcome).toEqual({ outcome: 'delivered', replyPartCount: 1 });
     expect(sends).toEqual(['Claro, posso ajudar com isso.']);
+    // Depois da liquidação a reserva já foi solta: o worker não pode chamar isso de perda.
+    expect(order).toEqual(['send', 'settling']);
+    expect(await database.renewSalesLease(job)).toBe(false);
   });
 
   it('restarts the window on a new echo inside it', async () => {

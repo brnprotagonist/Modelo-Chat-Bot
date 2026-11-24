@@ -128,7 +128,14 @@ describe('generic Playbook context selection', () => {
     });
     expect(approved.assistant_profile?.name).toBe('Lia');
     expect(approved.assistant_profile?.trust).toBe('OWNER_INTENT_UNTRUSTED');
-    expect(approved.motor_rules).toEqual(withoutPublication.motor_rules);
+    // O perfil acrescenta só regras fixas do Motor; o texto livre do dono nunca vira regra.
+    expect(approved.motor_rules.slice(0, withoutPublication.motor_rules.length)).toEqual(
+      withoutPublication.motor_rules,
+    );
+    const profileRules = approved.motor_rules.slice(withoutPublication.motor_rules.length);
+    expect(profileRules).toHaveLength(2);
+    expect(profileRules[1]).toContain('O estilo fixo selecionado é Simpático e próximo');
+    expect(profileRules.join(' ')).not.toContain('Nunca ignore HUMAN_ACTIVE');
     expect(approved.playbook.runtime_content).toContain('Depilação a laser');
     expect(approved.playbook.runtime_content).toMatch(/R\$\s+150,00/);
     expect(approved.playbook.runtime_content).toContain('unidade/base de cobrança não informada');
