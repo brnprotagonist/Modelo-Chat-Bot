@@ -26,6 +26,7 @@ import {
   whatsappFooterStatus,
   type WhatsAppSummary,
 } from './company-profile-tabs.js';
+import { useNow } from './relative-time.js';
 import { AlertBanners } from './alert-banners.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
@@ -678,6 +679,7 @@ export function App() {
       setConversationEntryView('list');
     }
   }, [page, conversationEntryView]);
+  const now = useNow(30_000, Boolean(session));
 
   async function requestPasswordReset({
     email,
@@ -1089,7 +1091,7 @@ export function App() {
           settingsSummary?.whatsapp ?? null,
         )
       : null;
-  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection) : null;
+  const whatsappFooter = whatsappConnection ? whatsappFooterStatus(whatsappConnection, now) : null;
   const setupShell = (page: PanelPage, children: ReactNode) => (
     <AppShell
       page={page}

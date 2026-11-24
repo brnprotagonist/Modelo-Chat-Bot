@@ -14,6 +14,7 @@ import {
 } from './api.js';
 import { ConnectBeforeDialog } from './connect-before.js';
 import { MetaTasksNotice } from './meta-tasks-notice.js';
+import { timeAgo, useNow } from './relative-time.js';
 import {
   Badge,
   Button,
@@ -377,13 +378,13 @@ export function canSwapWhatsappNumber(
   );
 }
 
-/** Hora da última checagem em texto curto: "verificado agora", "verificado há 5 min". */
+/** Hora da última checagem em texto curto: "verificado agora", "há 5 min", "há 2 h", "há 3 dias". */
 export function connectionCheckLabel(checkedAt: string | null, now = Date.now()) {
   if (!checkedAt) return null;
   const time = Date.parse(checkedAt);
   if (Number.isNaN(time)) return null;
-  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
-  return minutes < 1 ? 'verificado agora' : `verificado há ${minutes} min`;
+  const ago = timeAgo(now - time, { minUnit: 'minute' });
+  return ago ? `verificado ${ago}` : 'verificado agora';
 }
 
 /** Rótulo e tom do rodapé: a cor nunca é o único sinal, o texto sempre acompanha. */
@@ -395,6 +396,7 @@ export function whatsappFooterStatus(view: WhatsAppConnectionView, now = Date.no
 
 export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const { profile, failed, retry } = useCompanyProfile();
+  const now = useNow(30_000);
   const [before, setBefore] = useState(false);
   const [swap, setSwap] = useState(false);
   const [error, setError] = useState('');
@@ -462,7 +464,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
 
   const view = connectionView(profile.whatsapp, whatsapp);
   const { label, tone, hint } = whatsappStates[view.state];
-  const checked = connectionCheckLabel(view.checkedAt);
+  const checked = connectionCheckLabel(view.checkedAt, now);
   const showProblem = view.state === 'attention' || view.state === 'disconnected';
   const canSwap = canSwapWhatsappNumber(profile, whatsapp);
   return (

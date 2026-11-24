@@ -6,10 +6,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import './side-panel.css';
+import { Icon, type IconName } from './icons.js';
+import './popup.css';
 
-/** Elementos que entram no ciclo de Tab de um painel aberto. */
-export const sidePanelFocusableSelector = [
+/** Elementos que entram no ciclo de Tab de um pop-up aberto. */
+export const popupFocusableSelector = [
   'a[href]',
   'button:not([disabled])',
   'input:not([disabled])',
@@ -38,13 +39,13 @@ export function cycleFocus<T extends Focusable>(
   return items[next]!;
 }
 
-/** Devolve o foco ao abridor do painel, se ele ainda estiver na página. */
+/** Devolve o foco ao abridor do pop-up, se ele ainda estiver na página. */
 export function restoreFocus(target: (Focusable & { isConnected?: boolean }) | null) {
   if (!target || target.isConnected === false) return;
   target.focus();
 }
 
-/** Foca o elemento marcado com `data-autofocus` ou o primeiro focável do painel. */
+/** Foca o elemento marcado com `data-autofocus` ou o primeiro focável do pop-up. */
 export function focusFirst(panel: {
   querySelector: (selector: string) => Focusable | null;
   querySelectorAll?: (selector: string) => ArrayLike<Focusable>;
@@ -55,7 +56,7 @@ export function focusFirst(panel: {
     marked.focus();
     return marked;
   }
-  const all = panel.querySelectorAll?.(sidePanelFocusableSelector) ?? [];
+  const all = panel.querySelectorAll?.(popupFocusableSelector) ?? [];
   const first = all[0];
   if (first) {
     first.focus();
@@ -66,16 +67,20 @@ export function focusFirst(panel: {
 }
 
 function focusableItems(element: HTMLElement): HTMLElement[] {
-  return Array.from(element.querySelectorAll<HTMLElement>(sidePanelFocusableSelector)).filter(
+  return Array.from(element.querySelectorAll<HTMLElement>(popupFocusableSelector)).filter(
     (candidate) => candidate.getClientRects().length > 0,
   );
 }
 
-export type SidePanelProps = {
+export type PopupProps = {
   title: string;
   /** Linha curta abaixo do título. */
   description?: string;
-  /** Sem a prop, o painel nasce aberto. */
+  /** Símbolo no selo do cabeçalho. */
+  icon?: IconName;
+  /** `wide` para formulários longos; o padrão serve a listas e avisos. */
+  size?: 'default' | 'wide';
+  /** Sem a prop, o pop-up nasce aberto. */
   open?: boolean;
   onClose: () => void;
   /** Rótulo do botão de fechar; "Fechar painel" é o padrão do painel. */
@@ -87,21 +92,22 @@ export type SidePanelProps = {
 };
 
 /**
- * Painel lateral de edição do design system: desliza da direita, prende o foco,
- * fecha com Esc ou clique no fundo e devolve o foco ao abridor.
+ * Pop-up do design system: surge no centro (no celular, sobe da base), prende o
+ * foco, fecha com Esc ou clique no fundo e devolve o foco ao abridor.
  */
-export function SidePanel({
+export function Popup({
   title,
   description,
+  icon,
+  size = 'default',
   open = true,
   onClose,
   closeLabel = 'Fechar painel',
   footer,
   className,
   children,
-}: SidePanelProps) {
+}: PopupProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -141,7 +147,9 @@ export function SidePanel({
   return (
     <dialog
       ref={dialog as RefObject<HTMLDialogElement>}
-      className={className ? `ui-side-panel ${className}` : 'ui-side-panel'}
+      className={['ui-popup', size === 'wide' ? 'ui-popup-wide' : '', className ?? '']
+        .filter(Boolean)
+        .join(' ')}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
@@ -153,36 +161,51 @@ export function SidePanel({
       }}
       onKeyDown={keepFocusInside}
     >
-      <div className="ui-side-panel-sheet">
-        <header className="ui-side-panel-head">
-          <div className="ui-side-panel-copy">
+      <div className="ui-popup-sheet">
+        <header className="ui-popup-head">
+          {icon ? (
+            <span className="ui-popup-badge">
+              <Icon name={icon} />
+            </span>
+          ) : null}
+          <div className="ui-popup-copy">
             <h2 id={titleId}>{title}</h2>
             {description ? <p id={descriptionId}>{description}</p> : null}
           </div>
           <button
-            ref={closeButton}
             type="button"
-            className="ui-side-panel-close"
+            className="ui-popup-close"
             aria-label={closeLabel}
             onClick={() => close.current()}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            <Icon name="close" />
           </button>
         </header>
-        <div className="ui-side-panel-content">{children}</div>
-        {footer ? <footer className="ui-side-panel-footer">{footer}</footer> : null}
+        <div className="ui-popup-content">{children}</div>
+        {footer ? <footer className="ui-popup-footer">{footer}</footer> : null}
       </div>
     </dialog>
   );
 }
 
-/** Seção com respiro dentro do painel lateral, com título curto opcional. */
-export function SidePanelSection({ title, children }: { title?: string; children: ReactNode }) {
+/** Bloco do pop-up, com título curto e símbolo opcionais. */
+export function PopupSection({
+  title,
+  icon,
+  children,
+}: {
+  title?: string;
+  icon?: IconName;
+  children: ReactNode;
+}) {
   return (
-    <section className="ui-side-panel-section" aria-label={title}>
-      {title ? <h3 className="ui-side-panel-section-title">{title}</h3> : null}
+    <section className="ui-popup-section" aria-label={title}>
+      {title ? (
+        <h3 className="ui-popup-section-title">
+          {icon ? <Icon name={icon} /> : null}
+          {title}
+        </h3>
+      ) : null}
       {children}
     </section>
   );

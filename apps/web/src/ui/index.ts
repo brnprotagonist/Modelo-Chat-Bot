@@ -19,14 +19,15 @@ export { List, ListRow } from './list';
 export { Page } from './page';
 export { Section } from './section';
 export {
-  SidePanel,
-  SidePanelSection,
+  Popup,
+  PopupSection,
   cycleFocus,
   focusFirst,
   restoreFocus,
-  sidePanelFocusableSelector,
-  type SidePanelProps,
-} from './side-panel';
+  popupFocusableSelector,
+  type PopupProps,
+} from './popup';
+export { Icon, type IconName } from './icons';
 export { Skeleton, SkeletonText } from './skeleton';
 export { Tabs } from './tabs';
 export { Toast } from './toast';

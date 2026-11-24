@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { focusFirst, restoreFocus } from './side-panel.js';
+import { focusFirst, restoreFocus } from './popup.js';
 import './confirm-dialog.css';
 
 export type ConfirmTone = 'default' | 'danger';
