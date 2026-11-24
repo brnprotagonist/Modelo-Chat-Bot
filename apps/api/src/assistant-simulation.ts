@@ -1,3 +1,4 @@
+import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
 import type { SalesExternalAdapters } from './sales/contracts.js';
 import { acceptSalesDecision } from './sales/decision.js';
@@ -62,11 +63,9 @@ export async function simulateAssistant(input: {
       tenant: input.tenant,
       contact: { name: null, relationship: 'FIRST_CONTACT' },
       playbook: {
-        version: input.playbook?.version ?? 'no-approved-knowledge',
-        contentMarkdown:
-          input.playbook?.contentMarkdown ??
-          '# Conhecimento\nNão há conhecimento aprovado. Colete a necessidade e encaminhe para a equipe, sem inventar informações.',
-        sourceRefs: input.playbook?.sourceRefs ?? [],
+        version: input.playbook?.version ?? ASSISTANT_BASE_PLAYBOOK.version,
+        contentMarkdown: input.playbook?.contentMarkdown ?? ASSISTANT_BASE_PLAYBOOK.contentMarkdown,
+        sourceRefs: input.playbook?.sourceRefs ?? ASSISTANT_BASE_PLAYBOOK.sourceRefs,
       },
       assistantProfile: {
         name: input.draft.assistantName,
