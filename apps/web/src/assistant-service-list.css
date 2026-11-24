@@ -1,0 +1,187 @@
+/* Serviços do rascunho no Meu Assistente: cartões limpos, ações por ícone. */
+
+.service-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--ui-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-line-soft);
+  border-radius: 16px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-ease),
+    box-shadow var(--ui-duration-fast) var(--ui-ease),
+    transform var(--ui-duration-fast) var(--ui-ease);
+  animation: service-list-in 360ms var(--ui-ease-out) both;
+}
+
+.service-list > li:hover {
+  border-color: color-mix(in srgb, var(--ui-brand) 35%, transparent);
+  box-shadow: var(--ui-shadow-hover);
+  transform: translateY(-2px);
+}
+
+.service-list > li.is-new {
+  border-color: var(--ui-brand);
+  animation: service-list-new 1.2s var(--ui-ease-out) both;
+}
+
+.service-list-icon,
+.service-list-empty-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.service-list-icon .ui-icon,
+.service-list-empty-icon .ui-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.service-list-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.service-list-copy strong {
+  overflow-wrap: anywhere;
+}
+
+.service-list-price {
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+}
+
+.service-list-copy small {
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+
+.service-list-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.service-list > li:hover .service-list-actions,
+.service-list-actions:focus-within {
+  opacity: 1;
+}
+
+.service-list-actions button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ui-muted-strong);
+  cursor: pointer;
+}
+
+.service-list-actions button:hover {
+  background: var(--ui-brand-tint);
+  color: var(--ui-brand-ink);
+}
+
+.service-list-actions button.is-danger:hover {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.service-list-actions button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 1px;
+}
+
+.service-list-actions .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.service-list-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-3) var(--ui-space-4);
+  padding: var(--ui-space-5);
+  border: 1px dashed var(--ui-line);
+  border-radius: 16px;
+  background: var(--ui-surface-soft);
+}
+
+.service-list-empty > div {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+}
+
+.service-list-empty p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+@keyframes service-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes service-list-new {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-brand) 45%, transparent);
+    transform: scale(0.96);
+  }
+  40% {
+    transform: scale(1.02);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+    transform: none;
+  }
+}
+
+@media (hover: none) {
+  .service-list-actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-list > li,
+  .service-list > li.is-new {
+    animation: none;
+  }
+
+  .service-list > li:hover {
+    transform: none;
+  }
+}

@@ -1,9 +1,9 @@
-/* "Antes de conectar" (#396/#401) — as três conferências, agora dentro do
- * painel lateral do design system. Só tokens `--ui-*` de ui.css.
+/* "Antes de conectar" (#396/#401): as três conferências em cartões, dentro do
+ * pop-up do design system. Só tokens `--ui-*` de ui.css.
  */
 
 .connect-before-lead {
-  margin: 0 0 var(--ui-space-3);
+  margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
   line-height: 1.5;
@@ -11,19 +11,46 @@
 
 .connect-before-checks {
   display: grid;
-  gap: var(--ui-space-3);
+  gap: var(--ui-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: connect-before;
 }
 
 .connect-before-checks > li {
+  position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--ui-space-3);
   min-width: 0;
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-line-soft);
+  border-radius: 14px;
+  background: var(--ui-surface);
   font-size: var(--ui-text-sm);
   line-height: 1.5;
+  counter-increment: connect-before;
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-ease),
+    transform var(--ui-duration-fast) var(--ui-ease);
+}
+
+.connect-before-checks > li:hover {
+  border-color: color-mix(in srgb, var(--ui-brand) 40%, transparent);
+  transform: translateX(2px);
+}
+
+.ui-popup[open] .connect-before-checks > li {
+  animation: connect-before-in 420ms var(--ui-ease-out) both;
+}
+
+.ui-popup[open] .connect-before-checks > li:nth-child(2) {
+  animation-delay: 90ms;
+}
+
+.ui-popup[open] .connect-before-checks > li:nth-child(3) {
+  animation-delay: 180ms;
 }
 
 .connect-before-checks strong {
@@ -32,18 +59,56 @@
 }
 
 .connect-before-icon-frame {
+  position: relative;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
   background: var(--ui-brand-soft);
   color: var(--ui-brand-ink);
 }
 
-.connect-before-icon {
+.connect-before-icon-frame::after {
+  content: counter(connect-before);
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
   width: 18px;
   height: 18px;
+  border-radius: 50%;
+  background: var(--ui-brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.connect-before-icon {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes connect-before-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-popup[open] .connect-before-checks > li {
+    animation: none;
+  }
+
+  .connect-before-checks > li:hover {
+    transform: none;
+  }
 }

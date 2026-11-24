@@ -7,36 +7,39 @@ import {
   runConfirmedAction,
   type ConfirmRunState,
 } from '../src/ui/confirm-dialog';
-import { SidePanel, cycleFocus, focusFirst, restoreFocus } from '../src/ui/side-panel';
+import { Popup, cycleFocus, focusFirst, restoreFocus } from '../src/ui/popup';
 
 function html(node: Parameters<typeof renderToStaticMarkup>[0]) {
   return renderToStaticMarkup(node);
 }
 
-describe('SidePanel', () => {
+describe('Popup', () => {
   it('abre com título, descrição, conteúdo e rodapé fixo', () => {
     const markup = html(
-      createElement(SidePanel, {
+      createElement(Popup, {
         title: 'Adicionar serviço',
+        icon: 'tag',
+        size: 'wide',
         description: 'Descreva o serviço como você fala com o cliente.',
         onClose: () => {},
         footer: createElement('button', { type: 'button' }, 'Salvar serviço'),
         children: createElement('p', null, 'Conteúdo em seções'),
       }),
     );
-    expect(markup).toContain('class="ui-side-panel"');
+    expect(markup).toContain('class="ui-popup ui-popup-wide"');
     expect(markup).toContain('Adicionar serviço');
     expect(markup).toContain('Descreva o serviço como você fala com o cliente.');
     expect(markup).toContain('Conteúdo em seções');
-    expect(markup).toContain('ui-side-panel-footer');
+    expect(markup).toContain('ui-popup-footer');
     expect(markup).toContain('Salvar serviço');
     expect(markup).toContain('aria-labelledby');
     expect(markup).toContain('aria-label="Fechar painel"');
+    expect(markup).toContain('ui-popup-badge');
   });
 
   it('fechado não renderiza o rodapé nem o conteúdo como modal aberto', () => {
     const markup = html(
-      createElement(SidePanel, {
+      createElement(Popup, {
         title: 'Mais ajustes',
         open: false,
         onClose: () => {},
@@ -44,7 +47,7 @@ describe('SidePanel', () => {
       }),
     );
     expect(markup).not.toContain('open=""');
-    expect(markup).not.toContain('ui-side-panel-footer');
+    expect(markup).not.toContain('ui-popup-footer');
   });
 });
 

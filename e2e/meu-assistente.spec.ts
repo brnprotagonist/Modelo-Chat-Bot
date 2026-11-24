@@ -420,10 +420,29 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await expect(dialog).toHaveCount(0);
     const services = page.locator('.assistant-services');
     await expect(services).toContainText(expectedName);
-    await expect(services.locator('.assistant-catalog')).toBeVisible();
-    await expect(services).toContainText('Catálogo');
+    await expect(services.locator('.service-list')).toBeVisible();
+    await expect(services.getByRole('button', { name: `Editar ${expectedName}` })).toBeVisible();
+    await expect(services.getByText('Interpretar sem IA')).toHaveCount(0);
+    await expect(services.getByText('Adicionar à prévia do catálogo')).toHaveCount(0);
   }
   expect(readings.length).toBe(4);
+  const services = page.locator('.assistant-services');
+  const edited = 'Depilação a laser 1440';
+  await services.getByRole('button', { name: `Editar ${edited}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Editar serviço' });
+  await expect(editor.getByLabel('Nome do serviço')).toHaveValue(edited);
+  await expect(editor.getByLabel('Preço em reais')).toHaveValue('150,00');
+  await editor.getByLabel('Preço em reais').fill('180,00');
+  await editor.getByRole('button', { name: 'Salvar serviço' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(services).toContainText('R$ 180,00 por sessão');
+  await services.getByRole('button', { name: `Remover ${edited}` }).click();
+  await page
+    .getByRole('dialog', { name: `Remover "${edited}"?` })
+    .getByRole('button', { name: 'Remover', exact: true })
+    .click();
+  await expect(services.getByRole('button', { name: `Editar ${edited}` })).toHaveCount(0);
+  await expect(services).toContainText('Depilação a laser 390');
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
