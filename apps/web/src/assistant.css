@@ -886,8 +886,8 @@ button.assistant-send-button {
   background: var(--ui-surface-soft);
 }
 
-/* Resumo da configuradora dentro do painel lateral (ui/side-panel.tsx) */
-.ui-side-panel-content .assistant-configurator-summary {
+/* Resumo da configuradora dentro do pop-up (ui/popup.tsx) */
+.ui-popup-content .assistant-configurator-summary {
   padding: 0;
   border: 0;
   background: none;
@@ -1040,7 +1040,7 @@ button.assistant-send-button {
   padding-top: var(--ui-space-4);
 }
 
-body:has(.ui-side-panel[open]) {
+body:has(.ui-popup[open]) {
   overflow: hidden;
 }
 
@@ -1174,8 +1174,8 @@ body:has(.ui-side-panel[open]) {
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-page *,
-  .ui-side-panel,
-  .ui-side-panel * {
+  .ui-popup,
+  .ui-popup * {
     animation: none !important;
     transition: none !important;
   }
@@ -1317,4 +1317,49 @@ body:has(.ui-side-panel[open]) {
   to {
     background: transparent;
   }
+}
+
+/* Personalidade em "Mais ajustes": escolha em pílulas, sem espaço sobrando. */
+.ui-popup .assistant-personalities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ui-popup .assistant-personalities legend {
+  width: 100%;
+  margin-bottom: var(--ui-space-2);
+  padding: 0;
+  font-weight: 700;
+}
+
+.ui-popup .assistant-personalities label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: 0;
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-surface);
+  cursor: pointer;
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-ease),
+    background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-popup .assistant-personalities label:has(input:checked) {
+  border-color: var(--ui-brand);
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-weight: 600;
+}
+
+.ui-popup .assistant-personalities input {
+  margin: 0;
+  accent-color: var(--ui-brand);
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { SidePanel } from './ui/side-panel.js';
+import { Popup } from './ui/popup.js';
+import type { IconName } from './ui/icons.js';
 
 export function AssistantIcon({ name }: { name: 'send' | 'mic' | 'attach' | 'bot' | 'close' }) {
   return (
@@ -25,9 +26,12 @@ export function AssistantIcon({ name }: { name: 'send' | 'mic' | 'attach' | 'bot
   );
 }
 
-/** Painel de edição do Meu Assistente: hoje só o `SidePanel` do design system. */
+/** Pop-up de edição do Meu Assistente, sobre o `Popup` do design system. */
 export function AssistantPanel(props: {
   title: string;
+  icon: IconName;
+  description?: string;
+  size?: 'default' | 'wide';
   open?: boolean;
   onClose: () => void;
   /** Ação principal fixa no rodapé, quando o pop-up tiver uma. */
@@ -35,13 +39,16 @@ export function AssistantPanel(props: {
   children: ReactNode;
 }) {
   return (
-    <SidePanel
+    <Popup
       title={props.title}
+      icon={props.icon}
+      {...(props.description ? { description: props.description } : {})}
+      {...(props.size ? { size: props.size } : {})}
       open={props.open}
       onClose={props.onClose}
       {...(props.footer ? { footer: props.footer } : {})}
     >
       {props.children}
-    </SidePanel>
+    </Popup>
   );
 }

@@ -1,0 +1,321 @@
+/* Pop-up central do painel: surge com mola no desktop e sobe da base no celular.
+ * Usa os tokens `--ui-*` de ui.css e o <dialog> nativo para prender o foco.
+ */
+
+.ui-popup {
+  --ui-popup-max-height: min(86dvh, 780px);
+  position: fixed;
+  inset: 0;
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  height: fit-content;
+  max-height: var(--ui-popup-max-height);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ui-line-soft);
+  border-radius: 20px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  overflow: hidden;
+  box-shadow:
+    0 28px 70px rgb(23 33 43 / 22%),
+    0 6px 18px rgb(23 33 43 / 10%);
+  overscroll-behavior: contain;
+}
+
+.ui-popup-wide {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.ui-popup[open] {
+  animation: ui-popup-in 340ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.ui-popup::backdrop {
+  background: var(--ui-backdrop);
+  backdrop-filter: blur(3px);
+  animation: ui-popup-veil var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-popup-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--ui-popup-max-height);
+}
+
+.ui-popup-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-5) var(--ui-space-5) var(--ui-space-4);
+  background: linear-gradient(180deg, var(--ui-brand-tint), var(--ui-surface));
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.ui-popup-badge {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(140deg, var(--ui-brand), var(--ui-brand-strong));
+  color: #fff;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--ui-brand) 32%, transparent);
+}
+
+.ui-popup-badge .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.ui-popup[open] .ui-popup-badge {
+  animation: ui-popup-badge-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both;
+}
+
+.ui-popup[open] .ui-popup-badge::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 18px;
+  border: 2px solid var(--ui-brand);
+  opacity: 0;
+  animation: ui-popup-ring 900ms var(--ui-ease-out) 260ms;
+}
+
+.ui-popup-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ui-popup-copy h2 {
+  margin: 0;
+  font-size: var(--ui-title-2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-popup-copy p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.ui-popup-close {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-muted-strong);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    transform var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ui-popup-close:hover {
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+  transform: rotate(90deg);
+}
+
+.ui-popup-close:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-popup-close .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.ui-popup-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  align-content: start;
+  gap: var(--ui-space-4);
+  padding: var(--ui-space-5);
+}
+
+.ui-popup-content > * {
+  min-width: 0;
+}
+
+.ui-popup[open] .ui-popup-content > * {
+  animation: ui-popup-rise 380ms var(--ui-ease-out) both;
+}
+
+.ui-popup[open] .ui-popup-content > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.ui-popup[open] .ui-popup-content > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.ui-popup[open] .ui-popup-content > :nth-child(4) {
+  animation-delay: 150ms;
+}
+
+.ui-popup[open] .ui-popup-content > :nth-child(n + 5) {
+  animation-delay: 200ms;
+}
+
+.ui-popup-section {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-line-soft);
+  border-radius: 16px;
+  background: var(--ui-surface);
+}
+
+.ui-popup-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: 0;
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ui-popup-section-title .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ui-popup-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-4) var(--ui-space-5);
+  padding-bottom: max(var(--ui-space-4), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ui-line-soft);
+  background: var(--ui-surface);
+}
+
+.ui-popup-footer > * {
+  flex: 1;
+  min-height: 44px;
+}
+
+/* O pop-up aberto trava o fundo. */
+body:has(.ui-popup[open]) {
+  overflow: hidden;
+}
+
+@keyframes ui-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-popup-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ui-popup-veil {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-popup-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-popup-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(-12deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-popup-ring {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@media (max-width: 560px) {
+  .ui-popup,
+  .ui-popup-wide {
+    --ui-popup-max-height: 92dvh;
+    inset: auto 0 0;
+    width: 100%;
+    margin: 0;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+  }
+
+  .ui-popup[open] {
+    animation: ui-popup-sheet-in 360ms var(--ui-ease-out);
+  }
+
+  .ui-popup-head,
+  .ui-popup-content,
+  .ui-popup-footer {
+    padding-left: var(--ui-space-4);
+    padding-right: var(--ui-space-4);
+  }
+
+  .ui-popup-footer {
+    flex-direction: column-reverse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-popup[open],
+  .ui-popup::backdrop,
+  .ui-popup[open] .ui-popup-badge,
+  .ui-popup[open] .ui-popup-badge::after,
+  .ui-popup[open] .ui-popup-content > * {
+    animation: none;
+  }
+
+  .ui-popup-close:hover {
+    transform: none;
+  }
+}

@@ -35,7 +35,10 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await expect(chat).toContainText('Vamos configurar sua empresa');
   await expect(chat).toContainText('Preços fixos ou sob orçamento');
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
-  await expect(page.locator('.assistant-services .assistant-catalog')).toBeVisible();
+  await expect(
+    page.locator('.assistant-services').locator('.service-list, .service-list-empty'),
+  ).toBeVisible();
+  await expect(page.locator('.assistant-services').getByText('Interpretar sem IA')).toHaveCount(0);
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toHaveCount(0);
   const company = page.getByRole('button', { name: 'Dados da empresa', exact: true });
   await company.click();
@@ -538,9 +541,7 @@ test('reset discards pending price proposals while preserving the published cata
   });
   if (await useProposal.count()) await useProposal.click();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  await expect(page.locator('.assistant-catalog')).toContainText('Serviço de teste');
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await expect(page.locator('.assistant-services .service-list')).toContainText('Serviço de teste');
   const reset = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'DELETE',
   );
@@ -562,7 +563,7 @@ test('reset discards pending price proposals while preserving the published cata
   expect(after.version).toBe(before.version);
 });
 
-test('os quatro pop-ups do assistente abrem como painel lateral em 390 e 1440 px', async ({
+test('os quatro pop-ups do assistente abrem no centro em 1440 px e sobem da base em 390 px', async ({
   page,
 }) => {
   await signIn(page);
@@ -582,13 +583,21 @@ test('os quatro pop-ups do assistente abrem como painel lateral em 390 e 1440 px
       await button.click();
       const panel = page.getByRole('dialog', { name: title });
       await expect(panel).toBeVisible();
-      await expect(panel).toHaveClass(/ui-side-panel/);
+      await expect(panel).toHaveClass(/ui-popup/);
       await panel.evaluate((node) =>
         Promise.all(node.getAnimations().map((animation) => animation.finished)),
       );
       const box = (await panel.boundingBox())!;
-      expect(Math.round(box.width)).toBe(width === 390 ? 390 : 480);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      const height = width === 390 ? 844 : 960;
+      if (width === 390) {
+        expect(Math.round(box.width)).toBe(390);
+        expect(Math.round(box.y + box.height)).toBe(height);
+      } else {
+        expect(box.width).toBeLessThanOrEqual(680);
+        expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThanOrEqual(1);
+      }
+      await expect(panel.locator('.ui-popup-badge')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog', { name: title })).toHaveCount(0);
       await expect(button).toBeFocused();
