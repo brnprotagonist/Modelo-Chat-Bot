@@ -1,77 +1,34 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ContactFields, CrmContactPopup } from './crm-contact.js';
 import { CrmPaymentCardSection } from './crm-payment-card.js';
 import { CrmQuoteCard, type CrmQuote } from './crm-quote-card.js';
-import { apiFetch } from './api.js';
+import {
+  activity,
+  controlStateText,
+  errorText,
+  money,
+  request,
+  temperatureText,
+  type BoardCard,
+  type Config,
+  type Contact,
+  type ContactPage,
+  type Field,
+  type FieldType,
+  type Rule,
+  type Tag,
+  type Temperature,
+} from './crm-api.js';
 import { usePanelResource } from './panel-resource.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './crm.css';
 
-type FieldValue = string | number | boolean;
-type FieldType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE';
-type Temperature = 'FRIO' | 'MORNO' | 'QUENTE' | null;
-
-type Tag = { id: string; name: string; color: string; archived: boolean };
-type Field = {
-  id: string;
-  key: string;
-  name: string;
-  type: FieldType;
-  archived: boolean;
-  aiEnabled: boolean;
-};
-type Rule = { tagId: string; temperature: Temperature; commercialStage: string | null };
-/**
- * A configuração guardada ainda carrega funis antigos; o painel não os mostra
- * e os devolve sem mudança ao salvar.
- */
-type Config = {
-  revision: number;
-  tags: Tag[];
-  fields: Field[];
-  pipelines: unknown[];
-  automation: {
-    tags: boolean;
-    fields: boolean;
-    stages: boolean;
-    assignment: boolean;
-    pipelineId: string | null;
-    tagRules: Rule[];
-    assignmentMode: 'DEFAULT' | 'ROUND_ROBIN';
-    defaultAssignee: string | null;
-  };
-};
-
-type Contact = {
-  id: string;
-  name: string;
-  phone: string;
-  stage: string;
-  conversationId: string | null;
-  revision: number;
-  tags: string[];
-  fields: Record<string, FieldValue>;
-};
 type Meta = {
   configuration: Config;
   canConfigure: boolean;
   canEdit: boolean;
   canApproveQuotes: boolean;
   pendingAutomation: number;
-};
-type ContactPage = { items: Contact[]; nextCursor: string | null };
-type BoardCard = {
-  contactId: string;
-  name: string;
-  phone: string;
-  stage: string;
-  tags: string[];
-  conversationId: string | null;
-  controlState: 'AI_ACTIVE' | 'HUMAN_ACTIVE' | null;
-  temperature: Temperature;
-  nextBestAction: string | null;
-  lastActivityAt: string | null;
-  pending: boolean;
-  lastQuoteCents: number | null;
 };
 type BoardColumn = { stage: string; total: number; items: BoardCard[] };
 
@@ -81,50 +38,6 @@ const clone = (c: Contact): Contact => ({
   fields: { ...c.fields },
 });
 const uid = () => crypto.randomUUID();
-const statusOf = (e: unknown): number | undefined => {
-  const x = e as { status?: number; response?: { status?: number } };
-  return x?.status ?? x?.response?.status;
-};
-const errorText = (e: unknown) =>
-  statusOf(e) === 409
-    ? 'Este registro mudou em outra sessão. Recarregue os dados antes de salvar novamente.'
-    : statusOf(e) === 400
-      ? 'Confira os nomes, os valores dos campos e as regras antes de salvar.'
-      : statusOf(e) === 403
-        ? 'Seu acesso não permite esta alteração.'
-        : statusOf(e) === 500
-          ? 'Não foi possível concluir agora. Seus dados digitados foram preservados.'
-          : e instanceof Error
-            ? e.message
-            : 'Falha na operação. Tente novamente.';
-const money = (cents: number) =>
-  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const activity = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : 'Sem atividade';
-const temperatureText = (temperature: Temperature) =>
-  temperature ? { FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[temperature] : null;
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const raw: unknown = await apiFetch(path, {
-    ...init,
-    headers: {
-      ...(init?.body ? { 'content-type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
-  if (raw instanceof Response) {
-    if (!raw.ok) throw Object.assign(new Error(`HTTP ${raw.status}`), { status: raw.status });
-    return raw.status === 204 ? (undefined as T) : ((await raw.json()) as T);
-  }
-  return raw as T;
-}
 
 /** Esqueleto do quadro: as mesmas colunas e cartões que vão chegar. */
 function BoardSkeleton() {
@@ -153,6 +66,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [config, setConfig] = useState<Config | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selected, setSelected] = useState<Contact | null>(null);
+  const [openCard, setOpenCard] = useState<BoardCard | null>(null);
   const [columns, setColumns] = useState<BoardColumn[]>([]);
   const [query, setQuery] = useState('');
   const [boardQuery, setBoardQuery] = useState('');
@@ -257,16 +171,21 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     };
   }, [query, contactVersion, view]);
 
-  /** Troca de Etapa no celular: a coluna vem para a borda e a aba acompanha. */
+  /**
+   * No celular a coluna vem para a borda do quadro; no computador, com as Etapas
+   * em grade, a página rola até a coluna.
+   */
   const showStage = useCallback((stage: string) => {
     const list = boardRef.current;
     const target = list?.querySelector<HTMLElement>(`[data-stage="${CSS.escape(stage)}"]`);
     if (!list || !target) return;
-    list.scrollTo({
-      left:
-        list.scrollLeft + target.getBoundingClientRect().left - list.getBoundingClientRect().left,
-      behavior: 'smooth',
-    });
+    if (list.scrollWidth > list.clientWidth)
+      list.scrollTo({
+        left:
+          list.scrollLeft + target.getBoundingClientRect().left - list.getBoundingClientRect().left,
+        behavior: 'smooth',
+      });
+    else target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     setVisibleStage(stage);
   }, []);
 
@@ -313,18 +232,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     if (!config) return;
     editAutomation({
       tagRules: config.automation.tagRules.map((r, i) => (i === index ? { ...r, ...patch } : r)),
-    });
-  }
-
-  function setContactField(field: Field, raw: string) {
-    setSelected((c) => {
-      if (!c) return c;
-      const fields = { ...c.fields };
-      if (raw === '') delete fields[field.id];
-      else
-        fields[field.id] =
-          field.type === 'NUMBER' ? Number(raw) : field.type === 'BOOLEAN' ? raw === 'true' : raw;
-      return { ...c, fields };
     });
   }
 
@@ -406,27 +313,34 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   function renderCard(card: BoardCard) {
     const name = card.name || card.phone;
     const quote = meta?.canApproveQuotes ? quotes[card.contactId] : undefined;
-    const status =
-      card.controlState === 'HUMAN_ACTIVE'
-        ? 'Atendimento humano'
-        : card.controlState === 'AI_ACTIVE'
-          ? 'IA ativa'
-          : 'Sem conversa';
+    const status = controlStateText(card.controlState);
     return (
       <article
         className="card crm-card"
         key={card.contactId}
         data-card-id={card.contactId}
         data-pending={card.pending ? 'true' : undefined}
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label'))
+            return;
+          setOpenCard(card);
+        }}
       >
         <div className="crm-card-top">
-          <span className="crm-avatar" aria-hidden="true">
-            {name.slice(0, 2).toLocaleUpperCase('pt-BR')}
-          </span>
-          <div className="crm-card-identity">
-            <strong title={name}>{name}</strong>
-            <span className="crm-card-phone">{card.phone}</span>
-          </div>
+          <button
+            type="button"
+            className="crm-card-open"
+            aria-label={`Abrir card de ${name}`}
+            onClick={() => setOpenCard(card)}
+          >
+            <span className="crm-avatar" aria-hidden="true">
+              {name.slice(0, 2).toLocaleUpperCase('pt-BR')}
+            </span>
+            <span className="crm-card-identity">
+              <strong title={name}>{name}</strong>
+              <span className="crm-card-phone">{card.phone}</span>
+            </span>
+          </button>
           {card.temperature && (
             <span className={'crm-temperature ' + card.temperature.toLowerCase()}>
               {temperatureText(card.temperature)}
@@ -683,74 +597,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   <p>
                     Etapa: <strong>{selected.stage}</strong>
                   </p>
-                  {Boolean(config?.tags.length) && (
-                    <fieldset disabled={!canEdit || busy}>
-                      <legend>Etiquetas</legend>
-                      {config?.tags
-                        .filter((t) => !t.archived || selected.tags.includes(t.id))
-                        .map((t) => (
-                          <label key={t.id}>
-                            <input
-                              type="checkbox"
-                              checked={selected.tags.includes(t.id)}
-                              disabled={t.archived && !selected.tags.includes(t.id)}
-                              onChange={(e) =>
-                                setSelected(
-                                  (c) =>
-                                    c && {
-                                      ...c,
-                                      tags: e.target.checked
-                                        ? [...new Set([...c.tags, t.id])]
-                                        : c.tags.filter((id) => id !== t.id),
-                                    },
-                                )
-                              }
-                            />
-                            {t.name}
-                            {t.archived ? ' (arquivada)' : ''}
-                          </label>
-                        ))}
-                    </fieldset>
-                  )}
-                  {Boolean(config?.fields.length) && (
-                    <fieldset disabled={!canEdit || busy}>
-                      <legend>Campos personalizados</legend>
-                      {config?.fields
-                        .filter((f) => !f.archived || f.id in selected.fields)
-                        .map((f) => {
-                          const value = selected.fields[f.id];
-                          return (
-                            <label key={f.id}>
-                              {f.name}
-                              {f.type === 'BOOLEAN' ? (
-                                <select
-                                  disabled={f.archived}
-                                  value={value === undefined ? '' : String(value)}
-                                  onChange={(e) => setContactField(f, e.target.value)}
-                                >
-                                  <option value="">Não informado</option>
-                                  <option value="true">Sim</option>
-                                  <option value="false">Não</option>
-                                </select>
-                              ) : (
-                                <input
-                                  disabled={f.archived}
-                                  type={
-                                    f.type === 'NUMBER'
-                                      ? 'number'
-                                      : f.type === 'DATE'
-                                        ? 'date'
-                                        : 'text'
-                                  }
-                                  value={value === undefined ? '' : String(value)}
-                                  onChange={(e) => setContactField(f, e.target.value)}
-                                />
-                              )}
-                            </label>
-                          );
-                        })}
-                    </fieldset>
-                  )}
+                  <ContactFields
+                    contact={selected}
+                    config={config}
+                    disabled={!canEdit || busy}
+                    onChange={setSelected}
+                  />
                   {canEdit && (
                     <Button type="submit" disabled={busy}>
                       Salvar contato
@@ -1081,6 +933,25 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             </Button>
             {configLocked && <p className="muted">Recarregue para continuar configurando.</p>}
           </section>
+        )}
+        {openCard && (
+          <CrmContactPopup
+            card={
+              columns
+                .flatMap((column) => column.items)
+                .find((item) => item.contactId === openCard.contactId) ?? openCard
+            }
+            config={config}
+            canEdit={canEdit}
+            onClose={() => setOpenCard(null)}
+            onSaved={(message) => {
+              setOpenCard(null);
+              setNotice(message);
+              setContactVersion((n) => n + 1);
+              void board.reload();
+            }}
+            onOpenConversation={onOpenConversation}
+          />
         )}
       </Page>
     </section>
