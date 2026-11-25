@@ -165,7 +165,73 @@ test('o funil ocupa a largura toda e não tem cartão dentro de cartão em 1440 
 
   await expectFlatColumn(page);
   expect(await overflow(page)).toBe(false);
+
+  // Nenhuma Etapa fica cortada: as oito colunas cabem inteiras na largura do quadro.
+  const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
+  const boardBox = (await board.boundingBox())!;
+  for (const stage of stages) {
+    const column = (await page
+      .getByRole('region', { name: 'Etapa ' + stage, exact: true })
+      .boundingBox())!;
+    expect(column.x).toBeGreaterThanOrEqual(boardBox.x - 1);
+    expect(column.x + column.width).toBeLessThanOrEqual(boardBox.x + boardBox.width + 1);
+  }
+  expect(await board.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: 'docs/engineering/evidence/crm-1440.png', fullPage: true });
+});
+
+test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page }) => {
+  const contact = '60606060-6060-4060-8060-606060606071';
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const before = (
+    await pool.query<{ display_name: string; display_name_edited: boolean }>(
+      'SELECT display_name, display_name_edited FROM contacts WHERE id=$1',
+      [contact],
+    )
+  ).rows[0]!;
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('other@example.test');
+    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('link', { name: 'CRM', exact: true }).click();
+    const card = page.locator(`.crm [data-card-id="${contact}"]`);
+    await expect(card).toBeVisible({ timeout: 15_000 });
+
+    // Clicar no corpo do card abre o card do cliente, não só a conversa.
+    await card.locator('.crm-next-step').click();
+    const popup = page.getByRole('dialog');
+    await expect(popup).toContainText('Próximo passo');
+    await expect(popup).toContainText('Etapa');
+    const name = popup.getByLabel('Nome do contato');
+    await expect(name).toHaveValue(before.display_name);
+    await page.screenshot({
+      path: 'docs/engineering/evidence/crm-card-1440.png',
+      animations: 'disabled',
+    });
+    await name.fill('Cliente editado no card');
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/crm/contacts/${contact}`) && r.request().method() === 'PUT',
+    );
+    await popup.getByRole('button', { name: 'Salvar contato', exact: true }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(popup).toHaveCount(0);
+    await expect(card).toContainText('Cliente editado no card');
+
+    // O botão com o nome também abre o card, e Esc fecha sem salvar.
+    await card.getByRole('button', { name: 'Abrir card de Cliente editado no card' }).click();
+    await expect(page.getByRole('dialog', { name: 'Cliente editado no card' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await pool.query('UPDATE contacts SET display_name=$2, display_name_edited=$3 WHERE id=$1', [
+      contact,
+      before.display_name,
+      before.display_name_edited,
+    ]);
+    await pool.end();
+  }
 });
 
 test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da página', async ({
