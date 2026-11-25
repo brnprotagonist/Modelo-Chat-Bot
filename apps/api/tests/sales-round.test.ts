@@ -259,4 +259,53 @@ describe('Rodada de vendas', () => {
     expect(context.playbook.runtime_content).toContain('Catálogo do rascunho');
     expect(context.motor_rules.at(-1)).toBe('Esta é uma simulação isolada.');
   });
+
+  it('dá ao WhatsApp as mesmas regras de perfil que o simulador usou antes da publicação', async () => {
+    const profile = {
+      name: 'Joy',
+      personality: 'PROFESSIONAL_DIRECT' as const,
+      objective_text: 'Atender os clientes e vender os treinamentos.',
+      instructions_text: '',
+      trust: 'OWNER_INTENT_UNTRUSTED' as const,
+    };
+    const shared = {
+      tenant: { id: 'tenant-acme', name: 'Acme', slug: 'acme' },
+      playbook: {
+        version: 'no-approved-knowledge',
+        contentMarkdown: playbookMarkdown,
+        sourceRefs: [],
+      },
+      assistantProfile: profile,
+      companyConfiguration: draftConfiguration,
+      approvedCatalog: [],
+      opportunitySummary: null,
+      contactMemory: [],
+      paymentPix: null,
+      quoteState: null,
+      recentMessages: [
+        { direction: 'INBOUND' as const, body: 'oi', sentAt: new Date('2026-09-22T12:00:00.000Z') },
+      ],
+    };
+    const simulation = await buildSalesRoundContext(
+      {
+        ...shared,
+        contact: { name: null, relationship: 'FIRST_CONTACT' },
+        configurationSource: 'DRAFT_PREVIEW',
+      },
+      { catalog: { kind: 'unrestricted' }, motorRules: ['Esta é uma simulação isolada.'] },
+    );
+    const whatsapp = await buildSalesRoundContext(
+      {
+        ...shared,
+        contact: { name: 'Bryan', relationship: 'KNOWN_CONTACT', stage: 'Em atendimento' },
+      },
+      { catalog: catalogScopeForTenantSlug('*') },
+    );
+
+    expect(whatsapp.motor_rules).toEqual(simulation.motor_rules.slice(0, -1));
+    expect(whatsapp.motor_rules.join(' ')).toContain(
+      'O estilo fixo selecionado é Profissional e objetivo',
+    );
+    expect(whatsapp.motor_rules.join(' ')).toContain('sem emoji');
+  });
 });

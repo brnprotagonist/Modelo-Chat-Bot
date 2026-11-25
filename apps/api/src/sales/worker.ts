@@ -167,6 +167,8 @@ export type SalesJobInput = {
   logger?: SalesWorkerLogger | undefined;
   catalogTenantSlug?: string | undefined;
   crmEnabled?: boolean | undefined;
+  /** Avisado antes da liquidação, que solta a reserva do job. */
+  onSettling?: (() => void) | undefined;
 };
 
 /**
@@ -177,6 +179,7 @@ export type SalesJobInput = {
  */
 export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const outcome = await runSalesJob(input);
+  input.onSettling?.();
   await settleSalesJob(input.database, input.job, outcome);
   // A resposta que originou a Pendência sai primeiro; só depois a conversa
   // entra em Handoff. `retry` e `send_settled` ainda podem continuar a mesma
@@ -610,11 +613,13 @@ export function startSalesWorker(
       const job = await database.claimSalesJob();
       if (!job) return;
 
+      // A liquidação solta a reserva; uma renovação que volta depois dela não é perda.
+      let settling = false;
       const leaseTimer = setInterval(() => {
         void database
           .renewSalesLease(job)
           .then((renewed) => {
-            if (renewed) return;
+            if (renewed || settling) return;
             if (logger) {
               logger.error(
                 { event: 'sales_lease_lost', ...salesLogBase(job) },
@@ -648,8 +653,12 @@ export function startSalesWorker(
           logger,
           catalogTenantSlug,
           crmEnabled,
+          onSettling: () => {
+            settling = true;
+          },
         });
       } finally {
+        settling = true;
         clearInterval(leaseTimer);
         // AI decisions can create notification pendencies without a new HTTP
         // mutation. The app scheduler is woken via the callback below.
