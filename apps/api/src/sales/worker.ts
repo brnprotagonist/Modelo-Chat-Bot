@@ -63,7 +63,7 @@ const unitLabels = {
 
 // Pedido que depende de pessoa: condição, prazo, entrega ou quantidade.
 const humanPricingPattern =
-  /\b(?:desconto|descontos|parcel\w*|vista|prazo|tempo|demora|quando|data|frete|entrega|pessoas?|funcionarios?|colaboradore?s?|participantes?|alunos?|turmas?|\d+\s*x|\d+)\b|%/;
+  /\b(?:desconto|descontos|parcel\w*|negoci\w*|barat\w*|abaix\w*|vista|prazo|tempo|demora|quando|data|frete|entrega|pessoas?|funcionarios?|colaboradore?s?|participantes?|alunos?|turmas?|\d+\s*x|\d+)\b|%/;
 
 /**
  * O preço publicado que o fallback pode repetir quando a IA foi bloqueada.

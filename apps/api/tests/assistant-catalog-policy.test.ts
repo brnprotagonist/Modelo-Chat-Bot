@@ -94,42 +94,74 @@ describe('Motor protege valores do catálogo do proprietário', () => {
       validateSalesDecision({ ...base, reply_parts: ['Corte e escova custa R$ 150,00.'] }, pack),
     ).toBeTruthy();
   });
-  it('aceita um qualificador curto do item entre o nome e o preço', () => {
-    for (const reply of [
-      'A depilação a laser na virilha custa R$ 150,00.',
-      'A depilação a laser para a sua pele fica R$ 150,00.',
-    ]) {
-      expect(validateSalesDecision({ ...base, reply_parts: [reply] }, context(true))).toBeTruthy();
-    }
-    const treinamento = {
-      ...context(true),
-      approved_catalog: [{ ...item, name: 'Treinamento', unit: 'COURSE' as const }],
-    };
+  const asked = (
+    question: string,
+    entry: {
+      kind: 'SERVICE';
+      name: string;
+      priceCents: number;
+      unit: 'UNSPECIFIED' | 'COURSE';
+    } = item,
+  ) =>
+    buildContextPack({
+      tenant: { id: 'catalog-tenant', name: 'Clínica teste' },
+      contact: { name: null },
+      playbookVersion: 'catalog-v1',
+      playbookMarkdown: '# Atendimento da clínica',
+      approvedSources: [],
+      approvedCatalog: [entry],
+      opportunitySummary: null,
+      recentMessages: [{ direction: 'INBOUND', body: question, sentAt: new Date() }],
+    });
+  const treinamento = { ...item, name: 'Treinamento', unit: 'COURSE' as const };
+  const nr17 = asked('quero um treinamento para a NR17, quanto custa?', treinamento);
+  it('aceita um qualificador feito das palavras que o cliente escreveu', () => {
+    expect(
+      validateSalesDecision(
+        { ...base, reply_parts: ['A depilação a laser na virilha custa R$ 150,00.'] },
+        asked('Quanto custa a depilação a laser na virilha?'),
+      ),
+    ).toBeTruthy();
     for (const reply of [
       'O treinamento de NR17 custa R$ 150,00 por curso completo.',
-      'Bryan, o treinamento de NR17 custa R$ 150,00 por curso completo.',
+      'Bryan, o treinamento para a NR17 custa R$ 150,00 por curso completo.',
+      'O treinamento de NR17 custa R$ 150,00. Quer seguir?',
+      'Bryan, o valor do Treinamento é R$ 150,00, referente ao curso completo.',
+      'O Treinamento custa R$ 150,00, cobrado por curso completo.',
     ]) {
-      expect(validateSalesDecision({ ...base, reply_parts: [reply] }, treinamento)).toBeTruthy();
+      expect(validateSalesDecision({ ...base, reply_parts: [reply] }, nr17)).toBeTruthy();
     }
-    expect(() =>
-      validateSalesDecision(
-        { ...base, reply_parts: ['O treinamento de NR17, consultoria custa R$ 150,00.'] },
-        treinamento,
-      ),
-    ).toThrow(/unapproved price/);
   });
-  it('rejeita qualificador com quantidade, condição ou outro item', () => {
+  it('rejeita qualificador ou complemento que inventa condição, quantidade ou outro item', () => {
     for (const reply of [
-      'A depilação a laser para 2 pessoas custa R$ 150,00.',
-      'A depilação a laser de outro tipo custa R$ 150,00.',
-      'A depilação a laser com desconto fica R$ 150,00.',
-      'A depilação a laser na virilha axila perna braço costas rosto custa R$ 150,00.',
-      'A depilação a laser na virilha R$ 150,00.',
+      'O treinamento de NR17, consultoria custa R$ 150,00.',
+      'Treinamento de NR35 custa R$ 150,00.',
+      'Treinamento só hoje custa R$ 150,00.',
+      'Treinamento em dez vezes custa R$ 150,00.',
+      'Treinamento com consultoria inclusa custa R$ 150,00.',
+      'Treinamento com certificado incluso custa R$ 150,00.',
+      'Treinamento com garantia custa R$ 150,00.',
+      'Treinamento para trinta custa R$ 150,00.',
+      'Treinamento para 2 pessoas custa R$ 150,00.',
+      'Treinamento de NR17 custa R$ 150,00 por turma.',
+      'Treinamento de NR17 custa R$ 150,00 por aluno.',
+      'Treinamento de NR17 custa R$ 150,00 cada.',
+      'Treinamento de NR17 custa R$ 150,00 no Pix.',
+      'Treinamento de NR17 custa R$ 150,00 à vista.',
+      'Treinamento de NR17 custa R$ 150,00 por curso completo, com certificado.',
+      'Treinamento de NR17 R$ 150,00.',
     ]) {
-      expect(() => validateSalesDecision({ ...base, reply_parts: [reply] }, context(true))).toThrow(
+      expect(() => validateSalesDecision({ ...base, reply_parts: [reply] }, nr17)).toThrow(
         /unapproved price/,
       );
     }
+    // A palavra do cliente não autoriza condição: "desconto" continua bloqueado.
+    expect(() =>
+      validateSalesDecision(
+        { ...base, reply_parts: ['Treinamento com desconto fica R$ 150,00.'] },
+        asked('tem treinamento com desconto?', treinamento),
+      ),
+    ).toThrow(/unapproved price/);
   });
   it('não inventa base por sessão, desconto ou parcelamento', () => {
     expect(() =>
