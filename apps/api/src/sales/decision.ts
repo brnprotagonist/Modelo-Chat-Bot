@@ -231,6 +231,31 @@ function sanitizePersistentMemoryUpdates(
 const commercialValuePattern =
   /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
 
+const pricePredicateWord =
+  /^(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)$/u;
+// Um qualificador descreve o item ("de NR17", "para a sua equipe"), nunca quantidade ou condição.
+const blockedPriceQualifier =
+  /^(?:\d+(?:[.,]\d+)?|pessoas?|funcionarios?|colaborador(?:es)?|participantes?|alunos?|turmas?|dias?|horas?|semanas?|mes(?:es)?|parcelas?|descontos?|vista|prazo|entrada|sinal|frete|cada|mais|menos|ate|outr[oa]s?|exceto|sem|promocao|promocional|gratis)$/u;
+
+/**
+ * O que vem entre o nome do item e o preço: palavras de preço ("custa", "fica"),
+ * opcionalmente depois de um qualificador curto do próprio item, como em
+ * "Treinamento de NR17 custa R$ 150,00".
+ */
+function approvedPricePredicate(predicate: string, qualifierAttached: boolean): boolean {
+  const words = predicate.split(' ').filter(Boolean);
+  let start = words.length;
+  while (start > 0 && pricePredicateWord.test(words[start - 1]!)) start -= 1;
+  const qualifier = words.slice(0, start);
+  if (qualifier.length === 0) return true;
+  return (
+    qualifierAttached &&
+    start < words.length &&
+    qualifier.length <= 6 &&
+    qualifier.every((word) => !blockedPriceQualifier.test(word))
+  );
+}
+
 // A fixed advertised catalog price is different from a negotiated quote.
 function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
   if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
@@ -251,12 +276,14 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
       .trim();
   return matches.every((match, matchIndex) => {
     // A price needs its approved item in the same clause, not elsewhere in the reply.
-    const clause = label(
+    const rawClause =
       replyText
         .slice(0, match.index)
         .split(/[.!?;\n]/u)
-        .at(-1) ?? '',
-    );
+        .at(-1) ?? '';
+    const clause = label(rawClause);
+    // Um qualificador só vale colado ao nome: depois de uma vírgula pode ser outro item.
+    const afterLastComma = ' ' + label(rawClause.split(',').at(-1) ?? '') + ' ';
     const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
     const cents = Math.round(Number(raw) * 100);
     if (!Number.isSafeInteger(cents)) return false;
@@ -274,9 +301,7 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
       return (
         item.priceCents === cents &&
         position >= 0 &&
-        /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
-          predicate,
-        ) &&
+        approvedPricePredicate(predicate, afterLastComma.includes(' ' + name + ' ')) &&
         !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
         !catalog.some((other) => {
           const otherName = label(other.name);

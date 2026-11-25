@@ -94,6 +94,43 @@ describe('Motor protege valores do catálogo do proprietário', () => {
       validateSalesDecision({ ...base, reply_parts: ['Corte e escova custa R$ 150,00.'] }, pack),
     ).toBeTruthy();
   });
+  it('aceita um qualificador curto do item entre o nome e o preço', () => {
+    for (const reply of [
+      'A depilação a laser na virilha custa R$ 150,00.',
+      'A depilação a laser para a sua pele fica R$ 150,00.',
+    ]) {
+      expect(validateSalesDecision({ ...base, reply_parts: [reply] }, context(true))).toBeTruthy();
+    }
+    const treinamento = {
+      ...context(true),
+      approved_catalog: [{ ...item, name: 'Treinamento', unit: 'COURSE' as const }],
+    };
+    for (const reply of [
+      'O treinamento de NR17 custa R$ 150,00 por curso completo.',
+      'Bryan, o treinamento de NR17 custa R$ 150,00 por curso completo.',
+    ]) {
+      expect(validateSalesDecision({ ...base, reply_parts: [reply] }, treinamento)).toBeTruthy();
+    }
+    expect(() =>
+      validateSalesDecision(
+        { ...base, reply_parts: ['O treinamento de NR17, consultoria custa R$ 150,00.'] },
+        treinamento,
+      ),
+    ).toThrow(/unapproved price/);
+  });
+  it('rejeita qualificador com quantidade, condição ou outro item', () => {
+    for (const reply of [
+      'A depilação a laser para 2 pessoas custa R$ 150,00.',
+      'A depilação a laser de outro tipo custa R$ 150,00.',
+      'A depilação a laser com desconto fica R$ 150,00.',
+      'A depilação a laser na virilha axila perna braço costas rosto custa R$ 150,00.',
+      'A depilação a laser na virilha R$ 150,00.',
+    ]) {
+      expect(() => validateSalesDecision({ ...base, reply_parts: [reply] }, context(true))).toThrow(
+        /unapproved price/,
+      );
+    }
+  });
   it('não inventa base por sessão, desconto ou parcelamento', () => {
     expect(() =>
       validateSalesDecision(
