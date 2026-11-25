@@ -51,6 +51,47 @@ function salesLogBase(job: ClaimedSalesJob) {
   };
 }
 
+const priceRequestPattern =
+  /\b(?:quanto|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
+const unitLabels = {
+  COURSE: ' por curso completo',
+  SESSION: ' por sessão',
+  UNIT: ' por unidade',
+  UNSPECIFIED: '',
+} as const;
+
+/**
+ * O item do catálogo publicado cujo preço o cliente pediu na última mensagem:
+ * o item citado pelo nome ou, sem nome, o único item com preço.
+ */
+function catalogPriceForRequest(
+  context: ContextPack,
+): { name: string; price: string; unit: string } | null {
+  const normalize = (text: string) =>
+    text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const lastInbound = normalize(
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '',
+  );
+  if (!priceRequestPattern.test(lastInbound)) return null;
+  const priced = (context.approved_catalog ?? []).filter((item) => item.priceCents !== null);
+  const named = priced.filter((item) => ` ${lastInbound} `.includes(` ${normalize(item.name)} `));
+  const item = named.length === 1 ? named[0] : priced.length === 1 ? priced[0] : null;
+  if (!item || item.priceCents === null) return null;
+  return {
+    name: item.name,
+    price: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+      item.priceCents / 100,
+    ),
+    unit: unitLabels[item.unit],
+  };
+}
+
 export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
   const source = `playbook:${context.playbook.version}`;
 
@@ -79,6 +120,39 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       },
       context,
     );
+  }
+
+  const quoted = catalogPriceForRequest(context);
+  if (quoted) {
+    try {
+      // Sem segunda inferência: o backend repete o valor publicado no formato validado.
+      return validateSalesDecision(
+        {
+          reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.unit}. Quer seguir?`],
+          intent: 'PRICE',
+          // Preço publicado não depende de pessoa: a conversa segue com a IA.
+          commercial_stage: 'Em atendimento',
+          contact_stage: 'Em atendimento',
+          temperature: 'MORNO',
+          signals: ['cliente pediu o preço de um item do catálogo publicado'],
+          classification_reason: 'Fallback determinístico com o preço do catálogo publicado.',
+          objection: null,
+          facts_learned: [],
+          media_observations: [],
+          knowledge_sources_used: ['catalog:owner-approved'],
+          knowledge_status: 'SUFFICIENT',
+          missing_required_fields: [],
+          next_best_action: 'Aguardar a resposta do cliente ao preço publicado.',
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: false, reason: null },
+          memory_updates: [],
+          opportunity_updates: [],
+        },
+        context,
+      );
+    } catch {
+      // Se nem o preço publicado passar na validação, a equipe assume.
+    }
   }
 
   return validateSalesDecision(

@@ -362,6 +362,69 @@ describe('sales decision guardrails', () => {
     ]);
   });
 
+  describe('price fallback without another model call', () => {
+    type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
+    const treinamento: CatalogItem = {
+      kind: 'SERVICE',
+      name: 'Treinamento',
+      priceCents: 15000,
+      unit: 'COURSE',
+    };
+    const withCatalog = (body: string, catalog: CatalogItem[] = [treinamento]) =>
+      buildContextPack({
+        tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+        contact: { name: 'Cliente' },
+        playbookVersion: 'no-approved-knowledge',
+        playbookMarkdown: '# Conhecimento\nNão há conhecimento aprovado.',
+        approvedSources: [],
+        approvedCatalog: catalog,
+        opportunitySummary: null,
+        recentMessages: [{ direction: 'INBOUND', body, sentAt: new Date(0) }],
+      });
+
+    it('repeats the only published price when the customer asked for a price', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog('quero um treinamento para a NR17, quanto custa? quero só ter uma ideia'),
+      );
+      expect(fallback.reply_parts).toHaveLength(1);
+      expect(fallback.reply_parts[0]).toMatch(
+        /^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/,
+      );
+      expect(fallback.proposed_action).toBe('REPLY_ONLY');
+      expect(fallback.handoff.requested).toBe(false);
+      expect(contactStageForDecision(fallback)).toBe('Em atendimento');
+    });
+
+    it('picks the item the customer named when several have prices', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog('qual o valor da consultoria?', [
+          treinamento,
+          { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+        ]),
+      );
+      expect(fallback.reply_parts[0]).toMatch(/^Consultoria custa R\$\s500,00 por sessão\./);
+    });
+
+    it('keeps the handoff without a price request or a single matching item', () => {
+      expect(rejectedDecisionFallback(withCatalog('oi, tudo bem?')).reply_parts).toEqual([
+        HANDOFF_CUSTOMER_NOTICE,
+      ]);
+      expect(
+        rejectedDecisionFallback(
+          withCatalog('quanto custa?', [
+            treinamento,
+            { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+          ]),
+        ).reply_parts,
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(
+        rejectedDecisionFallback(
+          withCatalog('quanto custa?', [{ ...treinamento, priceCents: null }]),
+        ).reply_parts,
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+  });
+
   it('builds Pix fallback from approved tenant data without another model call', () => {
     const fallback = rejectedDecisionFallback({
       ...guardrailContext,
