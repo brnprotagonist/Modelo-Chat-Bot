@@ -270,6 +270,40 @@ describeWithDatabase('human handoff control without panel takeover', () => {
     }
   });
 
+  it('keeps a human request open when a late echo carries an older owner reply', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const database = createDatabase(databaseUrl!);
+    try {
+      expect(
+        (await postWebhook(app, payload('wamid.ticket-late.start', '5513995000304', 'Oi')))
+          .statusCode,
+      ).toBe(200);
+      const conversationId = await conversationFor('5513995000304');
+      await openHumanRequest(database, conversationId);
+      await database.ingestWhatsAppAppEchoes(phoneNumberId, [
+        {
+          externalMessageId: 'wamid.ticket-late.owner',
+          to: '5513995000304',
+          messageType: 'text',
+          textBody: 'Resposta enviada antes do pedido',
+          sentAt: new Date(Date.now() - 10 * 60_000),
+        },
+      ]);
+      expect(await openPendencies(conversationId)).toBe(1);
+      expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    } finally {
+      await database.close();
+      await app.close();
+    }
+  });
+
   it('returns the conversation to AI from the panel and queues the waiting message', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,

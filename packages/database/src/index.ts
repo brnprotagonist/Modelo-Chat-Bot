@@ -1945,6 +1945,13 @@ export function createDatabase(
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await resolveHumanReplyPendencies(client, { tenantId, conversationId });
         await markConversationAiActive(client, { tenantId, conversationId });
+        // Devolver é explícito: a pausa de 15 minutos de uma resposta recente
+        // pelo app não pode descartar o job que a IA vai responder agora.
+        await client.query(
+          `UPDATE conversations SET last_app_echo_at = NULL
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, conversationId],
+        );
         if (row.phone_number_id && row.latest_external_message_id) {
           await enqueueConversationJob(client, {
             tenantId,

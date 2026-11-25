@@ -97,7 +97,12 @@ export function createAppReplyPauseStore(pool: Pool) {
           // A resposta do dono pelo app resolve a Pendência de humano ou de
           // conhecimento e reinicia os 15 minutos do Handoff (PM-20261112-3a2a0b48).
           await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-          await resolveHumanReplyPendencies(client, { tenantId, conversationId });
+          // Um eco reenviado com atraso não resolve um pedido aberto depois dele.
+          await resolveHumanReplyPendencies(client, {
+            tenantId,
+            conversationId,
+            answeredAt: echo.sentAt,
+          });
           await client.query(`SELECT set_config('app.worker', 'sales', true)`);
           // Gera��o pendente � descartada. S� uma nova mensagem do cliente,
           // depois da janela, volta a criar job.
