@@ -19,7 +19,7 @@ import {
   HANDOFF_CUSTOMER_NOTICE,
   validateSalesDecision,
 } from '../src/sales/decision.js';
-import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -370,17 +370,27 @@ describe('sales decision guardrails', () => {
       priceCents: 15000,
       unit: 'COURSE',
     };
-    const withCatalog = (body: string, catalog: CatalogItem[] = [treinamento]) =>
+    const withCatalog = (
+      body: string | string[],
+      catalog: CatalogItem[] = [treinamento],
+      extra: { stage?: string; quoteState?: QuoteContextState } = {},
+    ) =>
       buildContextPack({
         tenant: { id: 'tenant-test', name: 'Empresa Teste' },
-        contact: { name: 'Cliente' },
+        contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: extra.stage ?? 'Novo' },
         playbookVersion: 'no-approved-knowledge',
         playbookMarkdown: '# Conhecimento\nNão há conhecimento aprovado.',
         approvedSources: [],
         approvedCatalog: catalog,
         opportunitySummary: null,
-        recentMessages: [{ direction: 'INBOUND', body, sentAt: new Date(0) }],
+        quoteState: extra.quoteState ?? null,
+        recentMessages: (Array.isArray(body) ? body : [body]).map((text, index) => ({
+          direction: 'INBOUND' as const,
+          body: text,
+          sentAt: new Date(index * 1000),
+        })),
       });
+    const handoff = (context: ContextPack) => rejectedDecisionFallback(context).reply_parts;
 
     it('repeats the only published price when the customer asked for a price', () => {
       const fallback = rejectedDecisionFallback(
@@ -422,6 +432,62 @@ describe('sales decision guardrails', () => {
           withCatalog('quanto custa?', [{ ...treinamento, priceCents: null }]),
         ).reply_parts,
       ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('uses the item the customer named in a recent message', () => {
+      expect(
+        rejectedDecisionFallback(withCatalog(['quero um treinamento pra equipe', 'quanto custa?']))
+          .reply_parts[0],
+      ).toMatch(/^Treinamento custa R\$\s150,00/);
+    });
+
+    it('never quotes another item when the named one has no price or is not published', () => {
+      expect(
+        handoff(
+          withCatalog('quanto custa a auditoria?', [
+            treinamento,
+            { kind: 'SERVICE', name: 'Auditoria', priceCents: null, unit: 'UNSPECIFIED' },
+          ]),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(
+        handoff(
+          withCatalog('quanto custa o curso de NR35?', [
+            { ...treinamento, name: 'Treinamento NR17' },
+          ]),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('keeps the handoff for conditions, deadlines and quantities', () => {
+      for (const body of [
+        'quanto fica o treinamento com desconto à vista?',
+        'quanto tempo demora o treinamento?',
+        'qual o valor do treinamento parcelado em 3x?',
+        'quanto custa o treinamento pra 10 funcionários?',
+        'qual o valor do frete do treinamento?',
+      ]) {
+        expect(handoff(withCatalog(body))).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      }
+    });
+
+    it('never contradicts a quote sent from the panel', () => {
+      expect(
+        handoff(
+          withCatalog('qual o valor mesmo do treinamento?', [treinamento], {
+            quoteState: { status: 'SENT' },
+          }),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('keeps the contact stage instead of moving it back', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog('quanto custa o treinamento?', [treinamento], {
+          stage: 'Aguardando pagamento',
+        }),
+      );
+      expect(contactStageForDecision(fallback)).toBe('Aguardando pagamento');
     });
   });
 

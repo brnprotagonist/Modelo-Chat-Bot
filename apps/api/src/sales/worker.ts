@@ -10,6 +10,7 @@ import { operationalPeriod } from '../alerts/period.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
+  AI_CONTACT_STAGES,
   entryFlowDecisionSchema,
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
@@ -60,13 +61,21 @@ const unitLabels = {
   UNSPECIFIED: '',
 } as const;
 
+// Pedido que depende de pessoa: condição, prazo, entrega ou quantidade.
+const humanPricingPattern =
+  /\b(?:desconto|descontos|parcel\w*|vista|prazo|tempo|demora|quando|data|frete|entrega|pessoas?|funcionarios?|colaboradore?s?|participantes?|alunos?|turmas?|\d+\s*x|\d+)\b|%/;
+
 /**
- * O item do catálogo publicado cujo preço o cliente pediu na última mensagem:
- * o item citado pelo nome ou, sem nome, o único item com preço.
+ * O preço publicado que o fallback pode repetir quando a IA foi bloqueada.
+ *
+ * Vale só quando a última mensagem pede o preço sem condição, nenhum orçamento
+ * do painel está em jogo e as mensagens recentes do cliente citam um único item
+ * do catálogo, e esse item tem preço. Em qualquer dúvida, o Handoff continua.
  */
 function catalogPriceForRequest(
   context: ContextPack,
 ): { name: string; price: string; unit: string } | null {
+  if (context.quote_state && context.quote_state.status !== 'CANCELLED') return null;
   const normalize = (text: string) =>
     text
       .normalize('NFD')
@@ -74,14 +83,18 @@ function catalogPriceForRequest(
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
-  const lastInbound = normalize(
-    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
-      ?.body ?? '',
+  const inbound = [...context.recent_messages]
+    .reverse()
+    .filter((message) => message.direction === 'INBOUND')
+    .slice(0, 3)
+    .map((message) => normalize(message.body ?? ''));
+  const lastInbound = inbound[0] ?? '';
+  if (!priceRequestPattern.test(lastInbound) || humanPricingPattern.test(lastInbound)) return null;
+  const recent = ` ${inbound.join(' ')} `;
+  const named = (context.approved_catalog ?? []).filter((item) =>
+    recent.includes(` ${normalize(item.name)} `),
   );
-  if (!priceRequestPattern.test(lastInbound)) return null;
-  const priced = (context.approved_catalog ?? []).filter((item) => item.priceCents !== null);
-  const named = priced.filter((item) => ` ${lastInbound} `.includes(` ${normalize(item.name)} `));
-  const item = named.length === 1 ? named[0] : priced.length === 1 ? priced[0] : null;
+  const item = named.length === 1 ? named[0] : null;
   if (!item || item.priceCents === null) return null;
   return {
     name: item.name,
@@ -90,6 +103,12 @@ function catalogPriceForRequest(
     ),
     unit: unitLabels[item.unit],
   };
+}
+
+/** Novo, Comprou e Sem interesse voltam a Em atendimento; as outras Etapas ficam. */
+function priceFallbackStage(stage: string): (typeof AI_CONTACT_STAGES)[number] {
+  const kept = AI_CONTACT_STAGES.find((candidate) => candidate === stage);
+  return kept && kept !== 'Novo' && kept !== 'Sem interesse' ? kept : 'Em atendimento';
 }
 
 export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
@@ -130,9 +149,10 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
         {
           reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.unit}. Quer seguir?`],
           intent: 'PRICE',
-          // Preço publicado não depende de pessoa: a conversa segue com a IA.
+          // Preço publicado não depende de pessoa: a conversa segue com a IA, e a
+          // Etapa atual fica, para um reprocessamento nunca rebaixar o contato.
           commercial_stage: 'Em atendimento',
-          contact_stage: 'Em atendimento',
+          contact_stage: priceFallbackStage(context.contact.stage),
           temperature: 'MORNO',
           signals: ['cliente pediu o preço de um item do catálogo publicado'],
           classification_reason: 'Fallback determinístico com o preço do catálogo publicado.',
