@@ -1,0 +1,299 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  activity,
+  controlStateText,
+  errorText,
+  money,
+  request,
+  temperatureText,
+  type BoardCard,
+  type Config,
+  type Contact,
+  type ContactPage,
+  type Field,
+} from './crm-api.js';
+import { Button, Icon, Popup, PopupSection, Skeleton, SkeletonText } from './ui/index.js';
+
+/** Etiquetas e campos personalizados de um contato, iguais na lista e no card. */
+export function ContactFields({
+  contact,
+  config,
+  disabled,
+  onChange,
+}: {
+  contact: Contact;
+  config: Config | null;
+  disabled: boolean;
+  onChange: (next: Contact) => void;
+}) {
+  function setField(field: Field, raw: string) {
+    const fields = { ...contact.fields };
+    if (raw === '') delete fields[field.id];
+    else
+      fields[field.id] =
+        field.type === 'NUMBER' ? Number(raw) : field.type === 'BOOLEAN' ? raw === 'true' : raw;
+    onChange({ ...contact, fields });
+  }
+  const tags = (config?.tags ?? []).filter((t) => !t.archived || contact.tags.includes(t.id));
+  const fields = (config?.fields ?? []).filter((f) => !f.archived || f.id in contact.fields);
+  return (
+    <>
+      {tags.length > 0 && (
+        <fieldset disabled={disabled}>
+          <legend>Etiquetas</legend>
+          {tags.map((t) => (
+            <label key={t.id}>
+              <input
+                type="checkbox"
+                checked={contact.tags.includes(t.id)}
+                disabled={t.archived && !contact.tags.includes(t.id)}
+                onChange={(e) =>
+                  onChange({
+                    ...contact,
+                    tags: e.target.checked
+                      ? [...new Set([...contact.tags, t.id])]
+                      : contact.tags.filter((id) => id !== t.id),
+                  })
+                }
+              />
+              {t.name}
+              {t.archived ? ' (arquivada)' : ''}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {fields.length > 0 && (
+        <fieldset disabled={disabled}>
+          <legend>Campos personalizados</legend>
+          {fields.map((f) => {
+            const value = contact.fields[f.id];
+            return (
+              <label key={f.id}>
+                {f.name}
+                {f.type === 'BOOLEAN' ? (
+                  <select
+                    disabled={f.archived}
+                    value={value === undefined ? '' : String(value)}
+                    onChange={(e) => setField(f, e.target.value)}
+                  >
+                    <option value="">Não informado</option>
+                    <option value="true">Sim</option>
+                    <option value="false">Não</option>
+                  </select>
+                ) : (
+                  <input
+                    disabled={f.archived}
+                    type={f.type === 'NUMBER' ? 'number' : f.type === 'DATE' ? 'date' : 'text'}
+                    value={value === undefined ? '' : String(value)}
+                    onChange={(e) => setField(f, e.target.value)}
+                  />
+                )}
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </>
+  );
+}
+
+/** A busca por telefone devolve páginas de 50; o card só tem o id do contato. */
+async function findContact(contactId: string, phone: string): Promise<Contact | null> {
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const data: ContactPage = await request<ContactPage>(
+      `/api/crm/contacts?q=${encodeURIComponent(phone)}` +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+    );
+    const found = data.items.find((item) => item.id === contactId);
+    if (found) return { ...found, tags: [...found.tags], fields: { ...found.fields } };
+    if (!data.nextCursor) return null;
+    cursor = data.nextCursor;
+  }
+  return null;
+}
+
+/** Card do cliente no funil: dados do atendimento e edição do contato. */
+export function CrmContactPopup({
+  card,
+  config,
+  canEdit,
+  onClose,
+  onSaved,
+  onOpenConversation,
+}: {
+  card: BoardCard;
+  config: Config | null;
+  canEdit: boolean;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+  onOpenConversation: (id: string) => void;
+}) {
+  const [contact, setContact] = useState<Contact | null>(null);
+  const [loadFailed, setLoadFailed] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { contactId, phone } = card;
+  useEffect(() => {
+    let active = true;
+    setLoadFailed('');
+    setContact(null);
+    findContact(contactId, phone)
+      .then((found) => {
+        if (!active) return;
+        if (found) setContact(found);
+        else setLoadFailed('Este contato não foi encontrado. Atualize o funil e tente de novo.');
+      })
+      .catch(() => {
+        if (active) setLoadFailed('Não foi possível carregar o contato.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [contactId, phone, attempt]);
+
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
+    if (!contact || !canEdit || saving) return;
+    if (!contact.name.trim()) {
+      setError('Informe o nome do contato.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await request<{ revision: number }>(`/api/crm/contacts/${encodeURIComponent(contact.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          revision: contact.revision,
+          name: contact.name.trim(),
+          tags: contact.tags,
+          fields: contact.fields,
+        }),
+      });
+      onSaved(`Contato "${contact.name.trim()}" salvo.`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const name = contact?.name || card.name || card.phone;
+  const temperature = temperatureText(card.temperature);
+  const hasExtras = Boolean(config?.tags.length || config?.fields.length);
+  return (
+    <Popup
+      title={name}
+      icon="person"
+      description="Dados do cliente e do atendimento."
+      size="wide"
+      className="crm-contact-popup"
+      onClose={onClose}
+      footer={
+        <>
+          {canEdit && contact ? (
+            <Button variant="primary" disabled={saving} onClick={() => void save()}>
+              <Icon name="check" />
+              {saving ? 'Salvando...' : 'Salvar contato'}
+            </Button>
+          ) : null}
+          {card.conversationId ? (
+            <Button variant="soft" onClick={() => onOpenConversation(card.conversationId!)}>
+              <Icon name="chat" />
+              Abrir conversa
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <form id="crm-contact-form" noValidate onSubmit={(event) => void save(event)}>
+        <PopupSection title="Cliente" icon="person">
+          {contact ? (
+            <label>
+              Nome do contato
+              <input
+                required
+                maxLength={120}
+                value={contact.name}
+                disabled={!canEdit || saving}
+                onChange={(e) => setContact({ ...contact, name: e.target.value })}
+              />
+            </label>
+          ) : null}
+          <dl className="crm-contact-facts">
+            <div>
+              <dt>Telefone</dt>
+              <dd>{card.phone}</dd>
+            </div>
+            <div>
+              <dt>Etapa</dt>
+              <dd>{card.stage}</dd>
+            </div>
+            <div>
+              <dt>Atendimento</dt>
+              <dd>{controlStateText(card.controlState)}</dd>
+            </div>
+            {temperature ? (
+              <div>
+                <dt>Temperatura</dt>
+                <dd>{temperature}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Última atividade</dt>
+              <dd>{activity(card.lastActivityAt)}</dd>
+            </div>
+            {card.lastQuoteCents !== null ? (
+              <div>
+                <dt>Último valor</dt>
+                <dd>{money(card.lastQuoteCents)}</dd>
+              </div>
+            ) : null}
+            {card.pending ? (
+              <div>
+                <dt>Pendência</dt>
+                <dd>Aberta: a IA espera você no atendimento.</dd>
+              </div>
+            ) : null}
+          </dl>
+        </PopupSection>
+        <PopupSection title="Próximo passo" icon="sparkles">
+          <p className="crm-contact-next">{card.nextBestAction || 'Acompanhar atendimento.'}</p>
+        </PopupSection>
+        {hasExtras ? (
+          <PopupSection title="Etiquetas e campos" icon="tag">
+            {contact ? (
+              <ContactFields
+                contact={contact}
+                config={config}
+                disabled={!canEdit || saving}
+                onChange={setContact}
+              />
+            ) : null}
+          </PopupSection>
+        ) : null}
+        {!contact && !loadFailed ? (
+          <div role="status" aria-label="Carregando contato">
+            <Skeleton width="60%" height="14px" />
+            <SkeletonText lines={2} lineHeight="12px" />
+          </div>
+        ) : null}
+        {loadFailed ? (
+          <div className="crm-alert crm-alert-row" role="alert">
+            <span>{loadFailed}</span>
+            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Tentar de novo
+            </Button>
+          </div>
+        ) : null}
+        {error ? (
+          <p className="crm-alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </Popup>
+  );
+}

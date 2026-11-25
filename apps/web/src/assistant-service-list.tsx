@@ -10,6 +10,7 @@ export function AssistantServiceList({
   services,
   highlightName,
   canEdit,
+  label = 'Serviços do rascunho',
   onAdd,
   onEdit,
   onRemove,
@@ -17,6 +18,7 @@ export function AssistantServiceList({
   services: PublishService[];
   highlightName: string;
   canEdit: boolean;
+  label?: string;
   onAdd: () => void;
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
@@ -42,7 +44,7 @@ export function AssistantServiceList({
   }
   const highlight = highlightName.toLocaleLowerCase('pt-BR');
   return (
-    <ul className="service-list" aria-label="Serviços do rascunho">
+    <ul className="service-list" aria-label={label}>
       {services.map((service, index) => (
         <li
           key={`${service.name}-${index}`}

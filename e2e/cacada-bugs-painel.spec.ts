@@ -39,8 +39,8 @@ test('o status do catálogo não encosta no primeiro campo', async ({ page }) =>
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await page.goto('/#perfil/produtos');
-  const status = page.locator('.assistant-catalog > small');
-  const label = page.locator('.assistant-catalog label').first();
+  const status = page.locator('.assistant-catalog-head small');
+  const label = page.locator('.assistant-catalog :is(.service-list, .service-list-empty)');
   await expect(status).toBeVisible();
   await expect(label).toBeVisible();
   const statusBox = (await status.boundingBox())!;

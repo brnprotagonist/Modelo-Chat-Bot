@@ -3,7 +3,8 @@ import { apiFetch, getSessionGeneration } from './api.js';
 import { Button, EmptyState, ErrorState, Icon, Page, Skeleton, useConfirm } from './ui/index.js';
 import './assistant.css';
 import { AssistantSimulator } from './assistant-simulator.js';
-import { AssistantCatalog, AssistantServicePanel, type Item } from './assistant-catalog.js';
+import { AssistantCatalog, type Item } from './assistant-catalog.js';
+import { AssistantServicePanel } from './assistant-service-panel.js';
 import {
   AssistantConfigurator,
   AssistantConfigurationSummary,
