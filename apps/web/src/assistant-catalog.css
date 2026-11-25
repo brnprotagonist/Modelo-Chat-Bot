@@ -1,0 +1,102 @@
+/* Produtos e serviços: cartões e pop-up iguais aos do Meu Assistente. */
+.assistant-catalog {
+  display: grid;
+  gap: var(--ui-space-4);
+}
+
+.assistant-catalog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+}
+
+.assistant-catalog-head h3 {
+  margin: 0 0 var(--ui-space-1);
+}
+
+.assistant-catalog-head p {
+  margin: 0 0 var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-catalog-head small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-catalog-hint,
+.assistant-catalog-notice {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-catalog-card {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+}
+
+.assistant-catalog-card.is-pending {
+  border-color: color-mix(in srgb, var(--ui-brand) 45%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-brand) 5%, var(--ui-surface));
+}
+
+.assistant-catalog-card > strong {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-catalog-card p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-catalog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
+.assistant-catalog-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--ui-brand);
+}
+
+.assistant-catalog-field {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.assistant-catalog-field select {
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.assistant-catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
