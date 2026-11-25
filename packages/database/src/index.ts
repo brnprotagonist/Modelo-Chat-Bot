@@ -147,6 +147,7 @@ import {
   closeActionablePendencies,
   createNotificationStore,
   ensureActionablePendency,
+  resolveHumanReplyPendencies,
 } from './notifications.js';
 import {
   createSalesStore,
@@ -313,6 +314,8 @@ export type HumanAttentionItem = {
   targetId: string;
   reasonCode: string | null;
   openedAt: Date;
+  /** Quem está esperando: o painel avisa pelo nome, ou pelo número sem nome. */
+  contact: { name: string | null; whatsappUserId: string } | null;
 };
 
 export function createDatabase(
@@ -1077,12 +1080,22 @@ export function createDatabase(
           target_id: string;
           reason_code: string | null;
           opened_at: Date;
+          display_name: string | null;
+          whatsapp_user_id: string | null;
         }>(
-          `SELECT id, kind, conversation_id, target_id, reason_code, opened_at
-           FROM actionable_pendencies
-           WHERE tenant_id = $1 AND status = 'OPEN'
-             AND kind IN ('HUMAN_REQUEST', 'CRITICAL_BLOCK')
-           ORDER BY opened_at`,
+          `SELECT pendency.id, pendency.kind, pendency.conversation_id, pendency.target_id,
+                  pendency.reason_code, pendency.opened_at,
+                  contacts.display_name, contacts.whatsapp_user_id
+           FROM actionable_pendencies AS pendency
+           LEFT JOIN conversations
+             ON conversations.tenant_id = pendency.tenant_id
+            AND conversations.id = pendency.conversation_id
+           LEFT JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           WHERE pendency.tenant_id = $1 AND pendency.status = 'OPEN'
+             AND pendency.kind IN ('HUMAN_REQUEST', 'CRITICAL_BLOCK')
+           ORDER BY pendency.opened_at`,
           [tenantId],
         );
         const humanItems: HumanAttentionItem[] = humanAttention.rows.map((row) => ({
@@ -1092,6 +1105,9 @@ export function createDatabase(
           targetId: row.target_id,
           reasonCode: row.reason_code,
           openedAt: row.opened_at,
+          contact: row.whatsapp_user_id
+            ? { name: row.display_name, whatsappUserId: row.whatsapp_user_id }
+            : null,
         }));
         return {
           quotesAwaitingValue: { count: quoteItems.length, items: quoteItems },
@@ -1853,6 +1869,97 @@ export function createDatabase(
           conversationId,
         });
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
+      });
+    },
+    /**
+     * O dono devolve a conversa para a IA pelo painel: resolve o pedido de
+     * humano e a lacuna de conhecimento e a IA volta na hora, respondendo a
+     * última mensagem do cliente que ficou sem resposta. Orçamento e pagamento
+     * abertos continuam com as próprias ações e bloqueiam a devolução.
+     */
+    async returnConversationToAi(
+      authSubject: string,
+      tenantId: string,
+      conversationId: string,
+      correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await hasPermission(client, { authSubject, tenantId, scope }, 'ASSUMIR_CHAT'))) {
+          return { status: 'forbidden' as const };
+        }
+        const conversation = await client.query<{
+          control_state: ConversationControlState;
+          phone_number_id: string | null;
+          latest_external_message_id: string | null;
+        }>(
+          `SELECT conversations.control_state, conversations.phone_number_id,
+                  latest_inbound.external_message_id AS latest_external_message_id
+           FROM conversations
+           LEFT JOIN LATERAL (
+             SELECT messages.external_message_id
+             FROM messages
+             WHERE messages.tenant_id = conversations.tenant_id
+               AND messages.conversation_id = conversations.id
+               AND messages.direction = 'INBOUND'
+               AND messages.received_at > conversations.control_updated_at
+             ORDER BY messages.received_at DESC
+             LIMIT 1
+           ) AS latest_inbound ON true
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2
+           FOR UPDATE OF conversations`,
+          [tenantId, conversationId],
+        );
+        const row = conversation.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        if (row.control_state === 'AI_ACTIVE') {
+          return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+        }
+
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        const otherAction = await client.query(
+          `SELECT 1 FROM actionable_pendencies
+           WHERE tenant_id = $1 AND conversation_id = $2
+             AND ${OPEN_HANDOFF_PENDENCY_SQL}
+             AND kind <> 'HUMAN_REQUEST'
+             AND NOT (kind = 'CRITICAL_BLOCK'
+                      AND reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        if (otherAction.rowCount) return { status: 'pending_action' as const };
+
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+        const sending = await client.query(
+          `SELECT 1 FROM conversation_jobs
+           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state = 'SENDING'
+           UNION ALL
+           SELECT 1 FROM human_message_attempts
+           WHERE tenant_id = $1 AND conversation_id = $2
+             AND status IN ('SENDING', 'UNCERTAIN')
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        if (sending.rowCount) return { status: 'conflict' as const };
+
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await resolveHumanReplyPendencies(client, { tenantId, conversationId });
+        await markConversationAiActive(client, { tenantId, conversationId });
+        if (row.phone_number_id && row.latest_external_message_id) {
+          await enqueueConversationJob(client, {
+            tenantId,
+            conversationId,
+            phoneNumberId: row.phone_number_id,
+            latestExternalMessageId: row.latest_external_message_id,
+          });
+        }
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
+          [tenantId, authSubject, conversationId, correlationId],
+        );
+        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
       });
     },
     async resumeResolvedHandoffs(limit = 100) {

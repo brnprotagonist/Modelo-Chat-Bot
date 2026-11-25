@@ -28,6 +28,7 @@ import {
 } from './company-profile-tabs.js';
 import { useNow } from './relative-time.js';
 import { AlertBanners } from './alert-banners.js';
+import { HumanAttentionNotice } from './human-attention-notice.js';
 import { SubscriptionBanner } from './subscription-panel.js';
 import { InvitePage } from './invite.js';
 import { SignupPage, signupResume, startSignupCode, type SignupSession } from './signup.js';
@@ -1141,6 +1142,13 @@ export function App() {
           {session.scope === 'TENANT' ? <SubscriptionBanner key={session.tenant.id} /> : null}
           {session.scope === 'TENANT' && session.tenant.role === 'OWNER' ? (
             <AlertBanners key={session.tenant.id} />
+          ) : null}
+          {session.scope === 'TENANT' && session.tenant.operationalStatus !== 'SUSPENDED' ? (
+            <HumanAttentionNotice
+              key={`human-attention:${session.tenant.id}`}
+              tenantId={session.tenant.id}
+              onOpenConversation={openPendingConversation}
+            />
           ) : null}
           {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
             <div className="support-banner" role="status">

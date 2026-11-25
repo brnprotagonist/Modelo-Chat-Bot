@@ -106,6 +106,31 @@ export async function closeActionablePendencies(
   }
 }
 
+/**
+ * Resolve as Pendências que só uma resposta humana ao cliente resolve: pedido
+ * de atendimento humano e lacuna ou conflito de conhecimento
+ * (PM-20261112-3a2a0b48). Orçamento e pagamento seguem com as próprias ações.
+ * Exige `app.worker = 'notifications'` e `app.tenant_id` na transação.
+ */
+export async function resolveHumanReplyPendencies(
+  client: PoolClient,
+  input: { tenantId: string; conversationId: string },
+): Promise<void> {
+  await closeActionablePendencies(client, {
+    tenantId: input.tenantId,
+    status: 'RESOLVED',
+    kind: 'HUMAN_REQUEST',
+    conversationId: input.conversationId,
+  });
+  await closeActionablePendencies(client, {
+    tenantId: input.tenantId,
+    status: 'RESOLVED',
+    kind: 'CRITICAL_BLOCK',
+    conversationId: input.conversationId,
+    reasonCodes: ['KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'],
+  });
+}
+
 export function createNotificationStore(pool: Pool) {
   return {
     async ensureActionablePendency(input: ActionablePendencyInput): Promise<string> {
