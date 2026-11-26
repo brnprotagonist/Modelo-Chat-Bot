@@ -58,6 +58,8 @@ const validDecision: SalesTurnDecision = {
   temperature: 'MORNO',
   signals: ['cliente declarou interesse em reforma de sofá'],
   classification_reason: 'Existe necessidade concreta, mas ainda faltam dados para avançar.',
+  owner_summary:
+    'Cliente quer reformar o sofá.\nAinda faltam fotos para avaliar.\nPróximo passo: pedir as fotos.',
   objection: null,
   facts_learned: [{ key: 'item', value: 'sofá' }],
   media_observations: [],
@@ -118,6 +120,58 @@ describe('sales decision guardrails', () => {
     expect(decision.memory_updates).toHaveLength(12);
     expect(decision.memory_updates[0]?.key).toBe('preference_0');
     expect(decision.memory_updates[0]?.value).toHaveLength(500);
+  });
+
+  it('accepts and trims an owner summary up to 280 characters', () => {
+    const summary = 'a'.repeat(280);
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        owner_summary: `  ${summary}  `,
+      },
+      guardrailContext,
+    );
+
+    expect(decision.owner_summary).toBe(summary);
+  });
+
+  it('drops an over-long owner summary without rejecting the decision', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        owner_summary: 'a'.repeat(281),
+      },
+      guardrailContext,
+    );
+
+    expect(decision.owner_summary).toBeUndefined();
+    expect(decision.reply_parts).toEqual(validDecision.reply_parts);
+  });
+
+  it.each([
+    'Cliente quer falar com alguém, abrir HANDOFF agora.',
+    'O cliente está na etapa de orçamento.',
+    'O próximo passo está no playbook.',
+    'Ver o catálogo antes de responder.',
+    'Usar o Context Pack desta conversa.',
+    'O CATÁLOGO tem o valor.',
+  ])('drops an owner summary with an internal term: %s', (ownerSummary) => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        owner_summary: ownerSummary,
+      },
+      guardrailContext,
+    );
+
+    expect(decision.owner_summary).toBeUndefined();
+  });
+
+  it('keeps deterministic fallback decisions without an owner summary', () => {
+    expect(rejectedDecisionFallback(guardrailContext).owner_summary).toBeUndefined();
   });
 
   it('routes the real overlong WhatsApp complaint through the style guardrail', () => {

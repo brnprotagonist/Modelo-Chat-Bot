@@ -72,7 +72,7 @@ Arquivo: `apps/web/src/conversations.tsx`.
 
 A página tem três painéis: lista, conversa e contexto comercial. As laterais recolhem pelo botão e pelos atalhos `[` e `]`.
 
-A lista tem filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano` e `IA`, além de busca por nome e telefone. A conversa mostra o histórico e as mídias. O contexto mostra temperatura, interesse, resumo, motivo, próxima ação, Etapa, etiquetas e o estado da conversa.
+A lista tem filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano` e `IA`, além de busca por nome e telefone. A conversa mostra o histórico e as mídias. O contexto mostra temperatura, interesse, o resumo curto do dono, próxima ação, Etapa, etiquetas e o estado da conversa. O motivo da classificação fica recolhido em **Por que esta classificação**.
 
 O painel não tem caixa de envio, nem botão de assumir. O dono responde pelo app do WhatsApp Business. O estado aparece com contagem: `IA atendendo`, `Pendência aberta · responda pelo WhatsApp` ou `Você está atendendo · a IA volta em 12 min`.
 

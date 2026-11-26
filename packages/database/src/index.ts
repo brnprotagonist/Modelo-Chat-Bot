@@ -245,6 +245,8 @@ export type OpportunityView = {
   signals: string[];
   classificationReason: string;
   nextBestAction: string;
+  /** Resumo curto para o dono; ausente em oportunidades antigas. */
+  ownerSummary: string | null;
   summary: {
     facts: Array<{ key: string; value: string }>;
     updates: Array<{ key: string; value: string }>;
@@ -785,7 +787,7 @@ export function createDatabase(
           signals: string[] | null;
           classification_reason: string | null;
           next_best_action: string | null;
-          opportunity_summary: OpportunityView['summary'] | null;
+          opportunity_summary: (OpportunityView['summary'] & { ownerSummary?: string }) | null;
         }>(
           `SELECT
              conversations.id,
@@ -866,6 +868,7 @@ export function createDatabase(
                   signals: row.signals,
                   classificationReason: row.classification_reason,
                   nextBestAction: row.next_best_action,
+                  ownerSummary: row.opportunity_summary.ownerSummary ?? null,
                   summary: row.opportunity_summary,
                 }
               : null,

@@ -79,6 +79,12 @@ export const salesTurnDecisionSchema = z
     temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']),
     signals: z.array(z.string().max(300)).max(12),
     classification_reason: z.string().min(1).max(1_000),
+    /**
+     * Resumo curto para o dono. O guard em `validateSalesDecision` remove o
+     * valor maior que 280 caracteres ou com termo interno sem rejeitar a
+     * decisão; por isso o schema base não limita o tamanho.
+     */
+    owner_summary: z.string().trim().optional(),
     objection: z.string().max(1_000).nullable(),
     facts_learned: z.array(keyValueSchema).max(20),
     media_observations: z.array(z.string().max(500)).max(20),
