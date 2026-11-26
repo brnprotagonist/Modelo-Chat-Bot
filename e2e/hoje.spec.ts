@@ -128,6 +128,24 @@ test('Hoje funciona no celular a 390 px', async ({ page }) => {
   });
 });
 
+test('a fila abre a conversa no celular a 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await todayLoaded(page);
+
+  await page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'Orçamento aguardando valor' })
+    .getByRole('button', { name: /Definir valor/ })
+    .click();
+
+  const chat = page.getByRole('region', { name: 'Conversa aberta' });
+  await expect(chat).toBeVisible();
+  await expect(chat).toContainText('Cliente Funil Orçamento');
+  await expect(page.getByLabel('Lista de conversas')).toBeHidden();
+  await expectNoOverflow(page);
+});
+
 test('mostra o esqueleto com as dimensões reais enquanto carrega', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
