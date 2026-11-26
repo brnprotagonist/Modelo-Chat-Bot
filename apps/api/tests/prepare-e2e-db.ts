@@ -144,6 +144,30 @@ await pool.query(
    ON CONFLICT (tenant_id) DO UPDATE SET playbook_version_id = EXCLUDED.playbook_version_id`,
   [tenantId, settingsPlaybookId],
 );
+// O Meu Assistente publicado é a fonte real do WhatsApp. A área "Versão publicada"
+// lê esta versão ativa, então ela precisa existir mesmo antes de qualquer teste publicar.
+// Em banco reaproveitado, mantém a versão ativa existente: voltar para a 1 duplicaria
+// o número na próxima publicação.
+const activeAssistantProfile = await pool.query(
+  'SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1',
+  [tenantId],
+);
+if (activeAssistantProfile.rowCount === 0) {
+  await pool.query(
+    `INSERT INTO assistant_profile_versions
+     (tenant_id, version, draft_revision, assistant_name, personality, objective_text,
+      instructions_text, published_at, published_by_auth_subject)
+     VALUES ($1, 1, 999999, 'Lia E2E', 'FRIENDLY_CLOSE',
+       'Atender os clientes da Robinson & Robinson.', '', '2026-11-20T15:30:00Z', 'auth-e2e-owner')
+     ON CONFLICT (tenant_id, version) DO NOTHING`,
+    [tenantId],
+  );
+  await pool.query(
+    `INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)
+     ON CONFLICT (tenant_id) DO NOTHING`,
+    [tenantId],
+  );
+}
 const previousMonthBase = new Date();
 previousMonthBase.setUTCMonth(previousMonthBase.getUTCMonth() - 1, 15);
 previousMonthBase.setUTCHours(12, 0, 0, 0);

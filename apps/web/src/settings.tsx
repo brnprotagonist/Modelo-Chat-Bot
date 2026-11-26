@@ -71,12 +71,6 @@ type SettingsView = {
     technicalLogsDays: number;
     criticalAuditMonths: number;
   };
-  playbook: {
-    version: string;
-    publishedAt: string;
-    sources: string[];
-    lastChangeRequestAt: string | null;
-  } | null;
   team: TeamMember[];
   pendingInvites: PendingInvitation[];
 };
@@ -128,6 +122,151 @@ async function loadSettings(signal?: AbortSignal): Promise<SettingsView> {
   const response = await apiFetch('/api/settings', signal ? { signal } : {});
   if (!response.ok) throw new Error('settings_failed');
   return response.json() as Promise<SettingsView>;
+}
+
+type PublishedAssistantProfile = {
+  version: number;
+  draftRevision: number;
+  assistantName: string;
+  publishedAt: string;
+  publishedBy: string;
+};
+
+type AssistantPublicationView = {
+  enabled: boolean;
+  draft: {
+    revision: number;
+    updatedAt: string;
+    assistantName: string;
+  } | null;
+  publishedVersion?: number;
+  publishedProfile?: PublishedAssistantProfile | null;
+  publishedHistory?: PublishedAssistantProfile[];
+};
+
+async function loadAssistantPublication(signal?: AbortSignal): Promise<AssistantPublicationView> {
+  const response = await apiFetch('/api/settings/assistant', signal ? { signal } : {});
+  if (!response.ok) throw new Error('assistant_publication_failed');
+  return response.json() as Promise<AssistantPublicationView>;
+}
+
+function publicationDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('pt-BR');
+}
+
+function SavedDraft({ updatedAt }: { updatedAt: string }) {
+  return (
+    <div className="profile-subsection">
+      <div className="publication-heading">
+        <h3 className="profile-subtitle">Rascunho salvo</h3>
+        <Badge tone="warning">Rascunho</Badge>
+      </div>
+      <p className="profile-hint">
+        Salvo em {publicationDate(updatedAt)}. Ainda não publicado no WhatsApp.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Lê a mesma fonte que o WhatsApp usa para atender (`assistant_profile_active`),
+ * não o Playbook antigo. Recarrega ao montar a aba e quando a janela volta a ficar
+ * visível, porque publicar e salvar rascunho acontecem na página Meu Assistente.
+ */
+function PublishedAssistantVersion(props: {
+  tenantId: string;
+  canRequestPlaybookChange: boolean;
+  onRequestChange: () => void;
+}) {
+  const [view, setView] = useState<AssistantPublicationView | null>(null);
+  const [error, setError] = useState('');
+  const resource = usePanelResource<AssistantPublicationView>({
+    key: () => `assistant-publication:${props.tenantId}`,
+    load: (signal) => loadAssistantPublication(signal),
+    wakeOnFocus: true,
+    clearOnKeyChange: true,
+    classifyError: () => ({ message: 'Não foi possível carregar a versão publicada.' }),
+    onData: setView,
+    onError: (message) => setError(message ?? ''),
+    onClear: () => {
+      setView(null);
+      setError('');
+    },
+  });
+
+  const activeVersion = view?.publishedVersion ?? 0;
+  const history = view?.publishedHistory ?? [];
+  const active =
+    view?.publishedProfile ?? history.find((item) => item.version === activeVersion) ?? null;
+  const previous = history.filter((item) => item.version !== activeVersion);
+  const draft = view?.draft ?? null;
+  const draftDiffers = Boolean(draft && (!active || draft.revision !== active.draftRevision));
+
+  return (
+    <Section title="Versão publicada">
+      {error ? (
+        <>
+          <p className="profile-feedback" data-tone="error" role="alert">
+            {error}
+          </p>
+          <Button variant="soft" onClick={() => void resource.reload()}>
+            Tentar de novo
+          </Button>
+        </>
+      ) : !view ? (
+        <ProfileTabSkeleton rows={2} />
+      ) : active ? (
+        <>
+          <p className="profile-text">
+            <strong>Versão {activeVersion} ativa no WhatsApp.</strong>
+          </p>
+          <p className="profile-text">
+            Versão publicada em {publicationDate(active.publishedAt)} por {active.publishedBy}.
+          </p>
+          {previous.length ? (
+            <div className="profile-subsection">
+              <h3 className="profile-subtitle">Versões anteriores</h3>
+              <ul className="profile-list publication-history">
+                {previous.map((item) => (
+                  <li className="profile-list-item" key={item.version}>
+                    <div className="profile-list-copy">
+                      <strong>Versão {item.version}</strong>
+                      <span>{publicationDate(item.publishedAt)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {draft && draftDiffers ? <SavedDraft updatedAt={draft.updatedAt} /> : null}
+        </>
+      ) : (
+        <>
+          <EmptyState
+            title="Nenhuma versão publicada ainda"
+            description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
+            action={
+              <a className="ui-button" data-variant="soft" href="#assistente">
+                Abrir Meu Assistente
+              </a>
+            }
+          />
+          {draft ? <SavedDraft updatedAt={draft.updatedAt} /> : null}
+        </>
+      )}
+      <div className="profile-form-actions">
+        {props.canRequestPlaybookChange ? (
+          <Button variant="primary" onClick={props.onRequestChange}>
+            Solicitar alteração
+          </Button>
+        ) : null}
+        <a className="profile-link" href="#assistente">
+          Abrir Meu Assistente
+        </a>
+      </div>
+    </Section>
+  );
 }
 
 export function SettingsPage(props: {
@@ -481,47 +620,12 @@ export function SettingsPage(props: {
       ) : entry.id === 'assistente' ? (
         renderSettingsTab((view) => (
           <>
-            <Section title="Versão publicada">
-              {view.playbook ? (
-                <>
-                  <p className="profile-text" title={view.playbook.version}>
-                    Versão publicada em{' '}
-                    {new Date(view.playbook.publishedAt).toLocaleString('pt-BR')}.
-                  </p>
-                  <ul className="source-list">
-                    {view.playbook.sources.map((source) => (
-                      <li key={source}>{playbookSourceLabel(source)}</li>
-                    ))}
-                  </ul>
-                  {view.playbook.lastChangeRequestAt ? (
-                    <p className="profile-hint">
-                      Último pedido em{' '}
-                      {new Date(view.playbook.lastChangeRequestAt).toLocaleString('pt-BR')}.
-                    </p>
-                  ) : null}
-                </>
-              ) : (
-                <EmptyState
-                  title="Nenhuma versão publicada ainda"
-                  description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
-                  action={
-                    <a className="ui-button" data-variant="soft" href="#assistente">
-                      Abrir Meu Assistente
-                    </a>
-                  }
-                />
-              )}
-              <div className="profile-form-actions">
-                {view.canRequestPlaybookChange ? (
-                  <Button variant="primary" onClick={() => void requestPlaybookChange()}>
-                    Solicitar alteração
-                  </Button>
-                ) : null}
-                <a className="profile-link" href="#assistente">
-                  Abrir Meu Assistente
-                </a>
-              </div>
-            </Section>
+            <PublishedAssistantVersion
+              key={props.tenantId}
+              tenantId={props.tenantId}
+              canRequestPlaybookChange={view.canRequestPlaybookChange}
+              onRequestChange={() => void requestPlaybookChange()}
+            />
             <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
           </>
         ))

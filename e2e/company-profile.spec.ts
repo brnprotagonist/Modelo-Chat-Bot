@@ -417,19 +417,25 @@ test('Produtos e serviços adds, edits and publishes services through the pop-up
   );
 });
 
-test('Meu Assistente tab shows the published version, the date and an open button', async ({
+test('Meu Assistente tab shows the active version, the publisher and an open button', async ({
   page,
 }) => {
   await signIn(page);
+  const active = (await (
+    await page.request.get('http://localhost:3001/api/settings/assistant')
+  ).json()) as {
+    publishedVersion: number;
+    publishedProfile: { assistantName: string; publishedBy: string };
+  };
+  expect(active.publishedVersion).toBeGreaterThan(0);
   await openProfile(page);
   await openTab(page, 'Meu Assistente');
   const tab = page.getByRole('region', { name: 'Versão publicada' });
-  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4},?\s\d{2}:\d{2}/);
+  await expect(tab).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4}/);
+  await expect(tab).toContainText('Daniel Prado');
+  await expect(tab).not.toContainText('Nenhuma versão publicada ainda');
   await expect(tab).not.toContainText('v0.4-e2e-ticket58');
-  await expect(tab).toContainText('Catálogo aprovado');
-  await expect(tab).toContainText('Validado pelo dono');
-  await expect(tab).not.toContainText('catalogo-aprovado');
-  await expect(tab).not.toContainText('validacao-proprietario');
   await tab.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
   await expect(page).toHaveURL(/#assistente$/);
 });
@@ -613,6 +619,22 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
         pendingInvites: [],
       }),
     }),
+  );
+  await page.route('**/api/settings/assistant', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            enabled: true,
+            canEdit: false,
+            draft: null,
+            publishedVersion: 0,
+            publishedProfile: null,
+            publishedHistory: [],
+          }),
+        })
+      : route.continue(),
   );
   await page.reload();
   await openProfile(page);

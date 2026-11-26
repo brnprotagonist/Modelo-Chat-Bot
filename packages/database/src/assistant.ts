@@ -37,6 +37,8 @@ export type PublishedAssistantProfile = Omit<AssistantDraftInput, 'revision'> & 
   version: number;
   draftRevision: number;
   publishedAt: Date;
+  /** Display name of the publisher; "Equipe" when the identity is no longer readable. */
+  publishedBy: string;
 };
 
 const fields = `assistant_name AS "assistantName", personality,
@@ -62,16 +64,22 @@ export function createAssistantStore(transactions: TenantTransaction) {
           [tenantId, authSubject],
         );
         if (member.rowCount !== 1) return { status: 'forbidden' as const };
+        // A publisher can be another active member of this tenant. The team-read
+        // policy on admin_identities needs this flag, and the tenant principal keeps
+        // the join restricted to identities that belong to the current tenant.
+        await client.query(`SELECT set_config('app.team_manager', 'true', true)`);
         const active = await client.query<{ version: number }>(
           `SELECT version FROM assistant_profile_active WHERE tenant_id=$1`,
           [tenantId],
         );
         const history = await client.query<PublishedAssistantProfile>(
-          `SELECT version,draft_revision AS "draftRevision",assistant_name AS "assistantName",
-           personality,objective_text AS "objectiveText",instructions_text AS "instructionsText",
-           company_configuration AS "companyConfiguration",
-           published_at AS "publishedAt"
-           FROM assistant_profile_versions WHERE tenant_id=$1 ORDER BY version DESC LIMIT 30`,
+          `SELECT p.version,p.draft_revision AS "draftRevision",p.assistant_name AS "assistantName",
+           p.personality,p.objective_text AS "objectiveText",p.instructions_text AS "instructionsText",
+           p.company_configuration AS "companyConfiguration",p.published_at AS "publishedAt",
+           COALESCE(NULLIF(btrim(i.display_name),''),'Equipe') AS "publishedBy"
+           FROM assistant_profile_versions p
+           LEFT JOIN admin_identities i ON i.auth_subject=p.published_by_auth_subject
+           WHERE p.tenant_id=$1 ORDER BY p.version DESC LIMIT 30`,
           [tenantId],
         );
         return {
