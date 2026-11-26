@@ -269,6 +269,13 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     const popup = page.getByRole('dialog');
     await expect(popup).toContainText('Próximo passo');
     await expect(popup).toContainText('Etapa');
+    await expect(popup).toContainText('Cliente quer reformar o sofá.');
+    const disclosure = popup.locator('details.crm-contact-reason');
+    await expect(disclosure).toHaveJSProperty('open', false);
+    await expect(disclosure.getByText('Classificação E2E do card.')).toBeHidden();
+    await disclosure.locator('summary').click();
+    await expect(disclosure).toHaveJSProperty('open', true);
+    await expect(disclosure.getByText('Classificação E2E do card.')).toBeVisible();
     const name = popup.getByLabel('Nome do contato');
     await expect(name).toHaveValue(before.display_name);
     await page.screenshot({

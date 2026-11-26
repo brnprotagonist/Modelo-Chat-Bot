@@ -55,6 +55,8 @@ export type BoardCard = {
   conversationId: string | null;
   controlState: 'AI_ACTIVE' | 'HUMAN_ACTIVE' | null;
   temperature: Temperature;
+  classificationReason: string | null;
+  ownerSummary: string | null;
   nextBestAction: string | null;
   lastActivityAt: string | null;
   pending: boolean;

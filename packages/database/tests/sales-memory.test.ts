@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectPersistentContactMemory,
   mergeOpportunitySummary,
+  quoteScopeFingerprint,
   quoteScopeSnapshot,
   shouldResetOpportunityScope,
 } from '../src/sales.js';
@@ -31,6 +32,61 @@ describe('structured commercial memory', () => {
       ],
       updates: [{ key: 'stage', value: 'DISCOVERY' }],
     });
+  });
+
+  it('replaces the owner summary on each accepted decision instead of accumulating', () => {
+    const first = mergeOpportunitySummary(null, {
+      factsLearned: [{ key: 'item', value: 'sofá' }],
+      opportunityUpdates: [],
+      objection: null,
+      memoryUpdates: [],
+      ownerSummary: 'Cliente quer reformar o sofá. Próximo passo: pedir foto.',
+    });
+    const second = mergeOpportunitySummary(first, {
+      factsLearned: [{ key: 'item', value: 'poltrona' }],
+      opportunityUpdates: [],
+      objection: null,
+      memoryUpdates: [],
+      ownerSummary: 'Cliente mudou para a poltrona. Próximo passo: enviar orçamento.',
+    });
+
+    expect(second.ownerSummary).toBe(
+      'Cliente mudou para a poltrona. Próximo passo: enviar orçamento.',
+    );
+    expect(JSON.stringify(second)).not.toContain('reformar o sofá');
+  });
+
+  it('keeps the previous owner summary when the turn has none', () => {
+    const summary = mergeOpportunitySummary(
+      {
+        facts: [],
+        updates: [],
+        objection: null,
+        ownerSummary: 'Cliente quer o orçamento. Próximo passo: aguardar.',
+      },
+      {
+        factsLearned: [],
+        opportunityUpdates: [],
+        objection: null,
+        memoryUpdates: [],
+      },
+    );
+
+    expect(summary.ownerSummary).toBe('Cliente quer o orçamento. Próximo passo: aguardar.');
+  });
+
+  it('keeps the quote fingerprint stable when only the owner summary changes', () => {
+    const before = {
+      facts: [{ key: 'item', value: 'sofá' }],
+      updates: [{ key: 'stage', value: 'DISCOVERY' }],
+      objection: null,
+      ownerSummary: 'Cliente quer reformar o sofá. Próximo passo: pedir foto.',
+    };
+    const after = { ...before, ownerSummary: 'Cliente agora quer a poltrona.' };
+
+    expect(quoteScopeFingerprint(after)).toBe(quoteScopeFingerprint(before));
+    expect(quoteScopeSnapshot(after)).toEqual(quoteScopeSnapshot(before));
+    expect(JSON.stringify(quoteScopeSnapshot(after))).not.toContain('Cliente');
   });
 
   it('resets only when the stored opportunity started before the active scope', () => {

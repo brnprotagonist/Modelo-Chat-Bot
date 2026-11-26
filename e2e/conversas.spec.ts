@@ -44,6 +44,26 @@ async function seed(pool: Pool): Promise<Seeded> {
     [[seeded.human.conversation, seeded.pendency.conversation]],
   );
   await pool.query(
+    `INSERT INTO opportunities (
+       tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+       signals, signal_history, classification_reason, next_best_action,
+       proposed_action, summary
+     ) VALUES ($1, $2, $3, 'DISCOVERY', 'MORNO', '[]'::jsonb, '[]'::jsonb,
+       'Motivo E2E da classificação.', 'Pedir a foto do sofá.', 'REPLY_ONLY', $4::jsonb)`,
+    [
+      tenant,
+      seeded.ai.conversation,
+      seeded.contacts[0]!,
+      JSON.stringify({
+        facts: [],
+        updates: [],
+        objection: null,
+        ownerSummary:
+          'Cliente quer reformar o sofá.\nAinda faltam fotos.\nPróximo passo: pedir a foto.',
+      }),
+    ],
+  );
+  await pool.query(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
        required_permission, opened_at
@@ -109,6 +129,16 @@ test('shows the three conversation states for seeded conversations', async ({ pa
     await openConversation(page, seeded.ai.name);
     await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
     await expect(page.locator('[data-testid="conversation-state-title"]')).toBeVisible();
+
+    // O resumo do dono aparece e o motivo da classificação começa recolhido.
+    const contextPane = page.getByRole('complementary', { name: 'Contexto comercial' });
+    await expect(contextPane).toContainText('Resumo');
+    await expect(contextPane).toContainText('Cliente quer reformar o sofá.');
+    const reason = contextPane.locator('details.conv-detail-reason');
+    await expect(reason).toHaveJSProperty('open', false);
+    await expect(contextPane.getByText('Motivo E2E da classificação.')).toBeHidden();
+    await reason.locator('summary').click();
+    await expect(contextPane.getByText('Motivo E2E da classificação.')).toBeVisible();
 
     await openConversation(page, seeded.human.name);
     await expect(page.getByTestId('conversation-state-title')).toContainText(

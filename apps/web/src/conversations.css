@@ -742,6 +742,25 @@
   overflow-wrap: anywhere;
 }
 
+.context-summary p {
+  white-space: pre-line;
+}
+
+.conv-detail-reason summary {
+  cursor: pointer;
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.conv-detail-reason summary:hover {
+  color: var(--ui-muted-strong);
+}
+
+.conv-detail-reason p {
+  margin-top: 2px !important;
+}
+
 .conv-next-action {
   padding: 9px 10px;
   border-radius: 9px;

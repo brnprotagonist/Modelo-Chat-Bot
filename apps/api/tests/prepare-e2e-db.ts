@@ -87,6 +87,32 @@ await pool.query(
    ) ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
   [otherTenantId],
 );
+await pool.query(
+  `INSERT INTO opportunities (
+     id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+     signals, signal_history, classification_reason, next_best_action,
+     proposed_action, summary
+   ) VALUES (
+     '60606060-6060-4060-8060-6060606060a1', $1,
+     '60606060-6060-4060-8060-606060606081', '60606060-6060-4060-8060-606060606071',
+     'DISCOVERY', 'MORNO', '[]'::jsonb, '[]'::jsonb,
+     'Classificação E2E do card.', 'Pedir a foto do sofá.', 'REPLY_ONLY', $2::jsonb
+   )
+   ON CONFLICT (id) DO UPDATE SET
+     classification_reason = EXCLUDED.classification_reason,
+     next_best_action = EXCLUDED.next_best_action,
+     summary = EXCLUDED.summary`,
+  [
+    otherTenantId,
+    JSON.stringify({
+      facts: [],
+      updates: [],
+      objection: null,
+      ownerSummary:
+        'Cliente quer reformar o sofá.\nAinda faltam fotos.\nPróximo passo: pedir a foto.',
+    }),
+  ],
+);
 await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
   VALUES ('auth-e2e-team-member', 'e2e-team-member@example.test', 'Membro E2E')
   ON CONFLICT (auth_subject) DO UPDATE

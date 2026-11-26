@@ -170,6 +170,7 @@ export type OpportunityQualificationInput = {
   temperature: 'FRIO' | 'MORNO' | 'QUENTE';
   signals: string[];
   classificationReason: string;
+  ownerSummary?: string | undefined;
   nextBestAction: string;
   proposedAction: 'REPLY_ONLY' | 'REQUEST_QUOTE' | 'HANDOFF' | 'NONE';
   objection: string | null;
@@ -182,6 +183,8 @@ export type OpportunitySummary = {
   facts: KeyValue[];
   updates: KeyValue[];
   objection: string | null;
+  /** Resumo curto do turno para o dono; substituído, nunca acumulado. */
+  ownerSummary?: string;
   memory?: KeyValue[];
 };
 
@@ -202,14 +205,16 @@ export function mergeOpportunitySummary(
   current: OpportunitySummary | null | undefined,
   input: Pick<
     OpportunityQualificationInput,
-    'factsLearned' | 'memoryUpdates' | 'opportunityUpdates' | 'objection'
+    'factsLearned' | 'memoryUpdates' | 'opportunityUpdates' | 'objection' | 'ownerSummary'
   >,
   options: { resetScope?: boolean } = {},
 ): OpportunitySummary {
   const scopedCurrent = options.resetScope
     ? { facts: [], updates: [], objection: null, memory: current?.memory ?? [] }
     : current;
+  const ownerSummary = input.ownerSummary ?? current?.ownerSummary;
   return {
+    ...(ownerSummary ? { ownerSummary } : {}),
     facts: mergeKeyValues(scopedCurrent?.facts ?? [], input.factsLearned),
     updates: mergeKeyValues(scopedCurrent?.updates ?? [], input.opportunityUpdates),
     objection: input.objection,

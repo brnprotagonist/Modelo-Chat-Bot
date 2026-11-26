@@ -1095,3 +1095,40 @@
   line-height: 1.5;
   white-space: pre-wrap;
 }
+
+.crm-contact-summary {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.crm-contact-popup .crm-contact-reason {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.crm-contact-popup .crm-contact-reason summary {
+  padding: 0;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-muted);
+}
+
+.crm-contact-popup .crm-contact-reason summary:hover {
+  color: var(--ui-muted-strong);
+}
+
+.crm-contact-popup .crm-contact-reason[open] > summary {
+  margin-bottom: 4px;
+}
+
+.crm-contact-reason p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+  white-space: pre-line;
+}

@@ -487,18 +487,18 @@ O bot não guarda tudo “para talvez usar depois”. Persistem somente dados co
 
 Além do histórico bruto, cada contato deve possuir um resumo comercial atualizado para orientar o vendedor.
 
+O card do cliente no CRM e o painel de contexto de Conversas mostram um **Resumo** curto, em linguagem do dono: até 3 linhas e no máximo 280 caracteres, cobrindo o que o cliente quer, em que pé está e o próximo passo. Nada de HANDOFF, Etapa, Playbook, catálogo, Context Pack ou outro termo interno.
+
+O resumo nasce na mesma decisão do turno, sem chamada extra ao modelo. Cada decisão aceita **substitui** o resumo anterior; quando o cliente troca de serviço, desiste ou volta, o texto descreve só o estado atual. Decisão determinística de fallback ou turno sem resumo válido não grava nada novo e mantém o último resumo. O resumo fica fora do escopo do orçamento, então mudar só ele não invalida um orçamento aberto.
+
+O motivo da classificação continua auditável, mas aparece recolhido em **Por que esta classificação** e não ocupa espaço no card por padrão.
+
 Exemplo conceitual:
 
 ```text
-Interesse atual: reforma de sofá
-Material: courino cinza
-Medida: 2,10 m
-Região: Centro
-Último orçamento: R$ 850 (histórico; não assumir como preço atual)
-Status do orçamento: enviado
-Objeção atual: nenhuma
-Temperatura: quente
-Next Best Action: confirmar fechamento
+Cliente quer reformar o sofá de 3 lugares.
+Ainda faltam fotos para avaliar o tecido.
+Próximo passo: pedir as fotos.
 ```
 
 O resumo deve carregar informação suficiente para continuidade sem depender de reler toda a conversa a cada mensagem.

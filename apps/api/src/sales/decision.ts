@@ -95,6 +95,23 @@ const MAX_PERSISTENT_MEMORY_ITEMS = 12;
 const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
 const MAX_REPLY_PART_CHARS = 140;
 const MAX_REPLY_TOTAL_CHARS = 240;
+const MAX_OWNER_SUMMARY_CHARS = 280;
+
+const ownerSummaryInternalTerm =
+  /\bhandoffs?\b|\betapas?\b|\bplaybooks?\b|\bcatalogos?\b|\bcontext\s*packs?\b/;
+
+/**
+ * Resumo do dono é opcional e nunca rejeita a decisão. Resumo ausente, vazio,
+ * maior que 280 caracteres ou com termo interno é tratado como ausente, e o
+ * banco mantém o último resumo gravado.
+ */
+export function sanitizeOwnerSummary(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+  const summary = input.trim();
+  if (!summary || summary.length > MAX_OWNER_SUMMARY_CHARS) return undefined;
+  const normalized = summary.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return ownerSummaryInternalTerm.test(normalized) ? undefined : summary;
+}
 
 /**
  * Única mensagem ao cliente quando a IA abre uma Pendência de Handoff.
@@ -302,7 +319,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = repairStyleDeterministically(parsed.data);
+  const decision = repairStyleDeterministically({
+    ...parsed.data,
+    owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
+  });
   const replyText = decision.reply_parts.join('\n');
   const normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   // Currency spelling is not authorization. Every detected value still needs

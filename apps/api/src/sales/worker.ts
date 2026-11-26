@@ -386,6 +386,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       temperature: decision.temperature,
       signals: decision.signals,
       classificationReason: decision.classification_reason,
+      ownerSummary: decision.owner_summary,
       nextBestAction: decision.next_best_action,
       proposedAction: decision.proposed_action,
       objection: decision.objection,

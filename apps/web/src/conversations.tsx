@@ -17,6 +17,8 @@ export type OpportunitySummary = {
   signals: string[];
   classificationReason: string;
   nextBestAction: string;
+  /** Resumo curto para o dono; ausente em oportunidades antigas. */
+  ownerSummary: string | null;
   summary: {
     facts: Array<{ key: string; value: string }>;
     updates: Array<{ key: string; value: string }>;
@@ -753,12 +755,16 @@ function CustomerDetails({
           ) : null}
           <div className="conv-detail-block context-summary">
             <span className="conv-detail-label">Resumo</span>
-            <p>{summaryText || 'Sem resumo comercial suficiente.'}</p>
+            <p>
+              {opportunity?.ownerSummary?.trim() ||
+                summaryText ||
+                'Sem resumo comercial suficiente.'}
+            </p>
           </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Por que esta classificação</span>
+          <details className="conv-detail-block conv-detail-reason">
+            <summary>Por que esta classificação</summary>
             <p>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</p>
-          </div>
+          </details>
           <div className="conv-detail-block conv-next-action">
             <span className="conv-detail-label">Próxima ação</span>
             <p>{opportunity?.nextBestAction || 'Nenhuma ação pendente.'}</p>
