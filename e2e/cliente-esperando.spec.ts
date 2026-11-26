@@ -29,9 +29,9 @@ async function seedWaiting(pool: Pool): Promise<Waiting> {
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
        required_permission, reason_code, opened_at
-     ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$2,$2,'ASSUMIR_CHAT',
+     ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$3,$3,'ASSUMIR_CHAT',
                'Resposta automática bloqueada por regra comercial.', now() - interval '5 minutes')`,
-    [tenant, waiting.conversation],
+    [tenant, `espera-${waiting.conversation}`, waiting.conversation],
   );
   return waiting;
 }
