@@ -129,6 +129,10 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
 
   const quoted = catalogPriceForRequest(context);
   if (quoted) {
+    // O simulador isolado cita o catálogo do rascunho; o WhatsApp cita o aprovado.
+    const catalogSource = context.approved_sources.includes('catalog:owner-draft-preview')
+      ? 'catalog:owner-draft-preview'
+      : 'catalog:owner-approved';
     try {
       // Sem segunda inferência: o backend repete o valor publicado no formato validado.
       return validateSalesDecision(
@@ -145,7 +149,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
           objection: null,
           facts_learned: [],
           media_observations: [],
-          knowledge_sources_used: ['catalog:owner-approved'],
+          knowledge_sources_used: [catalogSource],
           knowledge_status: 'SUFFICIENT',
           missing_required_fields: [],
           next_best_action: 'Aguardar a resposta do cliente ao preço publicado.',
