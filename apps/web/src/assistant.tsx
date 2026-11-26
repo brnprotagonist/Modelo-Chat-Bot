@@ -12,6 +12,7 @@ import {
   type ConfiguratorConfiguration,
   type ConfiguratorState,
 } from './assistant-configurator.js';
+import { buildCompanySummary } from './assistant-summary.js';
 import { AssistantPanel } from './assistant-panel.js';
 import { PopupSection } from './ui/popup.js';
 import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
@@ -114,7 +115,7 @@ const suggestions = [
 ];
 const endpoint = '/api/settings/assistant';
 
-export function AssistantSettingsCard() {
+export function AssistantSettingsCard({ companyName }: { companyName?: string | null }) {
   const [settings, setSettings] = useState<AssistantSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -158,13 +159,11 @@ export function AssistantSettingsCard() {
   const [proposals, setProposals] = useState<ConfiguratorConfiguration['proposedCatalogEntries']>(
     [],
   );
-  const [configurationGaps, setConfigurationGaps] = useState<string[]>([]);
   const [configurationRevision, setConfigurationRevision] = useState<number | null>(null);
   const reviewConfiguratorSession = useCallback((state: ConfiguratorState) => {
     setProposals(state.configuration.proposedCatalogEntries);
     setConfiguratorState(state);
     setConfigurationRevision(state.revision);
-    setConfigurationGaps(state.missingFields);
     setPublishApproved(false);
   }, []);
   const simulatorRef = useRef<HTMLElement>(null);
@@ -190,7 +189,7 @@ export function AssistantSettingsCard() {
 
   function applyConfiguration(
     config: ConfiguratorConfiguration,
-    missing: string[],
+    _missing: string[],
     resumedAt?: string,
     sourceRevision?: number,
   ) {
@@ -220,7 +219,6 @@ export function AssistantSettingsCard() {
     setInstructionsText(config.instructionsText);
     setProposals(config.proposedCatalogEntries);
     setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
-    setConfigurationGaps(missing);
     setPublishApproved(false);
     // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
     manualTouched.current = true;
@@ -565,6 +563,7 @@ export function AssistantSettingsCard() {
       previous
         ? {
             ...previous,
+            draft: data.draft,
             publishedProfile: data.publishedProfile,
             publishedVersion: data.publishedVersion,
             publishedHistory: data.publishedHistory,
@@ -752,6 +751,14 @@ export function AssistantSettingsCard() {
     );
   }
 
+  // O resumo e a contagem de "Mais ajustes" leem a configuração salva, não a
+  // conversa do configurador, que pode estar vazia ou desatualizada.
+  const summary = buildCompanySummary({
+    companyName,
+    draft: settings.draft,
+    published: settings.publishedProfile,
+    configurator: configuratorState,
+  });
   const draftEditor = (
     <form
       id="assistant-draft-form"
@@ -948,7 +955,7 @@ export function AssistantSettingsCard() {
       company={companyConfiguration ?? null}
       objectiveText={objectiveText}
       instructionsText={instructionsText}
-      gaps={configurationGaps.length}
+      gaps={summary.missingCount}
       published={draftIsPublished}
       publishing={publishing}
       publishedVersion={settings.publishedVersion ?? null}
@@ -1420,7 +1427,12 @@ export function AssistantSettingsCard() {
           >
             {panel === 'company' ? (
               <PopupSection title="Resumo do que a IA já sabe" icon="sparkles">
-                <AssistantConfigurationSummary state={configuratorState} />
+                <AssistantConfigurationSummary
+                  state={configuratorState}
+                  companyName={companyName}
+                  draft={settings.draft}
+                  published={settings.publishedProfile}
+                />
               </PopupSection>
             ) : null}
             {panel === 'advanced' ? (
