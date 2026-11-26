@@ -104,6 +104,30 @@
   outline-offset: 2px;
 }
 
+.access-legal {
+  margin: 0;
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+  text-align: center;
+}
+
+.access-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ui-brand-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.access-legal a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--ui-radius-xs);
+}
+
 .access-link {
   min-height: 44px;
   padding: 0 var(--ui-space-2);

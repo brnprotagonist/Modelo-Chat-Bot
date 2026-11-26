@@ -59,6 +59,19 @@ describe('production static panel server', () => {
     expect(asset.status).toBe(404);
     expect(await asset.text()).not.toContain('<title>Pulso</title>');
   });
+  it('redireciona uma pasta sem barra final, como /privacidade', async () => {
+    await mkdir(join(temp, 'dist', 'privacidade'), { recursive: true });
+    await writeFile(
+      join(temp, 'dist', 'privacidade', 'index.html'),
+      '<!doctype html><title>Privacidade</title>',
+    );
+    const redirect = await fetch(base + '/privacidade', { redirect: 'manual' });
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get('location')).toBe('/privacidade/');
+    const page = await fetch(base + '/privacidade/');
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('<title>Privacidade</title>');
+  });
   it('serves hashed assets with the correct MIME and immutable cache', async () => {
     const r = await fetch(base + '/assets/app-AbCd1234.js');
     expect(r.status).toBe(200);
