@@ -231,46 +231,6 @@ function sanitizePersistentMemoryUpdates(
 const commercialValuePattern =
   /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
 
-const pricePredicateWord =
-  /^(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)$/u;
-// Conectivos que um qualificador pode usar além das palavras do próprio cliente.
-const qualifierConnector =
-  /^(?:para|pra|da|do|das|dos|na|no|nas|nos|a|o|as|os|sua|seu|suas|seus)$/u;
-// Mesmo que o cliente tenha escrito, isto é quantidade ou condição, nunca qualificador.
-const blockedPriceQualifier =
-  /^(?:\d+(?:[.,]\d+)?|pessoas?|funcionarios?|colaborador(?:es)?|participantes?|alunos?|turmas?|dias?|horas?|semanas?|mes(?:es)?|parcelas?|vezes|descontos?|vista|prazo|entrada|sinal|frete|cada|mais|menos|ate|outr[oa]s?|exceto|sem|com|hoje|amanha|promocao|promocional|gratis|garantia|inclus\w*)$/u;
-// Depois do valor, na mesma frase, só a base de cobrança publicada.
-const priceTailWord =
-  /^(?:por|pelo|pela|o|a|ao|um|uma|curso|completo|sessao|unidade|total|reais|so|apenas|mesmo|ja|referente|cobrad[oa])$/u;
-
-/**
- * O que vem entre o nome do item e o preço: palavras de preço ("custa", "fica"),
- * opcionalmente depois de um qualificador curto feito das palavras que o
- * cliente escreveu, como em "Treinamento de NR17 custa R$ 150,00" quando ele
- * pediu "treinamento para a NR17".
- */
-function approvedPricePredicate(
-  predicate: string,
-  qualifierAttached: boolean,
-  customerWords: ReadonlySet<string>,
-): boolean {
-  const words = predicate.split(' ').filter(Boolean);
-  let start = words.length;
-  while (start > 0 && pricePredicateWord.test(words[start - 1]!)) start -= 1;
-  const qualifier = words.slice(0, start);
-  if (qualifier.length === 0) return true;
-  return (
-    qualifierAttached &&
-    start < words.length &&
-    qualifier.length <= 6 &&
-    qualifier.every(
-      (word) =>
-        !blockedPriceQualifier.test(word) &&
-        (qualifierConnector.test(word) || customerWords.has(word)),
-    )
-  );
-}
-
 // A fixed advertised catalog price is different from a negotiated quote.
 function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
   if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
@@ -289,43 +249,20 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
       .replace(/\bde\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  const customerWords = new Set(
-    context.recent_messages
-      .filter((message) => message.direction === 'INBOUND')
-      .slice(-3)
-      .flatMap((message) => normalize(message.body ?? '').split(/[^\p{L}\p{N}]+/u))
-      .filter(Boolean),
-  );
   return matches.every((match, matchIndex) => {
     // A price needs its approved item in the same clause, not elsewhere in the reply.
-    const rawClause =
+    const clause = label(
       replyText
         .slice(0, match.index)
         .split(/[.!?;\n]/u)
-        .at(-1) ?? '';
-    const clause = label(rawClause);
-    // Um qualificador só vale colado ao nome: depois de uma vírgula pode ser outro item.
-    const afterLastComma = ' ' + label(rawClause.split(',').at(-1) ?? '') + ' ';
+        .at(-1) ?? '',
+    );
     const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
     const cents = Math.round(Number(raw) * 100);
     if (!Number.isSafeInteger(cents)) return false;
     const priceTail = normalize(
       replyText.slice(match.index, matches[matchIndex + 1]?.index ?? replyText.length),
     );
-    // O resto da frase depois do valor: "por curso completo" passa, "por turma",
-    // "no Pix" ou "à vista" não. O ponto de milhar não encerra a frase.
-    const tailWords = (priceTail.split(/[.!?;\n](?!\d)/u)[0] ?? '')
-      .slice(match[0].length)
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter(Boolean);
-    // A duração publicada do curso ("de 3 dias") também pode vir depois do valor.
-    const tailFits = (durationDays: number | null | undefined) =>
-      tailWords.every(
-        (word) =>
-          priceTailWord.test(word) ||
-          (durationDays != null &&
-            (word === String(durationDays) || /^(?:de|em|dias|duracao)$/u.test(word))),
-      );
     const catalog = [
       ...(context.approved_catalog ?? []),
       ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
@@ -337,11 +274,8 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
       return (
         item.priceCents === cents &&
         position >= 0 &&
-        tailFits(item.durationDays) &&
-        approvedPricePredicate(
+        /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
           predicate,
-          afterLastComma.includes(' ' + name + ' '),
-          customerWords,
         ) &&
         !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
         !catalog.some((other) => {

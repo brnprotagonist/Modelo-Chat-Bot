@@ -1,7 +1,8 @@
 import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
 import type { ContextPack, SalesExternalAdapters } from './sales/contracts.js';
-import { acceptSalesDecision } from './sales/decision.js';
+import { acceptSalesDecision, RejectedDecisionError } from './sales/decision.js';
+import { rejectedDecisionFallback } from './sales/fallback.js';
 import { buildSalesRoundContext } from './sales/round.js';
 
 export type SimulationDecider = Pick<SalesExternalAdapters, 'decide' | 'model'>;
@@ -95,7 +96,12 @@ export async function simulateAssistant(input: {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      acceptSalesDecision(input.decider.decide, context),
+      // Uma resposta barrada pela trava recebe o mesmo fallback do WhatsApp: o
+      // dono vê no teste o que o cliente veria, sem nova chamada ao modelo.
+      acceptSalesDecision(input.decider.decide, context).catch((error: unknown) => {
+        if (!(error instanceof RejectedDecisionError)) throw error;
+        return { decision: rejectedDecisionFallback(context), styleWarnings: null };
+      }),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
           input.onTimeout?.();

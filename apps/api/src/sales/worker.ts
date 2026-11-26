@@ -10,20 +10,15 @@ import { operationalPeriod } from '../alerts/period.js';
 import { processPendingMediaForSalesJob, type MediaExternalAdapters } from '../media.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
-  AI_CONTACT_STAGES,
   entryFlowDecisionSchema,
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
 } from './contracts.js';
-import {
-  acceptSalesDecision,
-  contactStageForDecision,
-  customerRecentlyRequestedPix,
-  HANDOFF_CUSTOMER_NOTICE,
-  RejectedDecisionError,
-  validateSalesDecision,
-} from './decision.js';
+import { acceptSalesDecision, contactStageForDecision, RejectedDecisionError } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
+import { rejectedDecisionFallback } from './fallback.js';
+
+export { rejectedDecisionFallback } from './fallback.js';
 import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -50,153 +45,6 @@ function salesLogBase(job: ClaimedSalesJob) {
     conversationId: job.conversationId,
     generation: job.generation,
   };
-}
-
-const priceRequestPattern =
-  /\b(?:quanto|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
-const unitLabels = {
-  COURSE: ' por curso completo',
-  SESSION: ' por sessão',
-  UNIT: ' por unidade',
-  UNSPECIFIED: '',
-} as const;
-
-// Pedido que depende de pessoa: condição, prazo, entrega ou quantidade.
-const humanPricingPattern =
-  /\b(?:desconto|descontos|parcel\w*|negoci\w*|barat\w*|abaix\w*|vista|prazo|tempo|demora|quando|data|frete|entrega|pessoas?|funcionarios?|colaboradore?s?|participantes?|alunos?|turmas?|\d+\s*x|\d+)\b|%/;
-
-/**
- * O preço publicado que o fallback pode repetir quando a IA foi bloqueada.
- *
- * Vale só quando a última mensagem pede o preço sem condição, nenhum orçamento
- * do painel está em jogo e as mensagens recentes do cliente citam um único item
- * do catálogo, e esse item tem preço. Em qualquer dúvida, o Handoff continua.
- */
-function catalogPriceForRequest(
-  context: ContextPack,
-): { name: string; price: string; unit: string } | null {
-  if (context.quote_state && context.quote_state.status !== 'CANCELLED') return null;
-  const normalize = (text: string) =>
-    text
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim();
-  const inbound = [...context.recent_messages]
-    .reverse()
-    .filter((message) => message.direction === 'INBOUND')
-    .slice(0, 3)
-    .map((message) => normalize(message.body ?? ''));
-  const lastInbound = inbound[0] ?? '';
-  if (!priceRequestPattern.test(lastInbound) || humanPricingPattern.test(lastInbound)) return null;
-  const recent = ` ${inbound.join(' ')} `;
-  const named = (context.approved_catalog ?? []).filter((item) =>
-    recent.includes(` ${normalize(item.name)} `),
-  );
-  const item = named.length === 1 ? named[0] : null;
-  if (!item || item.priceCents === null) return null;
-  return {
-    name: item.name,
-    price: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-      item.priceCents / 100,
-    ),
-    unit: unitLabels[item.unit],
-  };
-}
-
-/** Novo, Comprou e Sem interesse voltam a Em atendimento; as outras Etapas ficam. */
-function priceFallbackStage(stage: string): (typeof AI_CONTACT_STAGES)[number] {
-  const kept = AI_CONTACT_STAGES.find((candidate) => candidate === stage);
-  return kept && kept !== 'Novo' && kept !== 'Sem interesse' ? kept : 'Em atendimento';
-}
-
-export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
-  const source = `playbook:${context.playbook.version}`;
-
-  if (customerRecentlyRequestedPix(context) && context.payment.pix) {
-    return validateSalesDecision(
-      {
-        reply_parts: [
-          `Claro! A chave Pix é ${context.payment.pix.key}, em nome de ${context.payment.pix.recipient_name}. Quando fizer o sinal, me manda o comprovante por aqui`,
-        ],
-        intent: 'PAYMENT',
-        commercial_stage: 'CLOSING',
-        temperature: 'QUENTE',
-        signals: ['cliente pediu os dados de pagamento'],
-        classification_reason: 'Fallback determinístico com dados Pix aprovados do tenant.',
-        objection: null,
-        facts_learned: [],
-        media_observations: [],
-        knowledge_sources_used: [source],
-        knowledge_status: 'SUFFICIENT',
-        missing_required_fields: [],
-        next_best_action: 'Aguardar pagamento ou comprovante para verificação humana.',
-        proposed_action: 'REPLY_ONLY',
-        handoff: { requested: false, reason: null },
-        memory_updates: [],
-        opportunity_updates: [],
-      },
-      context,
-    );
-  }
-
-  const quoted = catalogPriceForRequest(context);
-  if (quoted) {
-    try {
-      // Sem segunda inferência: o backend repete o valor publicado no formato validado.
-      return validateSalesDecision(
-        {
-          reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.unit}. Quer seguir?`],
-          intent: 'PRICE',
-          // Preço publicado não depende de pessoa: a conversa segue com a IA, e a
-          // Etapa atual fica, para um reprocessamento nunca rebaixar o contato.
-          commercial_stage: 'Em atendimento',
-          contact_stage: priceFallbackStage(context.contact.stage),
-          temperature: 'MORNO',
-          signals: ['cliente pediu o preço de um item do catálogo publicado'],
-          classification_reason: 'Fallback determinístico com o preço do catálogo publicado.',
-          objection: null,
-          facts_learned: [],
-          media_observations: [],
-          knowledge_sources_used: ['catalog:owner-approved'],
-          knowledge_status: 'SUFFICIENT',
-          missing_required_fields: [],
-          next_best_action: 'Aguardar a resposta do cliente ao preço publicado.',
-          proposed_action: 'REPLY_ONLY',
-          handoff: { requested: false, reason: null },
-          memory_updates: [],
-          opportunity_updates: [],
-        },
-        context,
-      );
-    } catch {
-      // Se nem o preço publicado passar na validação, a equipe assume.
-    }
-  }
-
-  return validateSalesDecision(
-    {
-      reply_parts: [HANDOFF_CUSTOMER_NOTICE],
-      intent: 'HUMAN_REVIEW',
-      commercial_stage: 'HANDOFF',
-      temperature: 'MORNO',
-      signals: ['resposta automática bloqueada por regra comercial'],
-      classification_reason: 'Fallback determinístico após rejeição de guardrail.',
-      objection: null,
-      facts_learned: [],
-      media_observations: [],
-      knowledge_sources_used: [source],
-      knowledge_status: 'SUFFICIENT',
-      missing_required_fields: [],
-      next_best_action: 'Responsável humano deve continuar a conversa.',
-      proposed_action: 'HANDOFF',
-      handoff: { requested: true, reason: 'Resposta automática bloqueada por regra comercial.' },
-      memory_updates: [],
-      opportunity_updates: [],
-    },
-    context,
-  );
 }
 
 export type SalesJobOutcome =
