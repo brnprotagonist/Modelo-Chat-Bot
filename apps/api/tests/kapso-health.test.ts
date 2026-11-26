@@ -167,6 +167,122 @@ describe('classifyPhoneHealth', () => {
     });
   });
 
+  it('keeps attention when the number can receive but cannot reply', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = {
+      entity_type: 'PHONE_NUMBER',
+      can_send_message: 'LIMITED',
+      additional_info: ['You can still receive messages, but you cannot reply'],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when the limited number has no reason of its own', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = { entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED' };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when user-initiated conversations are also blocked', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[1] = {
+      entity_type: 'WABA',
+      can_send_message: 'LIMITED',
+      blockers: [
+        {
+          type: 'meta_payment_eligibility',
+          error_code: '141006',
+          error_description: 'There is an error with the payment method.',
+        },
+      ],
+      additional_info: ['Business-initiated and user-initiated conversations are blocked.'],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('accepts a numeric 141006 error code from the Meta errors list', () => {
+    const health = phoneHealth({
+      status: 'degraded',
+      checks: {
+        messaging_health: check({
+          passed: false,
+          overallStatus: 'LIMITED',
+          details: {
+            can_send_message: 'LIMITED',
+            entities: [
+              {
+                entity_type: 'WABA',
+                can_send_message: 'LIMITED',
+                errors: [
+                  {
+                    error_code: 141006,
+                    error_description: 'There is an error with the payment method.',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    });
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
+  });
+
+  it('keeps attention when the business entity carries its own blocker', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[2] = {
+      entity_type: 'BUSINESS',
+      can_send_message: 'LIMITED',
+      blockers: [
+        {
+          type: 'meta_payment_eligibility',
+          error_code: '141006',
+          error_description: 'There is an error with the payment method.',
+        },
+      ],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when the app entity is not available', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[3] = { entity_type: 'APP', can_send_message: 'LIMITED' };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
   it('reads the same payment limit from the Meta errors list', () => {
     const health = phoneHealth({
       status: 'degraded',
