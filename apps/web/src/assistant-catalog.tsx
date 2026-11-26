@@ -17,6 +17,21 @@ const endpoint = '/api/settings/assistant/catalog';
 const catalogLimit = 20;
 const sameName = (a: string, b: string) =>
   a.toLocaleLowerCase('pt-BR') === b.toLocaleLowerCase('pt-BR');
+/**
+ * O PUT aceita só os campos do editor. O catálogo lido pode vir da configuração
+ * integrada do assistente, que guarda `currency` junto do item; devolver esse
+ * campo extra faz o servidor recusar a publicação inteira.
+ */
+function publishable(items: Item[]): Item[] {
+  return items.map(({ kind, name, priceCents, unit, scope, durationDays }) => ({
+    kind,
+    name,
+    priceCents,
+    unit,
+    ...(scope === undefined ? {} : { scope }),
+    ...(durationDays === undefined ? {} : { durationDays }),
+  }));
+}
 
 /**
  * Catálogo publicado da empresa. Adicionar e editar usam o mesmo pop-up do
@@ -165,7 +180,11 @@ export function AssistantCatalog({
       const response = await apiFetch(endpoint, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ expectedVersion: version, entries, confirmed: true }),
+        body: JSON.stringify({
+          expectedVersion: version,
+          entries: publishable(entries),
+          confirmed: true,
+        }),
       });
       if (generation !== getSessionGeneration()) return;
       if (!response.ok) {

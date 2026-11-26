@@ -1,8 +1,36 @@
 import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
 const endpoint = 'http://localhost:3001/api/settings/assistant/configurator';
+const sharedTenantId = '60606060-6060-4060-8060-606060606060';
+let publishedIntegratedProfile = false;
+
+test.afterAll(async () => {
+  if (!publishedIntegratedProfile || !process.env.TEST_DATABASE_URL) return;
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    // Publicar perfil com catálogo integrado bloqueia, por contrato, a publicação
+    // isolada do catálogo. Este arquivo divide o tenant com os cenários de
+    // company-profile, então o ponteiro ativo volta ao último perfil sem integração.
+    await pool.query(
+      `UPDATE assistant_profile_active a
+       SET version = (
+         SELECT max(v.version) FROM assistant_profile_versions v
+         WHERE v.tenant_id = a.tenant_id AND v.company_configuration IS NULL
+       )
+       WHERE a.tenant_id = $1
+         AND EXISTS (
+           SELECT 1 FROM assistant_profile_versions v
+           WHERE v.tenant_id = a.tenant_id AND v.company_configuration IS NULL
+         )`,
+      [sharedTenantId],
+    );
+  } finally {
+    await pool.end();
+  }
+});
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
@@ -644,6 +672,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     },
   });
   expect(published.status()).toBe(200);
+  publishedIntegratedProfile = true;
 
   await page.getByRole('link', { name: 'Assistente' }).click();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
