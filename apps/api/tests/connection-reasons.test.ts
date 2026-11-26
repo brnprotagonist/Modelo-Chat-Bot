@@ -76,12 +76,21 @@ describe('describeConnectionReason', () => {
       'token_invalid',
       'unhealthy',
       'messaging_limited',
+      'business_initiated_limited',
       'degraded',
       'probe_error',
     ] as const;
     for (const code of probeCodes) {
       expect(describeConnectionReason(code)).not.toEqual(describeConnectionReason('desconhecido'));
     }
+  });
+
+  it('explains the limit that only affects business-initiated messages without asking for action', () => {
+    expect(describeConnectionReason('business_initiated_limited')).toEqual({
+      title: 'Conectado. A Meta pede um cartão só para mensagens que a empresa inicia.',
+      step: 'A Pulso só responde seus clientes, então não há cobrança. Você não precisa fazer nada.',
+    });
+    expect(describeConnectionReason('business_initiated_limited').step).not.toContain('Reconectar');
   });
 
   it('returns a generic text with Reconectar for unknown or empty codes', () => {

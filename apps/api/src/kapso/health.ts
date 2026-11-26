@@ -8,6 +8,7 @@ export type PhoneHealthReasonCode =
   | 'token_invalid'
   | 'unhealthy'
   | 'messaging_limited'
+  | 'business_initiated_limited'
   | 'degraded'
   | 'probe_error';
 
@@ -45,6 +46,139 @@ const DISCONNECTED: PhoneHealthStatus = 'disconnected';
 const ATTENTION: PhoneHealthStatus = 'attention';
 const CONNECTED: PhoneHealthStatus = 'connected';
 
+type HealthEntity = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function uppercase(value: unknown): string | null {
+  return typeof value === 'string' ? value.toUpperCase() : null;
+}
+
+/** Entidades de `messaging_health.details`: PHONE_NUMBER, WABA, BUSINESS e APP. */
+function healthEntities(health: KapsoPhoneHealth): HealthEntity[] {
+  const entities = health.checks['messaging_health']?.details?.['entities'];
+  return Array.isArray(entities) ? entities.filter(isRecord) : [];
+}
+
+function blockerText(blocker: HealthEntity): string {
+  return [blocker['error_description'], blocker['possible_solution'], blocker['message']]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ');
+}
+
+/** Texto que também bloqueia respostas não é limitação só de conversas iniciadas. */
+function mentionsBlockedUserInitiated(text: string): boolean {
+  const subject = /user[- ]initiated|customer[- ]initiated|repl(y|ies)|respond/i.test(text);
+  const blocked = /block|cannot|can'?t|unable|disabled|not be delivered|prevent|restrict/i.test(
+    text,
+  );
+  return subject && blocked;
+}
+
+function errorCode(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+/** Forma de pagamento só trava conversas iniciadas pela empresa. */
+function isBusinessInitiatedBlocker(blocker: unknown): boolean {
+  if (!isRecord(blocker)) return false;
+  if (mentionsBlockedUserInitiated(blockerText(blocker))) return false;
+  return (
+    uppercase(blocker['type']) === 'META_PAYMENT_ELIGIBILITY' ||
+    errorCode(blocker['error_code']) === '141006'
+  );
+}
+
+/** Billing de conversas iniciadas pela empresa não afeta as respostas. */
+function isBusinessInitiatedBillingInfo(info: unknown): boolean {
+  if (typeof info !== 'string' || mentionsBlockedUserInitiated(info)) return false;
+  return /business[- ]initiated/i.test(info) && /billing|payment|deliver|block|limit/i.test(info);
+}
+
+function reasonText(reason: unknown): string {
+  if (typeof reason === 'string') return reason;
+  if (isRecord(reason)) return blockerText(reason);
+  return '';
+}
+
+/** Nome de exibição em análise só limita o envio até a aprovação. */
+function isDisplayNameReason(reason: unknown): boolean {
+  const text = reasonText(reason);
+  if (!text || mentionsBlockedUserInitiated(text)) return false;
+  return (
+    /display name/i.test(text) &&
+    /not\s+(been\s+)?(yet\s+)?approved|hasn'?t\s+been\s+approved|pending|under review/i.test(text)
+  );
+}
+
+function entityReasons(
+  entity: HealthEntity,
+  key: 'blockers' | 'errors' | 'additional_info',
+): unknown[] {
+  const value = entity[key];
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Uma entidade LIMITED só é inofensiva às respostas quando todos os motivos
+ * próprios são conhecidos. PHONE_NUMBER precisa do nome de exibição pendente;
+ * WABA aceita apenas pagamento/billing de conversas iniciadas; BUSINESS não
+ * tem motivo próprio (herda da WABA); APP precisa estar AVAILABLE.
+ */
+function acceptsLimitedEntity(entity: HealthEntity): boolean {
+  const type = uppercase(entity['entity_type']);
+  const blockers = entityReasons(entity, 'blockers');
+  const errors = entityReasons(entity, 'errors');
+  const info = entityReasons(entity, 'additional_info');
+  if (type === 'PHONE_NUMBER') {
+    const reasons = [...blockers, ...errors, ...info];
+    return reasons.length > 0 && reasons.every(isDisplayNameReason);
+  }
+  if (type === 'WABA') {
+    return (
+      [...blockers, ...errors].every(isBusinessInitiatedBlocker) &&
+      info.every(isBusinessInitiatedBillingInfo)
+    );
+  }
+  if (type === 'BUSINESS') {
+    return blockers.length === 0 && errors.length === 0 && info.length === 0;
+  }
+  return false;
+}
+
+/**
+ * Só aceita a limitação quando cada entidade LIMITED tem motivos conhecidos e
+ * inofensivos às respostas. Qualquer motivo desconhecido, entidade bloqueada,
+ * APP indisponível ou número limitado sem motivo próprio mantém a atenção.
+ */
+function isBusinessInitiatedOnlyLimit(health: KapsoPhoneHealth): boolean {
+  const entities = healthEntities(health);
+  if (entities.some((entity) => uppercase(entity['can_send_message']) === 'BLOCKED')) return false;
+  if (
+    entities.some(
+      (entity) =>
+        uppercase(entity['entity_type']) === 'APP' &&
+        uppercase(entity['can_send_message']) !== 'AVAILABLE',
+    )
+  ) {
+    return false;
+  }
+  let reasons = 0;
+  for (const entity of entities) {
+    if (uppercase(entity['can_send_message']) !== 'LIMITED') continue;
+    if (!acceptsLimitedEntity(entity)) return false;
+    reasons +=
+      entityReasons(entity, 'blockers').length +
+      entityReasons(entity, 'errors').length +
+      entityReasons(entity, 'additional_info').length;
+  }
+  return reasons > 0;
+}
+
 /**
  * Traduz a resposta da sonda da Kapso nos três estados do produto. O estado
  * `disconnected` sempre vence `attention`: um número caído não pode aparecer
@@ -60,6 +194,13 @@ export function classifyPhoneHealth(result: KapsoPhoneHealth): PhoneHealthClassi
     return { status: DISCONNECTED, reasonCode: 'token_invalid' };
   }
 
+  const blocked = healthEntities(result).filter(
+    (entity) => uppercase(entity['can_send_message']) === 'BLOCKED',
+  );
+  if (blocked.some((entity) => uppercase(entity['entity_type']) === 'PHONE_NUMBER')) {
+    return { status: DISCONNECTED, reasonCode: 'messaging_blocked' };
+  }
+
   const messaging =
     checkOverallStatus(result, 'messaging_health') ??
     checkStatus(result, 'messaging_health', 'overall_status') ??
@@ -72,6 +213,9 @@ export function classifyPhoneHealth(result: KapsoPhoneHealth): PhoneHealthClassi
   }
 
   if (messaging === 'LIMITED') {
+    if (isBusinessInitiatedOnlyLimit(result)) {
+      return { status: CONNECTED, reasonCode: 'business_initiated_limited' };
+    }
     return { status: ATTENTION, reasonCode: 'messaging_limited' };
   }
   if (result.status === 'degraded') {

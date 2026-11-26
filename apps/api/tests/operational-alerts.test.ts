@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import { createConnectionMonitor } from '../src/alerts/connection-monitor.js';
 import { createOperationalAlertsService } from '../src/alerts/service.js';
 import {
   AI_PAUSED_MESSAGE,
@@ -12,6 +13,8 @@ import {
 } from '../src/alerts/messages.js';
 import { encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import type { KapsoClient, KapsoPhoneHealth } from '../src/kapso/client.js';
+import { classifyPhoneHealth } from '../src/kapso/health.js';
+import { createConnectionCheckRegistry } from '../src/whatsapp-health.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -39,6 +42,50 @@ const kapsoWebhookUrl = 'https://api.pulso.example.test/webhooks/kapso/project';
 const platformAlertEmail = 'platform@example.test';
 const projectId = 'project-alerts-a';
 const november = new Date('2026-11-14T15:00:00.000Z');
+
+/** Limitação da Meta que só atinge conversas iniciadas pela empresa. */
+function businessInitiatedLimitedHealth(): KapsoPhoneHealth {
+  return {
+    status: 'degraded',
+    timestamp: null,
+    retryAfter: null,
+    error: null,
+    checks: {
+      phone_number_connection: {
+        passed: true,
+        overallStatus: null,
+        details: { status: 'CONNECTED' },
+        error: null,
+      },
+      messaging_health: {
+        passed: false,
+        overallStatus: 'LIMITED',
+        details: {
+          can_send_message: 'LIMITED',
+          entities: [
+            {
+              entity_type: 'WABA',
+              can_send_message: 'LIMITED',
+              blockers: [
+                {
+                  type: 'meta_payment_eligibility',
+                  error_code: '141006',
+                  error_description:
+                    'There is an error with the payment method. This will block business initiated conversations.',
+                },
+              ],
+              additional_info: [
+                'Billing needs attention for this WhatsApp account. Some business-initiated messages may not be delivered until the issue is resolved.',
+              ],
+            },
+            { entity_type: 'APP', can_send_message: 'AVAILABLE' },
+          ],
+        },
+        error: null,
+      },
+    },
+  };
+}
 
 class FakeKapsoClient implements KapsoClient {
   async listPhoneNumbers() {
@@ -571,6 +618,54 @@ describeWithDatabase('operational alerts', () => {
     expect(emails.map((email) => email.to)).toEqual([platformAlertEmail, platformAlertEmail]);
     expect(await alerts.run()).toEqual({ created: 0, emailed: 0 });
     expect(emails).toHaveLength(2);
+  });
+
+  it('keeps the business-initiated payment limit connected and resolves an open attention', async () => {
+    await seedChannel({
+      tenantId: tenantA,
+      number: numberA,
+      accountId: accountA,
+      accountLabel: 'A',
+    });
+    await admin.query(
+      `INSERT INTO operational_alerts (
+         kind, scope, tenant_id, period, occurrence, message
+       ) VALUES (
+         'connection_attention', 'tenant:' || $1::text, $1::uuid, '2026-11', 'limited-before', 'Atenção'
+       )`,
+      [tenantA],
+    );
+    const health = businessInitiatedLimitedHealth();
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
+    const monitor = createConnectionMonitor({
+      listTargets: () => database.listIntegrationsForHealthProbe(),
+      listDisconnectedIntegrationIds: () => database.listDisconnectedWhatsAppIntegrations(),
+      resolveApiKey: async () => 'api-key',
+      probe: async () => ({ classification: classifyPhoneHealth(health), checks: health }),
+      recordWhatsappHealth: (input) => database.recordWhatsappHealth(input),
+      markEchoReminderSent: async () => true,
+      applyConnectionResult: (input) => service(() => november).applyConnectionResult(input),
+      getConnectionState: (tenantId) => database.getWhatsappConnectionState(tenantId),
+      registry: createConnectionCheckRegistry(),
+      clock: () => november,
+    });
+
+    await monitor.tick(november);
+
+    const alerts = await admin.query<{ kind: string; resolved_at: Date | null }>(
+      `SELECT kind, resolved_at FROM operational_alerts WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(alerts.rows).toEqual([
+      { kind: 'connection_attention', resolved_at: expect.any(Date) as Date },
+    ]);
+    await expect(database.getWhatsappConnectionState(tenantA)).resolves.toMatchObject({
+      state: 'connected',
+    });
+    expect(emails).toHaveLength(0);
   });
 
   it('serves only the session company alerts and protects the platform route', async () => {
