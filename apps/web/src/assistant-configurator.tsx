@@ -3,6 +3,7 @@ import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
 import { Button, useConfirm } from './ui/index.js';
+import { buildCompanySummary, type SummaryProfile } from './assistant-summary.js';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
@@ -74,15 +75,6 @@ export function companyBriefComplete(c: ConfiguratorConfiguration) {
       (answered && !c.pendingFields.includes(String(key))) || reviewed.includes(String(key)),
   );
 }
-const labels: Record<string, string> = {
-  identity: 'Nome do assistente e empresa',
-  business: 'Negócio e público',
-  objective: 'Objetivo',
-  personality: 'Personalidade e concisão',
-  pricing: 'Preços fixos ou orçamento',
-  customerData: 'Dados para atender',
-  handoff: 'Encaminhamento humano e limites',
-};
 const siteFieldLabels: Record<string, string> = {
   businessSummary: 'Negócio e público',
   objectiveText: 'Objetivo',
@@ -799,70 +791,59 @@ export function AssistantConfigurator(props: {
   );
 }
 
-export function AssistantConfigurationSummary({ state }: { state: ConfiguratorState | null }) {
+export function AssistantConfigurationSummary({
+  state,
+  companyName,
+  draft,
+  published,
+}: {
+  state: ConfiguratorState | null;
+  companyName?: string | null;
+  draft?: SummaryProfile | null;
+  published?: SummaryProfile | null;
+}) {
+  const summary = buildCompanySummary({
+    companyName,
+    draft,
+    published,
+    configurator: state,
+  });
   const c = state?.configuration;
-  if (!state || !c) return <p>Abra a conversa para recuperar os dados da empresa.</p>;
-  const marked = new Set(state.site?.fields ?? []);
+  const marked = new Set(state?.site?.fields ?? []);
   const mark = (field: string) =>
     marked.has(field) ? <span className="assistant-site-mark">Vindo do site</span> : null;
+  const siteField: Partial<Record<string, string>> = {
+    assistant: 'assistantName',
+    business: 'businessSummary',
+    objective: 'objectiveText',
+    customerData: 'requiredCustomerData',
+    handoff: 'handoffRules',
+    instructions: 'instructionsText',
+  };
   return (
     <section className="assistant-configurator-summary" aria-label="Resumo da configuração">
-      <h3>Resumo · {7 - state.missingFields.length}/7 informações</h3>
+      <h3>
+        Resumo · {summary.filled}/{summary.total} informações
+      </h3>
       <dl>
-        <div>
-          <dt>Empresa</dt>
-          <dd>{c.companyName}</dd>
-        </div>
-        <div>
-          <dt>Assistente</dt>
-          <dd>{c.assistantName || 'Pendente'}</dd>
-        </div>
-        <div>
-          <dt>Negócio e público</dt>
-          <dd>
-            {c.businessSummary || 'Pendente'} {mark('businessSummary')}
-          </dd>
-        </div>
-        <div>
-          <dt>Objetivo</dt>
-          <dd>
-            {c.objectiveText || 'Pendente'} {mark('objectiveText')}
-          </dd>
-        </div>
-        <div>
-          <dt>Personalidade</dt>
-          <dd>{state.missingFields.includes('personality') ? 'Pendente' : tones[c.personality]}</dd>
-        </div>
-        <div>
-          <dt>Preços</dt>
-          <dd>
-            {c.pricingPolicy === 'QUOTE_REQUIRED'
-              ? 'Dependem de orçamento'
-              : c.pricingPolicy === 'FIXED'
-                ? 'Preços fixos no rascunho para revisão'
-                : 'Pendente'}
-          </dd>
-        </div>
-        <div>
-          <dt>Dados para atender</dt>
-          <dd>
-            {c.requiredCustomerData || 'Pendente'} {mark('requiredCustomerData')}
-          </dd>
-        </div>
-        <div>
-          <dt>Encaminhamento humano e limites</dt>
-          <dd>
-            {c.handoffRules || 'Pendente'} {mark('handoffRules')}
-          </dd>
-        </div>
-        <div>
-          <dt>Orientações</dt>
-          <dd>
-            {c.instructionsText || 'Pendente'} {mark('instructionsText')}
-          </dd>
-        </div>
+        {summary.items.map((item) => (
+          <div key={item.key}>
+            <dt>{item.label}</dt>
+            <dd>
+              {item.value ?? 'Pendente'} {mark(siteField[item.key] ?? '')}
+            </dd>
+          </div>
+        ))}
+        {summary.details.map((detail) => (
+          <div key={detail.key}>
+            <dt>{detail.label}</dt>
+            <dd>
+              {detail.value} {mark(siteField[detail.key] ?? '')}
+            </dd>
+          </div>
+        ))}
       </dl>
-      {state.site?.priceNotes.length ? (
+      {state?.site?.priceNotes.length ? (
         <div className="assistant-site-prices">
           <h4>Confirme este preço</h4>
           <ul>
@@ -878,7 +859,7 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
           </p>
         </div>
       ) : null}
-      {c.proposedCatalogEntries.length ? (
+      {c?.proposedCatalogEntries.length ? (
         <>
           <h4>Serviços e produtos propostos</h4>
           <ul>
@@ -907,14 +888,12 @@ export function AssistantConfigurationSummary({ state }: { state: ConfiguratorSt
           </ul>
         </>
       ) : null}
-      {state.missingFields.length ? (
+      {summary.missingCount ? (
         <p role="note">
           Pendências para revisão antes de publicar:{' '}
-          {state.missingFields.map((key) => labels[key] ?? key).join(', ')}.
+          {summary.missing.map((item) => item.label).join(', ')}.
         </p>
-      ) : (
-        <p>Aguardando revisão.</p>
-      )}
+      ) : null}
     </section>
   );
 }

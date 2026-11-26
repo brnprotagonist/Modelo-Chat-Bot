@@ -1278,7 +1278,10 @@ export function App() {
               </section>
             ) : page === 'assistente' ? (
               <section className="standard-page">
-                <AssistantSettingsCard key={getSessionGeneration()} />
+                <AssistantSettingsCard
+                  key={getSessionGeneration()}
+                  companyName={session.tenant.name}
+                />
               </section>
             ) : (
               <section className="standard-page">
