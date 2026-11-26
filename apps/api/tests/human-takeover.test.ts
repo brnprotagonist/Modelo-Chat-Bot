@@ -383,6 +383,84 @@ describeWithDatabase('human handoff control without panel takeover', () => {
     }
   });
 
+  it('keeps the app echo reminder when the panel returns the conversation to AI', async () => {
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+    });
+    const database = createDatabase(databaseUrl!);
+    try {
+      expect(
+        (await postWebhook(app, payload('wamid.ticket-return-echo.start', '5513995000305', 'Oi')))
+          .statusCode,
+      ).toBe(200);
+      const conversationId = await conversationFor('5513995000305');
+      // A resposta recente do dono pelo app pausa a IA por 15 minutos.
+      await database.ingestWhatsAppAppEchoes(phoneNumberId, [
+        {
+          externalMessageId: 'wamid.ticket-return-echo.owner',
+          to: '5513995000305',
+          messageType: 'text',
+          textBody: 'Oi, aqui é o Daniel. Já te ajudo.',
+          sentAt: new Date(),
+        },
+      ]);
+      await openHumanRequest(database, conversationId);
+
+      // O lembrete de 10 dias da integração é outro relógio: não pode ser zerado.
+      const reminder = new Date('2026-01-02T03:04:05.000Z');
+      await pool.query(
+        `UPDATE whatsapp_integrations SET last_app_echo_at = $2 WHERE phone_number_id = $1`,
+        [phoneNumberId, reminder],
+      );
+
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('wamid.ticket-return-echo.waiting', '5513995000305', 'oie'),
+          )
+        ).statusCode,
+      ).toBe(200);
+
+      const returned = await app.inject({
+        method: 'POST',
+        url: `/api/conversations/${conversationId}/return-to-ai`,
+        headers: { cookie: fakeNeonSessionCookie('auth-daniel') },
+      });
+      expect(returned.statusCode).toBe(200);
+
+      const conversation = await pool.query<{ last_app_echo_at: Date | null }>(
+        `SELECT last_app_echo_at FROM conversations WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, conversationId],
+      );
+      expect(conversation.rows[0]?.last_app_echo_at).toBeNull();
+      const integration = await pool.query<{ last_app_echo_at: Date | null }>(
+        `SELECT last_app_echo_at FROM whatsapp_integrations WHERE phone_number_id = $1`,
+        [phoneNumberId],
+      );
+      expect(integration.rows[0]?.last_app_echo_at).toEqual(reminder);
+      await expect(database.conversationAppReplyPaused(tenantId, conversationId)).resolves.toBe(
+        false,
+      );
+      const job = await pool.query<{ generation: string; processed_generation: string }>(
+        `SELECT generation, processed_generation
+         FROM conversation_jobs WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, conversationId],
+      );
+      expect(Number(job.rows[0]?.generation)).toBeGreaterThan(
+        Number(job.rows[0]?.processed_generation),
+      );
+    } finally {
+      await database.close();
+      await app.close();
+    }
+  });
+
   it('keeps the AI silent when the conversation still waits for a quote value', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
