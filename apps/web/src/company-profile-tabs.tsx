@@ -378,7 +378,7 @@ export function canSwapWhatsappNumber(
   );
 }
 
-/** Hora da última checagem em texto curto: "verificado agora", "há 5 min", "há 2 h", "há 3 dias". */
+/** Hora da última checagem em texto curto: "verificado agora", "há 5 min", "há 2h05", "há 3 dias e 0h00". */
 export function connectionCheckLabel(checkedAt: string | null, now = Date.now()) {
   if (!checkedAt) return null;
   const time = Date.parse(checkedAt);

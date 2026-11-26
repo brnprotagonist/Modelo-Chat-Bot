@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { formatElapsedMinutes } from './duration.js';
+import { useNow } from './relative-time.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
 import './today.css';
 import './pendencies.css';
@@ -46,13 +48,10 @@ export type ConversationView = {
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-function formatAge(iso: string): string {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+function formatAge(iso: string, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return 'agora';
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h`;
-  return `${Math.floor(hours / 24)} d`;
+  return formatElapsedMinutes(minutes);
 }
 
 function contactName(contact: ContactView | undefined): string {
@@ -89,6 +88,7 @@ type QueueItem = {
 function buildQueue(
   actionCenter: ActionCenterView | null,
   conversations: ConversationView[],
+  now: number,
 ): QueueItem[] {
   if (!actionCenter) return [];
   const nameFor = (conversationId: string) =>
@@ -101,7 +101,7 @@ function buildQueue(
       badge: 'Aguardando orçamento',
       contact: contactName(quote.contact),
       detail: quoteDetail(quote),
-      age: formatAge(quote.createdAt),
+      age: formatAge(quote.createdAt, now),
       action: 'Definir valor',
       conversationId: quote.conversationId,
     })),
@@ -114,7 +114,7 @@ function buildQueue(
       detail: `Comprovante recebido · ${money.format(
         (payment.expectedAmountCents ?? payment.quoteAmountCents) / 100,
       )}`,
-      age: formatAge(payment.receiptReceivedAt),
+      age: formatAge(payment.receiptReceivedAt, now),
       action: 'Confirmar pagamento',
       conversationId: payment.conversationId,
     })),
@@ -131,7 +131,7 @@ function buildQueue(
         detail: item.reasonCode
           ? item.reasonCode.replaceAll('_', ' ').toLocaleLowerCase('pt-BR')
           : 'A IA está em silêncio até você resolver.',
-        age: formatAge(item.openedAt),
+        age: formatAge(item.openedAt, now),
         action: 'Responder pelo WhatsApp',
         conversationId: item.conversationId,
       })),
@@ -210,7 +210,8 @@ export function PendencyList({
   onOpenConversation,
   emptyState,
 }: PendencyListProps) {
-  const queue = buildQueue(actionCenter, conversations);
+  const now = useNow(60_000);
+  const queue = buildQueue(actionCenter, conversations, now);
   return (
     <>
       {error && actionCenter ? (

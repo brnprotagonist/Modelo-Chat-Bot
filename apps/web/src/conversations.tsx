@@ -5,6 +5,7 @@ import {
   type ConversationMessage,
 } from './conversation-history.js';
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
+import { formatElapsedMinutes } from './duration.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './conversations.css';
 
@@ -273,7 +274,7 @@ function stateCopy(state: ConversationStateView) {
       side:
         state.waitingMinutes <= 0
           ? 'Aguardando você agora'
-          : `Aguardando você há ${state.waitingMinutes} min`,
+          : `Aguardando você há ${formatElapsedMinutes(state.waitingMinutes)}`,
     };
   }
   const minutes = Math.max(1, Math.ceil(state.remainingMs / 60_000));
@@ -936,11 +937,22 @@ export function ConversationsPage({
     [conversations, controlByConversation, now],
   );
 
+  const hasOpenPendency = useMemo(
+    () =>
+      conversations.some((conversation) =>
+        Boolean(controlByConversation.get(conversation.id)?.openPendency),
+      ),
+    [conversations, controlByConversation],
+  );
+
   useEffect(() => {
-    if (!hasHumanConversation) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    if (!hasHumanConversation && !hasOpenPendency) return;
+    const timer = window.setInterval(
+      () => setNow(Date.now()),
+      hasHumanConversation ? 1_000 : 60_000,
+    );
     return () => window.clearInterval(timer);
-  }, [hasHumanConversation]);
+  }, [hasHumanConversation, hasOpenPendency]);
 
   useEffect(() => {
     // Três painéis precisam de ~1200 px com o menu lateral aberto; abaixo disso
