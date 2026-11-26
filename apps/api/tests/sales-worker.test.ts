@@ -485,6 +485,21 @@ describe('sales decision guardrails', () => {
       ]);
     });
 
+    it('keeps the handoff for payment, promotion and recurring-charge conditions', () => {
+      for (const body of [
+        'quanto custa o treinamento e como é o pagamento?',
+        'quais as condições? quanto custa o treinamento?',
+        ['tem promoção?', 'quanto custa o treinamento?'],
+        'quanto custa o treinamento com cupom?',
+        'quanto custa o treinamento com juros?',
+        'quanto custa o treinamento pagando na entrada?',
+        'quanto fica por mês o treinamento?',
+        ['tem mensalidade?', 'quanto custa o treinamento?'],
+      ]) {
+        expect(handoff(withCatalog(body)), JSON.stringify(body)).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      }
+    });
+
     it('never contradicts a quote sent from the panel', () => {
       expect(
         handoff(
