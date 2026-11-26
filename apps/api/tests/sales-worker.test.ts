@@ -19,7 +19,7 @@ import {
   HANDOFF_CUSTOMER_NOTICE,
   validateSalesDecision,
 } from '../src/sales/decision.js';
-import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -360,6 +360,164 @@ describe('sales decision guardrails', () => {
     expect(fallback.reply_parts).toEqual([
       'Claro! A chave Pix é financeiro@example.com, em nome de Empresa Teste. Quando fizer o sinal, me manda o comprovante por aqui',
     ]);
+  });
+
+  describe('price fallback without another model call', () => {
+    type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
+    const treinamento: CatalogItem = {
+      kind: 'SERVICE',
+      name: 'Treinamento',
+      priceCents: 15000,
+      unit: 'COURSE',
+    };
+    const withCatalog = (
+      body: string | string[],
+      catalog: CatalogItem[] = [treinamento],
+      extra: { stage?: string; quoteState?: QuoteContextState } = {},
+    ) =>
+      buildContextPack({
+        tenant: { id: 'tenant-test', name: 'Empresa Teste' },
+        contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: extra.stage ?? 'Novo' },
+        playbookVersion: 'no-approved-knowledge',
+        playbookMarkdown: '# Conhecimento\nNão há conhecimento aprovado.',
+        approvedSources: [],
+        approvedCatalog: catalog,
+        opportunitySummary: null,
+        quoteState: extra.quoteState ?? null,
+        recentMessages: (Array.isArray(body) ? body : [body]).map((text, index) => ({
+          direction: 'INBOUND' as const,
+          body: text,
+          sentAt: new Date(index * 1000),
+        })),
+      });
+    const handoff = (context: ContextPack) => rejectedDecisionFallback(context).reply_parts;
+
+    const publishedPrice = /^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/;
+
+    it('repeats the published price when the customer asked for a price', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog(
+          'quero um treinamento para a NR17, quanto custa? quero só ter uma ideia de orçamento',
+        ),
+      );
+      expect(fallback.reply_parts).toHaveLength(1);
+      expect(fallback.reply_parts[0]).toMatch(publishedPrice);
+      expect(fallback.proposed_action).toBe('REPLY_ONLY');
+      expect(fallback.handoff.requested).toBe(false);
+      expect(contactStageForDecision(fallback)).toBe('Em atendimento');
+    });
+
+    it('picks the item the customer named when several have prices', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog('qual o valor da consultoria?', [
+          treinamento,
+          { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+        ]),
+      );
+      expect(fallback.reply_parts[0]).toMatch(/^Consultoria custa R\$\s500,00 por sessão\./);
+    });
+
+    it('keeps the handoff without a price request or a single matching item', () => {
+      expect(rejectedDecisionFallback(withCatalog('oi, tudo bem?')).reply_parts).toEqual([
+        HANDOFF_CUSTOMER_NOTICE,
+      ]);
+      expect(
+        rejectedDecisionFallback(
+          withCatalog('quanto custa?', [
+            treinamento,
+            { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+          ]),
+        ).reply_parts,
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(
+        rejectedDecisionFallback(
+          withCatalog('quanto custa?', [{ ...treinamento, priceCents: null }]),
+        ).reply_parts,
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('uses the item the customer named in a recent message', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog(['quero um treinamento pra equipe', 'quanto custa?']),
+      );
+      expect(fallback.reply_parts[0]).toMatch(publishedPrice);
+      expect(fallback.proposed_action).toBe('REPLY_ONLY');
+    });
+
+    it('keeps the handoff when the named item is not in the catalog', () => {
+      expect(
+        handoff(withCatalog(['quero um treinamento', 'e a consultoria, quanto custa?'])),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('never quotes another item when the named one has no price or is not published', () => {
+      expect(
+        handoff(
+          withCatalog('quanto custa a auditoria?', [
+            treinamento,
+            { kind: 'SERVICE', name: 'Auditoria', priceCents: null, unit: 'UNSPECIFIED' },
+          ]),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(
+        handoff(
+          withCatalog('quanto custa o curso de NR35?', [
+            { ...treinamento, name: 'Treinamento NR17' },
+          ]),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('keeps the handoff for conditions, payment, deadline, date, modality and quantity', () => {
+      for (const body of [
+        'quanto custa o treinamento no pix?',
+        'no cartão, quanto custa o treinamento?',
+        'quanto custa o treinamento em três vezes?',
+        'dá no sábado? quanto custa o treinamento?',
+        'tem online? quanto custa o treinamento?',
+        'treinamento para dez funcionários, quanto custa?',
+        'quanto custa o treinamento pra amanhã?',
+      ]) {
+        expect(handoff(withCatalog(body)), body).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      }
+      expect(handoff(withCatalog(['tem desconto?', 'e quanto custa o treinamento?']))).toEqual([
+        HANDOFF_CUSTOMER_NOTICE,
+      ]);
+    });
+
+    it('keeps the handoff for payment, promotion and recurring-charge conditions', () => {
+      for (const body of [
+        'quanto custa o treinamento e como é o pagamento?',
+        'quais as condições? quanto custa o treinamento?',
+        ['tem promoção?', 'quanto custa o treinamento?'],
+        'quanto custa o treinamento com cupom?',
+        'quanto custa o treinamento com juros?',
+        'quanto custa o treinamento pagando na entrada?',
+        'quanto fica por mês o treinamento?',
+        ['tem mensalidade?', 'quanto custa o treinamento?'],
+      ]) {
+        expect(handoff(withCatalog(body)), JSON.stringify(body)).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      }
+    });
+
+    it('never contradicts a quote sent from the panel', () => {
+      expect(
+        handoff(
+          withCatalog('qual o valor mesmo do treinamento?', [treinamento], {
+            quoteState: { status: 'SENT' },
+          }),
+        ),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    });
+
+    it('keeps the contact stage instead of moving it back', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog('quanto custa o treinamento?', [treinamento], {
+          stage: 'Aguardando pagamento',
+        }),
+      );
+      expect(contactStageForDecision(fallback)).toBe('Aguardando pagamento');
+    });
   });
 
   it('builds Pix fallback from approved tenant data without another model call', () => {

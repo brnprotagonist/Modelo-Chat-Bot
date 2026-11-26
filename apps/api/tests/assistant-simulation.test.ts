@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { migrate } from '@pulso/database';
+import { ASSISTANT_BASE_PLAYBOOK, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import { simulateAssistant } from '../src/assistant-simulation.js';
+import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
@@ -40,6 +42,56 @@ function decision(): SalesTurnDecision {
     opportunity_updates: [],
   };
 }
+
+const draftCatalog = {
+  businessSummary: 'Treinamentos de segurança do trabalho.',
+  pricingPolicy: 'FIXED',
+  requiredCustomerData: '',
+  handoffRules: '',
+  catalogEntries: [{ kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, unit: 'COURSE' }],
+};
+
+/** Decisão válida no schema, mas barrada pela trava por inventar o formato do preço. */
+function rejectedPriceDecision(): SalesTurnDecision {
+  return {
+    ...decision(),
+    reply_parts: ['Treinamento de NR17 custa R$ 150,00 à vista.'],
+    intent: 'PRICE',
+    knowledge_sources_used: [`playbook:${ASSISTANT_BASE_PLAYBOOK.version}`],
+  };
+}
+
+describe('assistant simulation price fallback', () => {
+  const simulate = (content: string) =>
+    simulateAssistant({
+      tenant: { id: 'tenant-simulation', name: 'Empresa Simulada' },
+      draft: {
+        assistantName: 'Lia',
+        personality: 'FRIENDLY_CLOSE',
+        objectiveText: 'Perguntar ao cliente o que ele procura.',
+        revision: 1,
+        companyConfiguration: draftCatalog,
+      },
+      playbook: null,
+      messages: [{ role: 'user', content }],
+      decider: {
+        model: 'fake-provider-in-test-only',
+        decide: async () => rejectedPriceDecision(),
+      },
+    });
+
+  it('shows the same published-price fallback the WhatsApp would send', async () => {
+    await expect(simulate('quanto custa o treinamento?')).resolves.toEqual([
+      expect.stringMatching(/^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/),
+    ]);
+  });
+
+  it('shows the handoff fallback when the customer asks about a discount', async () => {
+    await expect(simulate('tem desconto no treinamento?')).resolves.toEqual([
+      HANDOFF_CUSTOMER_NOTICE,
+    ]);
+  });
+});
 
 withDatabase('assistant isolated simulation API', () => {
   let pool: Pool;

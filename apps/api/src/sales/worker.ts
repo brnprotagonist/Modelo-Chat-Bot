@@ -14,15 +14,11 @@ import {
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
 } from './contracts.js';
-import {
-  acceptSalesDecision,
-  contactStageForDecision,
-  customerRecentlyRequestedPix,
-  HANDOFF_CUSTOMER_NOTICE,
-  RejectedDecisionError,
-  validateSalesDecision,
-} from './decision.js';
+import { acceptSalesDecision, contactStageForDecision, RejectedDecisionError } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
+import { rejectedDecisionFallback } from './fallback.js';
+
+export { rejectedDecisionFallback } from './fallback.js';
 import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -49,60 +45,6 @@ function salesLogBase(job: ClaimedSalesJob) {
     conversationId: job.conversationId,
     generation: job.generation,
   };
-}
-
-export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
-  const source = `playbook:${context.playbook.version}`;
-
-  if (customerRecentlyRequestedPix(context) && context.payment.pix) {
-    return validateSalesDecision(
-      {
-        reply_parts: [
-          `Claro! A chave Pix é ${context.payment.pix.key}, em nome de ${context.payment.pix.recipient_name}. Quando fizer o sinal, me manda o comprovante por aqui`,
-        ],
-        intent: 'PAYMENT',
-        commercial_stage: 'CLOSING',
-        temperature: 'QUENTE',
-        signals: ['cliente pediu os dados de pagamento'],
-        classification_reason: 'Fallback determinístico com dados Pix aprovados do tenant.',
-        objection: null,
-        facts_learned: [],
-        media_observations: [],
-        knowledge_sources_used: [source],
-        knowledge_status: 'SUFFICIENT',
-        missing_required_fields: [],
-        next_best_action: 'Aguardar pagamento ou comprovante para verificação humana.',
-        proposed_action: 'REPLY_ONLY',
-        handoff: { requested: false, reason: null },
-        memory_updates: [],
-        opportunity_updates: [],
-      },
-      context,
-    );
-  }
-
-  return validateSalesDecision(
-    {
-      reply_parts: [HANDOFF_CUSTOMER_NOTICE],
-      intent: 'HUMAN_REVIEW',
-      commercial_stage: 'HANDOFF',
-      temperature: 'MORNO',
-      signals: ['resposta automática bloqueada por regra comercial'],
-      classification_reason: 'Fallback determinístico após rejeição de guardrail.',
-      objection: null,
-      facts_learned: [],
-      media_observations: [],
-      knowledge_sources_used: [source],
-      knowledge_status: 'SUFFICIENT',
-      missing_required_fields: [],
-      next_best_action: 'Responsável humano deve continuar a conversa.',
-      proposed_action: 'HANDOFF',
-      handoff: { requested: true, reason: 'Resposta automática bloqueada por regra comercial.' },
-      memory_updates: [],
-      opportunity_updates: [],
-    },
-    context,
-  );
 }
 
 export type SalesJobOutcome =
