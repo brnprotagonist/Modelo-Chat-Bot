@@ -392,14 +392,16 @@ describe('sales decision guardrails', () => {
       });
     const handoff = (context: ContextPack) => rejectedDecisionFallback(context).reply_parts;
 
-    it('repeats the only published price when the customer asked for a price', () => {
+    const publishedPrice = /^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/;
+
+    it('repeats the published price when the customer asked for a price', () => {
       const fallback = rejectedDecisionFallback(
-        withCatalog('quero um treinamento para a NR17, quanto custa? quero só ter uma ideia'),
+        withCatalog(
+          'quero um treinamento para a NR17, quanto custa? quero só ter uma ideia de orçamento',
+        ),
       );
       expect(fallback.reply_parts).toHaveLength(1);
-      expect(fallback.reply_parts[0]).toMatch(
-        /^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/,
-      );
+      expect(fallback.reply_parts[0]).toMatch(publishedPrice);
       expect(fallback.proposed_action).toBe('REPLY_ONLY');
       expect(fallback.handoff.requested).toBe(false);
       expect(contactStageForDecision(fallback)).toBe('Em atendimento');
@@ -435,10 +437,17 @@ describe('sales decision guardrails', () => {
     });
 
     it('uses the item the customer named in a recent message', () => {
+      const fallback = rejectedDecisionFallback(
+        withCatalog(['quero um treinamento pra equipe', 'quanto custa?']),
+      );
+      expect(fallback.reply_parts[0]).toMatch(publishedPrice);
+      expect(fallback.proposed_action).toBe('REPLY_ONLY');
+    });
+
+    it('keeps the handoff when the named item is not in the catalog', () => {
       expect(
-        rejectedDecisionFallback(withCatalog(['quero um treinamento pra equipe', 'quanto custa?']))
-          .reply_parts[0],
-      ).toMatch(/^Treinamento custa R\$\s150,00/);
+        handoff(withCatalog(['quero um treinamento', 'e a consultoria, quanto custa?'])),
+      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
     });
 
     it('never quotes another item when the named one has no price or is not published', () => {
@@ -459,16 +468,21 @@ describe('sales decision guardrails', () => {
       ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
     });
 
-    it('keeps the handoff for conditions, deadlines and quantities', () => {
+    it('keeps the handoff for conditions, payment, deadline, date, modality and quantity', () => {
       for (const body of [
-        'quanto fica o treinamento com desconto à vista?',
-        'quanto tempo demora o treinamento?',
-        'qual o valor do treinamento parcelado em 3x?',
-        'quanto custa o treinamento pra 10 funcionários?',
-        'qual o valor do frete do treinamento?',
+        'quanto custa o treinamento no pix?',
+        'no cartão, quanto custa o treinamento?',
+        'quanto custa o treinamento em três vezes?',
+        'dá no sábado? quanto custa o treinamento?',
+        'tem online? quanto custa o treinamento?',
+        'treinamento para dez funcionários, quanto custa?',
+        'quanto custa o treinamento pra amanhã?',
       ]) {
-        expect(handoff(withCatalog(body))).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(handoff(withCatalog(body)), body).toEqual([HANDOFF_CUSTOMER_NOTICE]);
       }
+      expect(handoff(withCatalog(['tem desconto?', 'e quanto custa o treinamento?']))).toEqual([
+        HANDOFF_CUSTOMER_NOTICE,
+      ]);
     });
 
     it('never contradicts a quote sent from the panel', () => {
