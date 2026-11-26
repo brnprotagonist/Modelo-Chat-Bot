@@ -73,6 +73,8 @@ export async function closeActionablePendencies(
     targetId?: string;
     conversationId?: string;
     reasonCodes?: string[];
+    /** Só fecha Pendências abertas até este instante. */
+    openedAtOrBefore?: Date;
   },
 ): Promise<void> {
   const closed = await client.query<{ conversation_id: string | null }>(
@@ -83,6 +85,7 @@ export async function closeActionablePendencies(
        AND ($4::uuid IS NULL OR target_id = $4)
        AND ($5::uuid IS NULL OR conversation_id = $5)
        AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))
+       AND ($7::timestamptz IS NULL OR opened_at <= $7)
      RETURNING conversation_id`,
     [
       input.tenantId,
@@ -91,6 +94,7 @@ export async function closeActionablePendencies(
       input.targetId ?? null,
       input.conversationId ?? null,
       input.reasonCodes ?? null,
+      input.openedAtOrBefore ?? null,
     ],
   );
   // A ação humana que resolveu a Pendência mantém a conversa em silêncio por
@@ -104,6 +108,39 @@ export async function closeActionablePendencies(
   for (const conversationId of conversationIds) {
     await recordHumanHandoffAction(client, { tenantId: input.tenantId, conversationId });
   }
+}
+
+/**
+ * Resolve as Pendências que só uma resposta humana ao cliente resolve: pedido
+ * de atendimento humano e lacuna ou conflito de conhecimento
+ * (PM-20261112-3a2a0b48). Orçamento e pagamento seguem com as próprias ações.
+ * Exige `app.worker = 'notifications'` e `app.tenant_id` na transação.
+ */
+export async function resolveHumanReplyPendencies(
+  client: PoolClient,
+  input: {
+    tenantId: string;
+    conversationId: string;
+    /** A resposta humana só resolve o que já estava aberto quando ela saiu. */
+    answeredAt?: Date;
+  },
+): Promise<void> {
+  const openedAtOrBefore = input.answeredAt ? { openedAtOrBefore: input.answeredAt } : {};
+  await closeActionablePendencies(client, {
+    tenantId: input.tenantId,
+    status: 'RESOLVED',
+    kind: 'HUMAN_REQUEST',
+    conversationId: input.conversationId,
+    ...openedAtOrBefore,
+  });
+  await closeActionablePendencies(client, {
+    tenantId: input.tenantId,
+    status: 'RESOLVED',
+    kind: 'CRITICAL_BLOCK',
+    conversationId: input.conversationId,
+    reasonCodes: ['KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'],
+    ...openedAtOrBefore,
+  });
 }
 
 export function createNotificationStore(pool: Pool) {

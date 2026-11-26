@@ -848,6 +848,7 @@ export function ConversationsPage({
   onOpen,
   onRetry,
   initialMobileView = 'list',
+  openChatRequest,
 }: {
   conversations: Conversation[];
   selectedId: string | null;
@@ -860,6 +861,13 @@ export function ConversationsPage({
   onOpen: (id: string) => void;
   onRetry: () => Promise<void>;
   initialMobileView?: 'list' | 'chat';
+  /**
+   * Muda a cada pedido explícito de abrir a conversa (aviso de cliente
+   * esperando, fila da Hoje). No celular a tela Conversas já costuma estar
+   * montada quando o pedido chega, então a visão inicial não basta: o pedido
+   * abre o painel da conversa sem remontar a tela.
+   */
+  openChatRequest?: number;
 }) {
   const [mobileView, setMobileView] = useState<'list' | 'chat' | 'context'>(initialMobileView);
   const [leftOpen, setLeftOpen] = useState(true);
@@ -936,6 +944,15 @@ export function ConversationsPage({
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
   }, []);
+
+  // A visão inicial só vale na montagem; um pedido novo precisa abrir a
+  // conversa mesmo com a tela já montada (o celular abre em Conversas).
+  const handledChatRequestRef = useRef(openChatRequest);
+  useEffect(() => {
+    if (openChatRequest === handledChatRequestRef.current) return;
+    handledChatRequestRef.current = openChatRequest;
+    setMobileView('chat');
+  }, [openChatRequest]);
 
   const closeDetails = useCallback(() => {
     if (narrow) setMobileView('chat');

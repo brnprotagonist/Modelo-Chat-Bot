@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { resolveHumanReplyPendencies } from './notifications.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export const APP_REPLY_AI_PAUSE_MS = 15 * 60 * 1000;
@@ -93,6 +94,16 @@ export function createAppReplyPauseStore(pool: Pool) {
              WHERE tenant_id = $1 AND id = $2`,
             [tenantId, conversationId, echo.sentAt],
           );
+          // A resposta do dono pelo app resolve a Pendência de humano ou de
+          // conhecimento e reinicia os 15 minutos do Handoff (PM-20261112-3a2a0b48).
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          // Um eco reenviado com atraso não resolve um pedido aberto depois dele.
+          await resolveHumanReplyPendencies(client, {
+            tenantId,
+            conversationId,
+            answeredAt: echo.sentAt,
+          });
+          await client.query(`SELECT set_config('app.worker', 'sales', true)`);
           // Gera��o pendente � descartada. S� uma nova mensagem do cliente,
           // depois da janela, volta a criar job.
           await client.query(

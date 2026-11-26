@@ -46,6 +46,37 @@ export function registerConversationRoutes(
       },
     }),
   );
+  app.post(
+    '/api/conversations/:conversationId/return-to-ai',
+    tenantRoute({
+      params: z.object({ conversationId: z.string().uuid() }).strict(),
+      invalid: 'invalid_conversation',
+      handle: async ({ request, actor, params }) => {
+        const result = await input.database.returnConversationToAi(
+          actor.user.id,
+          actor.tenant.id,
+          params.conversationId,
+          request.id,
+          actor.scope,
+        );
+        if (result.status === 'forbidden') throw new TenantRouteError(403, { error: 'forbidden' });
+        if (result.status === 'not_found')
+          throw new TenantRouteError(404, { error: 'conversation_not_found' });
+        if (result.status === 'pending_action')
+          throw new TenantRouteError(409, {
+            error: 'conversation_pending_action',
+            message:
+              'Resolva o orçamento ou o pagamento desta conversa antes de devolver para a IA.',
+          });
+        if (result.status === 'conflict')
+          throw new TenantRouteError(409, {
+            error: 'conversation_sending',
+            message: 'Uma mensagem ainda está sendo enviada. Tente de novo em instantes.',
+          });
+        return { controlState: result.controlState };
+      },
+    }),
+  );
   app.get(
     '/api/conversations/:conversationId/messages',
     tenantRoute({

@@ -127,10 +127,50 @@ withDatabase('Conversation messages API with restricted runtime credentials', ()
       ).statusCode,
     ).toBe(403);
   });
-  it('answers 404 for removed takeover, return-to-ai and human message routes', async () => {
+  it('returns a silenced conversation to AI under RLS, only with ASSUMIR_CHAT and only in its tenant', async () => {
+    for (const [id, tenantId] of [
+      [emptyConversation, tenant],
+      [foreignConversation, other],
+    ] as const) {
+      await pool.query(
+        `UPDATE conversations SET control_state = 'HUMAN_ACTIVE', control_updated_at = now()
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, id],
+      );
+      await pool.query(
+        `INSERT INTO actionable_pendencies (
+           tenant_id, kind, dedupe_key, target_type, target_id, conversation_id, required_permission
+         ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$3,$3,'ASSUMIR_CHAT')`,
+        [tenantId, `return-to-ai-${id}`, id],
+      );
+    }
+    const state = async (id: string) =>
+      (
+        await pool.query<{ control_state: string; open: string }>(
+          `SELECT control_state,
+                  (SELECT count(*) FROM actionable_pendencies
+                   WHERE conversation_id = conversations.id AND status = 'OPEN')::text AS open
+           FROM conversations WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+    const returnToAi = (id: string, headers: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `/api/conversations/${id}/return-to-ai`, headers });
+
+    expect((await returnToAi(emptyConversation, member)).statusCode).toBe(403);
+    expect((await returnToAi(emptyConversation, foreign)).statusCode).toBe(404);
+    expect((await returnToAi(foreignConversation, owner)).statusCode).toBe(404);
+    expect(await state(emptyConversation)).toEqual({ control_state: 'HUMAN_ACTIVE', open: '1' });
+    expect(await state(foreignConversation)).toEqual({ control_state: 'HUMAN_ACTIVE', open: '1' });
+
+    const returned = await returnToAi(emptyConversation, owner);
+    expect(returned.statusCode, returned.body).toBe(200);
+    expect(await state(emptyConversation)).toEqual({ control_state: 'AI_ACTIVE', open: '0' });
+    expect(await state(foreignConversation)).toEqual({ control_state: 'HUMAN_ACTIVE', open: '1' });
+  });
+  it('answers 404 for removed takeover and human message routes', async () => {
     const removed = [
       { method: 'POST' as const, url: `/api/conversations/${conversation}/takeover` },
-      { method: 'POST' as const, url: `/api/conversations/${conversation}/return-to-ai` },
       {
         method: 'POST' as const,
         url: `/api/conversations/${conversation}/messages`,

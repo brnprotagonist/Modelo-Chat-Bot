@@ -65,6 +65,10 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 }
 
 async function signIn(page: Page) {
+  // A Pendência semeada abre o aviso de cliente esperando; esta spec testa a tela Conversas.
+  await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
+    await page.getByRole('button', { name: 'Ver depois' }).click();
+  });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
@@ -198,7 +202,9 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
   }
 });
 
-test('shows the state, never a send box and never assumir/devolver', async ({ page }) => {
+test('shows the state, never a send box and never assumir/devolver in the chat', async ({
+  page,
+}) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const seeded = await seed(pool);
   try {
@@ -210,8 +216,8 @@ test('shows the state, never a send box and never assumir/devolver', async ({ pa
     const chat = page.getByRole('region', { name: 'Conversa aberta' });
     await expect(chat.getByRole('textbox')).toHaveCount(0);
     await expect(chat.locator('textarea')).toHaveCount(0);
+    // "Devolver para a IA" fica só no aviso de cliente esperando, nunca na conversa.
     await expect(chat.getByRole('button', { name: /assumir|devolver/i })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /assumir|devolver/i })).toHaveCount(0);
     await expect(chat).toContainText('Você responde pelo WhatsApp Business.');
   } finally {
     await cleanup(pool, seeded);

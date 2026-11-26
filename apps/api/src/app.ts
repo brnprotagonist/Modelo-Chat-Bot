@@ -611,6 +611,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           }
         }
       }
+      if (echoes.length > 0) {
+        // A resposta pelo app pode ter resolvido uma Pendência: o lembrete para e
+        // a volta da IA em 15 minutos entra na agenda do worker.
+        notificationWorker?.wake();
+        salesWorker?.refreshHandoffs();
+      }
 
       for (const [phoneNumberId, messages] of batches) {
         if (!(await database.ingestWhatsAppMessages(phoneNumberId, messages))) {

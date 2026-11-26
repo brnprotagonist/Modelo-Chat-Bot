@@ -74,7 +74,13 @@ A página tem três painéis: lista, conversa e contexto comercial. As laterais 
 
 A lista tem filtros `Todos`, `Quentes`, `Aguardando ADM`, `Humano` e `IA`, além de busca por nome e telefone. A conversa mostra o histórico e as mídias. O contexto mostra temperatura, interesse, resumo, motivo, próxima ação, Etapa, etiquetas e o estado da conversa.
 
-O painel não tem caixa de envio, nem botão de assumir ou devolver. O dono responde pelo app do WhatsApp Business. O estado aparece com contagem: `IA atendendo`, `Pendência aberta · responda pelo WhatsApp` ou `Você está atendendo · a IA volta em 12 min`.
+O painel não tem caixa de envio, nem botão de assumir. O dono responde pelo app do WhatsApp Business. O estado aparece com contagem: `IA atendendo`, `Pendência aberta · responda pelo WhatsApp` ou `Você está atendendo · a IA volta em 12 min`.
+
+Quando a IA para de responder por um pedido de atendimento humano ou por falta de conhecimento, o painel mostra o aviso de cliente esperando:
+
+- uma faixa vermelha no topo de todas as telas, enquanto houver conversa em silêncio;
+- um pop-up a cada acesso ao painel e sempre que surgir uma conversa nova em silêncio;
+- em cada cliente, **Abrir conversa** e **Devolver para a IA**. Devolver resolve a Pendência, e a IA volta na hora.
 
 No celular, a conversa abre em tela própria e tem botão de voltar.
 

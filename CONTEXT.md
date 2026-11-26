@@ -202,7 +202,7 @@ Estado em que uma pessoa controla a conversa porque uma Pendência acionável es
 
 ## Handoff
 
-Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de _Sem interesse_. Em `HUMAN_REQUEST` e nas Pendências de conhecimento (`KNOWLEDGE_GAP` e `KNOWLEDGE_CONFLICT`), o cliente é avisado de que a equipe foi notificada e a Pendência é resolvida pela resposta do dono pelo app depois da coexistência.
+Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de _Sem interesse_. Em `HUMAN_REQUEST` e nas Pendências de conhecimento (`KNOWLEDGE_GAP` e `KNOWLEDGE_CONFLICT`), o cliente é avisado de que a equipe foi notificada e a Pendência é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento e pagamento abertos continuam com as próprias ações.
 
 ## Pendência acionável
 

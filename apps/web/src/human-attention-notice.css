@@ -1,0 +1,64 @@
+.human-attention-banner {
+  font-size: 0.86rem;
+}
+
+.human-attention-banner button {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--red);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.human-attention-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.human-attention-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
+  border-radius: 12px;
+  background: var(--red-soft);
+}
+
+.human-attention-who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.human-attention-who span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.human-attention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.human-attention-error {
+  margin: 12px 0 0;
+  color: var(--red);
+  font-weight: 700;
+}
+
+.human-attention-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
