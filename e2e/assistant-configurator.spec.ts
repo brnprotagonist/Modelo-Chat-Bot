@@ -668,7 +668,10 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   const put = page.waitForResponse(
     (response) => response.url() === settingsEndpoint && response.request().method() === 'PUT',
   );
-  await advanced.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
+  await advanced
+    .locator('.ui-popup-footer')
+    .getByRole('button', { name: 'Salvar rascunho', exact: true })
+    .click();
   expect((await put).status()).toBe(200);
   await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText('Salvo');
   await page.keyboard.press('Escape');
