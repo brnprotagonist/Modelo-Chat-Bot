@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { ContactFields, CrmContactPopup } from './crm-contact.js';
 import { CrmPaymentCardSection } from './crm-payment-card.js';
 import { CrmQuoteCard, type CrmQuote } from './crm-quote-card.js';
@@ -38,6 +45,22 @@ const clone = (c: Contact): Contact => ({
   fields: { ...c.fields },
 });
 const uid = () => crypto.randomUUID();
+
+/** Rolagem animada, desligada para quem pediu menos movimento. */
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
+/** Uma coluna mais o espaço entre elas: o passo das setas e do teclado. */
+function boardStep(list: HTMLElement) {
+  const columns = list.querySelectorAll<HTMLElement>('[data-stage]');
+  if (columns.length > 1) {
+    const first = columns[0]!.getBoundingClientRect();
+    const second = columns[1]!.getBoundingClientRect();
+    return first.width + Math.max(0, second.left - first.right);
+  }
+  return list.clientWidth * 0.8;
+}
 
 /** Esqueleto do quadro: as mesmas colunas e cartões que vão chegar. */
 function BoardSkeleton() {
@@ -89,6 +112,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [quotes, setQuotes] = useState<Record<string, CrmQuote>>({});
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [visibleStage, setVisibleStage] = useState('');
+  const [boardEdges, setBoardEdges] = useState({ left: false, right: false });
 
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);
@@ -171,21 +195,16 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     };
   }, [query, contactVersion, view]);
 
-  /**
-   * No celular a coluna vem para a borda do quadro; no computador, com as Etapas
-   * em grade, a página rola até a coluna.
-   */
+  /** A Etapa escolhida vem para a borda do quadro, sempre no eixo horizontal. */
   const showStage = useCallback((stage: string) => {
     const list = boardRef.current;
     const target = list?.querySelector<HTMLElement>(`[data-stage="${CSS.escape(stage)}"]`);
     if (!list || !target) return;
-    if (list.scrollWidth > list.clientWidth)
-      list.scrollTo({
-        left:
-          list.scrollLeft + target.getBoundingClientRect().left - list.getBoundingClientRect().left,
-        behavior: 'smooth',
-      });
-    else target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    list.scrollTo({
+      left:
+        list.scrollLeft + target.getBoundingClientRect().left - list.getBoundingClientRect().left,
+      behavior: scrollBehavior(),
+    });
     setVisibleStage(stage);
   }, []);
 
@@ -199,6 +218,64 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     });
     if (current) setVisibleStage(current);
   }, []);
+
+  const syncBoardEdges = useCallback(() => {
+    const list = boardRef.current;
+    if (!list) return;
+    const max = list.scrollWidth - list.clientWidth;
+    const left = list.scrollLeft > 1;
+    const right = list.scrollLeft < max - 1;
+    setBoardEdges((current) =>
+      current.left === left && current.right === right ? current : { left, right },
+    );
+  }, []);
+
+  /** Setas laterais: uma coluna por vez, com o mesmo limite do quadro. */
+  const scrollBoard = useCallback((direction: -1 | 1) => {
+    const list = boardRef.current;
+    if (!list) return;
+    const max = Math.max(0, list.scrollWidth - list.clientWidth);
+    const left = Math.min(max, Math.max(0, list.scrollLeft + direction * boardStep(list)));
+    list.scrollTo({ left, behavior: scrollBehavior() });
+  }, []);
+
+  const onBoardScroll = useCallback(() => {
+    syncVisibleStage();
+    syncBoardEdges();
+  }, [syncVisibleStage, syncBoardEdges]);
+
+  const onBoardKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        scrollBoard(event.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
+      if (event.key === 'Home' || event.key === 'End') {
+        const list = boardRef.current;
+        if (!list) return;
+        event.preventDefault();
+        list.scrollTo({
+          left: event.key === 'Home' ? 0 : list.scrollWidth,
+          behavior: scrollBehavior(),
+        });
+      }
+    },
+    [scrollBoard],
+  );
+
+  useEffect(() => {
+    syncBoardEdges();
+    const list = boardRef.current;
+    window.addEventListener('resize', syncBoardEdges);
+    const observer =
+      list && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBoardEdges) : null;
+    if (list) observer?.observe(list);
+    return () => {
+      window.removeEventListener('resize', syncBoardEdges);
+      observer?.disconnect();
+    };
+  }, [columns, syncBoardEdges]);
 
   async function run(action: () => Promise<void>, message: string) {
     if (busy) return;
@@ -672,54 +749,83 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             />
           ) : (
             <>
-              <nav className="crm-stage-tabs" aria-label="Etapas do funil">
-                {columns.map((column) => (
-                  <button
-                    key={column.stage}
-                    type="button"
-                    aria-current={visibleStage === column.stage ? 'true' : undefined}
-                    onClick={() => showStage(column.stage)}
-                  >
-                    {column.stage}
-                    <small>{column.total}</small>
-                  </button>
-                ))}
-              </nav>
-              <div
-                className="board"
-                ref={boardRef}
-                data-tour="crm-columns"
-                onScroll={syncVisibleStage}
-                tabIndex={0}
-                role="region"
-                aria-label="Quadro de contatos por Etapa"
-                aria-busy={boardLoading || undefined}
-              >
-                {columns.map((column) => (
-                  <section
-                    className="column"
-                    key={column.stage}
-                    data-stage={column.stage}
-                    aria-label={'Etapa ' + column.stage}
-                  >
-                    <h3>
-                      <span>{column.stage}</span>
+              <div className="crm-board-head">
+                <nav className="crm-stage-tabs" aria-label="Etapas do funil">
+                  {columns.map((column) => (
+                    <button
+                      key={column.stage}
+                      type="button"
+                      aria-current={visibleStage === column.stage ? 'true' : undefined}
+                      onClick={() => showStage(column.stage)}
+                    >
+                      {column.stage}
                       <small>{column.total}</small>
-                    </h3>
-                    {column.items.map(renderCard)}
-                    {column.items.length === 0 && (
-                      <p className="crm-column-empty">
-                        Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
-                      </p>
-                    )}
-                    {column.total > column.items.length && (
-                      <p className="crm-column-note">
-                        Mostrando {column.items.length} de {column.total}. Use a busca para
-                        encontrar os demais.
-                      </p>
-                    )}
-                  </section>
-                ))}
+                    </button>
+                  ))}
+                </nav>
+                <div className="crm-board-arrows">
+                  <button
+                    type="button"
+                    className="crm-board-arrow"
+                    aria-label="Ver Etapas anteriores"
+                    hidden={!boardEdges.left}
+                    onClick={() => scrollBoard(-1)}
+                  >
+                    <span aria-hidden="true">‹</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="crm-board-arrow"
+                    aria-label="Ver próximas Etapas"
+                    hidden={!boardEdges.right}
+                    onClick={() => scrollBoard(1)}
+                  >
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+              </div>
+              <div
+                className="crm-board-frame"
+                data-more-left={boardEdges.left ? 'true' : 'false'}
+                data-more-right={boardEdges.right ? 'true' : 'false'}
+              >
+                <div
+                  className="board"
+                  ref={boardRef}
+                  data-tour="crm-columns"
+                  onScroll={onBoardScroll}
+                  onKeyDown={onBoardKeyDown}
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Quadro de contatos por Etapa"
+                  aria-busy={boardLoading || undefined}
+                >
+                  {columns.map((column) => (
+                    <section
+                      className="column"
+                      key={column.stage}
+                      data-stage={column.stage}
+                      aria-label={'Etapa ' + column.stage}
+                    >
+                      <h3>
+                        <span>{column.stage}</span>
+                        <small>{column.total}</small>
+                      </h3>
+                      {column.items.map(renderCard)}
+                      {column.items.length === 0 && (
+                        <p className="crm-column-empty">
+                          Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
+                        </p>
+                      )}
+                      {column.total > column.items.length && (
+                        <p className="crm-column-note">
+                          Mostrando {column.items.length} de {column.total}. Use a busca para
+                          encontrar os demais.
+                        </p>
+                      )}
+                    </section>
+                  ))}
+                </div>
               </div>
               <p className="crm-board-hint">Deslize para o lado para ver as outras Etapas.</p>
             </>
