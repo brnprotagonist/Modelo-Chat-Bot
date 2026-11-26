@@ -1,8 +1,56 @@
 import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
 const endpoint = 'http://localhost:3001/api/settings/assistant/configurator';
+const sharedTenantId = '60606060-6060-4060-8060-606060606060';
+let publishedIntegratedProfile = false;
+
+test.afterAll(async () => {
+  if (!publishedIntegratedProfile || !process.env.TEST_DATABASE_URL) return;
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const client = await pool.connect();
+  try {
+    // Publicar perfil com catálogo integrado bloqueia, por contrato, a publicação
+    // isolada do catálogo. Este arquivo divide o tenant com os cenários de
+    // company-profile: grava uma versão nova sem configuração integrada e ativa
+    // essa versão, sem repetir números já usados no histórico.
+    await client.query('BEGIN');
+    await client.query(
+      `WITH active AS (
+         SELECT p.* FROM assistant_profile_active a
+         JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
+         WHERE a.tenant_id = $1
+       ), next AS (
+         SELECT COALESCE(max(version), 0) + 1 AS version
+         FROM assistant_profile_versions WHERE tenant_id = $1
+       )
+       INSERT INTO assistant_profile_versions
+         (tenant_id, version, draft_revision, assistant_name, personality, objective_text,
+          instructions_text, company_configuration, published_by_auth_subject)
+       SELECT $1, next.version, active.draft_revision, active.assistant_name,
+              active.personality, active.objective_text, active.instructions_text,
+              NULL, active.published_by_auth_subject
+       FROM active, next`,
+      [sharedTenantId],
+    );
+    await client.query(
+      `UPDATE assistant_profile_active
+       SET version = (SELECT max(version) FROM assistant_profile_versions WHERE tenant_id = $1),
+           activated_at = now()
+       WHERE tenant_id = $1`,
+      [sharedTenantId],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+});
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
@@ -644,6 +692,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     },
   });
   expect(published.status()).toBe(200);
+  publishedIntegratedProfile = true;
 
   await page.getByRole('link', { name: 'Assistente' }).click();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
