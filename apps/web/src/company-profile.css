@@ -426,6 +426,26 @@
   line-height: 1.45;
 }
 
+/* Meu Assistente: versão ativa, anteriores e rascunho salvo. */
+.publication-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.publication-heading .profile-subtitle {
+  margin: 0;
+}
+
+.publication-history {
+  margin-top: var(--ui-space-2);
+}
+
+.publication-history .profile-list-item {
+  padding-block: var(--ui-space-2);
+}
+
 /* Meu Assistente: fontes publicadas e catálogo sem cartão em volta. */
 .ui-page .source-list {
   display: flex;

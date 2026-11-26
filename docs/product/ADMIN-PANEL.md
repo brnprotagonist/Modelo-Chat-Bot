@@ -141,7 +141,7 @@ Reúne os produtos e serviços com nome, descrição e condições. A IA só cit
 
 ### Meu Assistente
 
-Mostra a versão publicada e a data da publicação. As ações principais ficam na página `Meu Assistente`.
+Mostra a versão realmente ativa no WhatsApp, com data e quem publicou, e as versões anteriores. Um rascunho salvo que ainda difere da versão ativa aparece como `Rascunho salvo`, com a data de salvamento. A área lê a mesma fonte do atendimento (`assistant_profile_active`) e se atualiza ao voltar para a aba. As ações principais ficam na página `Meu Assistente`.
 
 ### Pagamento
 

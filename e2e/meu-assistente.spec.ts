@@ -594,6 +594,57 @@ test('owner publishes profile instructions and restores approved history in desk
   ).toBe(false);
 });
 
+test('published area lists the new active version and the saved draft', async ({ page }) => {
+  await signIn(page);
+  const form = await openAssistant(page);
+  const publishedName = `Lia Área ${Date.now()}`;
+  await form.getByLabel('Nome do assistente').fill(publishedName);
+  await form.getByLabel('Objetivo do assistente').fill('Atender clientes e organizar orçamentos.');
+  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(form.getByRole('status')).toContainText('Rascunho salvo.');
+
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  const publishResponse = page.waitForResponse(
+    (response) => response.url() === `${endpoint}/publish`,
+  );
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
+  const publishResult = await publishResponse;
+  expect(publishResult.status()).toBe(200);
+  await expect(publication).toContainText('publicada para o atendimento.');
+  const active = await (await page.request.get(endpoint)).json();
+  expect(active.publishedProfile.assistantName).toBe(publishedName);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
+  const region = page.getByRole('region', { name: 'Versão publicada' });
+  await expect(region).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(region).toContainText('Daniel Prado');
+  await expect(region).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4}/);
+  await expect(region).not.toContainText('Nenhuma versão publicada ainda');
+  await expect(region).not.toContainText('Rascunho salvo');
+
+  await region.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  const reopened = await openAssistant(page);
+  await reopened.getByLabel('Nome do assistente').fill(`Rascunho ${Date.now()}`);
+  await reopened.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(reopened.getByRole('status')).toContainText('Rascunho salvo.');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
+  const updated = page.getByRole('region', { name: 'Versão publicada' });
+  await expect(updated).toContainText('Rascunho salvo');
+  await expect(updated).toContainText(/Salvo em \d{2}\/\d{2}\/\d{4}/);
+  await expect(updated).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(updated).not.toContainText('Nenhuma versão publicada ainda');
+});
+
 test('full width layout, example button, autosave and mobile tabs follow the approved design', async ({
   page,
 }) => {
