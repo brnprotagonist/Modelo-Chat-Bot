@@ -60,9 +60,16 @@ export async function createStaticPanelServer({ root, apiOrigin }) {
       return;
     }
     try {
+      let url;
+      try {
+        url = new URL(request.url ?? '/', 'http://localhost');
+      } catch {
+        finish(400, 'Invalid request');
+        return;
+      }
       let path;
       try {
-        path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+        path = decodeURIComponent(url.pathname);
       } catch {
         finish(400, 'Invalid request');
         return;
@@ -97,6 +104,17 @@ export async function createStaticPanelServer({ root, apiOrigin }) {
         return;
       }
       const info = await stat(actual);
+      if (info.isDirectory()) {
+        // Rota de pasta sem barra final, como /privacidade: manda para /privacidade/.
+        response.writeHead(308, {
+          // Usa o caminho ainda codificado e uma barra só no início: "/%2Fx" ou "//x"
+          // nunca viram um Location "//x", que o navegador leria como outro domínio.
+          Location: '/' + url.pathname.replace(/^\/+/, '') + '/' + url.search,
+          'Cache-Control': 'no-store',
+        });
+        response.end();
+        return;
+      }
       if (!info.isFile()) {
         finish(404, 'Not found');
         return;

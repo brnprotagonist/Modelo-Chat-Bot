@@ -81,6 +81,10 @@ const REASONS: Record<string, ConnectionReasonText> = {
     title: 'A Meta limitou o envio de mensagens.',
     step: 'Confira a forma de pagamento na Meta e toque em Reconectar.',
   },
+  business_initiated_limited: {
+    title: 'Conectado. A Meta pede um cartão só para mensagens que a empresa inicia.',
+    step: 'A Pulso só responde seus clientes, então não há cobrança. Você não precisa fazer nada.',
+  },
   degraded: {
     title: 'O WhatsApp está com instabilidade na conexão.',
     step: 'Se não voltar sozinho, toque em Reconectar.',

@@ -186,6 +186,28 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await expect(tab.getByRole('button', { name: 'Reconectar' })).toBeVisible();
   });
 
+  test('número conectado sem cartão mostra a nota certa e nenhuma Atenção', async ({ page }) => {
+    await mockChannel(page, 'connected', { checkedAt: fiveMinutesAgo(), mockSettings: false });
+    await signIn(page);
+    await expect(footer(page)).toContainText(/^Conectado/);
+
+    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+    const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+    await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
+    await expect(tab).toContainText('Responder clientes não tem custo na Meta.');
+    await expect(tab).toContainText(
+      'A Meta só cobra conversas que a empresa inicia, e a Pulso não inicia conversas.',
+    );
+    await expect(tab).not.toContainText('limite gratuito');
+    await expect(tab).not.toContainText('Atenção');
+    await expect(tab.getByTestId('whatsapp-connection-reason')).toHaveCount(0);
+    await expect(tab.getByRole('button', { name: 'Reconectar' })).toHaveAttribute(
+      'data-variant',
+      'default',
+    );
+  });
+
   test('mostra o aviso das tarefas da Meta e abre o "Por quê?" pelo teclado', async ({ page }) => {
     await mockChannel(page, 'connected', { checkedAt: fiveMinutesAgo(), mockSettings: false });
     await signIn(page);

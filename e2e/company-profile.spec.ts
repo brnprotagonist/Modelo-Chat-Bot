@@ -210,7 +210,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await expect(tab).toContainText('+55 13 99999-0352');
   await expect(tab).toContainText('Desconectado');
   await expect(tab).not.toContainText('Nenhum número conectado');
-  await expect(tab).toContainText('cadastre um cartão no Gerenciador do WhatsApp da Meta');
+  await expect(tab).toContainText('Responder clientes não tem custo na Meta.');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
 
   const reconnect = tab.getByRole('button', { name: 'Reconectar' });

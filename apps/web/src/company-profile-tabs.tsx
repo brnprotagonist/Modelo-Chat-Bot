@@ -507,7 +507,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
       ) : null}
       <div className="profile-form-actions">
         {profile.canEdit ? (
-          <Button variant="primary" onClick={openBefore}>
+          <Button variant={view.state === 'connected' ? 'default' : 'primary'} onClick={openBefore}>
             {connectActionLabel(view.state)}
           </Button>
         ) : (
@@ -516,8 +516,8 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
         {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
       </div>
       <p className="profile-hint whatsapp-card-tip">
-        Recomendado: cadastre um cartão no Gerenciador do WhatsApp da Meta. Assim o número continua
-        enviando mensagens quando passar do limite gratuito.
+        Responder clientes não tem custo na Meta. A Meta só cobra conversas que a empresa inicia, e
+        a Pulso não inicia conversas.
       </p>
       {view.state === 'never' ? null : <MetaTasksNotice collapsed />}
       {before ? (

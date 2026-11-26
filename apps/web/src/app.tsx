@@ -37,6 +37,7 @@ import {
   AccessCodeStep,
   AccessError,
   AccessIdentity,
+  AccessLegalFooter,
   AccessLink,
   AccessNotice,
   AccessPasswordField,
@@ -1053,6 +1054,7 @@ export function App() {
                 Criar conta
               </AccessLink>
             </form>
+            <AccessLegalFooter />
           </>
         )}
       </AccessShell>

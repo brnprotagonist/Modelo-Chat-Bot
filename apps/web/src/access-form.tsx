@@ -480,6 +480,15 @@ export function AccessLink({
   );
 }
 
+/** Rodapé da tela de login com o link público da política de privacidade. */
+export function AccessLegalFooter() {
+  return (
+    <p className="access-legal">
+      <a href="/privacidade/">Política de privacidade</a>
+    </p>
+  );
+}
+
 /** "Entrando como <e-mail> · Usar outro e-mail" em toda etapa do cadastro. */
 export function AccessIdentity({
   email,

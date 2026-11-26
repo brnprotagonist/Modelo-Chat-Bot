@@ -32,6 +32,52 @@ function phoneHealth(input: {
   };
 }
 
+/** Payload real da Kapso para um número que só está limitado a iniciar conversas. */
+function businessInitiatedLimitedHealth(): KapsoPhoneHealth {
+  return phoneHealth({
+    status: 'degraded',
+    checks: {
+      phone_number_connection: check({ passed: true, details: { status: 'CONNECTED' } }),
+      messaging_health: check({
+        passed: false,
+        overallStatus: 'LIMITED',
+        details: {
+          can_send_message: 'LIMITED',
+          entities: [
+            {
+              entity_type: 'PHONE_NUMBER',
+              id: '1456254564243516',
+              can_send_message: 'LIMITED',
+              additional_info: [
+                'Your display name has not been approved yet. Your message limit will increase after the display name is approved.',
+              ],
+            },
+            {
+              entity_type: 'WABA',
+              id: '987654321098765',
+              can_send_message: 'LIMITED',
+              blockers: [
+                {
+                  type: 'meta_payment_eligibility',
+                  error_code: '141006',
+                  error_description:
+                    'There is an error with the payment method. This will block business initiated conversations.',
+                  possible_solution: 'Add a new payment method to the account.',
+                },
+              ],
+              additional_info: [
+                'Billing needs attention for this WhatsApp account. Some business-initiated messages may not be delivered until the issue is resolved.',
+              ],
+            },
+            { entity_type: 'BUSINESS', id: '456789012345678', can_send_message: 'LIMITED' },
+            { entity_type: 'APP', id: '789012345678901', can_send_message: 'AVAILABLE' },
+          ],
+        },
+      }),
+    },
+  });
+}
+
 describe('classifyPhoneHealth', () => {
   it('treats a healthy payload as connected', () => {
     const health = phoneHealth({
@@ -106,6 +152,226 @@ describe('classifyPhoneHealth', () => {
       status: 'healthy',
       checks: {
         messaging_health: check({ passed: false, details: { overall_status: 'LIMITED' } }),
+      },
+    });
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps a number connected when the limit only affects business-initiated messages', () => {
+    expect(classifyPhoneHealth(businessInitiatedLimitedHealth())).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
+  });
+
+  it('keeps attention when the number can receive but cannot reply', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = {
+      entity_type: 'PHONE_NUMBER',
+      can_send_message: 'LIMITED',
+      additional_info: ['You can still receive messages, but you cannot reply'],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when the limited number has no reason of its own', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = { entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED' };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when user-initiated conversations are also blocked', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[1] = {
+      entity_type: 'WABA',
+      can_send_message: 'LIMITED',
+      blockers: [
+        {
+          type: 'meta_payment_eligibility',
+          error_code: '141006',
+          error_description: 'There is an error with the payment method.',
+        },
+      ],
+      additional_info: ['Business-initiated and user-initiated conversations are blocked.'],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('accepts a numeric 141006 error code from the Meta errors list', () => {
+    const health = phoneHealth({
+      status: 'degraded',
+      checks: {
+        messaging_health: check({
+          passed: false,
+          overallStatus: 'LIMITED',
+          details: {
+            can_send_message: 'LIMITED',
+            entities: [
+              {
+                entity_type: 'WABA',
+                can_send_message: 'LIMITED',
+                errors: [
+                  {
+                    error_code: 141006,
+                    error_description: 'There is an error with the payment method.',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    });
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
+  });
+
+  it('keeps attention when the business entity carries its own blocker', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[2] = {
+      entity_type: 'BUSINESS',
+      can_send_message: 'LIMITED',
+      blockers: [
+        {
+          type: 'meta_payment_eligibility',
+          error_code: '141006',
+          error_description: 'There is an error with the payment method.',
+        },
+      ],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when the app entity is not available', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[3] = { entity_type: 'APP', can_send_message: 'LIMITED' };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('reads the same payment limit from the Meta errors list', () => {
+    const health = phoneHealth({
+      status: 'degraded',
+      checks: {
+        messaging_health: check({
+          passed: false,
+          overallStatus: 'LIMITED',
+          details: {
+            can_send_message: 'LIMITED',
+            entities: [
+              {
+                entity_type: 'WABA',
+                can_send_message: 'LIMITED',
+                errors: [
+                  {
+                    error_code: '141006',
+                    error_description: 'There is an error with the payment method.',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    });
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
+  });
+
+  it('keeps attention for a blocker that is not only about business-initiated messages', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[1] = {
+      entity_type: 'WABA',
+      can_send_message: 'LIMITED',
+      blockers: [
+        {
+          type: 'account_quality',
+          error_description: 'Messaging is limited while the account quality recovers.',
+        },
+      ],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('keeps attention when a limitation reason is unknown', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = {
+      entity_type: 'PHONE_NUMBER',
+      can_send_message: 'LIMITED',
+      additional_info: ['Your quality rating is low.'],
+    };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'attention',
+      reasonCode: 'messaging_limited',
+    });
+  });
+
+  it('treats a BLOCKED phone number entity as disconnected even when messaging is limited', () => {
+    const health = businessInitiatedLimitedHealth();
+    const entities = health.checks['messaging_health']!.details!['entities'] as Array<
+      Record<string, unknown>
+    >;
+    entities[0] = { entity_type: 'PHONE_NUMBER', can_send_message: 'BLOCKED' };
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'disconnected',
+      reasonCode: 'messaging_blocked',
+    });
+  });
+
+  it('keeps attention when messaging is LIMITED without any detail', () => {
+    const health = phoneHealth({
+      status: 'degraded',
+      checks: {
+        messaging_health: check({
+          passed: false,
+          overallStatus: 'LIMITED',
+          details: { can_send_message: 'LIMITED', entities: [] },
+        }),
       },
     });
     expect(classifyPhoneHealth(health)).toEqual({
