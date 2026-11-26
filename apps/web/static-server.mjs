@@ -107,7 +107,9 @@ export async function createStaticPanelServer({ root, apiOrigin }) {
       if (info.isDirectory()) {
         // Rota de pasta sem barra final, como /privacidade: manda para /privacidade/.
         response.writeHead(308, {
-          Location: encodeURI(path) + '/' + url.search,
+          // Usa o caminho ainda codificado e uma barra só no início: "/%2Fx" ou "//x"
+          // nunca viram um Location "//x", que o navegador leria como outro domínio.
+          Location: '/' + url.pathname.replace(/^\/+/, '') + '/' + url.search,
           'Cache-Control': 'no-store',
         });
         response.end();

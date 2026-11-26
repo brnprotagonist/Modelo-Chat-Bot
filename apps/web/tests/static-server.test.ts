@@ -68,6 +68,13 @@ describe('production static panel server', () => {
     const redirect = await fetch(base + '/privacidade', { redirect: 'manual' });
     expect(redirect.status).toBe(308);
     expect(redirect.headers.get('location')).toBe('/privacidade/');
+    // Um caminho com barra codificada ou dupla não pode virar redirecionamento para outro host.
+    for (const sneaky of ['/%2Fprivacidade', '//privacidade']) {
+      const response = await fetch(base + sneaky, { redirect: 'manual' });
+      const location = response.headers.get('location');
+      if (location) expect(location.startsWith('//')).toBe(false);
+      if (location) expect(location.startsWith('/')).toBe(true);
+    }
     const page = await fetch(base + '/privacidade/');
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<title>Privacidade</title>');
