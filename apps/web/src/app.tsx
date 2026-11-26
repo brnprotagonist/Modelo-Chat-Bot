@@ -425,7 +425,13 @@ export function App() {
   const supportTransitionRef = useRef(false);
   const [supportTransitioning, setSupportTransitioning] = useState(false);
   const [supportError, setSupportError] = useState('');
-  const [conversationEntryView, setConversationEntryView] = useState<'list' | 'chat'>('list');
+  // Pedido de entrada na tela Conversas. `token` muda a cada ação explícita
+  // ("Abrir conversa"), porque no celular a tela Conversas já é a primeira a
+  // abrir: sem um pedido novo ela continua montada e não relê a visão inicial.
+  const [conversationEntry, setConversationEntry] = useState<{
+    view: 'list' | 'chat';
+    token: number;
+  }>({ view: 'list', token: 0 });
 
   const [signup, setSignup] = useState<SignupSession | null>(() =>
     window.location.pathname === '/cadastro' ? { step: 'account', email: '' } : null,
@@ -669,10 +675,13 @@ export function App() {
   });
 
   useEffect(() => {
-    if (page === 'conversas' && conversationEntryView === 'chat') {
-      setConversationEntryView('list');
-    }
-  }, [page, conversationEntryView]);
+    // Ao sair de Conversas o próximo acesso abre na lista: o pedido explícito
+    // não fica valendo para a visita seguinte.
+    if (page === 'conversas') return;
+    setConversationEntry((current) =>
+      current.view === 'list' ? current : { ...current, view: 'list' },
+    );
+  }, [page]);
   const now = useNow(30_000, Boolean(session));
 
   async function requestPasswordReset({
@@ -903,7 +912,7 @@ export function App() {
   }
 
   function openPendingConversation(id: string) {
-    setConversationEntryView('chat');
+    setConversationEntry((current) => ({ view: 'chat', token: current.token + 1 }));
     openConversation(id);
     setPage('conversas');
   }
@@ -1247,7 +1256,8 @@ export function App() {
                   selectedId={selectedId}
                   detail={detail}
                   tenantId={session.tenant.id}
-                  initialMobileView={conversationEntryView}
+                  initialMobileView={conversationEntry.view}
+                  openChatRequest={conversationEntry.token}
                   pendingConversationIds={pendingConversationIds}
                   loading={panelLoading}
                   error={conversationError}
