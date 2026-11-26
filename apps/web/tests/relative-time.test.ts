@@ -12,9 +12,9 @@ describe('timeAgo', () => {
     expect(timeAgo(0)).toBeNull();
     expect(timeAgo(12 * second)).toBe('há 12 s');
     expect(timeAgo(5 * minute)).toBe('há 5 min');
-    expect(timeAgo(3 * hour + 20 * minute)).toBe('há 3 h');
-    expect(timeAgo(day + hour)).toBe('há 1 dia');
-    expect(timeAgo(5673 * minute)).toBe('há 3 dias');
+    expect(timeAgo(3 * hour + 20 * minute)).toBe('há 3h20');
+    expect(timeAgo(day + hour)).toBe('há 1 dia e 1h00');
+    expect(timeAgo(5673 * minute)).toBe('há 3 dias e 22h33');
   });
 
   it('com minUnit minute, menos de um minuto conta como agora', () => {
@@ -30,7 +30,7 @@ describe('connectionCheckLabel', () => {
   it('não fica preso em minutos', () => {
     expect(connectionCheckLabel(at(20 * second), now)).toBe('verificado agora');
     expect(connectionCheckLabel(at(6 * minute), now)).toBe('verificado há 6 min');
-    expect(connectionCheckLabel(at(2 * hour), now)).toBe('verificado há 2 h');
-    expect(connectionCheckLabel(at(4 * day), now)).toBe('verificado há 4 dias');
+    expect(connectionCheckLabel(at(2 * hour), now)).toBe('verificado há 2h00');
+    expect(connectionCheckLabel(at(4 * day), now)).toBe('verificado há 4 dias e 0h00');
   });
 });
