@@ -636,6 +636,10 @@ describeWithDatabase('operational alerts', () => {
       [tenantA],
     );
     const health = businessInitiatedLimitedHealth();
+    expect(classifyPhoneHealth(health)).toEqual({
+      status: 'connected',
+      reasonCode: 'business_initiated_limited',
+    });
     const monitor = createConnectionMonitor({
       listTargets: () => database.listIntegrationsForHealthProbe(),
       listDisconnectedIntegrationIds: () => database.listDisconnectedWhatsAppIntegrations(),
