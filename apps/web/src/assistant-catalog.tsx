@@ -42,8 +42,6 @@ export function AssistantCatalog({
   const [history, setHistory] = useState<Array<{ version: number; entries: Item[] }>>([]);
   const [restoreVersion, setRestoreVersion] = useState(0);
   const [restoreApproved, setRestoreApproved] = useState(false);
-  const [prepareConfirmed, setPrepareConfirmed] = useState(false);
-  const [prepareMessage, setPrepareMessage] = useState('');
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [serviceText, setServiceText] = useState('');
   const serviceSubmit = useRef<() => void>(() => {});
@@ -228,32 +226,6 @@ export function AssistantCatalog({
       if (generation === getSessionGeneration()) setBusy(false);
     }
   }
-  async function prepareAssistant() {
-    if (!prepareConfirmed || busy || !canEdit || changed || !published.length) return;
-    const generation = getSessionGeneration();
-    setBusy(true);
-    setPrepareMessage('');
-    try {
-      const response = await apiFetch('/api/settings/assistant/prepare-base', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ confirmed: true }),
-      });
-      if (generation !== getSessionGeneration()) return;
-      setPrepareMessage(
-        response.ok
-          ? 'Atendimento preparado. A IA só será ativada depois dos demais requisitos da conexão.'
-          : response.status === 409
-            ? 'Publique também o perfil do assistente antes de preparar o atendimento.'
-            : 'Não foi possível preparar o atendimento. Verifique suas permissões.',
-      );
-    } catch {
-      if (generation === getSessionGeneration())
-        setPrepareMessage('Falha de conexão. Confira o estado.');
-    } finally {
-      if (generation === getSessionGeneration()) setBusy(false);
-    }
-  }
   if (failed) {
     return (
       <ErrorState
@@ -394,36 +366,6 @@ export function AssistantCatalog({
               Recuperar versão anterior
             </Button>
           </div>
-        </section>
-      ) : null}
-      {canEdit && version > 0 && published.length > 0 ? (
-        <section className="assistant-catalog-card" aria-label="Preparar atendimento da empresa">
-          <strong>
-            <Icon name="shield" />
-            Preparar meu atendimento
-          </strong>
-          <p>
-            Após publicar perfil e serviços, prepare a base segura. Isso não conecta o WhatsApp nem
-            ativa a IA automaticamente.
-          </p>
-          <label className="assistant-catalog-check">
-            <input
-              type="checkbox"
-              checked={prepareConfirmed}
-              onChange={(e) => setPrepareConfirmed(e.target.checked)}
-            />
-            Confirmo que revisei o perfil e o catálogo publicados desta empresa.
-          </label>
-          <div className="assistant-catalog-actions">
-            <Button
-              variant="soft"
-              disabled={!prepareConfirmed || busy || changed}
-              onClick={() => void prepareAssistant()}
-            >
-              Preparar atendimento seguro
-            </Button>
-          </div>
-          {prepareMessage ? <p role="status">{prepareMessage}</p> : null}
         </section>
       ) : null}
       {notice ? (

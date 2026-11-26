@@ -400,7 +400,6 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Interpretar sem IA' })).toHaveCount(0);
     await expect(dialog.getByRole('heading', { name: /Catálogo/ })).toHaveCount(0);
-    await expect(dialog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
     await dialog
       .getByLabel('Conte o serviço como você falaria')
       .fill(`Agora faço depilação a laser por R$ 150 — ${width}`);
@@ -448,6 +447,42 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     ),
   ).toBe(false);
+});
+
+test('Meu Assistente no longer offers the Preparar meu atendimento section', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/settings/assistant/catalog', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            version: 3,
+            entries: [
+              { kind: 'SERVICE', name: 'Limpeza de sofá', priceCents: 15000, unit: 'UNIT' },
+            ],
+            history: [],
+            canEdit: true,
+          }),
+        })
+      : route.continue(),
+  );
+  // Sem o configurador, a página mostra o catálogo publicado, onde a seção vivia.
+  await page.route('**/api/settings/assistant', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      capabilities?: Record<string, unknown>;
+    };
+    const capabilities = { ...(body.capabilities ?? {}) };
+    delete capabilities.configurator;
+    await route.fulfill({ response, body: JSON.stringify({ ...body, capabilities }) });
+  });
+  await openAssistant(page);
+  await expect(page.getByRole('heading', { name: 'Produtos e serviços da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
+  await expect(page.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(0);
 });
 
 test('the add-service error state offers Tentar de novo without saving', async ({ page }) => {
