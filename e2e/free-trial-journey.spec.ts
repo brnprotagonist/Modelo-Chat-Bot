@@ -201,6 +201,12 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
     'true',
   );
   await insertConnection(tenantId);
+  // A aba lê a conexão ao abrir; recarregar mostra a conexão gravada depois disso.
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.getByRole('button', { name: 'Reconectar' }).click();
   await page
     .getByRole('dialog', { name: 'Antes de conectar' })
