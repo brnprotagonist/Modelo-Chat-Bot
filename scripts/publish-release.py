@@ -364,6 +364,8 @@ def rehearse(commit):
         result['restoreWarnings'] = restored.returncode != 0 or b'ERROR' in restored.stderr
         human_before = int(drill_scalar(container, password,
                                         "SELECT count(*) FROM conversations WHERE control_state='HUMAN_ACTIVE'"))
+        takeover_migration_pending = not int(drill_scalar(
+            container, password, "SELECT count(*) FROM schema_migrations WHERE version='0036_contact_stage'"))
         config = WORK / 'private-drill-database.json'
         write_json(config, {'databaseUrl': 'postgresql://postgres:' + password + '@127.0.0.1:' + DRILL_PORT + '/pulso',
                             'runtimeFile': str(runtime_file), 'reportFile': str(WORK / 'private-drill-database-report.json')})
@@ -384,10 +386,14 @@ def rehearse(commit):
         result['contactStages'] = json.loads(stages)
         if int(drill_scalar(container, password, 'SELECT count(*) FROM contacts WHERE stage IS NULL')):
             raise RuntimeError('DRILL_CONTACT_WITHOUT_STAGE')
-        if int(drill_scalar(container, password,
-                            "SELECT count(*) FROM conversations WHERE control_state='HUMAN_ACTIVE'")):
+        human_after = int(drill_scalar(container, password,
+                                       "SELECT count(*) FROM conversations WHERE control_state='HUMAN_ACTIVE'"))
+        if takeover_migration_pending and human_after:
             raise RuntimeError('DRILL_HUMAN_ACTIVE_LEFT')
-        result['humanActiveReturnedToAi'] = human_before
+        if not takeover_migration_pending and human_after != human_before:
+            raise RuntimeError('DRILL_HUMAN_ACTIVE_CHANGED')
+        result['humanActiveBefore'] = human_before
+        result['humanActiveAfter'] = human_after
         restricted = json.loads(runtime_file.read_text())['databaseUrl']
         result['candidateProbe'] = probe(release, restricted, 'candidate')
         result['rollbackProbe'] = probe(current, restricted, 'current')
