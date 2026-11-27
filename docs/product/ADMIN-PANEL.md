@@ -114,16 +114,17 @@ O proprietário publica pelo painel. A versão publicada é imutável. Não exis
 
 Arquivo: `apps/web/src/settings.tsx` e `apps/web/src/company-profile-tabs.tsx`.
 
-A página tem oito abas, nesta ordem fixa:
+A página tem nove abas, nesta ordem fixa:
 
 1. `Dados`;
 2. `WhatsApp`;
-3. `Produtos e serviços`;
-4. `Meu Assistente`;
-5. `Pagamento`;
-6. `Equipe`;
-7. `Privacidade`;
-8. `Assinatura`.
+3. `Integrações`;
+4. `Produtos e serviços`;
+5. `Meu Assistente`;
+6. `Pagamento`;
+7. `Equipe`;
+8. `Privacidade`;
+9. `Assinatura`.
 
 A aba aberta fica no endereço, como `#perfil/pagamento`.
 
@@ -134,6 +135,12 @@ Mostra nome, dados públicos, endereço, telefone, horário de atendimento e o p
 ### WhatsApp
 
 Mostra o estado da conexão, o número comercial e o botão `Reconectar` quando a conexão cai. Os templates aprovados ficam nesta aba. Conectar ou reconectar nunca liga a IA. O cliente nunca vê a palavra "Kapso".
+
+### Integrações
+
+O proprietário conecta o Google Agenda da empresa pelo consentimento Google. O card `Google Agenda` explica que a IA consulta horários livres e cria reservas na agenda principal, e que as notificações chegam pelo app do Google Agenda no celular. Conectado, mostra a conta Google e permite `Desconectar`, que revoga o acesso no Google. Sem `GOOGLE_CALENDAR_CLIENT_ID` e `GOOGLE_CALENDAR_CLIENT_SECRET` no servidor, o card diz que a integração está indisponível.
+
+O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fica no servidor. O token nunca vai para o navegador. A volta do Google abre esta aba com `?google=connected` ou `?google=error`. As configurações de duração, capacidade e horário de funcionamento só aparecem depois da conexão, na issue #438.
 
 ### Produtos e serviços
 
@@ -191,9 +198,9 @@ As telas de acesso ficam fora do painel: entrar, criar conta, confirmar o e-mail
 
 `e2e/larguras.spec.ts` abre cada tela em 320, 390, 1280, 1440 e 1920 px, com e sem dados. A prova falha se houver rolagem horizontal no documento ou no corpo, elemento de estrutura cortado fora da tela ou sobreposição entre abas, ações de página, botões principais, cartões de métrica e linhas de pendência.
 
-A matriz tem 165 provas: 140 do painel (14 superfícies em 5 larguras, com e sem dados) e 25 das telas de acesso (5 telas em 5 larguras).
+A matriz tem 175 provas: 150 do painel (15 superfícies em 5 larguras, com e sem dados) e 25 das telas de acesso (5 telas em 5 larguras).
 
-Os prints ficam em `docs/engineering/evidence/larguras/` e somam 123 arquivos: uma imagem por superfície do painel em cada largura com dados, o estado vazio do painel em 390 e 1440 px e as cinco telas de acesso em cada largura. O nome segue `<tela>-<largura>-<com|sem>-dados.png`.
+Os prints ficam em `docs/engineering/evidence/larguras/` e somam 130 arquivos: uma imagem por superfície do painel em cada largura com dados, o estado vazio do painel em 390 e 1440 px e as cinco telas de acesso em cada largura. O nome segue `<tela>-<largura>-<com|sem>-dados.png`.
 
 ## Regras de fidelidade visual
 

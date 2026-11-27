@@ -14,7 +14,13 @@ Negócio isolado dentro da plataforma. Dados, conhecimento, usuários, contatos 
 
 ## Perfil da empresa
 
-Área da empresa que substitui Configurações no painel. Reúne os dados da empresa e as abas Dados, WhatsApp, Produtos e serviços, Meu Assistente, Pagamento, Equipe, Privacidade e Assinatura.
+Área da empresa que substitui Configurações no painel. Reúne os dados da empresa e as abas Dados, WhatsApp, Integrações, Produtos e serviços, Meu Assistente, Pagamento, Equipe, Privacidade e Assinatura.
+
+## Integrações
+
+Aba do Perfil da empresa onde o dono conecta serviços externos. Nesta atualização, só o Google Agenda: a IA consulta horários livres e cria reservas na agenda principal do dono; ele recebe as notificações no celular pelo app do Google Agenda.
+
+A conexão exige o consentimento Google e pode ser desconectada pelo painel. O token fica cifrado no servidor e nunca chega ao navegador. As configurações da agenda, como duração por serviço, capacidade e horário de funcionamento, só aparecem depois da conexão.
 
 ## Proprietário
 

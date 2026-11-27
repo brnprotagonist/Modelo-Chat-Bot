@@ -8,6 +8,7 @@ const memberSubject = 'auth-e2e-team-member';
 const tabNames = [
   'Dados',
   'WhatsApp',
+  'Integrações',
   'Produtos e serviços',
   'Meu Assistente',
   'Pagamento',
@@ -94,7 +95,7 @@ async function asMember(run: () => Promise<void>) {
   }
 }
 
-test('Perfil da empresa replaces Configurações with eight tabs at 360px', async ({ page }) => {
+test('Perfil da empresa replaces Configurações with nine tabs at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await signIn(page);
   await page.goto('/#configuracoes');

@@ -2,7 +2,7 @@
 
 A configuração de publicação auditada da issue #311 usa serviços do systemd do sistema:
 
-- pulso-api.service: API e Eve como pulso-api, código root-owned em /opt/pulso/current, ambiente privado /etc/pulso/runtime.env e credencial PostgreSQL restrita.
+- pulso-api.service: API e Eve como pulso-api, código root-owned em /opt/pulso/current, ambiente privado /etc/pulso/runtime.env, credencial PostgreSQL restrita e, quando a integração está ligada, /etc/pulso/google-calendar.env com GOOGLE_CALENDAR_CLIENT_ID e GOOGLE_CALENDAR_CLIENT_SECRET.
 - pulso-panel.service: arquivos estáticos em127.0.0.1:4173, como pulso-panel, com o servidor fixado em /opt/pulso/ops-tools.
 - pulso-backup.timer: backup externo diário às03:15America/Sao_Paulo; retenção7dias apenas no prefixo próprio. pulso-backup-monitor.timer verifica frescura e falhas a cada hora. Readiness degrada após26h ou falha; liveness continua separado.
 - O Cloudflare Tunnel existente continua no serviço de usuário pulso-dashblock-tunnel.service, com a configuração privada atual. Não reinstalar a unidade histórica desta pasta durante o corte.
