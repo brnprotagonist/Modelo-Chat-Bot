@@ -31,6 +31,7 @@ import {
   registerIntegrationRoutes,
   type GoogleCalendarIntegrationOptions,
 } from './integrations-routes.js';
+import { registerIntegrationAgendaRoutes } from './integrations-agenda-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -417,6 +418,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     encryptionKey: kapsoEncryptionKey,
     panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
     stateSecret: options.authCookieSecret,
+  });
+  registerIntegrationAgendaRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
   });
   registerWhatsAppHealthRoutes(app, {
     database,

@@ -101,6 +101,19 @@ export type {
   SaveGoogleCalendarConnectionInput,
   SaveGoogleCalendarConnectionResult,
 } from './google-calendar.js';
+import { createGoogleCalendarSettingsStore } from './google-calendar-settings.js';
+export {
+  AGENDA_TIME_ZONE,
+  DEFAULT_AGENDA_SETTINGS,
+  defaultAgendaSettings,
+} from './google-calendar-settings.js';
+export type {
+  AgendaBreak,
+  AgendaService,
+  AgendaSettings,
+  AgendaTimeZone,
+  AgendaWeeklyHours,
+} from './google-calendar-settings.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
 export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
@@ -363,6 +376,7 @@ export function createDatabase(
   });
   const companyProfile = createCompanyProfileStore(pool);
   const googleCalendar = createGoogleCalendarStore(pool);
+  const googleCalendarSettings = createGoogleCalendarSettingsStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -481,6 +495,7 @@ export function createDatabase(
     ...setupAssistant,
     ...companyProfile,
     ...googleCalendar,
+    ...googleCalendarSettings,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },
