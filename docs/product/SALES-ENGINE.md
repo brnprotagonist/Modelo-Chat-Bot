@@ -545,3 +545,15 @@ Sem ação bem-sucedida, uma resposta que cite horário fora dos oferecidos é r
 ### 14.4 Comprovante
 
 Comprovante com reserva `AGUARDANDO_PIX` aberta segue o fluxo existente: abre a Pendência **Confirmar pagamento** e o aviso de sempre. A reserva continua `AGUARDANDO_PIX` até a confirmação autorizada no painel.
+
+### 14.5 Expiração da reserva
+
+Quando o prazo do Pix vence, o job marca a reserva como `EXPIRADA`, remove o evento do Google e acorda o worker da conversa. Sem mensagem nova, o worker envia uma vez o texto determinístico `O prazo do Pix venceu e a reserva de <serviço> para <horário> foi cancelada.` seguido dos horários livres frescos do mesmo serviço, no formato `Posso reservar um destes horários: ...`; sem horário livre, envia `No momento não tenho horários livres.`. Não há chamada à IA nem Handoff.
+
+O aviso só sai dentro da janela de 24 horas aberta pela última mensagem do cliente. Fora dela, nada é enviado e a reserva registra `customer_notice_skipped_reason = 'janela_fechada'`. `customer_notified_at` garante que um segundo despertar da mesma expiração não repete a mensagem. Uma reserva mais nova da conversa substitui a expirada como gatilho.
+
+### 14.6 Simulador e evals
+
+O simulador do Meu Assistente recebe a mesma seção `agenda`, construída pelas mesmas funções puras, com os eventos ocupados do Google vazios (`busy = []`), as reservas reais ativas do tenant e os mesmos horários oferecidos. `reserve`, `cancel` e `reschedule` passam pela mesma validação e pelos mesmos templates determinísticos do WhatsApp, mas vivem só em memória: nenhuma linha de reserva é criada, nenhum evento é enviado ao Google e nenhum dado comercial muda. A reserva em memória permite cancelar no turno seguinte.
+
+As evals de agendamento cobrem: pedido de horário só cita até 3 labels oferecidos; escolha de um deles cria `reserve` com o `slotStart` exato; horário não oferecido não cria reserva; comprovante de Pix não confirma pagamento e abre a Pendência; e cancelamento antes do pagamento usa `cancel`.

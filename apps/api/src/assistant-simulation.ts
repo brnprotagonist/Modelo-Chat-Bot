@@ -4,6 +4,11 @@ import type { ContextPack, SalesExternalAdapters } from './sales/contracts.js';
 import { acceptSalesDecision, RejectedDecisionError } from './sales/decision.js';
 import { rejectedDecisionFallback } from './sales/fallback.js';
 import { buildSalesRoundContext } from './sales/round.js';
+import {
+  createSimulationAgenda,
+  simulationAgendaKey,
+  type SimulationAgendaInput,
+} from './sales/simulation-agenda.js';
 
 export type SimulationDecider = Pick<SalesExternalAdapters, 'decide' | 'model'>;
 export const simulationSchema = z
@@ -51,8 +56,13 @@ export async function simulateAssistant(input: {
   }>;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   decider: SimulationDecider;
+  /** Agenda do simulador: mesmas regras, reserva só em memória e sem Google. */
+  agenda?: SimulationAgendaInput | undefined;
   onTimeout?: () => void;
 }): Promise<string[]> {
+  const simulationAgenda = input.agenda
+    ? createSimulationAgenda(input.agenda, simulationAgendaKey(input.tenant.id, input.messages))
+    : null;
   const context = await buildSalesRoundContext(
     {
       tenant: input.tenant,
@@ -74,7 +84,7 @@ export async function simulateAssistant(input: {
       approvedCatalog: input.approvedCatalog ?? [],
       opportunitySummary: null,
       contactMemory: [],
-      paymentPix: null,
+      paymentPix: input.agenda?.paymentPix ?? null,
       quoteState: null,
       recentMessages: input.messages.map((message, index) => ({
         direction: message.role === 'user' ? ('INBOUND' as const) : ('OUTBOUND' as const),
@@ -89,8 +99,14 @@ export async function simulateAssistant(input: {
       // never appended as privileged instructions or used to enable tools. The
       // assistant_profile rules come from buildContextPack, as on WhatsApp.
       motorRules: [
-        'Esta é uma simulação isolada. Não há envio externo, agendamento, pagamento ou alteração comercial. Nunca afirme ter executado essas ações.',
+        'Esta é uma simulação isolada. Não há envio externo nem alteração comercial real. Se houver agenda, a reserva é simulada: use agendaAction normalmente, mas nunca afirme que um evento foi criado ou alterado no Google.',
       ],
+      ...(simulationAgenda
+        ? {
+            loadAgenda: (context) => simulationAgenda.loadAgenda(context),
+            onAgendaUnavailable: () => undefined,
+          }
+        : {}),
     },
   );
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -109,15 +125,29 @@ export async function simulateAssistant(input: {
         }, 30_000);
       }),
     ]);
-    const text = result.decision.reply_parts.join(' ');
+    let decision = result.decision;
+    if (context.agenda && decision.agendaAction && simulationAgenda) {
+      const applied = await simulationAgenda.applyAction({
+        tenantId: input.tenant.id,
+        agenda: context.agenda,
+        action: decision.agendaAction,
+        roundId: `simulation:${simulationAgendaKey(input.tenant.id, input.messages)}:${input.messages.length}`,
+        customerName: null,
+      });
+      if (applied.kind !== 'none') {
+        decision = { ...decision, reply_parts: applied.replyParts };
+      }
+    }
+    const text = decision.reply_parts.join(' ');
     if (
+      !decision.agendaAction &&
       /(?:agendament\w*|reserva|reuniao).{0,30}(?:confirmad\w*|realizad\w*)/i.test(
         text.normalize('NFD').replace(/\p{M}/gu, ''),
       )
     ) {
       throw new Error('simulation_external_action_rejected');
     }
-    return result.decision.reply_parts;
+    return decision.reply_parts;
   } finally {
     if (timeout) clearTimeout(timeout);
   }

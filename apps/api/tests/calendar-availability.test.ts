@@ -99,6 +99,8 @@ function setup(
     loadRefreshTokenCiphertext: async () => encryptSecret(refreshToken, key),
     encryptionKey: key,
     google: oauth,
+    // O token de teste expira às 13:00Z; o cache usa o mesmo relógio do OAuth.
+    now: () => at('2026-11-27T12:00:00.000Z').getTime(),
     logger: {
       warn: (input, message) => warnings.push({ input, message }),
     },

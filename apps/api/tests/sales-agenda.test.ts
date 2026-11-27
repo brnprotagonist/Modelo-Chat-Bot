@@ -40,6 +40,7 @@ import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 import { AgendaTimeRejectedError, validateSalesDecision } from '../src/sales/decision.js';
 import { processSalesJob } from '../src/sales/worker.js';
+import { simulateAssistant } from '../src/assistant-simulation.js';
 import { webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -157,6 +158,8 @@ function fakeDeps(
           confirmedAt: null,
           expiredAt: null,
           cancelledAt: null,
+          customerNotifiedAt: null,
+          customerNoticeSkippedReason: null,
         };
         reservations.set(input.idempotencyKey, reservation);
         return { ok: true, created: true, reservation };
@@ -312,6 +315,8 @@ describe('sales agenda context pack', () => {
       confirmedAt: null,
       expiredAt: null,
       cancelledAt: null,
+      customerNotifiedAt: null,
+      customerNoticeSkippedReason: null,
     };
     const loaded = await load({ openReservation });
     expect(loaded.result.agenda?.openReservation).toEqual({
@@ -763,6 +768,441 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     if (!databaseUrl) return;
     await database?.close();
     await admin?.end();
+  });
+
+  async function expiredReservation(input: {
+    lastInboundAt: string;
+    idempotencyKey: string;
+  }): Promise<{ conversationId: string }> {
+    // O job inicial do beforeEach foi só a mensagem de entrada; libera a
+    // geração para o despertar de expiração ser o job reivindicado.
+    await database.settleSalesJob(job!, { outcome: 'without_send', reason: 'expiry test setup' });
+    const conversation = await admin.query<{ id: string }>(
+      `SELECT id FROM conversations WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [tenantId],
+    );
+    const conversationId = conversation.rows[0]!.id;
+    await admin.query(
+      `INSERT INTO calendar_reservations (
+         tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+         starts_at, ends_at, status, hold_expires_at, idempotency_key,
+         cancel_reason, expired_at
+       ) VALUES (
+         $1, $2, $3, 'Corte de cabelo', 'Cliente Agenda',
+         '2026-11-27T13:00:00.000Z', '2026-11-27T13:30:00.000Z', 'EXPIRADA',
+         '2026-11-27T12:30:00.000Z', $4, 'reservation_expired', '2026-11-27T12:30:00.000Z'
+       )`,
+      [tenantId, conversationId, cutId, input.idempotencyKey],
+    );
+    await admin.query(
+      `UPDATE messages SET received_at = $2
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.agenda.441.first'`,
+      [tenantId, input.lastInboundAt],
+    );
+    return { conversationId };
+  }
+
+  async function wakeAndClaim(conversationId: string) {
+    await database.wakeSalesWorkerForConversation(tenantId, conversationId);
+    const claimed = await database.claimSalesJob();
+    if (!claimed) throw new Error('expected a claimable expiry job');
+    return claimed;
+  }
+
+  it('AGENDA-001 cliente pede para agendar e recebe só até 3 labels oferecidos', async () => {
+    let seenContext: ContextPack | null = null;
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async (context) => {
+        seenContext = context;
+        const labels = context.agenda!.services.flatMap((service) =>
+          service.offeredSlots.map((slot) => slot.label),
+        );
+        return validDecision({
+          reply_parts: [`Tenho estes horários: ${labels.slice(0, 3).join('; ')}.`],
+          intent: 'AGENDAMENTO',
+        });
+      }),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toMatch(/^Tenho estes horários: /);
+    const context = seenContext!;
+    const offered = context.agenda!.services[0]!.offeredSlots.map((slot) => slot.label);
+    expect(sends.join(' ')).toContain(offered[0]);
+    expect(mentionsUnavailableTime(sends.join(' '), context)).toBe(false);
+    expect(sends.join(' ').match(/sexta, 27\/11 às \d{2}:\d{2}/g)?.length ?? 0).toBeLessThanOrEqual(
+      3,
+    );
+  });
+
+  it('AGENDA-002 cliente escolhe um horário e a reserva usa o slotStart exato', async () => {
+    const chosenStart = '2026-11-27T12:30:00.000Z';
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async (context) =>
+        validDecision({
+          reply_parts: ['Fechado.'],
+          agendaAction: {
+            type: 'reserve',
+            catalogItemId: context.agenda!.services[0]!.catalogItemId,
+            slotStart: chosenStart,
+          },
+        }),
+      ),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    const stored = await admin.query<{ starts_at: Date; status: string }>(
+      `SELECT starts_at, status FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0]!.starts_at.toISOString()).toBe(chosenStart);
+    expect(stored.rows[0]!.status).toBe('AGUARDANDO_PIX');
+    expect(sends[0]).toContain('Reservei Corte de cabelo');
+  });
+
+  it('AGENDA-003 cliente pede horário não oferecido: não reserva e recebe os oferecidos', async () => {
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async (context) =>
+        validDecision({
+          reply_parts: ['Fechado para as 15h.'],
+          agendaAction: {
+            type: 'reserve',
+            catalogItemId: context.agenda!.services[0]!.catalogItemId,
+            slotStart: '2026-11-27T18:00:00.000Z',
+          },
+        }),
+      ),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    const stored = await admin.query(`SELECT id FROM calendar_reservations WHERE tenant_id = $1`, [
+      tenantId,
+    ]);
+    expect(stored.rows).toHaveLength(0);
+    expect(sends[0]).toBe('Esse horário não está mais disponível.');
+    expect(sends[1]).toContain('sexta, 27/11 às 09:30');
+  });
+
+  it('AGENDA-004 comprovante de Pix não confirma pagamento e abre a pendência', async () => {
+    const opportunity = await admin.query<{ id: string; contact_id: string }>(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature, signals,
+         signal_history, classification_reason, next_best_action, proposed_action, summary
+       )
+       SELECT $1, conversations.id, contacts.id, 'CLOSING', 'QUENTE', '[]', '[]',
+              'teste', 'aguardar', 'REPLY_ONLY', '{}'
+       FROM conversations
+       JOIN contacts ON contacts.tenant_id = conversations.tenant_id
+         AND contacts.id = conversations.contact_id
+       WHERE conversations.tenant_id = $1
+       RETURNING id, contact_id`,
+      [tenantId],
+    );
+    const row = opportunity.rows[0]!;
+    const quote = await admin.query<{ id: string }>(
+      `INSERT INTO quote_requests (
+         tenant_id, contact_id, conversation_id, opportunity_id, source_external_message_id,
+         scope_snapshot, scope_fingerprint, status
+       ) VALUES ($1, $2, (SELECT id FROM conversations WHERE tenant_id = $1), $3, $4,
+                 '{}'::jsonb, 'fingerprint', 'SENT')
+       RETURNING id`,
+      [tenantId, row.contact_id, row.id, 'wamid.agenda.441.first'],
+    );
+    await admin.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents,
+         approved_by_auth_subject, send_state, presented_at
+       ) VALUES ($1, $2, 1, 'FINAL', 5000, $3, 'SENT', now())`,
+      [tenantId, quote.rows[0]!.id, owner],
+    );
+    const reserved = await applyAgendaAction({
+      deps: deps(),
+      tenantId,
+      conversationId: job!.conversationId,
+      customerName: 'Cliente Agenda',
+      roundId: 'agenda-004',
+      agenda: contextWithAgenda().agenda!,
+      action: {
+        type: 'reserve',
+        catalogItemId: cutId,
+        slotStart: '2026-11-27T12:30:00.000Z',
+      },
+    });
+    expect(reserved.kind).toBe('reserved');
+    const receiptJob = { ...job!, latestExternalMessageId: 'wamid.agenda.441.receipt-004' };
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body,
+         sent_at, direction
+       ) VALUES ($1, $2, $3, 'image', $4, now(), 'INBOUND')
+       ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+      [tenantId, receiptJob.conversationId, receiptJob.latestExternalMessageId, 'Comprovante'],
+    );
+    await database.ensurePaymentVerificationForIncoming(receiptJob);
+    const reservation = await admin.query<{ status: string }>(
+      `SELECT status FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(reservation.rows[0]!.status).toBe('AGUARDANDO_PIX');
+    const verification = await admin.query<{ status: string }>(
+      `SELECT status FROM payment_verifications WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(verification.rows[0]!.status).toBe('PENDING_VERIFICATION');
+    const pendency = await admin.query<{ kind: string; status: string }>(
+      `SELECT kind, status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'PAYMENT_VERIFICATION'`,
+      [tenantId],
+    );
+    expect(pendency.rows).toEqual([{ kind: 'PAYMENT_VERIFICATION', status: 'OPEN' }]);
+    const contact = await admin.query<{ stage: string }>(
+      `SELECT contacts.stage FROM contacts
+       JOIN conversations ON conversations.contact_id = contacts.id
+       WHERE conversations.tenant_id = $1`,
+      [tenantId],
+    );
+    expect(contact.rows[0]!.stage).not.toBe('Comprou');
+  });
+
+  it('AGENDA-005 cliente cancela antes de pagar e a IA cancela sozinha', async () => {
+    const reserved = await applyAgendaAction({
+      deps: deps(),
+      tenantId,
+      conversationId: job!.conversationId,
+      customerName: 'Cliente Agenda',
+      roundId: 'agenda-005-reserve',
+      agenda: contextWithAgenda().agenda!,
+      action: {
+        type: 'reserve',
+        catalogItemId: cutId,
+        slotStart: '2026-11-27T12:30:00.000Z',
+      },
+    });
+    expect(reserved.kind).toBe('reserved');
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () =>
+        validDecision({
+          reply_parts: ['Cancelei.'],
+          agendaAction: { type: 'cancel' },
+        }),
+      ),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    const stored = await admin.query<{ status: string; cancel_reason: string | null }>(
+      `SELECT status, cancel_reason FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stored.rows).toEqual([{ status: 'CANCELADA', cancel_reason: 'customer_cancelled' }]);
+    expect(sends).toEqual(['Cancelei sua reserva de Corte de cabelo para sexta, 27/11 às 09:30.']);
+  });
+
+  it('notifies an expired reservation once with fresh slots inside the 24h window', async () => {
+    const { conversationId } = await expiredReservation({
+      lastInboundAt: '2026-11-27T11:00:00.000Z',
+      idempotencyKey: 'expired-notice-1',
+    });
+    const noticeJob = await wakeAndClaim(conversationId);
+    const outcome = await processSalesJob({
+      database,
+      job: noticeJob,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(decideReserve),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toHaveLength(2);
+    expect(sends[0]).toBe(
+      'O prazo do Pix venceu e a reserva de Corte de cabelo para sexta, 27/11 às 10:00 foi cancelada.',
+    );
+    expect(sends[1]).toContain('Posso reservar um destes horários: sexta, 27/11 às 09:30');
+
+    const notified = await admin.query<{
+      customer_notified_at: Date | null;
+      customer_notice_skipped_reason: string | null;
+    }>(
+      `SELECT customer_notified_at, customer_notice_skipped_reason
+       FROM calendar_reservations WHERE tenant_id = $1 AND idempotency_key = 'expired-notice-1'`,
+      [tenantId],
+    );
+    expect(notified.rows[0]!.customer_notified_at).not.toBeNull();
+    expect(notified.rows[0]!.customer_notice_skipped_reason).toBeNull();
+
+    // Segundo despertar da mesma expiração: nada é enviado e a IA não roda.
+    const secondJob = await wakeAndClaim(conversationId);
+    const second = await processSalesJob({
+      database,
+      job: secondJob,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () => {
+        throw new Error('AI must not run for a handled expiry notice');
+      }),
+    });
+    expect(second.outcome).toBe('without_send');
+    expect(sends).toHaveLength(2);
+  });
+
+  it('records janela_fechada and sends nothing when the 24h window is closed', async () => {
+    const { conversationId } = await expiredReservation({
+      lastInboundAt: '2026-11-25T11:00:00.000Z',
+      idempotencyKey: 'expired-notice-closed',
+    });
+    const noticeJob = await wakeAndClaim(conversationId);
+    const outcome = await processSalesJob({
+      database,
+      job: noticeJob,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () => {
+        throw new Error('AI must not run outside the customer service window');
+      }),
+    });
+    expect(outcome.outcome).toBe('without_send');
+    expect(sends).toEqual([]);
+    const skipped = await admin.query<{
+      customer_notified_at: Date | null;
+      customer_notice_skipped_reason: string | null;
+    }>(
+      `SELECT customer_notified_at, customer_notice_skipped_reason
+       FROM calendar_reservations WHERE tenant_id = $1 AND idempotency_key = 'expired-notice-closed'`,
+      [tenantId],
+    );
+    expect(skipped.rows[0]).toEqual({
+      customer_notified_at: null,
+      customer_notice_skipped_reason: 'janela_fechada',
+    });
+  });
+
+  it('gives the simulator the same reservation text as WhatsApp without writing a reservation', async () => {
+    const before = await admin.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    const whatsapp = fakeDeps();
+    const loaded = await loadSalesAgenda({
+      deps: whatsapp.deps,
+      tenantId,
+      conversationId: 'conversation-441',
+      catalog,
+      paymentPix: contextPix,
+    });
+    const agenda = loaded.agenda!;
+    const chosen = agenda.services[0]!.offeredSlots[0]!;
+    const fixture = validDecision({
+      reply_parts: ['Fechado, reservei.'],
+      agendaAction: {
+        type: 'reserve',
+        catalogItemId: agenda.services[0]!.catalogItemId,
+        slotStart: chosen.start,
+      },
+    });
+    const whatsappResult = await applyAgendaAction({
+      deps: whatsapp.deps,
+      tenantId,
+      conversationId: 'conversation-441',
+      customerName: null,
+      roundId: 'round-simulator-equality',
+      agenda,
+      action: fixture.agendaAction!,
+    });
+    expect(whatsappResult.kind).toBe('reserved');
+
+    const simulation = await simulateAssistant({
+      tenant: { id: tenantId, name: 'Empresa Teste' },
+      draft: {
+        assistantName: 'Lia',
+        personality: 'FRIENDLY_CLOSE',
+        objectiveText: 'Agendar serviços.',
+        revision: 1,
+        companyConfiguration: null,
+      },
+      playbook: { version: '0.4', contentMarkdown: '', sourceRefs: [] },
+      approvedCatalog: catalog,
+      messages: [{ role: 'user', content: 'Quero agendar um corte' }],
+      decider: { model: 'fake-provider-in-test-only', decide: async () => fixture },
+      agenda: {
+        database: {
+          getAgendaSettings: async () => settings,
+          listActiveReservations: async () => [],
+        },
+        paymentPix: {
+          label: pix.label,
+          keyType: pix.keyType,
+          key: pix.key,
+          recipientName: pix.recipientName,
+        },
+        now: () => now,
+      },
+    });
+    expect(simulation).toEqual(whatsappResult.kind === 'reserved' ? whatsappResult.replyParts : []);
+    const after = await admin.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(after.rows[0]!.count).toBe(before.rows[0]!.count);
+
+    // A reserva em memória permite o cancelamento no turno seguinte.
+    const cancelled = await simulateAssistant({
+      tenant: { id: tenantId, name: 'Empresa Teste' },
+      draft: {
+        assistantName: 'Lia',
+        personality: 'FRIENDLY_CLOSE',
+        objectiveText: 'Agendar serviços.',
+        revision: 1,
+        companyConfiguration: null,
+      },
+      playbook: { version: '0.4', contentMarkdown: '', sourceRefs: [] },
+      approvedCatalog: catalog,
+      messages: [
+        { role: 'user', content: 'Quero agendar um corte' },
+        { role: 'assistant', content: simulation.join(' ') },
+        { role: 'user', content: 'Pode cancelar' },
+      ],
+      decider: {
+        model: 'fake-provider-in-test-only',
+        decide: async () =>
+          validDecision({
+            reply_parts: ['Cancelei.'],
+            agendaAction: { type: 'cancel' },
+          }),
+      },
+      agenda: {
+        database: {
+          getAgendaSettings: async () => settings,
+          listActiveReservations: async () => [],
+        },
+        paymentPix: {
+          label: pix.label,
+          keyType: pix.keyType,
+          key: pix.key,
+          recipientName: pix.recipientName,
+        },
+        now: () => now,
+      },
+    });
+    expect(cancelled).toEqual([
+      'Cancelei sua reserva de Corte de cabelo para sexta, 27/11 às 09:30.',
+    ]);
+    const afterCancel = await admin.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(afterCancel.rows[0]!.count).toBe(before.rows[0]!.count);
   });
 
   it('creates exactly one reservation and sends the catalog price, Pix key and deadline', async () => {

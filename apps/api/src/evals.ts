@@ -356,6 +356,11 @@ export const runtimeEvalProbeGroups = {
       { project: 'database', files: ['tests/contact-stage.test.ts'] },
     ],
   },
+  scheduling: {
+    purpose:
+      'Scheduling: only offered slots, reservation with exact slotStart, refusal, receipt pendency and cancel before payment',
+    commands: [{ project: 'api', files: ['tests/sales-agenda.test.ts'] }],
+  },
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
 export const clientEvalProbeGroups: Record<string, readonly string[]> = {
@@ -403,6 +408,7 @@ export const coreEvalProbeGroups: Record<string, readonly string[]> = {
   handoff: ['handoff'],
   security: ['tenant-isolation', 'privacy'],
   etapa: ['sales-context'],
+  scheduling: ['scheduling'],
 };
 
 export function resolveEvalDatabaseUrl(
