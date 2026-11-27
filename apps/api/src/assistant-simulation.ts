@@ -134,7 +134,15 @@ export async function simulateAssistant(input: {
         roundId: `simulation:${simulationAgendaKey(input.tenant.id, input.messages)}:${input.messages.length}`,
         customerName: null,
       });
-      if (applied.kind !== 'none') {
+      if (applied.kind === 'handoff') {
+        decision = {
+          ...decision,
+          reply_parts: ['Avisei a equipe, alguém vai te responder por aqui.'],
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: applied.reason },
+          agendaAction: undefined,
+        };
+      } else if (applied.kind !== 'none') {
         decision = { ...decision, reply_parts: applied.replyParts };
       }
     }

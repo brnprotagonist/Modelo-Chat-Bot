@@ -531,7 +531,9 @@ export async function patchCalendarEvent(
       authorization: `Bearer ${input.accessToken}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ summary: input.summary }),
+    // `confirmed` também desfaz um evento que o cancelamento marcou como
+    // removido, desde que o Google ainda guarde o id.
+    body: JSON.stringify({ summary: input.summary, status: 'confirmed' }),
   });
 }
 

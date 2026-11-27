@@ -178,6 +178,8 @@ export function createSimulationAgenda(
           cancelledAt: null,
           customerNotifiedAt: null,
           customerNoticeSkippedReason: null,
+          customerConfirmedNotifiedAt: null,
+          googleEventConfirmedAt: null,
         };
         state.reservations.set(created.id, created);
         state.openReservationId = created.id;

@@ -24,6 +24,7 @@ import {
   acceptSalesDecision,
   AgendaTimeRejectedError,
   contactStageForDecision,
+  HANDOFF_CUSTOMER_NOTICE,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
@@ -440,7 +441,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           agenda: context.agenda,
           action: decision.agendaAction,
         });
-        if (agendaResult.kind !== 'none') {
+        if (agendaResult.kind === 'handoff') {
+          decision = {
+            ...decision,
+            reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+            proposed_action: 'HANDOFF',
+            handoff: { requested: true, reason: agendaResult.reason },
+            agendaAction: undefined,
+          };
+        } else if (agendaResult.kind !== 'none') {
           decision = { ...decision, reply_parts: agendaResult.replyParts };
           logger?.info(
             {

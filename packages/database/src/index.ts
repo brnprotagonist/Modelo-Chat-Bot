@@ -98,6 +98,8 @@ export type {
   CalendarReservation,
   CalendarReservationStatus,
   CancelReservationResult,
+  ConfirmReservationForPaymentResult,
+  RestoreReservationResult,
   CreateProvisionalReservationInput,
   CreateProvisionalReservationResult,
 } from './calendar-reservations.js';

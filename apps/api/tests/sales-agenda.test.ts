@@ -160,6 +160,8 @@ function fakeDeps(
           cancelledAt: null,
           customerNotifiedAt: null,
           customerNoticeSkippedReason: null,
+          customerConfirmedNotifiedAt: null,
+          googleEventConfirmedAt: null,
         };
         reservations.set(input.idempotencyKey, reservation);
         return { ok: true, created: true, reservation };
@@ -317,6 +319,8 @@ describe('sales agenda context pack', () => {
       cancelledAt: null,
       customerNotifiedAt: null,
       customerNoticeSkippedReason: null,
+      customerConfirmedNotifiedAt: null,
+      googleEventConfirmedAt: null,
     };
     const loaded = await load({ openReservation });
     expect(loaded.result.agenda?.openReservation).toEqual({

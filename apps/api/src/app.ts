@@ -36,6 +36,9 @@ import {
   createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
 } from './integrations/google-calendar.js';
+import {
+  createCalendarReservations,
+} from './integrations/calendar-reservations.js';
 import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
 import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
@@ -393,6 +396,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         salesAgenda,
       )
     : null;
+  const paymentReservationConfirmation =
+    options.googleCalendar && kapsoEncryptionKey
+      ? createCalendarReservations({
+          database,
+          google: createGoogleCalendarOAuth(options.googleCalendar),
+          encryptionKey: kapsoEncryptionKey,
+          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+          logger: app.log,
+        })
+      : null;
   const reservationExpiryWorker =
     options.googleCalendar && kapsoEncryptionKey
       ? startReservationExpiryWorker({
@@ -422,7 +435,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerTourRoutes(app, database, resolveTenantRequestActor, {
     alwaysSeen: options.tourAlwaysSeen === true,
   });
-  registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
+  registerQuotePaymentRoutes(
+    app,
+    database,
+    resolveTenantRequestActor,
+    whatsappSender,
+    paymentReservationConfirmation,
+  );
   registerPaymentCardRoutes(
     app,
     database,
