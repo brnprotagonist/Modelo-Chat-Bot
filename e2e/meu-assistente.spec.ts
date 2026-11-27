@@ -400,7 +400,6 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Interpretar sem IA' })).toHaveCount(0);
     await expect(dialog.getByRole('heading', { name: /Catálogo/ })).toHaveCount(0);
-    await expect(dialog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
     await dialog
       .getByLabel('Conte o serviço como você falaria')
       .fill(`Agora faço depilação a laser por R$ 150 — ${width}`);
@@ -448,6 +447,42 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     ),
   ).toBe(false);
+});
+
+test('Meu Assistente no longer offers the Preparar meu atendimento section', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/settings/assistant/catalog', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            version: 3,
+            entries: [
+              { kind: 'SERVICE', name: 'Limpeza de sofá', priceCents: 15000, unit: 'UNIT' },
+            ],
+            history: [],
+            canEdit: true,
+          }),
+        })
+      : route.continue(),
+  );
+  // Sem o configurador, a página mostra o catálogo publicado, onde a seção vivia.
+  await page.route('**/api/settings/assistant', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      capabilities?: Record<string, unknown>;
+    };
+    const capabilities = { ...(body.capabilities ?? {}) };
+    delete capabilities.configurator;
+    await route.fulfill({ response, body: JSON.stringify({ ...body, capabilities }) });
+  });
+  await openAssistant(page);
+  await expect(page.getByRole('heading', { name: 'Produtos e serviços da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
+  await expect(page.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(0);
 });
 
 test('the add-service error state offers Tentar de novo without saving', async ({ page }) => {
@@ -557,6 +592,57 @@ test('owner publishes profile instructions and restores approved history in desk
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     ),
   ).toBe(false);
+});
+
+test('published area lists the new active version and the saved draft', async ({ page }) => {
+  await signIn(page);
+  const form = await openAssistant(page);
+  const publishedName = `Lia Área ${Date.now()}`;
+  await form.getByLabel('Nome do assistente').fill(publishedName);
+  await form.getByLabel('Objetivo do assistente').fill('Atender clientes e organizar orçamentos.');
+  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(form.getByRole('status')).toContainText('Rascunho salvo.');
+
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  const publishResponse = page.waitForResponse(
+    (response) => response.url() === `${endpoint}/publish`,
+  );
+  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
+  const publishResult = await publishResponse;
+  expect(publishResult.status()).toBe(200);
+  await expect(publication).toContainText('publicada para o atendimento.');
+  const active = await (await page.request.get(endpoint)).json();
+  expect(active.publishedProfile.assistantName).toBe(publishedName);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
+  const region = page.getByRole('region', { name: 'Versão publicada' });
+  await expect(region).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(region).toContainText('Daniel Prado');
+  await expect(region).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4}/);
+  await expect(region).not.toContainText('Nenhuma versão publicada ainda');
+  await expect(region).not.toContainText('Rascunho salvo');
+
+  await region.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  const reopened = await openAssistant(page);
+  await reopened.getByLabel('Nome do assistente').fill(`Rascunho ${Date.now()}`);
+  await reopened.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect(reopened.getByRole('status')).toContainText('Rascunho salvo.');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
+  const updated = page.getByRole('region', { name: 'Versão publicada' });
+  await expect(updated).toContainText('Rascunho salvo');
+  await expect(updated).toContainText(/Salvo em \d{2}\/\d{2}\/\d{4}/);
+  await expect(updated).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
+  await expect(updated).not.toContainText('Nenhuma versão publicada ainda');
 });
 
 test('full width layout, example button, autosave and mobile tabs follow the approved design', async ({

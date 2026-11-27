@@ -16,6 +16,8 @@ const baseDecision = {
   temperature: 'MORNO' as const,
   signals: [],
   classification_reason: 'Cliente iniciou a conversa.',
+  owner_summary:
+    'Cliente iniciou a conversa.\nAinda não contou o que precisa.\nPróximo passo: entender a necessidade.',
   objection: null,
   facts_learned: [],
   media_observations: [],
@@ -72,6 +74,8 @@ describe('OpenAI sales decision schema', () => {
     expect(salesInstructions).toContain('0 ou 1 emoji');
     expect(salesInstructions).toContain('saudação simples e calorosa');
     expect(salesInstructions).toContain('não force emoji em cancelamento');
+    expect(salesInstructions).toContain('owner_summary');
+    expect(salesInstructions).toContain('280 caracteres');
   });
 
   it('keeps a bounded structural reply schema while runtime enforces style', () => {
@@ -114,6 +118,35 @@ describe('OpenAI sales decision schema', () => {
         ...baseDecision,
         reply_parts: ['   '],
         knowledge_sources_used: ['playbook:0.1-demo'],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('requires a bounded owner summary in the model output', () => {
+    const schema = salesDecisionSchemaForContext({
+      playbook: { version: '0.1-demo' },
+      approved_sources: ['docs/clients/pulso-demo/PLAYBOOK.md'],
+    });
+
+    expect(
+      schema.safeParse({
+        ...baseDecision,
+        knowledge_sources_used: ['playbook:0.1-demo'],
+        owner_summary: 'a'.repeat(280),
+      }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({
+        ...baseDecision,
+        knowledge_sources_used: ['playbook:0.1-demo'],
+        owner_summary: 'a'.repeat(281),
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...baseDecision,
+        knowledge_sources_used: ['playbook:0.1-demo'],
+        owner_summary: undefined,
       }).success,
     ).toBe(false);
   });

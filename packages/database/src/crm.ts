@@ -25,6 +25,8 @@ type CrmBoardRow = {
   conversationId: string | null;
   controlState: 'AI_ACTIVE' | 'HUMAN_ACTIVE' | null;
   temperature: 'FRIO' | 'MORNO' | 'QUENTE' | null;
+  classificationReason: string | null;
+  ownerSummary: string | null;
   nextBestAction: string | null;
   lastActivityAt: Date | null;
   pending: boolean;
@@ -454,7 +456,8 @@ export function createCrmStore(transactions: TenantTransaction) {
           `WITH base AS (
             SELECT a.id AS "contactId",COALESCE(a.display_name,'') AS name,a.whatsapp_user_id AS phone,a.stage,
               COALESCE(p.tags,'{}'::uuid[]) AS tags,v.id AS "conversationId",v.control_state AS "controlState",
-              o.temperature,o.next_best_action AS "nextBestAction",
+              o.temperature,o.classification_reason AS "classificationReason",
+              o.summary->>'ownerSummary' AS "ownerSummary",o.next_best_action AS "nextBestAction",
               GREATEST(a.updated_at,v.updated_at,m.last_at) AS "lastActivityAt",
               EXISTS(SELECT 1 FROM actionable_pendencies ap WHERE ap.tenant_id=a.tenant_id AND ap.conversation_id=v.id AND ap.status='OPEN') AS pending,
               (SELECT qv.amount_cents FROM quote_versions qv JOIN quote_requests qr ON qr.tenant_id=qv.tenant_id AND qr.id=qv.quote_request_id
@@ -463,7 +466,7 @@ export function createCrmStore(transactions: TenantTransaction) {
             LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
             LEFT JOIN LATERAL (SELECT id,control_state,updated_at FROM conversations WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY updated_at DESC LIMIT 1) v ON true
             LEFT JOIN LATERAL (SELECT max(received_at) AS last_at FROM messages WHERE tenant_id=a.tenant_id AND conversation_id=v.id) m ON true
-            LEFT JOIN LATERAL (SELECT temperature,next_best_action FROM opportunities WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY started_at DESC,id DESC LIMIT 1) o ON true
+            LEFT JOIN LATERAL (SELECT temperature,classification_reason,summary,next_best_action FROM opportunities WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY started_at DESC,id DESC LIMIT 1) o ON true
             WHERE a.tenant_id=$1 AND a.anonymized_at IS NULL
               AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR ($3<>'' AND a.whatsapp_user_id LIKE '%'||$3||'%'))
           ), ranked AS (
@@ -491,6 +494,8 @@ export function createCrmStore(transactions: TenantTransaction) {
             conversationId: row.conversationId,
             controlState: row.controlState,
             temperature: row.temperature,
+            classificationReason: row.classificationReason,
+            ownerSummary: row.ownerSummary,
             nextBestAction: row.nextBestAction,
             lastActivityAt: row.lastActivityAt,
             pending: row.pending,

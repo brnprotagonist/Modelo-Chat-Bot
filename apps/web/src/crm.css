@@ -4,9 +4,10 @@
  * de cartão. A coluna é uma faixa (fundo suave, sem borda) e o cartão é a
  * única superfície branca dentro dela.
  *
- * Computador: as oito Etapas em grade de quatro, sem nada cortado; a coluna
- * longa rola por dentro.
- * Celular: uma Etapa por vez, com abas que trazem a coluna para a borda.
+ * Todas as larguras: as oito Etapas numa única linha, na ordem do funil. O
+ * quadro rola só para o lado, com setas e sombra nas bordas; cada coluna rola
+ * por dentro quando tem muitos cartões. No celular a coluna ocupa a largura
+ * toda, com abas que trazem a Etapa escolhida para a borda.
  */
 
 .crm {
@@ -367,18 +368,100 @@
   opacity: 0.7;
 }
 
+.crm-board-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  margin: 0 0 var(--ui-space-3);
+}
+
+.crm-board-head .crm-stage-tabs {
+  flex: 1 1 auto;
+  margin: 0;
+  min-width: 0;
+}
+
+.crm-board-arrows {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.crm button.crm-board-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-muted-strong);
+  box-shadow: var(--ui-shadow-sm);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.crm button.crm-board-arrow:hover:not(:disabled) {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.crm-board-frame {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Sombra de borda: aparece só quando há mais colunas naquela direção. */
+.crm-board-frame::before,
+.crm-board-frame::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  z-index: 2;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.crm-board-frame::before {
+  left: 0;
+  background: linear-gradient(to right, var(--ui-page-bg), transparent);
+}
+
+.crm-board-frame::after {
+  right: 0;
+  background: linear-gradient(to left, var(--ui-page-bg), transparent);
+}
+
+.crm-board-frame[data-more-left='true']::before,
+.crm-board-frame[data-more-right='true']::after {
+  opacity: 1;
+}
+
 .crm .board {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
   max-width: 100%;
   padding: 2px 2px 6px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: thin;
   border-radius: var(--ui-radius);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scroll-padding-inline: 2px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.crm .board::-webkit-scrollbar {
+  display: none;
 }
 
 .crm .board:focus-visible {
@@ -392,19 +475,28 @@
   flex: 0 0 var(--crm-column-width);
   min-width: 0;
   min-height: 280px;
+  max-height: min(68vh, 720px);
   padding: 10px;
   border-radius: var(--ui-radius);
   background: var(--ui-surface-soft);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
   scroll-snap-align: start;
   transition: background-color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .crm .column h3 {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 2px 2px;
+  margin: -10px -10px 0;
+  padding: 10px 12px 6px;
+  background: var(--ui-surface-soft);
   font-size: var(--ui-text-xs);
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -850,6 +942,15 @@
     animation: none;
     transition: none;
   }
+
+  .crm .board {
+    scroll-behavior: auto;
+  }
+
+  .crm-board-frame::before,
+  .crm-board-frame::after {
+    transition: none;
+  }
 }
 
 /* ---------- larguras menores ---------- */
@@ -907,33 +1008,6 @@
 
   .crm .board {
     gap: 10px;
-  }
-}
-
-/* ---------- grade no computador ---------- */
-
-@container crm (min-width: 900px) {
-  .crm .board {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: start;
-    overflow: visible;
-    scroll-snap-type: none;
-  }
-
-  .crm .column {
-    max-height: min(68vh, 720px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-
-  .crm .column h3 {
-    position: sticky;
-    top: -10px;
-    z-index: 1;
-    margin: -10px -10px 0;
-    padding: 10px 12px 6px;
-    background: var(--ui-surface-soft);
   }
 }
 
@@ -1020,4 +1094,41 @@
   font-size: var(--ui-text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.crm-contact-summary {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.crm-contact-popup .crm-contact-reason {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.crm-contact-popup .crm-contact-reason summary {
+  padding: 0;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-muted);
+}
+
+.crm-contact-popup .crm-contact-reason summary:hover {
+  color: var(--ui-muted-strong);
+}
+
+.crm-contact-popup .crm-contact-reason[open] > summary {
+  margin-bottom: 4px;
+}
+
+.crm-contact-reason p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+  white-space: pre-line;
 }

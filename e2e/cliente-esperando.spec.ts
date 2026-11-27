@@ -8,7 +8,7 @@ const tenant = '60606060-6060-4060-8060-606060606060';
 
 type Waiting = { conversation: string; contact: string; name: string };
 
-async function seedWaiting(pool: Pool): Promise<Waiting> {
+async function seedWaiting(pool: Pool, waitedMinutes = 5): Promise<Waiting> {
   const suffix = randomUUID().slice(0, 6);
   const waiting = { conversation: randomUUID(), contact: randomUUID(), name: `Joana ${suffix}` };
   await pool.query(
@@ -17,21 +17,23 @@ async function seedWaiting(pool: Pool): Promise<Waiting> {
   );
   await pool.query(
     `INSERT INTO conversations(id,tenant_id,contact_id,control_state,control_updated_at)
-     VALUES($1,$2,$3,'HUMAN_ACTIVE', now() - interval '6 minutes')`,
-    [waiting.conversation, tenant, waiting.contact],
+     VALUES($1,$2,$3,'HUMAN_ACTIVE', now() - ($4 * interval '1 minute'))`,
+    [waiting.conversation, tenant, waiting.contact, waitedMinutes + 1],
   );
   await pool.query(
     `INSERT INTO messages(tenant_id,conversation_id,external_message_id,direction,message_type,text_body,sent_at)
-     VALUES($1,$2,$3,'INBOUND','text','Quanto custa o treinamento?', now() - interval '6 minutes')`,
-    [tenant, waiting.conversation, `wamid.espera.${waiting.conversation}`],
+     VALUES($1,$2,$3,'INBOUND','text','Quanto custa o treinamento?',
+            now() - ($4 * interval '1 minute'))`,
+    [tenant, waiting.conversation, `wamid.espera.${waiting.conversation}`, waitedMinutes + 1],
   );
   await pool.query(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
        required_permission, reason_code, opened_at
      ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$3,$3,'ASSUMIR_CHAT',
-               'Resposta automática bloqueada por regra comercial.', now() - interval '5 minutes')`,
-    [tenant, `espera-${waiting.conversation}`, waiting.conversation],
+               'Resposta automática bloqueada por regra comercial.',
+               now() - ($4 * interval '1 minute'))`,
+    [tenant, `espera-${waiting.conversation}`, waiting.conversation, waitedMinutes],
   );
   return waiting;
 }
@@ -94,6 +96,23 @@ test('avisa no acesso quem está esperando e devolve a conversa para a IA', asyn
       [tenant, waiting.conversation],
     );
     expect(state.rows[0]?.control_state).toBe('AI_ACTIVE');
+  } finally {
+    await cleanup(pool, waiting);
+    await pool.end();
+  }
+});
+
+test('mostra a espera longa em duração de relógio no aviso', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const waiting = await seedWaiting(pool, 150);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Cliente esperando você' });
+    await expect(popup).toBeVisible();
+    await expect(popup).toContainText(waiting.name);
+    await expect(popup).toContainText('Esperando há 2h30');
   } finally {
     await cleanup(pool, waiting);
     await pool.end();

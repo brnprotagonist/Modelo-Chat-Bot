@@ -259,9 +259,18 @@ export function CrmContactPopup({
             ) : null}
           </dl>
         </PopupSection>
+        <PopupSection title="Resumo" icon="briefcase">
+          <p className="crm-contact-summary">
+            {card.ownerSummary?.trim() || 'Sem resumo comercial suficiente.'}
+          </p>
+        </PopupSection>
         <PopupSection title="Próximo passo" icon="sparkles">
           <p className="crm-contact-next">{card.nextBestAction || 'Acompanhar atendimento.'}</p>
         </PopupSection>
+        <details className="crm-contact-reason">
+          <summary>Por que esta classificação</summary>
+          <p>{card.classificationReason || 'Sem classificação ainda.'}</p>
+        </details>
         {hasExtras ? (
           <PopupSection title="Etiquetas e campos" icon="tag">
             {contact ? (

@@ -32,6 +32,8 @@ const warmDecision: SalesTurnDecision = {
   temperature: 'MORNO',
   signals: ['cliente declarou interesse em reforma de sofá'],
   classification_reason: 'Há interesse concreto, mas ainda faltam dados para avançar.',
+  owner_summary:
+    'Cliente quer reformar o sofá.\nAinda não enviou fotos.\nPróximo passo: pedir foto do sofá.',
   objection: null,
   facts_learned: [{ key: 'item', value: 'sofá' }],
   media_observations: [],
@@ -52,6 +54,8 @@ const hotDecision: SalesTurnDecision = {
   temperature: 'QUENTE',
   signals: ['enviou as medidas necessárias', 'quer avançar com o orçamento'],
   classification_reason: 'O cliente forneceu dados objetivos e demonstrou intenção de avançar.',
+  owner_summary:
+    'Cliente enviou as medidas e quer seguir.\nOrçamento pronto para preparar.\nPróximo passo: preparar o orçamento.',
   facts_learned: [{ key: 'medidas', value: '2,10 m' }],
   missing_required_fields: [],
   next_best_action: 'Priorizar o contato e preparar o próximo passo comercial.',
@@ -225,6 +229,8 @@ describeWithDatabase('lead qualification tracer', () => {
         signals: ['cliente declarou interesse em reforma de sofá'],
         classificationReason: 'Há interesse concreto, mas ainda faltam dados para avançar.',
         nextBestAction: 'Pedir foto do sofá.',
+        ownerSummary:
+          'Cliente quer reformar o sofá.\nAinda não enviou fotos.\nPróximo passo: pedir foto do sofá.',
       }),
     );
     expect(initialLead.opportunity.summary.facts).toEqual([{ key: 'item', value: 'sofá' }]);
@@ -250,6 +256,8 @@ describeWithDatabase('lead qualification tracer', () => {
       );
     expect(hotTurnContext?.opportunity_summary).toContain('sofá');
     expect(hotTurnContext?.opportunity_summary).toContain('Pedir foto do sofá.');
+    // Duas mensagens do cliente, duas decisões: uma inferência por turno.
+    expect(contexts.filter((context) => context.tenant.id === tenantId)).toHaveLength(2);
 
     const updatedConversations = await app.inject({
       method: 'GET',
@@ -269,12 +277,21 @@ describeWithDatabase('lead qualification tracer', () => {
         classificationReason:
           'O cliente forneceu dados objetivos e demonstrou intenção de avançar.',
         nextBestAction: 'Priorizar o contato e preparar o próximo passo comercial.',
+        ownerSummary:
+          'Cliente enviou as medidas e quer seguir.\nOrçamento pronto para preparar.\nPróximo passo: preparar o orçamento.',
       }),
     );
+    expect(updatedLead.opportunity.ownerSummary).not.toContain('pedir foto do sofá');
     expect(updatedLead.opportunity.summary.facts).toEqual([
       { key: 'item', value: 'sofá' },
       { key: 'medidas', value: '2,10 m' },
     ]);
+    const storedSummary = await pool.query<{ summary: { ownerSummary?: string } }>(
+      'SELECT summary FROM opportunities WHERE id = $1',
+      [opportunityId],
+    );
+    expect(storedSummary.rows[0]?.summary.ownerSummary).toBe(hotDecision.owner_summary);
+    expect(JSON.stringify(storedSummary.rows[0]?.summary)).not.toContain('pedir foto do sofá');
     expect(JSON.stringify(updatedLead.opportunity)).not.toContain('score');
 
     const other = payload({

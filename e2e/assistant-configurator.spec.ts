@@ -1,8 +1,56 @@
 import { expect, test, type Page } from '@playwright/test';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
 const endpoint = 'http://localhost:3001/api/settings/assistant/configurator';
+const sharedTenantId = '60606060-6060-4060-8060-606060606060';
+let publishedIntegratedProfile = false;
+
+test.afterAll(async () => {
+  if (!publishedIntegratedProfile || !process.env.TEST_DATABASE_URL) return;
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const client = await pool.connect();
+  try {
+    // Publicar perfil com catálogo integrado bloqueia, por contrato, a publicação
+    // isolada do catálogo. Este arquivo divide o tenant com os cenários de
+    // company-profile: grava uma versão nova sem configuração integrada e ativa
+    // essa versão, sem repetir números já usados no histórico.
+    await client.query('BEGIN');
+    await client.query(
+      `WITH active AS (
+         SELECT p.* FROM assistant_profile_active a
+         JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
+         WHERE a.tenant_id = $1
+       ), next AS (
+         SELECT COALESCE(max(version), 0) + 1 AS version
+         FROM assistant_profile_versions WHERE tenant_id = $1
+       )
+       INSERT INTO assistant_profile_versions
+         (tenant_id, version, draft_revision, assistant_name, personality, objective_text,
+          instructions_text, company_configuration, published_by_auth_subject)
+       SELECT $1, next.version, active.draft_revision, active.assistant_name,
+              active.personality, active.objective_text, active.instructions_text,
+              NULL, active.published_by_auth_subject
+       FROM active, next`,
+      [sharedTenantId],
+    );
+    await client.query(
+      `UPDATE assistant_profile_active
+       SET version = (SELECT max(version) FROM assistant_profile_versions WHERE tenant_id = $1),
+           activated_at = now()
+       WHERE tenant_id = $1`,
+      [sharedTenantId],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+});
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
@@ -603,4 +651,116 @@ test('os quatro pop-ups do assistente abrem no centro em 1440 px e sobem da base
       await expect(button).toBeFocused();
     }
   }
+});
+
+test('o resumo de Dados da empresa lê a configuração salva, não a conversa', async ({ page }) => {
+  const settingsEndpoint = 'http://localhost:3001/api/settings/assistant';
+  await signIn(page);
+  const current = await (await page.request.get(endpoint)).json();
+  const session = await (
+    await page.request.delete(endpoint, { data: { expectedRevision: current.revision } })
+  ).json();
+  const before = await (await page.request.get(settingsEndpoint)).json();
+  const companyConfiguration = {
+    businessSummary: 'Treinamento de segurança do trabalho para empresas.',
+    pricingPolicy: 'FIXED',
+    requiredCustomerData: 'Quantidade de pessoas e cidade.',
+    handoffRules: 'Chamar uma pessoa quando o cliente pedir desconto.',
+    catalogEntries: [
+      { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+    ],
+  };
+  const saved = await page.request.put(settingsEndpoint, {
+    data: {
+      assistantName: 'Joy',
+      personality: 'PROFESSIONAL_DIRECT',
+      objectiveText: 'Explicar o treinamento de segurança do trabalho e coletar os dados do time.',
+      instructionsText: '',
+      companyConfiguration,
+      revision: before.draft?.revision ?? 0,
+    },
+  });
+  expect(saved.status()).toBe(200);
+  const draft = (await saved.json()).draft;
+  const published = await page.request.post(settingsEndpoint + '/publish', {
+    data: {
+      expectedVersion: before.publishedVersion ?? 0,
+      draftRevision: draft.revision,
+      confirmed: true,
+      configuratorRevision: session.revision,
+      reviewedMissingFields: true,
+    },
+  });
+  expect(published.status()).toBe(200);
+  publishedIntegratedProfile = true;
+
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  let summary = page.getByRole('region', { name: 'Resumo da configuração' });
+  await expect(summary.getByRole('heading', { level: 3 })).toContainText('7/7 informações');
+  await expect(summary).toContainText('Robinson & Robinson Tapeçaria');
+  await expect(summary).toContainText('Joy');
+  await expect(summary).toContainText('Treinamento de segurança do trabalho para empresas.');
+  await expect(summary).toContainText('Profissional e objetivo');
+  await expect(summary).toContainText('Treinamento: R$');
+  await expect(summary).toContainText('Quantidade de pessoas e cidade.');
+  await expect(summary).not.toContainText('Pendente');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const advanced = page.getByRole('dialog', { name: 'Mais ajustes' });
+  await expect(advanced).not.toContainText('Faltam');
+  await expect(advanced).toContainText('Completos');
+  const savedName = 'Joy Atualizada';
+  await advanced.getByLabel('Nome do assistente', { exact: true }).fill(savedName);
+  const put = page.waitForResponse(
+    (response) => response.url() === settingsEndpoint && response.request().method() === 'PUT',
+  );
+  await advanced
+    .locator('.ui-popup-footer')
+    .getByRole('button', { name: 'Salvar rascunho', exact: true })
+    .click();
+  expect((await put).status()).toBe(200);
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText('Salvo');
+  await page.keyboard.press('Escape');
+
+  // Sem recarregar a página: o resumo passa a ler o rascunho recém-salvo.
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  summary = page.getByRole('region', { name: 'Resumo da configuração' });
+  await expect(summary.getByRole('heading', { level: 3 })).toContainText('7/7 informações');
+  await expect(summary).toContainText(savedName);
+  await page.keyboard.press('Escape');
+
+  // Fonte com duas informações faltando: a contagem acompanha no pop-up e em Mais ajustes.
+  const updated = await (await page.request.get(settingsEndpoint)).json();
+  const partial = await page.request.put(settingsEndpoint, {
+    data: {
+      assistantName: savedName,
+      personality: 'PROFESSIONAL_DIRECT',
+      objectiveText: 'Explicar o treinamento de segurança do trabalho e coletar os dados do time.',
+      instructionsText: '',
+      companyConfiguration: {
+        ...companyConfiguration,
+        businessSummary: '',
+        requiredCustomerData: '',
+      },
+      revision: updated.draft.revision,
+    },
+  });
+  expect(partial.status()).toBe(200);
+  await page.reload();
+  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  summary = page.getByRole('region', { name: 'Resumo da configuração' });
+  await expect(summary.getByRole('heading', { level: 3 })).toContainText('5/7 informações');
+  await expect(summary.locator('dd').filter({ hasText: 'Pendente' })).toHaveCount(2);
+  await expect(summary).toContainText(
+    'Pendências para revisão antes de publicar: Negócio e público, Dados para atender.',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toContainText(
+    'Faltam 2 informações na conversa.',
+  );
 });
