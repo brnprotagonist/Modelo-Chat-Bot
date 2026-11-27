@@ -29,6 +29,8 @@ export type CalendarReservation = {
   confirmedAt: Date | null;
   expiredAt: Date | null;
   cancelledAt: Date | null;
+  customerNotifiedAt: Date | null;
+  customerNoticeSkippedReason: string | null;
 };
 
 export type CreateProvisionalReservationInput = {
@@ -68,12 +70,15 @@ type ReservationRow = {
   confirmed_at: Date | null;
   expired_at: Date | null;
   cancelled_at: Date | null;
+  customer_notified_at: Date | null;
+  customer_notice_skipped_reason: string | null;
 };
 
 const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, service_name,
   customer_name, starts_at, ends_at, status, hold_expires_at, google_event_id,
   google_event_removed_at, idempotency_key, cancel_reason, created_at, updated_at,
-  confirmed_at, expired_at, cancelled_at`;
+  confirmed_at, expired_at, cancelled_at, customer_notified_at,
+  customer_notice_skipped_reason`;
 
 /** Vaga ocupada: confirmada ou provisória dentro do prazo do Pix. */
 const ACTIVE_RESERVATION_PREDICATE = `(
@@ -102,6 +107,8 @@ function mapReservation(row: ReservationRow): CalendarReservation {
     confirmedAt: row.confirmed_at,
     expiredAt: row.expired_at,
     cancelledAt: row.cancelled_at,
+    customerNotifiedAt: row.customer_notified_at,
+    customerNoticeSkippedReason: row.customer_notice_skipped_reason,
   };
 }
 
@@ -386,6 +393,59 @@ export function createCalendarReservationsStore(pool: Pool) {
         );
         const row = result.rows[0];
         return row ? mapReservation(row) : null;
+      });
+    },
+
+    /**
+     * Marca o aviso de expiração como resolvido. Só a primeira chamada muda a
+     * linha: um worker acordado duas vezes não avisa o cliente de novo.
+     */
+    async markReservationCustomerNotice(
+      tenantId: string,
+      reservationId: string,
+      result: { notified: true } | { skippedReason: string },
+    ): Promise<boolean> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const updated = await client.query(
+          `UPDATE calendar_reservations
+           SET customer_notified_at = CASE WHEN $3 THEN now() ELSE customer_notified_at END,
+               customer_notice_skipped_reason = $4,
+               updated_at = now()
+           WHERE tenant_id = $1
+             AND id = $2
+             AND customer_notified_at IS NULL
+           RETURNING id`,
+          [
+            tenantId,
+            reservationId,
+            'notified' in result,
+            'skippedReason' in result ? result.skippedReason : null,
+          ],
+        );
+        return updated.rowCount === 1;
+      });
+    },
+
+    /** Última mensagem de entrada da conversa: a janela de 24 horas do WhatsApp. */
+    async getConversationLastInbound(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<{ externalMessageId: string; receivedAt: Date } | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<{ external_message_id: string; received_at: Date }>(
+          `SELECT external_message_id, received_at
+           FROM messages
+           WHERE tenant_id = $1
+             AND conversation_id = $2
+             AND direction = 'INBOUND'
+           ORDER BY received_at DESC
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        const row = result.rows[0];
+        return row
+          ? { externalMessageId: row.external_message_id, receivedAt: row.received_at }
+          : null;
       });
     },
 

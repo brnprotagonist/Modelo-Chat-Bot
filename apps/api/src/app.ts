@@ -37,6 +37,7 @@ import {
   createGoogleCalendarOAuth,
 } from './integrations/google-calendar.js';
 import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
+import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -368,6 +369,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const notificationWorker = notificationWorkerAdapter
     ? startNotificationWorker(database, notificationWorkerAdapter)
     : null;
+  const salesAgenda =
+    options.googleCalendar && kapsoEncryptionKey
+      ? createSalesAgendaDeps({
+          database,
+          googleCalendar: options.googleCalendar,
+          encryptionKey: kapsoEncryptionKey,
+          logger: app.log,
+        })
+      : null;
   const salesWorker = salesAdapters
     ? startSalesWorker(
         database,
@@ -380,6 +390,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         // Catálogo publicado vale para toda empresa; o job já carrega só o tenant dele.
         options.assistantCatalogEnabled ? '*' : undefined,
         options.crmEnabled,
+        salesAgenda,
       )
     : null;
   const reservationExpiryWorker =

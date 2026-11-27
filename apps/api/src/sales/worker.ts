@@ -17,7 +17,6 @@ import {
 import {
   applyAgendaAction,
   agendaTimeFallbackDecision,
-  createSalesAgendaDepsFromEnv,
   loadSalesAgenda,
   type SalesAgendaDeps,
 } from './agenda.js';
@@ -29,6 +28,7 @@ import {
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 import { rejectedDecisionFallback } from './fallback.js';
+import { deliverReservationExpiryNotice } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
 import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
@@ -230,8 +230,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
 
   // The sales round owns the Context Pack assembly and loads the conversation data
   // once, so the decision and the delivery read the same snapshot.
-  const agendaDeps =
-    agenda === null ? null : (agenda ?? createSalesAgendaDepsFromEnv(database, logger));
+  const agendaDeps = agenda ?? null;
   const round = createSalesRound(() => database.loadSalesContextData(job), {
     catalog: catalogScopeForTenantSlug(catalogTenantSlug),
     firstContactSince,
@@ -269,6 +268,36 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         }
       : {}),
   });
+
+  // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
+  // determinístico, sai uma vez e não abre Handoff nem chama a IA.
+  if (agendaDeps) {
+    try {
+      const notice = await deliverReservationExpiryNotice({
+        database,
+        agenda: agendaDeps,
+        job,
+        adapters,
+        round,
+        ...(logger ? { logger } : {}),
+      });
+      if (notice.handled) {
+        if (notice.outcome === 'delivered') {
+          return { outcome: 'delivered', replyPartCount: notice.replyPartCount };
+        }
+        if (notice.outcome === 'without_send') {
+          return { outcome: 'without_send', reason: notice.reason };
+        }
+        return { outcome: 'send_settled' };
+      }
+    } catch (error) {
+      return {
+        outcome: 'retry',
+        reason:
+          error instanceof Error ? error.message : 'Reservation expiry notice delivery failed',
+      };
+    }
+  }
 
   try {
     const persistedDeterministic =
@@ -616,6 +645,7 @@ export function startSalesWorker(
   onProcessed?: () => void,
   catalogTenantSlug?: string,
   crmEnabled = false,
+  agenda?: SalesAgendaDeps | null,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -686,6 +716,7 @@ export function startSalesWorker(
           logger,
           catalogTenantSlug,
           crmEnabled,
+          agenda,
           onSettling: () => {
             settling = true;
           },
