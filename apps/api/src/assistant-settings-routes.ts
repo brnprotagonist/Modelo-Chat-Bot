@@ -203,6 +203,15 @@ export function registerAssistantSettingsRoutes(
         let releaseLease = true;
         try {
           const simulationAbort = new AbortController();
+          const tenantSettings = await input.database.getTenantSettings(
+            actor.authSubject,
+            actor.tenant.id,
+            actor.scope,
+          );
+          const pix =
+            tenantSettings.paymentMethods.find((method) => method.isDefault) ??
+            tenantSettings.paymentMethods[0] ??
+            null;
           const replyParts = await simulateAssistant({
             onTimeout: () => simulationAbort.abort(),
             tenant: actor.tenant,
@@ -215,6 +224,17 @@ export function registerAssistantSettingsRoutes(
             playbook: reservation.playbook,
             approvedCatalog: input.catalogEnabled ? (reservation.catalog?.entries ?? []) : [],
             messages: body.messages,
+            agenda: {
+              database: input.database,
+              paymentPix: pix
+                ? {
+                    label: pix.label,
+                    keyType: pix.pixKeyType,
+                    key: pix.pixKey,
+                    recipientName: pix.recipientName,
+                  }
+                : null,
+            },
             decider: {
               ...simulationDecider,
               decide: (context) =>

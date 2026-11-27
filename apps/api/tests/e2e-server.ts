@@ -1,6 +1,9 @@
+import { Pool } from 'pg';
 import { buildApp } from '../src/app.js';
 import type { InvitationEmailMessage } from '../src/invitations.js';
 import {
+  GOOGLE_CALENDAR_EVENTS_ENDPOINT,
+  GOOGLE_CALENDAR_FREEBUSY_ENDPOINT,
   GOOGLE_CALENDAR_REVOKE_ENDPOINT,
   GOOGLE_CALENDAR_SCOPES,
   GOOGLE_CALENDAR_TOKEN_ENDPOINT,
@@ -19,10 +22,20 @@ function fakeGoogleIdToken(email: string) {
   })}.e2e`;
 }
 
+/** Eventos simulados do Google Agenda no e2e, por id. */
+const googleEvents = new Map<string, { summary: string; status: string | null }>();
+
 /** Google simulado do e2e: troca só o código fixo e nunca chama a internet. */
 const googleCalendarFetch: GoogleCalendarFetch = async (url, init) => {
   if (url === GOOGLE_CALENDAR_TOKEN_ENDPOINT) {
     const body = new URLSearchParams(init.body ?? '');
+    if (body.get('grant_type') === 'refresh_token' && body.get('refresh_token')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'e2e-google-access-token', expires_in: 3600 }),
+      };
+    }
     if (body.get('code') !== 'e2e-google-code') {
       return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
     }
@@ -39,6 +52,37 @@ const googleCalendarFetch: GoogleCalendarFetch = async (url, init) => {
   }
   if (url === GOOGLE_CALENDAR_REVOKE_ENDPOINT) {
     return { ok: true, status: 200, json: async () => ({}) };
+  }
+  if (url === GOOGLE_CALENDAR_FREEBUSY_ENDPOINT) {
+    return { ok: true, status: 200, json: async () => ({ calendars: { primary: { busy: [] } } }) };
+  }
+  if (url.startsWith(GOOGLE_CALENDAR_EVENTS_ENDPOINT)) {
+    const parsed = new URL(url);
+    const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    if (init.method === 'POST') {
+      const id = String(body.id ?? '');
+      googleEvents.set(id, {
+        summary: String(body.summary ?? ''),
+        status: null,
+      });
+      return { ok: true, status: 201, json: async () => ({ id }) };
+    }
+    const eventId = decodeURIComponent(
+      parsed.pathname.slice(`${new URL(GOOGLE_CALENDAR_EVENTS_ENDPOINT).pathname}/`.length),
+    );
+    if (init.method === 'PATCH') {
+      const current = googleEvents.get(eventId);
+      if (!current) return { ok: false, status: 404, json: async () => ({}) };
+      googleEvents.set(eventId, {
+        summary: String(body.summary ?? current.summary),
+        status: typeof body.status === 'string' ? body.status : current.status,
+      });
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    if (init.method === 'DELETE') {
+      googleEvents.delete(eventId);
+      return { ok: true, status: 204, json: async () => ({}) };
+    }
   }
   throw new Error(`unexpected Google call in e2e: ${url}`);
 };
@@ -168,6 +212,15 @@ const app = await buildApp({
                 reply: message.startsWith('Alinhamento empresarial:')
                   ? 'Preparei os serviços e preços no rascunho para sua revisão.'
                   : 'Anotei sua preferência.',
+                ...(message.includes('boxes de lavagem')
+                  ? {
+                      agendaCapacity: {
+                        catalogItemId: null,
+                        serviceName: 'Lavagem',
+                        capacity: 3,
+                      },
+                    }
+                  : {}),
                 updatedFields: [
                   'assistantName',
                   'businessSummary',
@@ -296,6 +349,24 @@ app.get('/__e2e/invites', async () =>
     role,
     expiresAt: expiresAt.toISOString(),
   })),
+);
+
+const e2ePool = new Pool({ connectionString: databaseUrl });
+app.get('/__e2e/reservations', async () => {
+  const result = await e2ePool.query<{
+    id: string;
+    status: string;
+    customer_confirmed_notified_at: Date | null;
+    google_event_id: string | null;
+  }>(
+    `SELECT id, status, customer_confirmed_notified_at, google_event_id
+     FROM calendar_reservations
+     WHERE tenant_id = '60606060-6060-4060-8060-606060606060'`,
+  );
+  return result.rows;
+});
+app.get('/__e2e/calendar-events', async () =>
+  [...googleEvents.entries()].map(([id, event]) => ({ id, ...event })),
 );
 
 await app.listen({ host: '127.0.0.1', port: Number(process.env.PORT ?? 3001) });

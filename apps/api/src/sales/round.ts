@@ -1,6 +1,7 @@
 import type { PlaybookEntryFlow, SalesContextData } from '@pulso/database';
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
 import { buildContextPack } from './context.js';
+import { SALES_AGENDA_MOTOR_RULES } from './agenda.js';
 
 /**
  * Rodada de vendas: dados → Context Pack.
@@ -84,6 +85,12 @@ export type SalesRoundOptions = {
   firstContactSince?: Date | undefined;
   loadCrmFields?: (() => Promise<readonly SalesRoundCrmField[]>) | undefined;
   onCrmFieldsUnavailable?: ((error: unknown) => void) | undefined;
+  /**
+   * Agenda calculada pelo backend para este turno. Devolver null omite a seção
+   * e o turno segue sem ela.
+   */
+  loadAgenda?: ((context: ContextPack) => Promise<ContextPack['agenda'] | null>) | undefined;
+  onAgendaUnavailable?: ((error: unknown) => void) | undefined;
   motorRules?: readonly string[] | undefined;
 };
 
@@ -165,6 +172,19 @@ export async function buildSalesRoundContext(
       }
     } catch (error) {
       options.onCrmFieldsUnavailable?.(error);
+    }
+  }
+
+  if (options.loadAgenda) {
+    try {
+      const agenda = await options.loadAgenda(context);
+      if (agenda) {
+        context.agenda = agenda;
+        // As regras de agenda dependem da seção existir neste turno.
+        context.motor_rules.push(...SALES_AGENDA_MOTOR_RULES);
+      }
+    } catch (error) {
+      options.onAgendaUnavailable?.(error);
     }
   }
 

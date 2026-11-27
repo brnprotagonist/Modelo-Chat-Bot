@@ -764,3 +764,18 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     'Faltam 2 informações na conversa.',
   );
 });
+
+test('guides the owner to Integrações when Google Agenda is not connected', async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 1024 });
+  await signIn(page);
+  const current = await (await page.request.get(endpoint)).json();
+  await page.request.delete(endpoint, { data: { expectedRevision: current.revision } });
+  const chat = await openConfigurator(page);
+  await chat.getByLabel('Mensagem para a configuradora').fill('tenho 3 boxes de lavagem');
+  await page.waitForTimeout(1100);
+  const response = page.waitForResponse(endpoint + '/messages');
+  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(chat).toContainText('conecte o Google Agenda em Perfil da empresa > Integrações');
+  await expect(chat).toContainText('Nada foi alterado.');
+});

@@ -99,6 +99,30 @@ export const salesTurnDecisionSchema = z
         reason: z.string().max(1_000).nullable(),
       })
       .strict(),
+    /**
+     * Ação de agenda do turno. Opcional para toda decisão antiga continuar
+     * válida; `slotStart` sempre copiado de `agenda.offeredSlots[].start`.
+     */
+    agendaAction: z
+      .discriminatedUnion('type', [
+        z
+          .object({
+            type: z.literal('reserve'),
+            catalogItemId: z.string().trim().min(1).max(120),
+            slotStart: z.string().trim().min(1).max(40),
+          })
+          .strict(),
+        z.object({ type: z.literal('cancel') }).strict(),
+        z
+          .object({
+            type: z.literal('reschedule'),
+            catalogItemId: z.string().trim().min(1).max(120),
+            slotStart: z.string().trim().min(1).max(40),
+          })
+          .strict(),
+      ])
+      .nullable()
+      .optional(),
     memory_updates: z.array(keyValueSchema).max(20),
     opportunity_updates: z.array(keyValueSchema).max(20),
   })
@@ -111,6 +135,36 @@ export type ContactRelationship = 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
 export type QuoteContextState = {
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
 };
+
+export type SalesAgendaSlot = { start: string; label: string };
+
+export type SalesAgendaService = {
+  catalogItemId: string;
+  name: string;
+  durationMinutes: number;
+  /** Valor integral do catálogo publicado, no mesmo formato exibido ao cliente. */
+  price: string;
+  offeredSlots: SalesAgendaSlot[];
+};
+
+export type SalesAgendaOpenReservation = {
+  id: string;
+  catalogItemId: string;
+  start: string;
+  label: string;
+  status: 'AGUARDANDO_PIX' | 'CONFIRMADA';
+  holdExpiresAt: string;
+};
+
+export type SalesAgendaContext = {
+  services: SalesAgendaService[];
+  pixHoldMinutes: number;
+  /** Chave Pix padrão ativa da empresa. */
+  pixKey: string;
+  openReservation: SalesAgendaOpenReservation | null;
+};
+
+export type AgendaAction = NonNullable<z.infer<typeof salesTurnDecisionSchema>['agendaAction']>;
 
 export type ContextPack = {
   crm_fields?: Array<{ key: string; name: string; type: 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' }>;
@@ -170,6 +224,12 @@ export type ContextPack = {
   }>;
   missing_required_fields: string[];
   quote_state: QuoteContextState | null;
+  /**
+   * Agenda do Google. Só existe quando a empresa tem Google conectado, serviços
+   * de agenda e preço fixo no catálogo publicado; os horários são sempre
+   * calculados pelo backend.
+   */
+  agenda?: SalesAgendaContext;
   payment: {
     pix: {
       label: string;

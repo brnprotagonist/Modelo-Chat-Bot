@@ -14,9 +14,22 @@ import {
   salesTurnDecisionSchema,
   sessionReentryDecisionSchema,
 } from './contracts.js';
-import { acceptSalesDecision, contactStageForDecision, RejectedDecisionError } from './decision.js';
+import {
+  applyAgendaAction,
+  agendaTimeFallbackDecision,
+  loadSalesAgenda,
+  type SalesAgendaDeps,
+} from './agenda.js';
+import {
+  acceptSalesDecision,
+  AgendaTimeRejectedError,
+  contactStageForDecision,
+  HANDOFF_CUSTOMER_NOTICE,
+  RejectedDecisionError,
+} from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 import { rejectedDecisionFallback } from './fallback.js';
+import { deliverReservationExpiryNotice } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
 import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
@@ -109,6 +122,8 @@ export type SalesJobInput = {
   logger?: SalesWorkerLogger | undefined;
   catalogTenantSlug?: string | undefined;
   crmEnabled?: boolean | undefined;
+  /** Agenda do Google deste turno; sem ela a seção é omitida. */
+  agenda?: SalesAgendaDeps | null | undefined;
   /** Avisado antes da liquidação, que solta a reserva do job. */
   onSettling?: (() => void) | undefined;
 };
@@ -146,6 +161,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     logger,
     catalogTenantSlug,
     crmEnabled = false,
+    agenda,
   } = input;
 
   if (allowedWhatsappUserIds?.size) {
@@ -215,9 +231,33 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
 
   // The sales round owns the Context Pack assembly and loads the conversation data
   // once, so the decision and the delivery read the same snapshot.
+  const agendaDeps = agenda ?? null;
   const round = createSalesRound(() => database.loadSalesContextData(job), {
     catalog: catalogScopeForTenantSlug(catalogTenantSlug),
     firstContactSince,
+    ...(agendaDeps
+      ? {
+          loadAgenda: async (context) =>
+            (
+              await loadSalesAgenda({
+                deps: agendaDeps,
+                tenantId: job.tenantId,
+                conversationId: job.conversationId,
+                catalog: context.approved_catalog ?? [],
+                paymentPix: context.payment.pix,
+              })
+            ).agenda,
+          onAgendaUnavailable: (error: unknown) =>
+            logger?.warn(
+              {
+                event: 'sales_agenda_failed',
+                ...salesLogBase(job),
+                reason: error instanceof Error ? error.message : 'unknown error',
+              },
+              'sales agenda unavailable for this turn',
+            ),
+        }
+      : {}),
     ...(crmEnabled
       ? {
           loadCrmFields: () => database.getCrmRuntimeContext(job),
@@ -229,6 +269,36 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         }
       : {}),
   });
+
+  // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
+  // determinístico, sai uma vez e não abre Handoff nem chama a IA.
+  if (agendaDeps) {
+    try {
+      const notice = await deliverReservationExpiryNotice({
+        database,
+        agenda: agendaDeps,
+        job,
+        adapters,
+        round,
+        ...(logger ? { logger } : {}),
+      });
+      if (notice.handled) {
+        if (notice.outcome === 'delivered') {
+          return { outcome: 'delivered', replyPartCount: notice.replyPartCount };
+        }
+        if (notice.outcome === 'without_send') {
+          return { outcome: 'without_send', reason: notice.reason };
+        }
+        return { outcome: 'send_settled' };
+      }
+    } catch (error) {
+      return {
+        outcome: 'retry',
+        reason:
+          error instanceof Error ? error.message : 'Reservation expiry notice delivery failed',
+      };
+    }
+  }
 
   try {
     const persistedDeterministic =
@@ -358,6 +428,41 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           'sales decision accepted with style warning',
         );
       }
+      // A ação de agenda é validada contra a oferta do backend e o texto do
+      // turno vira o template determinístico antes de a decisão ser gravada.
+      if (context.agenda && agendaDeps && decision.agendaAction) {
+        const data = await round.data();
+        const agendaResult = await applyAgendaAction({
+          deps: agendaDeps,
+          tenantId: job.tenantId,
+          conversationId: job.conversationId,
+          customerName: data.contact.name,
+          roundId: `${job.id}:${job.generation}`,
+          agenda: context.agenda,
+          action: decision.agendaAction,
+        });
+        if (agendaResult.kind === 'handoff') {
+          decision = {
+            ...decision,
+            reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+            proposed_action: 'HANDOFF',
+            handoff: { requested: true, reason: agendaResult.reason },
+            agendaAction: undefined,
+          };
+        } else if (agendaResult.kind !== 'none') {
+          decision = { ...decision, reply_parts: agendaResult.replyParts };
+          logger?.info(
+            {
+              event: 'sales_agenda_action',
+              ...salesLogBase(job),
+              action: decision.agendaAction?.type ?? null,
+              result: agendaResult.kind,
+              ...(agendaResult.kind === 'refused' ? { code: agendaResult.code } : {}),
+            },
+            'sales agenda action applied',
+          );
+        }
+      }
       if (!(await database.saveSalesDecision(job, decision, crmEnabled))) {
         return { outcome: 'superseded' };
       }
@@ -449,7 +554,30 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
-    if (error instanceof RejectedDecisionError) {
+    if (error instanceof AgendaTimeRejectedError) {
+      if (!context) return { outcome: 'discard', reason: error.message };
+      try {
+        // Sem segunda inferência: o backend lista os horários que ofereceu.
+        decision = agendaTimeFallbackDecision(context);
+        if (!(await database.saveSalesDecision(job, decision))) {
+          return { outcome: 'superseded' };
+        }
+        logger?.info(
+          {
+            event: 'sales_decision_fallback',
+            ...salesLogBase(job),
+            fallbackAction: 'AGENDA_OFFERED_SLOTS',
+            generationAttempts: 1,
+          },
+          'sales decision replaced with deterministic agenda fallback',
+        );
+      } catch (fallbackError) {
+        return {
+          outcome: 'discard',
+          reason: fallbackError instanceof Error ? fallbackError.message : 'Agenda fallback failed',
+        };
+      }
+    } else if (error instanceof RejectedDecisionError) {
       logger?.warn(
         { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
         'sales decision rejected',
@@ -526,6 +654,7 @@ export function startSalesWorker(
   onProcessed?: () => void,
   catalogTenantSlug?: string,
   crmEnabled = false,
+  agenda?: SalesAgendaDeps | null,
 ) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -596,6 +725,7 @@ export function startSalesWorker(
           logger,
           catalogTenantSlug,
           crmEnabled,
+          agenda,
           onSettling: () => {
             settling = true;
           },

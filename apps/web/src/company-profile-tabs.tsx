@@ -17,6 +17,7 @@ import {
   saveCompanyProfile,
 } from './api.js';
 import { ConnectBeforeDialog } from './connect-before.js';
+import { AgendaSettingsSection } from './integrations-agenda.js';
 import { MetaTasksNotice } from './meta-tasks-notice.js';
 import { timeAgo, useNow } from './relative-time.js';
 import {
@@ -664,62 +665,69 @@ export function IntegrationsTab() {
   }
 
   return (
-    <Section title="Google Agenda" meta={google.connected ? 'Conectado' : undefined}>
-      <p className="profile-hint">
-        A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as
-        notificações no celular pelo app do Google Agenda.
-      </p>
-      {notice === 'connected' ? <Feedback tone="success">Google Agenda conectado.</Feedback> : null}
-      {notice === 'missing_scopes' ? (
-        <Feedback tone="error">Permita o acesso à agenda para conectar.</Feedback>
-      ) : null}
-      {notice === 'error' ? (
-        <Feedback tone="error">Não foi possível conectar o Google Agenda. Tente de novo.</Feedback>
-      ) : null}
-      {error ? <Feedback tone="error">{error}</Feedback> : null}
-      {success ? <Feedback tone="success">{success}</Feedback> : null}
-
-      {google.connected ? (
-        <>
-          <dl className="profile-facts">
-            <div>
-              <dt>Conta conectada</dt>
-              <dd>{google.accountEmail ?? 'Não informada'}</dd>
-            </div>
-            {connectedAt ? (
-              <div>
-                <dt>Conectada em</dt>
-                <dd>{connectedAt}</dd>
-              </div>
-            ) : null}
-          </dl>
-          <div className="profile-form-actions">
-            <Button onClick={() => setConfirming(true)}>Desconectar</Button>
-          </div>
-        </>
-      ) : google.available ? (
-        <div className="profile-form-actions">
-          <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
-            {connecting ? 'Abrindo o Google…' : 'Conectar'}
-          </Button>
-        </div>
-      ) : (
+    <>
+      <Section title="Google Agenda" meta={google.connected ? 'Conectado' : undefined}>
         <p className="profile-hint">
-          A integração com o Google Agenda está indisponível no momento.
+          A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as
+          notificações no celular pelo app do Google Agenda.
         </p>
-      )}
+        {notice === 'connected' ? (
+          <Feedback tone="success">Google Agenda conectado.</Feedback>
+        ) : null}
+        {notice === 'missing_scopes' ? (
+          <Feedback tone="error">Permita o acesso à agenda para conectar.</Feedback>
+        ) : null}
+        {notice === 'error' ? (
+          <Feedback tone="error">
+            Não foi possível conectar o Google Agenda. Tente de novo.
+          </Feedback>
+        ) : null}
+        {error ? <Feedback tone="error">{error}</Feedback> : null}
+        {success ? <Feedback tone="success">{success}</Feedback> : null}
 
-      {confirming ? (
-        <ConfirmDialog
-          title="Desconectar o Google Agenda?"
-          text="A IA deixa de consultar horários e criar reservas na sua agenda. Você pode conectar de novo quando quiser."
-          confirmLabel="Desconectar"
-          cancelLabel="Cancelar"
-          tone="danger"
-          onConfirm={disconnect}
-          onClose={() => setConfirming(false)}
-        />
-      ) : null}
-    </Section>
+        {google.connected ? (
+          <>
+            <dl className="profile-facts">
+              <div>
+                <dt>Conta conectada</dt>
+                <dd>{google.accountEmail ?? 'Não informada'}</dd>
+              </div>
+              {connectedAt ? (
+                <div>
+                  <dt>Conectada em</dt>
+                  <dd>{connectedAt}</dd>
+                </div>
+              ) : null}
+            </dl>
+            <div className="profile-form-actions">
+              <Button onClick={() => setConfirming(true)}>Desconectar</Button>
+            </div>
+          </>
+        ) : google.available ? (
+          <div className="profile-form-actions">
+            <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
+              {connecting ? 'Abrindo o Google…' : 'Conectar'}
+            </Button>
+          </div>
+        ) : (
+          <p className="profile-hint">
+            A integração com o Google Agenda está indisponível no momento.
+          </p>
+        )}
+
+        {confirming ? (
+          <ConfirmDialog
+            title="Desconectar o Google Agenda?"
+            text="A IA deixa de consultar horários e criar reservas na sua agenda. Você pode conectar de novo quando quiser."
+            confirmLabel="Desconectar"
+            cancelLabel="Cancelar"
+            tone="danger"
+            onConfirm={disconnect}
+            onClose={() => setConfirming(false)}
+          />
+        ) : null}
+      </Section>
+      {google.connected ? <AgendaSettingsSection /> : null}
+    </>
   );
 }

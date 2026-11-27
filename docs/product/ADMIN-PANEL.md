@@ -110,6 +110,8 @@ O proprietário publica pelo painel. A versão publicada é imutável. Não exis
 
 `Mais ajustes` reúne identidade, tom, limites, catálogo e publicação. `Adicionar serviço` abre o catálogo. `Dados da empresa` abre a entrevista de dados do negócio.
 
+A conversa também conhece a agenda. Quando o dono informa a capacidade de um serviço já configurado ("tenho 3 boxes de lavagem"), o Meu Assistente grava a capacidade na configuração da agenda e confirma o valor novo. Serviço ausente da agenda, nome que combina com mais de um serviço ou serviço só no catálogo fazem o assistente perguntar ou explicar como marcar "Precisa de horário" e a duração em Perfil da empresa > Integrações, sem gravar nada. Sem Google Agenda conectado, ele orienta a conectar e também não grava. Só o proprietário altera a capacidade pela conversa. O assistente explica a aba Integrações: conexão do Google Agenda, serviços com duração e capacidade, horário de funcionamento com intervalos e prazo da reserva sem Pix (15, 30 ou 60 minutos).
+
 ## Página `Perfil da empresa`
 
 Arquivo: `apps/web/src/settings.tsx` e `apps/web/src/company-profile-tabs.tsx`.
@@ -141,6 +143,10 @@ Mostra o estado da conexão, o número comercial e o botão `Reconectar` quando 
 O proprietário conecta o Google Agenda da empresa pelo consentimento Google. O card `Google Agenda` explica que a IA consulta horários livres e cria reservas na agenda principal, e que as notificações chegam pelo app do Google Agenda no celular. Conectado, mostra a conta Google e permite `Desconectar`, que revoga o acesso no Google. Sem `GOOGLE_CALENDAR_CLIENT_ID` e `GOOGLE_CALENDAR_CLIENT_SECRET` no servidor, o card diz que a integração está indisponível.
 
 O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fica no servidor. Um cookie `pulso_gcal_oauth` prende o fluxo ao navegador que o iniciou e o banco guarda só o hash dele: sem o cookie, ou com o cookie de outra tentativa, a volta não troca o código nem grava conexão. O token nunca vai para o navegador. A volta do Google abre esta aba com `?google=connected`, `?google=missing_scopes` (o consentimento não liberou agenda) ou `?google=error`. As configurações de duração, capacidade e horário de funcionamento só aparecem depois da conexão, na issue #438.
+
+Conectado o Google, o backend guarda a configuração da agenda em `GET` e `PUT /api/integrations/google-calendar/settings`. Só o proprietário lê e grava, e sem conexão ativa as duas rotas respondem `google_not_connected`. `GET` devolve `{ settings, catalogServices }`: os serviços vêm do catálogo publicado e são identificados pelo id estável do item. A configuração tem o fuso `America/Sao_Paulo`, o prazo da reserva sem Pix (15, 30 ou 60 minutos, padrão 30), o horário por dia da semana com intervalos e, por serviço, a duração em minutos (5 a 720) e a capacidade (1 a 50, padrão 1). Dia ausente da semana significa fechado. O `PUT` valida tudo no backend e devolve `400` com `fieldErrors` por campo, em caminhos como `services.0.durationMinutes` e `weeklyHours.1.close`; o nome do serviço é sempre o do catálogo publicado, nunca o enviado pelo cliente.
+
+Com o Google conectado, a seção `Agenda` aparece abaixo do card. `Serviços com horário` marca quais serviços do catálogo publicado precisam de horário, com `Duração (min)` e `Capacidade` (padrão 1, com a dica `Quantos atendimentos ao mesmo tempo`). `Horário de funcionamento` lista segunda a domingo, com `Aberto`, abre, fecha e intervalos removíveis em `Adicionar intervalo`. `Prazo para o Pix` escolhe 15, 30 (padrão) ou 60 minutos, com a dica de que a reserva é cancelada se o Pix não for confirmado nesse prazo. Um único `Salvar agenda` grava a configuração; um erro `400` do backend aparece sob o campo que o gerou e nada é salvo. Sem o Google conectado, a seção não é renderizada.
 
 ### Produtos e serviços
 

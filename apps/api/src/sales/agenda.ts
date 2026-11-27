@@ -1,0 +1,590 @@
+import type { CalendarReservation, createDatabase } from '@pulso/database';
+import type { AgendaService } from '@pulso/database';
+import {
+  createCalendarAvailability,
+  createWorkerCalendarAvailability,
+} from '../integrations/calendar-availability.js';
+import {
+  createCalendarReservations,
+  type CalendarReservations,
+} from '../integrations/calendar-reservations.js';
+import {
+  createGoogleCalendarOAuth,
+  type GoogleCalendarFetch,
+} from '../integrations/google-calendar.js';
+import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
+import type {
+  AgendaAction,
+  ContextPack,
+  SalesAgendaContext,
+  SalesAgendaOpenReservation,
+  SalesAgendaSlot,
+  SalesTurnDecision,
+} from './contracts.js';
+import { AI_CONTACT_STAGES } from './contracts.js';
+
+type Database = ReturnType<typeof createDatabase>;
+
+/**
+ * Agenda no turno de vendas (#441). O backend calcula os horários e guarda a
+ * autoridade sobre a reserva; a IA só escolhe um `slotStart` que recebeu.
+ */
+
+export type SalesAgendaLogger = {
+  warn(input: Record<string, unknown>, message: string): void;
+};
+
+export type SalesAgendaDeps = {
+  database: Pick<
+    Database,
+    'getAgendaSettings' | 'listActiveReservations' | 'getOpenReservationForConversation'
+  >;
+  availability: Pick<ReturnType<typeof createCalendarAvailability>, 'getFreeSlotsBatch'>;
+  reservations: Pick<CalendarReservations, 'reserveSlot' | 'cancelProvisionalReservation'>;
+  now?: () => Date;
+  logger?: SalesAgendaLogger;
+};
+
+export type SalesAgendaOmissionCode =
+  | 'no_agenda_services'
+  | 'no_priced_service'
+  | 'no_pix_key'
+  | 'no_free_slots'
+  | 'google_not_connected'
+  | 'google_reconnect_required'
+  | 'google_unavailable'
+  | 'google_invalid_response';
+
+const SLOTS_PER_SERVICE = 3;
+const MAX_AGENDA_SERVICES = 5;
+const HORIZON_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const priceFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+export function formatAgendaPrice(priceCents: number): string {
+  return priceFormatter.format(priceCents / 100);
+}
+
+const labelFormatter = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  weekday: 'long',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "sexta, 28/11 às 14:00" no fuso único da agenda. */
+export function agendaSlotLabel(start: Date): string {
+  const parts: Record<string, string> = {};
+  for (const part of labelFormatter.formatToParts(start)) {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  }
+  const weekday = (parts.weekday ?? '').replace(/-feira$/u, '');
+  return `${weekday}, ${parts.day}/${parts.month} às ${parts.hour}:${parts.minute}`;
+}
+
+function localTimeLabel(start: Date): string {
+  const label = agendaSlotLabel(start);
+  return label.slice(label.lastIndexOf('às ') + 3);
+}
+
+function uniquePricedService(
+  service: AgendaService,
+  catalog: NonNullable<ContextPack['approved_catalog']>,
+): { name: string; priceCents: number } | null {
+  const matches = catalog.filter(
+    (entry) =>
+      entry.kind === 'SERVICE' && agendaCatalogItemId(entry.name) === service.catalogItemId,
+  );
+  if (matches.length !== 1) return null;
+  const item = matches[0]!;
+  if (item.priceCents === null) return null;
+  return { name: item.name, priceCents: item.priceCents };
+}
+
+export type LoadSalesAgendaInput = {
+  deps: SalesAgendaDeps;
+  tenantId: string;
+  conversationId: string;
+  catalog: NonNullable<ContextPack['approved_catalog']>;
+  paymentPix: ContextPack['payment']['pix'];
+};
+
+export type LoadSalesAgendaResult =
+  | { agenda: SalesAgendaContext; omission: null }
+  | { agenda: null; omission: SalesAgendaOmissionCode };
+
+/**
+ * Monta a seção `agenda` do Context Pack. Uma única consulta de eventos
+ * ocupados serve todos os serviços; qualquer dúvida omite a seção inteira e o
+ * turno segue respondendo normalmente.
+ */
+export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<LoadSalesAgendaResult> {
+  const { deps } = input;
+  const omit = (omission: SalesAgendaOmissionCode): LoadSalesAgendaResult => {
+    deps.logger?.warn(
+      {
+        event: 'sales_agenda_omitted',
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+        reason: omission,
+      },
+      'sales agenda omitted from context pack',
+    );
+    return { agenda: null, omission };
+  };
+
+  const settings = await deps.database.getAgendaSettings(input.tenantId);
+  if (!settings.services.length) return omit('no_agenda_services');
+
+  const priced = settings.services
+    .slice(0, MAX_AGENDA_SERVICES)
+    .map((service) => {
+      const match = uniquePricedService(service, input.catalog);
+      return match ? { service, name: match.name, priceCents: match.priceCents } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  if (!priced.length) return omit('no_priced_service');
+  if (!input.paymentPix) return omit('no_pix_key');
+
+  const now = deps.now ? deps.now() : new Date();
+  const openReservation = await deps.database.getOpenReservationForConversation(
+    input.tenantId,
+    input.conversationId,
+  );
+
+  const servicesWithReservations = await Promise.all(
+    priced.map(async (item) => ({
+      ...item,
+      reservations: await deps.database.listActiveReservations(
+        input.tenantId,
+        item.service.catalogItemId,
+        now,
+        new Date(now.getTime() + HORIZON_DAYS * DAY_MS),
+      ),
+    })),
+  );
+
+  const availability = await deps.availability.getFreeSlotsBatch({
+    tenantId: input.tenantId,
+    now,
+    services: servicesWithReservations.map((item) => ({
+      catalogItemId: item.service.catalogItemId,
+      rules: {
+        timeZone: settings.timeZone,
+        weeklyHours: settings.weeklyHours,
+        durationMinutes: item.service.durationMinutes,
+        capacity: item.service.capacity,
+        limit: SLOTS_PER_SERVICE,
+        horizonDays: HORIZON_DAYS,
+      },
+      reservations: item.reservations.map((reservation) => ({
+        start: reservation.start,
+        end: reservation.end,
+      })),
+    })),
+  });
+  if (availability.failure) return omit(availability.failure.code);
+
+  const services = servicesWithReservations
+    .map((item) => ({
+      catalogItemId: item.service.catalogItemId,
+      name: item.name,
+      durationMinutes: item.service.durationMinutes,
+      price: formatAgendaPrice(item.priceCents),
+      offeredSlots: (availability.slots[item.service.catalogItemId] ?? [])
+        .slice(0, SLOTS_PER_SERVICE)
+        .map<SalesAgendaSlot>((slot) => ({
+          start: slot.start.toISOString(),
+          label: agendaSlotLabel(slot.start),
+        })),
+    }))
+    .filter((service) => service.offeredSlots.length > 0);
+  if (!services.length) return omit('no_free_slots');
+
+  return {
+    agenda: {
+      services,
+      pixHoldMinutes: settings.pixHoldMinutes,
+      pixKey: input.paymentPix.key,
+      openReservation: openReservation ? openReservationForContext(openReservation) : null,
+    },
+    omission: null,
+  };
+}
+
+function openReservationForContext(reservation: CalendarReservation): SalesAgendaOpenReservation {
+  return {
+    id: reservation.id,
+    catalogItemId: reservation.catalogItemId,
+    start: reservation.startsAt.toISOString(),
+    label: agendaSlotLabel(reservation.startsAt),
+    status: reservation.status === 'CONFIRMADA' ? 'CONFIRMADA' : 'AGUARDANDO_PIX',
+    holdExpiresAt: reservation.holdExpiresAt.toISOString(),
+  };
+}
+
+export const SALES_AGENDA_MOTOR_RULES = [
+  'agenda contém horários livres calculados pelo backend. Ofereça somente os labels de agenda.services[].offeredSlots, no máximo 3, e nunca invente horário, disponibilidade ou preço.',
+  'O preço do agendamento é agenda.services[].price, o valor integral do catálogo publicado. Não aplique desconto nem condição fora do catálogo.',
+  'Quando o cliente aceitar um horário oferecido, preencha agendaAction com type reserve, o catalogItemId do serviço e slotStart copiado exatamente de offeredSlots[].start. Antes do pagamento você pode usar type cancel ou type reschedule para a reserva aberta em agenda.openReservation.',
+  'Se a reserva aberta estiver CONFIRMADA, não cancele nem reagende: chame uma pessoa. O comprovante sozinho nunca confirma pagamento.',
+];
+
+export const AGENDA_SLOT_UNAVAILABLE = 'Esse horário não está mais disponível.';
+export const AGENDA_NO_FREE_SLOTS = 'No momento não tenho horários livres.';
+
+export function offeredLabels(agenda: SalesAgendaContext): string[] {
+  return agenda.services.flatMap((service) => service.offeredSlots.map((slot) => slot.label));
+}
+
+/**
+ * Oferta de horários em texto determinístico. É a mesma função no WhatsApp, no
+ * aviso de expiração e no simulador.
+ */
+export function agendaOfferReplyParts(
+  agenda: SalesAgendaContext,
+  options: { catalogItemId?: string; excludeStart?: string } = {},
+): string[] {
+  const service =
+    agenda.services.find((item) => item.catalogItemId === options.catalogItemId) ??
+    agenda.services.find((item) =>
+      item.offeredSlots.some((slot) => slot.start === options.excludeStart),
+    ) ??
+    agenda.services[0];
+  const labels = (service?.offeredSlots ?? [])
+    .filter((slot) => slot.start !== options.excludeStart)
+    .map((slot) => slot.label);
+  if (!labels.length) return [AGENDA_NO_FREE_SLOTS];
+  return [`Posso reservar um destes horários: ${labels.join('; ')}.`];
+}
+
+function availableSlotsReply(
+  agenda: SalesAgendaContext,
+  options: { catalogItemId?: string; excludeStart?: string } = {},
+): string[] {
+  const [offer] = agendaOfferReplyParts(agenda, options);
+  if (offer === AGENDA_NO_FREE_SLOTS) return [AGENDA_SLOT_UNAVAILABLE, AGENDA_NO_FREE_SLOTS];
+  return [AGENDA_SLOT_UNAVAILABLE, offer!];
+}
+
+/** Fallback determinístico quando a IA citou um horário que não recebeu. */
+export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecision {
+  const labels = context.agenda ? offeredLabels(context.agenda) : [];
+  const keptStage = AI_CONTACT_STAGES.find(
+    (stage) => stage === context.contact.stage && stage !== 'Novo' && stage !== 'Sem interesse',
+  );
+  return {
+    reply_parts: labels.length
+      ? [`Tenho estes horários livres: ${labels.join('; ')}.`, 'Qual fica melhor para você?']
+      : [AGENDA_NO_FREE_SLOTS],
+    intent: 'AGENDA',
+    commercial_stage: 'AGENDAMENTO',
+    contact_stage: keptStage ?? 'Em atendimento',
+    temperature: 'MORNO',
+    signals: ['a IA citou um horário que não veio do backend'],
+    classification_reason: 'Fallback determinístico com os horários oferecidos pelo backend.',
+    objection: null,
+    facts_learned: [],
+    media_observations: [],
+    knowledge_sources_used: [`playbook:${context.playbook.version}`],
+    knowledge_status: 'SUFFICIENT',
+    missing_required_fields: [],
+    next_best_action: 'Aguardar a escolha de um horário oferecido.',
+    proposed_action: 'REPLY_ONLY',
+    handoff: { requested: false, reason: null },
+    memory_updates: [],
+    opportunity_updates: [],
+  };
+}
+
+export type AgendaActionResult =
+  | { kind: 'none' }
+  | { kind: 'reserved'; replyParts: string[] }
+  | { kind: 'cancelled'; replyParts: string[] }
+  | { kind: 'handoff'; reason: string }
+  | {
+      kind: 'refused';
+      code: 'slot_not_offered' | 'no_open_reservation' | 'not_provisional' | 'reserve_failed';
+      replyParts: string[];
+    };
+
+export type ApplyAgendaActionInput = {
+  deps: SalesAgendaDeps;
+  tenantId: string;
+  conversationId: string;
+  customerName: string | null;
+  /** Id da rodada/turno: repetir o mesmo turno nunca cria segunda reserva. */
+  roundId: string;
+  agenda: SalesAgendaContext;
+  action: AgendaAction;
+};
+
+function offeredSlot(
+  agenda: SalesAgendaContext,
+  catalogItemId: string,
+  slotStart: string,
+): SalesAgendaSlot | null {
+  const service = agenda.services.find((item) => item.catalogItemId === catalogItemId);
+  return service?.offeredSlots.find((slot) => slot.start === slotStart) ?? null;
+}
+
+export function agendaServiceName(agenda: SalesAgendaContext, catalogItemId: string): string {
+  return (
+    agenda.services.find((item) => item.catalogItemId === catalogItemId)?.name ?? 'seu serviço'
+  );
+}
+
+function servicePrice(agenda: SalesAgendaContext, catalogItemId: string): string | null {
+  return agenda.services.find((item) => item.catalogItemId === catalogItemId)?.price ?? null;
+}
+
+/** Template único da reserva: WhatsApp, simulador e replay usam este texto. */
+export function agendaReserveReplyParts(input: {
+  agenda: SalesAgendaContext;
+  catalogItemId: string;
+  label: string;
+}): string[] {
+  const price = servicePrice(input.agenda, input.catalogItemId);
+  const first = `Reservei ${agendaServiceName(input.agenda, input.catalogItemId)} para ${input.label}.${
+    price ? ` O valor é ${price}.` : ''
+  }`;
+  return [
+    first,
+    `Para confirmar, faça o Pix para a chave ${input.agenda.pixKey}. Se o Pix não for confirmado em até ${input.agenda.pixHoldMinutes} minutos, a reserva é cancelada.`,
+  ];
+}
+
+export function agendaCancelReplyParts(input: {
+  agenda: SalesAgendaContext;
+  catalogItemId: string;
+  label: string;
+}): string[] {
+  return [
+    `Cancelei sua reserva de ${agendaServiceName(input.agenda, input.catalogItemId)} para ${input.label}.`,
+  ];
+}
+
+/**
+ * Valida a ação contra a oferta do turno e executa no backend. Recusa é texto
+ * determinístico; nenhuma recusa chama o modelo de novo.
+ */
+export async function applyAgendaAction(
+  input: ApplyAgendaActionInput,
+): Promise<AgendaActionResult> {
+  const { agenda, action, deps } = input;
+  const open = agenda.openReservation;
+
+  if (action.type === 'cancel') {
+    if (open?.status === 'CONFIRMADA') {
+      return {
+        kind: 'handoff',
+        reason: 'Cliente pediu para cancelar uma reserva já paga',
+      };
+    }
+    if (!open || open.status !== 'AGUARDANDO_PIX') {
+      return {
+        kind: 'refused',
+        code: 'no_open_reservation',
+        replyParts: [AGENDA_SLOT_UNAVAILABLE, ...availableSlotsReply(agenda)],
+      };
+    }
+    const result = await deps.reservations.cancelProvisionalReservation({
+      tenantId: input.tenantId,
+      reservationId: open.id,
+      reason: 'customer_cancelled',
+    });
+    if (result.status !== 'cancelled' && result.status !== 'already_cancelled') {
+      return {
+        kind: 'refused',
+        code: 'not_provisional',
+        replyParts: availableSlotsReply(agenda),
+      };
+    }
+    return {
+      kind: 'cancelled',
+      replyParts: agendaCancelReplyParts({
+        agenda,
+        catalogItemId: open.catalogItemId,
+        label: open.label,
+      }),
+    };
+  }
+
+  if (action.type === 'reschedule' && open?.status === 'CONFIRMADA') {
+    return {
+      kind: 'handoff',
+      reason: 'Cliente pediu para reagendar uma reserva já paga',
+    };
+  }
+
+  const slot = offeredSlot(agenda, action.catalogItemId, action.slotStart);
+  // Reexecução do mesmo turno: a reserva aberta já é a escolha feita.
+  if (
+    open &&
+    open.status === 'AGUARDANDO_PIX' &&
+    open.catalogItemId === action.catalogItemId &&
+    open.start === action.slotStart
+  ) {
+    return {
+      kind: 'reserved',
+      replyParts: agendaReserveReplyParts({
+        agenda,
+        catalogItemId: action.catalogItemId,
+        label: open.label,
+      }),
+    };
+  }
+  if (!slot) {
+    return {
+      kind: 'refused',
+      code: 'slot_not_offered',
+      replyParts: availableSlotsReply(agenda, { catalogItemId: action.catalogItemId }),
+    };
+  }
+
+  if (action.type === 'reschedule') {
+    if (open?.status === 'CONFIRMADA') {
+      return {
+        kind: 'handoff',
+        reason: 'Cliente pediu para reagendar uma reserva já paga',
+      };
+    }
+    if (!open || open.status !== 'AGUARDANDO_PIX') {
+      return {
+        kind: 'refused',
+        code: 'no_open_reservation',
+        replyParts: availableSlotsReply(agenda),
+      };
+    }
+    const cancelled = await deps.reservations.cancelProvisionalReservation({
+      tenantId: input.tenantId,
+      reservationId: open.id,
+      reason: 'customer_rescheduled',
+    });
+    if (cancelled.status !== 'cancelled' && cancelled.status !== 'already_cancelled') {
+      return { kind: 'refused', code: 'not_provisional', replyParts: availableSlotsReply(agenda) };
+    }
+  }
+
+  const reserved = await deps.reservations.reserveSlot({
+    tenantId: input.tenantId,
+    conversationId: input.conversationId,
+    catalogItemId: action.catalogItemId,
+    start: new Date(slot.start),
+    customerName: input.customerName,
+    idempotencyKey: `sales-round:${input.roundId}`,
+  });
+  if (!reserved.ok) {
+    return {
+      kind: 'refused',
+      code: 'reserve_failed',
+      replyParts: availableSlotsReply(agenda, {
+        catalogItemId: action.catalogItemId,
+        excludeStart: slot.start,
+      }),
+    };
+  }
+  return {
+    kind: 'reserved',
+    replyParts: agendaReserveReplyParts({
+      agenda,
+      catalogItemId: action.catalogItemId,
+      label: agendaSlotLabel(reserved.reservation.startsAt),
+    }),
+  };
+}
+
+const timePattern = /\b(?:[01]?\d|2[0-3])\s*(?:h(?:\s*([0-5]\d))?|:([0-5]\d))\b/g;
+
+/** Horários citados no texto no formato `14h`, `14:00` ou `14h30`. */
+export function mentionedTimes(text: string): string[] {
+  const times: string[] = [];
+  for (const match of text.normalize('NFD').matchAll(timePattern)) {
+    const raw = match[0];
+    const hour = raw.slice(0, 2).replace(/\D/g, '');
+    const minutes = (match[1] ?? match[2] ?? '00').padStart(2, '0');
+    times.push(`${hour.padStart(2, '0')}:${minutes}`);
+  }
+  return times;
+}
+
+/** Um horário citado pela IA precisa existir entre os horários oferecidos neste turno. */
+export function mentionsUnavailableTime(text: string, context: ContextPack): boolean {
+  if (!context.agenda) return false;
+  const offered = new Set(
+    context.agenda.services.flatMap((service) =>
+      service.offeredSlots.map((slot) => localTimeLabel(new Date(slot.start))),
+    ),
+  );
+  return mentionedTimes(text).some((time) => !offered.has(time));
+}
+
+/** Credenciais Google já resolvidas pelo app; o worker não lê variáveis de ambiente. */
+export type SalesAgendaGoogleOptions = {
+  clientId: string;
+  clientSecret: string;
+  fetch?: GoogleCalendarFetch | undefined;
+};
+
+export type CreateSalesAgendaDepsInput = {
+  database: SalesAgendaDeps['database'] &
+    Pick<
+      Database,
+      | 'loadGoogleRefreshTokenCiphertextForWorker'
+      | 'getReservationForTenant'
+      | 'createProvisionalReservation'
+      | 'setReservationGoogleEvent'
+      | 'cancelReservation'
+      | 'markGoogleEventRemoved'
+      | 'claimExpiredReservations'
+      | 'listReservationsPendingEventRemoval'
+      | 'wakeSalesWorkerForConversation'
+      | 'confirmReservationForPayment'
+      | 'restoreReservationForPayment'
+      | 'markReservationEventConfirmed'
+      | 'listReservationsPendingEventConfirmation'
+      | 'claimReservationCustomerConfirmation'
+      | 'getConversationOutboundTarget'
+      | 'getConversationLastInbound'
+      | 'recordReservationConfirmationMessage'
+    >;
+  googleCalendar: SalesAgendaGoogleOptions;
+  /** Chave de 32 bytes derivada de `KAPSO_KEY_ENCRYPTION_KEY`, já validada. */
+  encryptionKey: Buffer;
+  logger?: SalesAgendaLogger | undefined;
+};
+
+/**
+ * Dependências reais do worker. O app monta uma vez a partir de
+ * `options.googleCalendar`; o `fetch` injetado é o mesmo da conexão OAuth.
+ */
+export function createSalesAgendaDeps(input: CreateSalesAgendaDepsInput): SalesAgendaDeps {
+  const { database, googleCalendar, encryptionKey, logger } = input;
+  const google = createGoogleCalendarOAuth({
+    clientId: googleCalendar.clientId,
+    clientSecret: googleCalendar.clientSecret,
+    ...(googleCalendar.fetch ? { fetch: googleCalendar.fetch } : {}),
+  });
+  return {
+    database,
+    availability: createWorkerCalendarAvailability({
+      google,
+      encryptionKey,
+      loadGoogleRefreshTokenCiphertextForWorker: (tenantId) =>
+        database.loadGoogleRefreshTokenCiphertextForWorker(tenantId),
+      ...(logger ? { logger } : {}),
+    }),
+    reservations: createCalendarReservations({
+      database,
+      google,
+      encryptionKey,
+      ...(googleCalendar.fetch ? { request: googleCalendar.fetch } : {}),
+      ...(logger ? { logger } : {}),
+    }),
+    ...(logger ? { logger } : {}),
+  };
+}

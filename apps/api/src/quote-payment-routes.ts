@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { createDatabase } from '@pulso/database';
+import type { ConfirmReservationForPaymentResult, createDatabase } from '@pulso/database';
+import type { ConfirmReservationAfterPaymentResult } from './integrations/calendar-reservations.js';
+import { reservationSlotLabel } from './integrations/calendar-reservations.js';
 import type { WhatsAppTextSender } from './sales/contracts.js';
 import { sendApprovedQuote } from './whatsapp/outbound.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
@@ -53,6 +55,14 @@ export function registerQuotePaymentRoutes(
   database: ReturnType<typeof createDatabase>,
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
   sender: WhatsAppTextSender | undefined,
+  reservationConfirmation?: {
+    confirmReservationAfterPayment(input: {
+      tenantId: string;
+      conversationId: string;
+      sender?: WhatsAppTextSender | null;
+      reservation?: ConfirmReservationForPaymentResult | null;
+    }): Promise<ConfirmReservationAfterPaymentResult>;
+  } | null,
 ) {
   const tenantRoute = createTenantRoute({ resolveActor: resolve });
 
@@ -162,7 +172,44 @@ export function registerQuotePaymentRoutes(
           throw new TenantRouteError(409, { error: 'conversation_busy' });
         if (result.status === 'conflict')
           throw new TenantRouteError(409, { error: 'payment_already_decided' });
-        return { id: verificationId, status: result.result, idempotent: result.idempotent };
+        let warning: ConfirmReservationAfterPaymentResult | null = null;
+        if (result.result === 'CONFIRMED' && reservationConfirmation) {
+          try {
+            const verification = await database.getPaymentVerification(
+              actor.user.id,
+              actor.tenant.id,
+              verificationId,
+              actor.scope,
+            );
+            if (verification.status === 'ok') {
+              warning = await reservationConfirmation.confirmReservationAfterPayment({
+                tenantId: actor.tenant.id,
+                conversationId: verification.verification.conversationId,
+                sender: sender ?? null,
+                reservation: 'reservation' in result ? result.reservation : null,
+              });
+            }
+          } catch (error) {
+            // O pagamento já está confirmado; a agenda fica para o retry da varredura.
+            request.log.warn(
+              { err: error, verificationId },
+              'payment reservation confirmation failed',
+            );
+          }
+        }
+        return {
+          id: verificationId,
+          status: result.result,
+          idempotent: result.idempotent,
+          ...(warning?.warning
+            ? {
+                reservationWarning: warning.warning,
+                reservationLabel: warning.reservation
+                  ? reservationSlotLabel(warning.reservation.startsAt)
+                  : null,
+              }
+            : {}),
+        };
       },
     }),
   );

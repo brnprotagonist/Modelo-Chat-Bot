@@ -516,3 +516,50 @@ Depois que a estrutura principal estiver validada, um módulo de reativação po
 Quando a venda for concluída, recusada ou o atendimento esfriar, a Etapa registra o momento sem apagar o histórico.
 
 Se o cliente voltar, a IA atende de novo, usa o histórico permitido e move a Etapa a partir do novo contexto, sem restaurar preço ou condição antiga automaticamente.
+
+## 14. Agenda e reserva provisória — DECIDIDA em 26/11/2026
+
+A agenda é do Google do dono, na agenda principal, e a IA nunca calcula horário por conta própria.
+
+### 14.1 Context Pack
+
+Quando a empresa tem Google conectado, serviços de agenda salvos e uma chave Pix padrão ativa, o Context Pack ganha `agenda`:
+
+- `services`, no máximo 5, só com serviços que têm um único preço fixo no catálogo publicado: `catalogItemId`, `name`, `durationMinutes`, `price` integral e até 3 `offeredSlots` com `start` em ISO UTC e `label` em `America/Sao_Paulo`;
+- `pixHoldMinutes`, a chave Pix padrão e a `openReservation` da conversa, quando existe.
+
+Os horários vêm de uma única consulta de eventos ocupados por turno, compartilhada por todos os serviços, mais as reservas ativas de cada serviço. Se o Google falhar, não houver chave Pix padrão ou nenhum serviço tiver preço fixo, a seção é omitida com o motivo registrado e o turno responde normalmente sem agenda.
+
+### 14.2 Decisão e autoridade do backend
+
+A decisão do turno aceita `agendaAction` opcional: `reserve`, `cancel` ou `reschedule`, sempre com `slotStart` copiado de um horário oferecido. Ação sem campo continua válida.
+
+O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pelo aviso de Handoff e abre uma Pendência de humano com o motivo `Cliente pediu para cancelar/reagendar uma reserva já paga`; a IA fica em silêncio. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
+
+### 14.3 Texto ao cliente
+
+Quando a reserva é criada, o backend substitui a resposta da IA por um texto determinístico com serviço, horário, valor integral do catálogo, chave Pix e prazo em minutos. No cancelamento, confirma o cancelamento. Quando a reserva falha, a resposta determinística diz que o horário não está mais disponível e lista os horários que continuam oferecidos, sem segunda chamada ao modelo.
+
+Sem ação bem-sucedida, uma resposta que cite horário fora dos oferecidos é rejeitada e trocada pelo fallback determinístico que lista os horários do turno.
+
+### 14.4 Comprovante e confirmação do pagamento
+
+Comprovante com reserva `AGUARDANDO_PIX` aberta segue o fluxo existente: abre a Pendência **Confirmar pagamento** e o aviso de sempre. A reserva continua `AGUARDANDO_PIX` até a confirmação autorizada no painel.
+
+O botão **Confirmar pagamento** confirma o pagamento e, na mesma ação autorizada, trava a reserva mais recente da conversa com `FOR UPDATE`. Se ela está `AGUARDANDO_PIX` dentro do prazo, vira `CONFIRMADA` com `confirmed_at`. Se está `EXPIRADA` ou o prazo venceu, o backend conta as vagas sob a mesma trava de criação (excluindo a própria reserva) e consulta o `freeBusy` do Google naquele intervalo; se a vaga continua livre, a reserva volta a `CONFIRMADA` e o evento é restaurado. Se não estiver, a reserva não muda, o pagamento continua confirmado e a rota devolve `reservationWarning: 'horario_indisponivel'`; o painel mostra `O horário de <label> não está mais livre. Combine outro horário com o cliente.`
+
+O evento do Google recebe `PATCH` com o resumo `✅ Confirmado – <serviço> – <cliente>` e `status: "confirmed"`. Se o `PATCH` responder 404 ou 410, o backend cria um evento novo com id `<hex da reserva>r`. Falha do Google não desfaz o pagamento: o evento fica marcado sem `google_event_confirmed_at` e a varredura de reservas tenta de novo.
+
+O cliente recebe uma vez `Sua reserva de <serviço> está confirmada para <label>.` A coluna `customer_confirmed_notified_at` é a trava de idempotência: clique duplo ou retry não repete a mensagem. O aviso respeita a janela de 24 horas da última mensagem do cliente; fora dela, nada é enviado. Não existe lembrete automático depois disso.
+
+### 14.5 Expiração da reserva
+
+Quando o prazo do Pix vence, o job marca a reserva como `EXPIRADA`, remove o evento do Google e acorda o worker da conversa. Sem mensagem nova, o worker envia uma vez o texto determinístico `O prazo do Pix venceu e a reserva de <serviço> para <horário> foi cancelada.` seguido dos horários livres frescos do mesmo serviço, no formato `Posso reservar um destes horários: ...`; sem horário livre, envia `No momento não tenho horários livres.`. Não há chamada à IA nem Handoff.
+
+O aviso só sai dentro da janela de 24 horas aberta pela última mensagem do cliente. Fora dela, nada é enviado e a reserva registra `customer_notice_skipped_reason = 'janela_fechada'`. `customer_notified_at` garante que um segundo despertar da mesma expiração não repete a mensagem. Uma reserva mais nova da conversa substitui a expirada como gatilho.
+
+### 14.6 Simulador e evals
+
+O simulador do Meu Assistente recebe a mesma seção `agenda`, construída pelas mesmas funções puras, com os eventos ocupados do Google vazios (`busy = []`), as reservas reais ativas do tenant e os mesmos horários oferecidos. `reserve`, `cancel` e `reschedule` passam pela mesma validação e pelos mesmos templates determinísticos do WhatsApp, mas vivem só em memória: nenhuma linha de reserva é criada, nenhum evento é enviado ao Google e nenhum dado comercial muda. A reserva em memória permite cancelar no turno seguinte.
+
+As evals de agendamento cobrem: pedido de horário só cita até 3 labels oferecidos; escolha de um deles cria `reserve` com o `slotStart` exato; horário não oferecido não cria reserva; comprovante de Pix não confirma pagamento e abre a Pendência; e cancelamento antes do pagamento usa `cancel`.

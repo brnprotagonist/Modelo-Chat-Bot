@@ -261,6 +261,88 @@ export async function disconnectGoogleCalendar(): Promise<'disconnected' | 'alre
   return body?.status === 'already_disconnected' ? 'already_disconnected' : 'disconnected';
 }
 
+export type AgendaBreak = { start: string; end: string };
+
+export type AgendaWeeklyHours = {
+  /** 0 = domingo, 6 = sábado. Dia ausente significa fechado. */
+  weekday: number;
+  open: string;
+  close: string;
+  breaks: AgendaBreak[];
+};
+
+export type AgendaService = {
+  catalogItemId: string;
+  name: string;
+  durationMinutes: number;
+  capacity: number;
+};
+
+export type AgendaSettings = {
+  timeZone: 'America/Sao_Paulo';
+  pixHoldMinutes: 15 | 30 | 60;
+  weeklyHours: AgendaWeeklyHours[];
+  services: AgendaService[];
+};
+
+export type AgendaCatalogService = { catalogItemId: string; name: string };
+
+export type AgendaSettingsView = {
+  settings: AgendaSettings;
+  catalogServices: AgendaCatalogService[];
+};
+
+/** Falhas da configuração da agenda, com os erros por campo que o backend devolve. */
+export class AgendaSettingsError extends Error {
+  readonly code: 'validation' | 'google_not_connected' | 'failed';
+  readonly fieldErrors: Record<string, string>;
+
+  constructor(code: 'validation' | 'google_not_connected' | 'failed', fieldErrors = {}) {
+    super(code);
+    this.name = 'AgendaSettingsError';
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+function readFieldErrors(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+/** `null` quando o Google não está conectado: a aba simplesmente não mostra a agenda. */
+export async function loadAgendaSettings(signal?: AbortSignal) {
+  const response = await apiFetch(
+    '/api/integrations/google-calendar/settings',
+    signal ? { signal } : {},
+  );
+  if (response.status === 409) return null;
+  if (!response.ok) throw new AgendaSettingsError('failed');
+  return (await response.json()) as AgendaSettingsView;
+}
+
+export async function saveAgendaSettings(settings: AgendaSettings): Promise<AgendaSettings> {
+  const response = await apiFetch('/api/integrations/google-calendar/settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  const body = (await response.json().catch(() => null)) as {
+    settings?: AgendaSettings;
+    fieldErrors?: unknown;
+  } | null;
+  if (response.ok && body?.settings) return body.settings;
+  if (response.status === 400) {
+    throw new AgendaSettingsError('validation', readFieldErrors(body?.fieldErrors));
+  }
+  if (response.status === 409) throw new AgendaSettingsError('google_not_connected');
+  throw new AgendaSettingsError('failed');
+}
+
 export async function requestWhatsAppConnection(): Promise<{ url: string } | { error: string }> {
   const response = await apiFetch('/api/onboarding/whatsapp/connection', { method: 'POST' });
   const body = (await response.json().catch(() => null)) as {

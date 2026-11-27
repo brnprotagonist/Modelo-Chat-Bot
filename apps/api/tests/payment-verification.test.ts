@@ -553,6 +553,15 @@ describeWithDatabase('payment verification tracer', () => {
        WHERE tenant_id = $1 AND conversation_id = $2`,
       [tenantId, payment.conversationId],
     );
+    await pool.query(
+      `INSERT INTO calendar_reservations (
+         tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+         starts_at, ends_at, status, hold_expires_at, idempotency_key
+       ) VALUES ($1, $2, 'svc_payment_verification', 'Corte', 'Cliente',
+         now() + interval '1 day', now() + interval '1 day 30 minutes',
+         'AGUARDANDO_PIX', now() + interval '30 minutes', $3)`,
+      [tenantId, payment.conversationId, `payment-verification-${payment.id}`],
+    );
 
     const confirmed = await daniel.inject(app, {
       method: 'POST',
@@ -562,6 +571,24 @@ describeWithDatabase('payment verification tracer', () => {
     });
     expect(confirmed.statusCode).toBe(200);
     expect(confirmed.json()).toEqual(expect.objectContaining({ status: 'CONFIRMED' }));
+
+    // A reserva da agenda foi marcada na mesma transação do pagamento, antes
+    // de qualquer trabalho no Google (#442).
+    const reservation = await pool.query<{
+      status: string;
+      payment_confirmed_at: Date | null;
+    }>(
+      `SELECT status, payment_confirmed_at
+       FROM calendar_reservations
+       WHERE tenant_id = $1 AND conversation_id = $2
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [tenantId, payment.conversationId],
+    );
+    expect(reservation.rows[0]).toMatchObject({
+      status: 'CONFIRMADA',
+      payment_confirmed_at: expect.any(Date),
+    });
 
     const retry = await daniel.inject(app, {
       method: 'POST',

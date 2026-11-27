@@ -31,6 +31,14 @@ import {
   registerIntegrationRoutes,
   type GoogleCalendarIntegrationOptions,
 } from './integrations-routes.js';
+import { registerIntegrationAgendaRoutes } from './integrations-agenda-routes.js';
+import {
+  createGoogleCalendarFetch,
+  createGoogleCalendarOAuth,
+} from './integrations/google-calendar.js';
+import { createCalendarReservations } from './integrations/calendar-reservations.js';
+import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
+import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -362,6 +370,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const notificationWorker = notificationWorkerAdapter
     ? startNotificationWorker(database, notificationWorkerAdapter)
     : null;
+  const salesAgenda =
+    options.googleCalendar && kapsoEncryptionKey
+      ? createSalesAgendaDeps({
+          database,
+          googleCalendar: options.googleCalendar,
+          encryptionKey: kapsoEncryptionKey,
+          logger: app.log,
+        })
+      : null;
   const salesWorker = salesAdapters
     ? startSalesWorker(
         database,
@@ -374,8 +391,30 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         // Catálogo publicado vale para toda empresa; o job já carrega só o tenant dele.
         options.assistantCatalogEnabled ? '*' : undefined,
         options.crmEnabled,
+        salesAgenda,
       )
     : null;
+  const paymentReservationConfirmation =
+    options.googleCalendar && kapsoEncryptionKey
+      ? createCalendarReservations({
+          database,
+          google: createGoogleCalendarOAuth(options.googleCalendar),
+          encryptionKey: kapsoEncryptionKey,
+          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+          logger: app.log,
+        })
+      : null;
+  const reservationExpiryWorker =
+    options.googleCalendar && kapsoEncryptionKey
+      ? startReservationExpiryWorker({
+          database,
+          google: createGoogleCalendarOAuth(options.googleCalendar),
+          encryptionKey: kapsoEncryptionKey,
+          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+          onExpired: () => salesWorker?.wake(),
+          onError: (error) => app.log.error({ err: error }, 'reservation expiry sweep failed'),
+        })
+      : null;
   const mediaRetentionWorker = mediaWorkerAdapters
     ? startMediaRetentionWorker(database, mediaWorkerAdapters)
     : null;
@@ -394,7 +433,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerTourRoutes(app, database, resolveTenantRequestActor, {
     alwaysSeen: options.tourAlwaysSeen === true,
   });
-  registerQuotePaymentRoutes(app, database, resolveTenantRequestActor, whatsappSender);
+  registerQuotePaymentRoutes(
+    app,
+    database,
+    resolveTenantRequestActor,
+    whatsappSender,
+    paymentReservationConfirmation,
+  );
   registerPaymentCardRoutes(
     app,
     database,
@@ -417,6 +462,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     encryptionKey: kapsoEncryptionKey,
     panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
     stateSecret: options.authCookieSecret,
+  });
+  registerIntegrationAgendaRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
   });
   registerWhatsAppHealthRoutes(app, {
     database,
@@ -1041,6 +1090,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
 
   app.addHook('onClose', async () => {
+    await reservationExpiryWorker?.stop();
     await salesWorker?.stop();
     await notificationWorker?.stop();
     await mediaRetentionWorker?.stop();

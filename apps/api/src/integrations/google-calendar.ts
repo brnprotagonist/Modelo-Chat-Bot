@@ -30,11 +30,20 @@ export const GOOGLE_CALENDAR_AUTHORIZATION_ENDPOINT =
 export const GOOGLE_CALENDAR_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 export const GOOGLE_CALENDAR_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
 export const GOOGLE_CALENDAR_USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
+export const GOOGLE_CALENDAR_FREEBUSY_ENDPOINT = 'https://www.googleapis.com/calendar/v3/freeBusy';
+export const GOOGLE_CALENDAR_EVENTS_ENDPOINT =
+  'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+
+/**
+ * O access token do Google vive cerca de uma hora. A cache por empresa descarta
+ * o valor 60 s antes do vencimento para nenhuma chamada sair com token vencido.
+ */
+export const GOOGLE_CALENDAR_ACCESS_TOKEN_SAFETY_WINDOW_MS = 60_000;
 
 export type GoogleCalendarFetch = (
   url: string,
   init: {
-    method: 'GET' | 'POST';
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
@@ -54,9 +63,18 @@ export type GoogleCalendarAuthorizationCodeResult = {
   scopes: string[];
 };
 
+export type GoogleCalendarBusyInterval = { start: Date; end: Date };
+
+export type GoogleCalendarAccessToken = { accessToken: string; expiresAt: Date };
+
 export class GoogleCalendarError extends Error {
   readonly kind:
-    'http' | 'invalid_response' | 'missing_refresh_token' | 'missing_email' | 'missing_scopes';
+    | 'http'
+    | 'invalid_response'
+    | 'invalid_grant'
+    | 'missing_refresh_token'
+    | 'missing_email'
+    | 'missing_scopes';
   readonly status: number | null;
 
   constructor(kind: GoogleCalendarError['kind'], status: number | null = null) {
@@ -75,6 +93,23 @@ const tokenResponseSchema = z
     refresh_token: z.string().min(1).optional(),
     id_token: z.string().min(1).optional(),
     scope: z.string().optional(),
+    expires_in: z.number().positive().optional(),
+  })
+  .passthrough();
+
+const freeBusyResponseSchema = z
+  .object({
+    calendars: z
+      .object({
+        primary: z
+          .object({
+            busy: z.array(z.object({ start: z.string(), end: z.string() })).optional(),
+          })
+          .passthrough()
+          .optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 
@@ -232,8 +267,11 @@ export function createGoogleCalendarOAuth(options: {
   clientId: string;
   clientSecret: string;
   fetch?: GoogleCalendarFetch;
+  /** Relógio injetável; só o teste troca para conferir o vencimento do token. */
+  now?: () => number;
 }) {
   const request: GoogleCalendarFetch = options.fetch ?? createGoogleCalendarFetch();
+  const now = options.now ?? Date.now;
 
   async function fetchAccountEmail(accessToken: string): Promise<string | null> {
     const response = await request(GOOGLE_CALENDAR_USERINFO_ENDPOINT, {
@@ -304,7 +342,213 @@ export function createGoogleCalendarOAuth(options: {
     async revoke(token: string): Promise<void> {
       return revokeGoogleCalendarToken(token, request);
     },
+
+    /** Troca o refresh token por um access token; `invalid_grant` pede reconexão. */
+    async refreshAccessToken(refreshToken: string): Promise<GoogleCalendarAccessToken> {
+      let response: Awaited<ReturnType<GoogleCalendarFetch>>;
+      try {
+        response = await request(GOOGLE_CALENDAR_TOKEN_ENDPOINT, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            refresh_token: refreshToken,
+            client_id: options.clientId,
+            client_secret: options.clientSecret,
+            grant_type: 'refresh_token',
+          }).toString(),
+          signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        throw new GoogleCalendarError('http', null);
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const failure = z.object({ error: z.string() }).passthrough().safeParse(body);
+        if (response.status === 400 && failure.success && failure.data.error === 'invalid_grant') {
+          throw new GoogleCalendarError('invalid_grant', response.status);
+        }
+        throw new GoogleCalendarError('http', response.status);
+      }
+      const parsed = tokenResponseSchema.safeParse(await response.json().catch(() => null));
+      if (!parsed.success) throw new GoogleCalendarError('invalid_response');
+      const expiresInSeconds = parsed.data.expires_in ?? 3600;
+      return {
+        accessToken: parsed.data.access_token,
+        expiresAt: new Date(now() + expiresInSeconds * 1000),
+      };
+    },
+
+    /** Intervalos ocupados da agenda principal. Evento transparente não aparece. */
+    async queryFreeBusy(input: {
+      accessToken: string;
+      timeMin: Date;
+      timeMax: Date;
+    }): Promise<GoogleCalendarBusyInterval[]> {
+      let response: Awaited<ReturnType<GoogleCalendarFetch>>;
+      try {
+        response = await request(GOOGLE_CALENDAR_FREEBUSY_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${input.accessToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            timeMin: input.timeMin.toISOString(),
+            timeMax: input.timeMax.toISOString(),
+            items: [{ id: 'primary' }],
+          }),
+          signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        throw new GoogleCalendarError('http', null);
+      }
+      if (!response.ok) throw new GoogleCalendarError('http', response.status);
+      const parsed = freeBusyResponseSchema.safeParse(await response.json().catch(() => null));
+      if (!parsed.success) throw new GoogleCalendarError('invalid_response');
+      const busy = parsed.data.calendars?.primary?.busy ?? [];
+      return busy.map((item) => {
+        const start = new Date(item.start);
+        const end = new Date(item.end);
+        if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
+          throw new GoogleCalendarError('invalid_response');
+        }
+        return { start, end };
+      });
+    },
   };
 }
 
 export type GoogleCalendarOAuth = ReturnType<typeof createGoogleCalendarOAuth>;
+
+/**
+ * Cache do access token por empresa até 60 s antes do vencimento. O refresh
+ * token continua vindo do banco a cada rodada; só o access token fica aqui.
+ */
+export function createGoogleCalendarAccessTokenCache(
+  oauth: Pick<GoogleCalendarOAuth, 'refreshAccessToken'>,
+  options: { now?: () => number } = {},
+) {
+  const now = options.now ?? Date.now;
+  const cached = new Map<string, { accessToken: string; expiresAt: number }>();
+  return {
+    async get(tenantId: string, refreshToken: string): Promise<string> {
+      const current = cached.get(tenantId);
+      if (current && current.expiresAt - GOOGLE_CALENDAR_ACCESS_TOKEN_SAFETY_WINDOW_MS > now()) {
+        return current.accessToken;
+      }
+      const refreshed = await oauth.refreshAccessToken(refreshToken);
+      cached.set(tenantId, {
+        accessToken: refreshed.accessToken,
+        expiresAt: refreshed.expiresAt.getTime(),
+      });
+      return refreshed.accessToken;
+    },
+    invalidate(tenantId: string): void {
+      cached.delete(tenantId);
+    },
+  };
+}
+
+export type GoogleCalendarAccessTokenCache = ReturnType<
+  typeof createGoogleCalendarAccessTokenCache
+>;
+
+function calendarEventUrl(eventId: string): string {
+  return `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}/${encodeURIComponent(eventId)}`;
+}
+
+async function runEventRequest(
+  request: GoogleCalendarFetch,
+  url: string,
+  init: {
+    method: 'POST' | 'PATCH' | 'DELETE';
+    headers?: Record<string, string>;
+    body?: string;
+  },
+  acceptedStatuses: readonly number[] = [],
+): Promise<void> {
+  let response: Awaited<ReturnType<GoogleCalendarFetch>>;
+  try {
+    response = await request(url, {
+      ...init,
+      signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new GoogleCalendarError('http', null);
+  }
+  if (!response.ok && !acceptedStatuses.includes(response.status)) {
+    throw new GoogleCalendarError('http', response.status);
+  }
+}
+
+export type InsertCalendarEventInput = {
+  accessToken: string;
+  eventId: string;
+  summary: string;
+  start: Date;
+  end: Date;
+  timeZone: string;
+};
+
+/**
+ * Cria o evento da reserva com id derivado da reserva. O Google devolve 409
+ * quando o id já existe: repetir a criação não duplica o evento.
+ */
+export async function insertCalendarEvent(
+  input: InsertCalendarEventInput,
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(
+    request,
+    `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}?sendUpdates=none`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${input.accessToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: input.eventId,
+        summary: input.summary,
+        start: { dateTime: input.start.toISOString(), timeZone: input.timeZone },
+        end: { dateTime: input.end.toISOString(), timeZone: input.timeZone },
+        transparency: 'transparent',
+        reminders: { useDefault: true },
+      }),
+    },
+    [409],
+  );
+}
+
+/** Marca o evento da reserva confirmada; quem chama decide o texto. */
+export async function patchCalendarEvent(
+  input: { accessToken: string; eventId: string; summary: string },
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(request, calendarEventUrl(input.eventId), {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${input.accessToken}`,
+      'content-type': 'application/json',
+    },
+    // `confirmed` também desfaz um evento que o cancelamento marcou como
+    // removido, desde que o Google ainda guarde o id.
+    body: JSON.stringify({ summary: input.summary, status: 'confirmed' }),
+  });
+}
+
+/** Remover um evento que já não existe é sucesso (404 e 410). */
+export async function deleteCalendarEvent(
+  input: { accessToken: string; eventId: string },
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(
+    request,
+    calendarEventUrl(input.eventId),
+    {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${input.accessToken}` },
+    },
+    [404, 410],
+  );
+}
