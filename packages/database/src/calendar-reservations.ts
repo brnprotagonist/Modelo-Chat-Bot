@@ -285,6 +285,7 @@ export function createCalendarReservationsStore(pool: Pool) {
           `UPDATE calendar_reservations
            SET status = 'EXPIRADA',
                expired_at = now(),
+               cancel_reason = 'reservation_expired',
                updated_at = now()
            WHERE id IN (
              SELECT id
@@ -349,6 +350,95 @@ export function createCalendarReservationsStore(pool: Pool) {
         );
         const row = result.rows[0];
         return row ? mapReservation(row) : null;
+      });
+    },
+
+    /** Leitura da reserva para a remoção do evento fora da transação de cancelamento. */
+    async getReservationForTenant(
+      tenantId: string,
+      reservationId: string,
+    ): Promise<CalendarReservation | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, reservationId],
+        );
+        const row = result.rows[0];
+        return row ? mapReservation(row) : null;
+      });
+    },
+
+    /** Última reserva da conversa: o turno que acorda depois da expiração lê o gatilho daqui. */
+    async getLatestReservationForConversation(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<CalendarReservation | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE tenant_id = $1 AND conversation_id = $2
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        const row = result.rows[0];
+        return row ? mapReservation(row) : null;
+      });
+    },
+
+    /**
+     * Acorda o worker da conversa pelo mesmo caminho de uma mensagem nova:
+     * incrementa a geração do job. O job existente é reaproveitado; sem ele, a
+     * conversa precisa de número e da última mensagem de entrada.
+     */
+    async wakeSalesWorkerForConversation(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<boolean> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const bumped = await client.query(
+          `UPDATE conversation_jobs
+           SET generation = generation + 1,
+               retry_count = 0,
+               available_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2
+           RETURNING id`,
+          [tenantId, conversationId],
+        );
+        if (bumped.rowCount === 1) return true;
+
+        const inserted = await client.query(
+          `INSERT INTO conversation_jobs (
+             tenant_id, conversation_id, phone_number_id, latest_external_message_id
+           )
+           SELECT conversations.tenant_id, conversations.id, conversations.phone_number_id,
+                  latest_inbound.external_message_id
+           FROM conversations
+           JOIN LATERAL (
+             SELECT messages.external_message_id
+             FROM messages
+             WHERE messages.tenant_id = conversations.tenant_id
+               AND messages.conversation_id = conversations.id
+               AND messages.direction = 'INBOUND'
+             ORDER BY messages.received_at DESC
+             LIMIT 1
+           ) AS latest_inbound ON true
+           WHERE conversations.tenant_id = $1
+             AND conversations.id = $2
+             AND conversations.phone_number_id IS NOT NULL
+           ON CONFLICT (tenant_id, conversation_id) DO UPDATE
+           SET generation = conversation_jobs.generation + 1,
+               retry_count = 0,
+               available_at = now(),
+               updated_at = now()
+           RETURNING id`,
+          [tenantId, conversationId],
+        );
+        return inserted.rowCount === 1;
       });
     },
 

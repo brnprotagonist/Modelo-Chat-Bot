@@ -159,3 +159,20 @@ export function createCalendarAvailability(deps: CalendarAvailabilityDeps) {
 }
 
 export type CalendarAvailability = ReturnType<typeof createCalendarAvailability>;
+
+export type WorkerCalendarAvailabilityDeps = Omit<
+  CalendarAvailabilityDeps,
+  'loadRefreshTokenCiphertext'
+> & {
+  /** Ligado em `createDatabase(...).loadGoogleRefreshTokenCiphertextForWorker`. */
+  loadGoogleRefreshTokenCiphertextForWorker(tenantId: string): Promise<string | null>;
+};
+
+/** Rodada do worker comercial: a leitura do token cifrado já vem do banco. */
+export function createWorkerCalendarAvailability(deps: WorkerCalendarAvailabilityDeps) {
+  const { loadGoogleRefreshTokenCiphertextForWorker, ...rest } = deps;
+  return createCalendarAvailability({
+    ...rest,
+    loadRefreshTokenCiphertext: (tenantId) => loadGoogleRefreshTokenCiphertextForWorker(tenantId),
+  });
+}

@@ -31,6 +31,8 @@ export const GOOGLE_CALENDAR_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/tok
 export const GOOGLE_CALENDAR_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
 export const GOOGLE_CALENDAR_USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
 export const GOOGLE_CALENDAR_FREEBUSY_ENDPOINT = 'https://www.googleapis.com/calendar/v3/freeBusy';
+export const GOOGLE_CALENDAR_EVENTS_ENDPOINT =
+  'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
 /**
  * O access token do Google vive cerca de uma hora. A cache por empresa descarta
@@ -41,7 +43,7 @@ export const GOOGLE_CALENDAR_ACCESS_TOKEN_SAFETY_WINDOW_MS = 60_000;
 export type GoogleCalendarFetch = (
   url: string,
   init: {
-    method: 'GET' | 'POST';
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
@@ -450,3 +452,101 @@ export function createGoogleCalendarAccessTokenCache(
 export type GoogleCalendarAccessTokenCache = ReturnType<
   typeof createGoogleCalendarAccessTokenCache
 >;
+
+function calendarEventUrl(eventId: string): string {
+  return `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}/${encodeURIComponent(eventId)}`;
+}
+
+async function runEventRequest(
+  request: GoogleCalendarFetch,
+  url: string,
+  init: {
+    method: 'POST' | 'PATCH' | 'DELETE';
+    headers?: Record<string, string>;
+    body?: string;
+  },
+  acceptedStatuses: readonly number[] = [],
+): Promise<void> {
+  let response: Awaited<ReturnType<GoogleCalendarFetch>>;
+  try {
+    response = await request(url, {
+      ...init,
+      signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new GoogleCalendarError('http', null);
+  }
+  if (!response.ok && !acceptedStatuses.includes(response.status)) {
+    throw new GoogleCalendarError('http', response.status);
+  }
+}
+
+export type InsertCalendarEventInput = {
+  accessToken: string;
+  eventId: string;
+  summary: string;
+  start: Date;
+  end: Date;
+  timeZone: string;
+};
+
+/**
+ * Cria o evento da reserva com id derivado da reserva. O Google devolve 409
+ * quando o id já existe: repetir a criação não duplica o evento.
+ */
+export async function insertCalendarEvent(
+  input: InsertCalendarEventInput,
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(
+    request,
+    `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}?sendUpdates=none`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${input.accessToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: input.eventId,
+        summary: input.summary,
+        start: { dateTime: input.start.toISOString(), timeZone: input.timeZone },
+        end: { dateTime: input.end.toISOString(), timeZone: input.timeZone },
+        transparency: 'transparent',
+        reminders: { useDefault: true },
+      }),
+    },
+    [409],
+  );
+}
+
+/** Marca o evento da reserva confirmada; quem chama decide o texto. */
+export async function patchCalendarEvent(
+  input: { accessToken: string; eventId: string; summary: string },
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(request, calendarEventUrl(input.eventId), {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${input.accessToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ summary: input.summary }),
+  });
+}
+
+/** Remover um evento que já não existe é sucesso (404 e 410). */
+export async function deleteCalendarEvent(
+  input: { accessToken: string; eventId: string },
+  request: GoogleCalendarFetch = createGoogleCalendarFetch(),
+): Promise<void> {
+  await runEventRequest(
+    request,
+    calendarEventUrl(input.eventId),
+    {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${input.accessToken}` },
+    },
+    [404, 410],
+  );
+}
