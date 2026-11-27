@@ -206,7 +206,10 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
   it('confirms the reservation, patches the event and notifies the customer exactly once', async () => {
     const { calendar, google, reservation } = await createReservation();
     await admin.query(`DELETE FROM messages WHERE direction = 'OUTBOUND'`);
-    const sender = vi.fn(async () => ({ messageId: 'wamid.confirmed.notice' }));
+    const sender = vi.fn(async (input: { phoneNumberId: string; to: string; body: string }) => {
+      void input;
+      return { messageId: 'wamid.confirmed.notice' };
+    });
 
     const first = await calendar.confirmReservationAfterPayment({
       tenantId,
@@ -254,7 +257,10 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
     );
     google.state.patchStatus = 404;
     google.state.inserts.length = 0;
-    const sender = vi.fn(async () => ({ messageId: 'wamid.restored.notice' }));
+    const sender = vi.fn(async (input: { phoneNumberId: string; to: string; body: string }) => {
+      void input;
+      return { messageId: 'wamid.restored.notice' };
+    });
 
     const result = await calendar.confirmReservationAfterPayment({
       tenantId,
@@ -294,7 +300,10 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
       `UPDATE calendar_reservations SET created_at = now() - interval '1 minute'
        WHERE idempotency_key = 'other-confirmed'`,
     );
-    const sender = vi.fn(async () => ({ messageId: 'wamid.never' }));
+    const sender = vi.fn(async (input: { phoneNumberId: string; to: string; body: string }) => {
+      void input;
+      return { messageId: 'wamid.never' };
+    });
 
     const result = await calendar.confirmReservationAfterPayment({
       tenantId,

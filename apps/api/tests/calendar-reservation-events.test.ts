@@ -490,10 +490,12 @@ describe('reservation expiry schedule', () => {
     try {
       const claimExpiredReservations = vi.fn().mockResolvedValue([]);
       const listReservationsPendingEventRemoval = vi.fn().mockResolvedValue([]);
+      const listReservationsPendingEventConfirmation = vi.fn().mockResolvedValue([]);
       const worker = startReservationExpiryWorker({
         database: {
           claimExpiredReservations,
           listReservationsPendingEventRemoval,
+          listReservationsPendingEventConfirmation,
           wakeSalesWorkerForConversation: vi.fn(),
         } as unknown as ReservationExpiryDeps['database'],
         google: null,

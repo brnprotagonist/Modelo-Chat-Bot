@@ -484,11 +484,13 @@ describe('sales agenda action', () => {
       agenda: { ...agenda, openReservation: { ...open, status: 'CONFIRMADA' } },
       action: { type: 'cancel' },
     });
-    expect(confirmed.kind).toBe('refused');
-    if (confirmed.kind === 'refused') expect(confirmed.code).toBe('no_open_reservation');
+    expect(confirmed.kind).toBe('handoff');
+    if (confirmed.kind === 'handoff') {
+      expect(confirmed.reason).toBe('Cliente pediu para cancelar uma reserva já paga');
+    }
   });
 
-  it('reschedules an AGUARDANDO_PIX reservation and refuses a CONFIRMADA one', async () => {
+  it('reschedules an AGUARDANDO_PIX reservation and opens Handoff for a CONFIRMADA one', async () => {
     const { deps, calls } = fakeDeps();
     const agenda = contextWithAgenda().agenda!;
     const open = {
@@ -533,7 +535,10 @@ describe('sales agenda action', () => {
         slotStart: '2026-11-27T13:00:00.000Z',
       },
     });
-    expect(confirmed.kind).toBe('refused');
+    expect(confirmed.kind).toBe('handoff');
+    if (confirmed.kind === 'handoff') {
+      expect(confirmed.reason).toBe('Cliente pediu para reagendar uma reserva já paga');
+    }
     expect(calls.cancel).toHaveLength(1);
   });
 });
@@ -760,6 +765,11 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     await admin.query(`DELETE FROM calendar_reservations WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
+    await admin.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
     await admin.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_versions WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_requests WHERE tenant_id = $1`, [tenantId]);
