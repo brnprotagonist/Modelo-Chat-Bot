@@ -7,7 +7,7 @@ As mensagens no WhatsApp ficaram restritas à conversa aberta por `https://web.w
 
 ## Resumo
 
-- 9 dos 11 passos rodaram.
+- 11 dos 12 passos rodaram (0 a 8, 10 e 11). Só o passo 9 não rodou.
 - Passo 8 parou na ingestão de mídia: duas fotos e um documento enviados pelo cliente nunca chegaram ao backend.
 - Passo 9 não pôde ser executado porque depende do comprovante do passo 8.
 - O resto da jornada funcionou: horários, reserva, troca, cancelamento, nova reserva, handoff e volta para a IA.
@@ -143,6 +143,15 @@ Horários em BRT (UTC−3). "Tempo" é a diferença entre a mensagem do cliente 
 - Evidência: `03-painel-pendencia-preco.png`, `12-painel-final-ia-ativa.png`
 - Solução: usar link com o id do contato (`apps/web/src/conversations.tsx:792-796`) e mover a condição para o estado real da conversa.
 
+### A13 — Oferta de horários repete o horário que acabou de expirar
+
+- Severidade: baixa
+- Etapa: 0, 7
+- O que aconteceu: nas duas expirações (16:54 e 18:17) a mensagem seguinte ofereceu o mesmo horário que tinha acabado de ser cancelado ("sábado, 28/11 às 08:00"). No passo 0 isso aconteceu enquanto o horário ainda estava no passado do mesmo dia ("sexta, 27/11 às 17:00", 6 min depois do envio).
+- Esperado: oferecer os próximos horários livres, sem repetir o que acabou de expirar.
+- Evidência: `02-whatsapp-handoff-preco.png`
+- Solução: excluir da oferta o horário recém-cancelado e horários com menos de 30 min de antecedência (`apps/api/src/sales/agenda.ts`).
+
 ## Evidências
 
 - `01-painel-estado-handoff.png` — painel com "0 pendências abertas" e "IA atendendo" enquanto a conversa estava em `HUMAN_ACTIVE`.
@@ -164,4 +173,4 @@ Horários em BRT (UTC−3). "Tempo" é a diferença entre a mensagem do cliente 
 - Uma mensagem do passo 3 saiu duplicada (17:38 e 17:39) por uma checagem minha antes da hora. A IA respondeu uma vez só, o que está certo.
 - Uma notificação de chamada de voz interrompeu uma digitação. Nenhuma mensagem foi enviada por engano.
 - O evento da agenda foi conferido pelo título e horário: "⏳ Aguardando Pix – Treinamento – bryan", 28/11 08:30–09:30, depois 09:30–10:30, removido, e por fim 08:00–09:00. Sem captura de tela da agenda, para respeitar o limite de evidências.
-- A reserva do passo 7 expira às 18:17. Depois disso a IA deve enviar um aviso de expiração com a conversa em `AI_ACTIVE`.
+- A reserva do passo 7 expirou às 18:17:57, 22 s depois do prazo. A IA enviou um único aviso ("O prazo do Pix venceu e a reserva de Treinamento para sábado, 28/11 às 08:00 foi cancelada.") e a oferta de 3 horários. O evento saiu da agenda e a conversa ficou em `AI_ACTIVE`. O caminho de expiração funciona.
