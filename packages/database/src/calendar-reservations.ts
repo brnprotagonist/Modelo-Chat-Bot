@@ -31,6 +31,8 @@ export type CalendarReservation = {
   cancelledAt: Date | null;
   customerNotifiedAt: Date | null;
   customerNoticeSkippedReason: string | null;
+  customerConfirmedNotifiedAt: Date | null;
+  googleEventConfirmedAt: Date | null;
 };
 
 export type CreateProvisionalReservationInput = {
@@ -49,6 +51,18 @@ export type CreateProvisionalReservationResult =
 
 export type CancelReservationResult =
   'cancelled' | 'already_cancelled' | 'not_cancellable' | 'not_found';
+
+/** Resultado de confirmar a reserva na mesma ação do pagamento (#442). */
+export type ConfirmReservationForPaymentResult =
+  | { outcome: 'not_found' }
+  | { outcome: 'already_confirmed'; reservation: CalendarReservation }
+  | { outcome: 'confirmed'; reservation: CalendarReservation }
+  | { outcome: 'restorable'; reservation: CalendarReservation }
+  | { outcome: 'unavailable'; reservation: CalendarReservation };
+
+export type RestoreReservationResult =
+  | { outcome: 'restored'; reservation: CalendarReservation }
+  | { outcome: 'no_capacity' | 'not_restorable' | 'not_found' };
 
 type ReservationRow = {
   id: string;
@@ -72,13 +86,16 @@ type ReservationRow = {
   cancelled_at: Date | null;
   customer_notified_at: Date | null;
   customer_notice_skipped_reason: string | null;
+  customer_confirmed_notified_at: Date | null;
+  google_event_confirmed_at: Date | null;
 };
 
 const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, service_name,
   customer_name, starts_at, ends_at, status, hold_expires_at, google_event_id,
   google_event_removed_at, idempotency_key, cancel_reason, created_at, updated_at,
   confirmed_at, expired_at, cancelled_at, customer_notified_at,
-  customer_notice_skipped_reason`;
+  customer_notice_skipped_reason, customer_confirmed_notified_at,
+  google_event_confirmed_at`;
 
 /** Vaga ocupada: confirmada ou provisória dentro do prazo do Pix. */
 const ACTIVE_RESERVATION_PREDICATE = `(
@@ -109,6 +126,8 @@ function mapReservation(row: ReservationRow): CalendarReservation {
     cancelledAt: row.cancelled_at,
     customerNotifiedAt: row.customer_notified_at,
     customerNoticeSkippedReason: row.customer_notice_skipped_reason,
+    customerConfirmedNotifiedAt: row.customer_confirmed_notified_at,
+    googleEventConfirmedAt: row.google_event_confirmed_at,
   };
 }
 
@@ -499,6 +518,233 @@ export function createCalendarReservationsStore(pool: Pool) {
           [tenantId, conversationId],
         );
         return inserted.rowCount === 1;
+      });
+    },
+
+    /**
+     * Confirma a reserva da conversa na mesma transação da decisão de pagamento
+     * (#442). A linha mais recente é travada com `FOR UPDATE`; reserva vencida
+     * só volta se a vaga ainda existir, contada sob a mesma trava de criação.
+     */
+    async confirmReservationForPayment(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<ConfirmReservationForPaymentResult> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const locked = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE tenant_id = $1 AND conversation_id = $2
+           ORDER BY created_at DESC
+           LIMIT 1
+           FOR UPDATE`,
+          [tenantId, conversationId],
+        );
+        const row = locked.rows[0];
+        if (!row) return { outcome: 'not_found' as const };
+        if (row.status === 'CONFIRMADA') {
+          return { outcome: 'already_confirmed' as const, reservation: mapReservation(row) };
+        }
+        if (row.status === 'CANCELADA') return { outcome: 'not_found' as const };
+
+        if (row.status === 'AGUARDANDO_PIX' && row.hold_expires_at.getTime() > Date.now()) {
+          const confirmed = await client.query<ReservationRow>(
+            `UPDATE calendar_reservations
+             SET status = 'CONFIRMADA', confirmed_at = now(), updated_at = now(),
+                 google_event_confirmed_at = NULL
+             WHERE tenant_id = $1 AND id = $2
+             RETURNING ${RESERVATION_COLUMNS}`,
+            [tenantId, row.id],
+          );
+          return { outcome: 'confirmed' as const, reservation: mapReservation(confirmed.rows[0]!) };
+        }
+
+        // Vencida: a vaga precisa continuar livre. A contagem exclui a própria
+        // linha e repete a trava de `createProvisionalReservation`.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+          `calendar_reservation:${tenantId}`,
+          row.catalog_item_id,
+        ]);
+        const settings = await client.query<{ services: AgendaService[] }>(
+          `SELECT services FROM google_calendar_settings WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        const service = Array.isArray(settings.rows[0]?.services)
+          ? settings.rows[0].services.find((item) => item.catalogItemId === row.catalog_item_id)
+          : undefined;
+        const occupied = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count
+           FROM calendar_reservations
+           WHERE tenant_id = $1
+             AND catalog_item_id = $2
+             AND id <> $5
+             AND starts_at < $4
+             AND ends_at > $3
+             AND ${ACTIVE_RESERVATION_PREDICATE}`,
+          [tenantId, row.catalog_item_id, row.starts_at, row.ends_at, row.id],
+        );
+        if (!service || (occupied.rows[0]?.count ?? 0) >= service.capacity) {
+          return { outcome: 'unavailable' as const, reservation: mapReservation(row) };
+        }
+        return { outcome: 'restorable' as const, reservation: mapReservation(row) };
+      });
+    },
+
+    /** Fecha a confirmação de uma reserva vencida depois do freeBusy do Google. */
+    async restoreReservationForPayment(
+      tenantId: string,
+      reservationId: string,
+    ): Promise<RestoreReservationResult> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const catalog = await client.query<{ catalog_item_id: string }>(
+          `SELECT catalog_item_id FROM calendar_reservations
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, reservationId],
+        );
+        const catalogItemId = catalog.rows[0]?.catalog_item_id;
+        if (!catalogItemId) return { outcome: 'not_found' as const };
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+          `calendar_reservation:${tenantId}`,
+          catalogItemId,
+        ]);
+        const locked = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [tenantId, reservationId],
+        );
+        const row = locked.rows[0];
+        if (!row) return { outcome: 'not_found' as const };
+        if (row.status === 'CONFIRMADA') {
+          return { outcome: 'restored' as const, reservation: mapReservation(row) };
+        }
+        if (row.status !== 'AGUARDANDO_PIX' && row.status !== 'EXPIRADA') {
+          return { outcome: 'not_restorable' as const };
+        }
+        const settings = await client.query<{ services: AgendaService[] }>(
+          `SELECT services FROM google_calendar_settings WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        const service = Array.isArray(settings.rows[0]?.services)
+          ? settings.rows[0].services.find((item) => item.catalogItemId === row.catalog_item_id)
+          : undefined;
+        const occupied = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count
+           FROM calendar_reservations
+           WHERE tenant_id = $1
+             AND catalog_item_id = $2
+             AND id <> $5
+             AND starts_at < $4
+             AND ends_at > $3
+             AND ${ACTIVE_RESERVATION_PREDICATE}`,
+          [tenantId, row.catalog_item_id, row.starts_at, row.ends_at, row.id],
+        );
+        if (!service || (occupied.rows[0]?.count ?? 0) >= service.capacity) {
+          return { outcome: 'no_capacity' as const };
+        }
+        const restored = await client.query<ReservationRow>(
+          `UPDATE calendar_reservations
+           SET status = 'CONFIRMADA', confirmed_at = now(), updated_at = now(),
+               google_event_confirmed_at = NULL
+           WHERE tenant_id = $1 AND id = $2
+           RETURNING ${RESERVATION_COLUMNS}`,
+          [tenantId, row.id],
+        );
+        return { outcome: 'restored' as const, reservation: mapReservation(restored.rows[0]!) };
+      });
+    },
+
+    /** Marca o evento já renomeado para "✅ Confirmado" e limpa a remoção. */
+    async markReservationEventConfirmed(id: string, eventId: string | null): Promise<boolean> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query(
+          `UPDATE calendar_reservations
+           SET google_event_id = COALESCE($2, google_event_id),
+               google_event_removed_at = NULL,
+               google_event_confirmed_at = now(),
+               updated_at = now()
+           WHERE id = $1`,
+          [id, eventId],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    /** Eventos confirmados que ainda não receberam o resumo: retry da varredura. */
+    async listReservationsPendingEventConfirmation(limit: number): Promise<CalendarReservation[]> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE status = 'CONFIRMADA'
+             AND google_event_confirmed_at IS NULL
+           ORDER BY updated_at
+           LIMIT $1`,
+          [positiveLimit(limit)],
+        );
+        return result.rows.map(mapReservation);
+      });
+    },
+
+    /** Trava de idempotência do aviso de confirmação ao cliente. */
+    async claimReservationCustomerConfirmation(
+      tenantId: string,
+      reservationId: string,
+    ): Promise<boolean> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const claimed = await client.query(
+          `UPDATE calendar_reservations
+           SET customer_confirmed_notified_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2
+             AND customer_confirmed_notified_at IS NULL
+           RETURNING id`,
+          [tenantId, reservationId],
+        );
+        return claimed.rowCount === 1;
+      });
+    },
+
+    /** Destino do aviso determinístico depois do pagamento confirmado. */
+    async getConversationOutboundTarget(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<{ phoneNumberId: string; to: string } | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<{
+          phone_number_id: string | null;
+          whatsapp_user_id: string;
+        }>(
+          `SELECT conversations.phone_number_id, contacts.whatsapp_user_id
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+             AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+          [tenantId, conversationId],
+        );
+        const row = result.rows[0];
+        if (!row?.phone_number_id) return null;
+        return { phoneNumberId: row.phone_number_id, to: row.whatsapp_user_id };
+      });
+    },
+
+    /** Grava o texto do aviso de confirmação no histórico da conversa. */
+    async recordReservationConfirmationMessage(
+      tenantId: string,
+      conversationId: string,
+      externalMessageId: string,
+      body: string,
+    ): Promise<void> {
+      await transactions.asWorker('sales', tenantId, async (client) => {
+        await client.query(
+          `INSERT INTO messages (
+             tenant_id, conversation_id, external_message_id, direction,
+             message_type, text_body, sent_at
+           ) VALUES ($1, $2, $3, 'OUTBOUND', 'text', $4, now())
+           ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+          [tenantId, conversationId, externalMessageId, body],
+        );
       });
     },
 

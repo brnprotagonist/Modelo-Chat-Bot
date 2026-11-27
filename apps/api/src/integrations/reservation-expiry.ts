@@ -21,6 +21,8 @@ export type ReservationExpirySweepResult = {
   woken: number;
   pendingRetried: number;
   pendingRemoved: number;
+  pendingConfirmed: number;
+  eventsConfirmed: number;
 };
 
 /**
@@ -41,6 +43,8 @@ export function createReservationExpirySweep(deps: ReservationExpiryDeps) {
       woken: 0,
       pendingRetried: 0,
       pendingRemoved: 0,
+      pendingConfirmed: 0,
+      eventsConfirmed: 0,
     };
 
     const claimed = await deps.database.claimExpiredReservations(50);
@@ -66,6 +70,14 @@ export function createReservationExpirySweep(deps: ReservationExpiryDeps) {
     result.pendingRetried = pending.length;
     for (const reservation of pending) {
       if (await calendar.removeGoogleEvent(reservation)) result.pendingRemoved += 1;
+    }
+
+    // Pagamento confirmado com o Google fora do ar: tenta renomear o evento de
+    // novo na mesma varredura, sem tocar no pagamento.
+    const pendingConfirmation = await deps.database.listReservationsPendingEventConfirmation(50);
+    result.pendingConfirmed = pendingConfirmation.length;
+    for (const reservation of pendingConfirmation) {
+      if (await calendar.confirmGoogleEvent(reservation)) result.eventsConfirmed += 1;
     }
 
     return result;

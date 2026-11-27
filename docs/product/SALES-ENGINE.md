@@ -534,7 +534,7 @@ Os horários vêm de uma única consulta de eventos ocupados por turno, comparti
 
 A decisão do turno aceita `agendaAction` opcional: `reserve`, `cancel` ou `reschedule`, sempre com `slotStart` copiado de um horário oferecido. Ação sem campo continua válida.
 
-O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`; reserva `CONFIRMADA` é recusada aqui e depende de uma pessoa. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
+O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pelo aviso de Handoff e abre uma Pendência de humano com o motivo `Cliente pediu para cancelar/reagendar uma reserva já paga`; a IA fica em silêncio. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
 
 ### 14.3 Texto ao cliente
 
@@ -542,9 +542,15 @@ Quando a reserva é criada, o backend substitui a resposta da IA por um texto de
 
 Sem ação bem-sucedida, uma resposta que cite horário fora dos oferecidos é rejeitada e trocada pelo fallback determinístico que lista os horários do turno.
 
-### 14.4 Comprovante
+### 14.4 Comprovante e confirmação do pagamento
 
 Comprovante com reserva `AGUARDANDO_PIX` aberta segue o fluxo existente: abre a Pendência **Confirmar pagamento** e o aviso de sempre. A reserva continua `AGUARDANDO_PIX` até a confirmação autorizada no painel.
+
+O botão **Confirmar pagamento** confirma o pagamento e, na mesma ação autorizada, trava a reserva mais recente da conversa com `FOR UPDATE`. Se ela está `AGUARDANDO_PIX` dentro do prazo, vira `CONFIRMADA` com `confirmed_at`. Se está `EXPIRADA` ou o prazo venceu, o backend conta as vagas sob a mesma trava de criação (excluindo a própria reserva) e consulta o `freeBusy` do Google naquele intervalo; se a vaga continua livre, a reserva volta a `CONFIRMADA` e o evento é restaurado. Se não estiver, a reserva não muda, o pagamento continua confirmado e a rota devolve `reservationWarning: 'horario_indisponivel'`; o painel mostra `O horário de <label> não está mais livre. Combine outro horário com o cliente.`
+
+O evento do Google recebe `PATCH` com o resumo `✅ Confirmado – <serviço> – <cliente>` e `status: "confirmed"`. Se o `PATCH` responder 404 ou 410, o backend cria um evento novo com id `<hex da reserva>r`. Falha do Google não desfaz o pagamento: o evento fica marcado sem `google_event_confirmed_at` e a varredura de reservas tenta de novo.
+
+O cliente recebe uma vez `Sua reserva de <serviço> está confirmada para <label>.` A coluna `customer_confirmed_notified_at` é a trava de idempotência: clique duplo ou retry não repete a mensagem. O aviso respeita a janela de 24 horas da última mensagem do cliente; fora dela, nada é enviado. Não existe lembrete automático depois disso.
 
 ### 14.5 Expiração da reserva
 

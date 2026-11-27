@@ -160,6 +160,8 @@ function fakeDeps(
           cancelledAt: null,
           customerNotifiedAt: null,
           customerNoticeSkippedReason: null,
+          customerConfirmedNotifiedAt: null,
+          googleEventConfirmedAt: null,
         };
         reservations.set(input.idempotencyKey, reservation);
         return { ok: true, created: true, reservation };
@@ -317,6 +319,8 @@ describe('sales agenda context pack', () => {
       cancelledAt: null,
       customerNotifiedAt: null,
       customerNoticeSkippedReason: null,
+      customerConfirmedNotifiedAt: null,
+      googleEventConfirmedAt: null,
     };
     const loaded = await load({ openReservation });
     expect(loaded.result.agenda?.openReservation).toEqual({
@@ -480,11 +484,13 @@ describe('sales agenda action', () => {
       agenda: { ...agenda, openReservation: { ...open, status: 'CONFIRMADA' } },
       action: { type: 'cancel' },
     });
-    expect(confirmed.kind).toBe('refused');
-    if (confirmed.kind === 'refused') expect(confirmed.code).toBe('no_open_reservation');
+    expect(confirmed.kind).toBe('handoff');
+    if (confirmed.kind === 'handoff') {
+      expect(confirmed.reason).toBe('Cliente pediu para cancelar uma reserva já paga');
+    }
   });
 
-  it('reschedules an AGUARDANDO_PIX reservation and refuses a CONFIRMADA one', async () => {
+  it('reschedules an AGUARDANDO_PIX reservation and opens Handoff for a CONFIRMADA one', async () => {
     const { deps, calls } = fakeDeps();
     const agenda = contextWithAgenda().agenda!;
     const open = {
@@ -529,7 +535,10 @@ describe('sales agenda action', () => {
         slotStart: '2026-11-27T13:00:00.000Z',
       },
     });
-    expect(confirmed.kind).toBe('refused');
+    expect(confirmed.kind).toBe('handoff');
+    if (confirmed.kind === 'handoff') {
+      expect(confirmed.reason).toBe('Cliente pediu para reagendar uma reserva já paga');
+    }
     expect(calls.cancel).toHaveLength(1);
   });
 });
@@ -756,6 +765,11 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     await admin.query(`DELETE FROM calendar_reservations WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
+    await admin.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
     await admin.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_versions WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_requests WHERE tenant_id = $1`, [tenantId]);
@@ -1311,6 +1325,47 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     expect(stored.rows).toHaveLength(0);
     expect(sends[0]).toBe('Esse horário não está mais disponível.');
     expect(sends[1]).toContain('sexta, 27/11 às 09:30');
+  });
+
+  it('opens Handoff and keeps the paid reservation when the customer asks to cancel', async () => {
+    await admin.query(
+      `INSERT INTO calendar_reservations (
+         tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+         starts_at, ends_at, status, hold_expires_at, idempotency_key, confirmed_at
+       ) VALUES ($1, $2, $3, 'Corte de cabelo', 'Cliente Agenda',
+         '2026-11-27T13:30:00.000Z', '2026-11-27T14:00:00.000Z', 'CONFIRMADA',
+         '2026-11-27T12:00:00.000Z', 'paid-reservation-cancel', now())`,
+      [tenantId, job!.conversationId, cutId],
+    );
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () =>
+        validDecision({
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Cliente pediu para cancelar a reserva' },
+          agendaAction: { type: 'cancel' },
+        }),
+      ),
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Avisei a equipe, alguém vai te responder por aqui.']);
+    const pendency = await admin.query<{ reason_code: string; status: string }>(
+      `SELECT reason_code, status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, job!.conversationId],
+    );
+    expect(pendency.rows[0]).toMatchObject({ status: 'OPEN' });
+    expect(pendency.rows[0]?.reason_code).toContain('Cliente pediu para cancelar');
+    const reservation = await admin.query<{ status: string }>(
+      `SELECT status FROM calendar_reservations
+       WHERE tenant_id = $1 AND idempotency_key = 'paid-reservation-cancel'`,
+      [tenantId],
+    );
+    expect(reservation.rows[0]?.status).toBe('CONFIRMADA');
   });
 
   it('replaces an AI reply that mentions a time outside the offer', async () => {

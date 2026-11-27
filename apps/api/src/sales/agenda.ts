@@ -305,6 +305,7 @@ export type AgendaActionResult =
   | { kind: 'none' }
   | { kind: 'reserved'; replyParts: string[] }
   | { kind: 'cancelled'; replyParts: string[] }
+  | { kind: 'handoff'; reason: string }
   | {
       kind: 'refused';
       code: 'slot_not_offered' | 'no_open_reservation' | 'not_provisional' | 'reserve_failed';
@@ -378,6 +379,12 @@ export async function applyAgendaAction(
   const open = agenda.openReservation;
 
   if (action.type === 'cancel') {
+    if (open?.status === 'CONFIRMADA') {
+      return {
+        kind: 'handoff',
+        reason: 'Cliente pediu para cancelar uma reserva já paga',
+      };
+    }
     if (!open || open.status !== 'AGUARDANDO_PIX') {
       return {
         kind: 'refused',
@@ -407,6 +414,13 @@ export async function applyAgendaAction(
     };
   }
 
+  if (action.type === 'reschedule' && open?.status === 'CONFIRMADA') {
+    return {
+      kind: 'handoff',
+      reason: 'Cliente pediu para reagendar uma reserva já paga',
+    };
+  }
+
   const slot = offeredSlot(agenda, action.catalogItemId, action.slotStart);
   // Reexecução do mesmo turno: a reserva aberta já é a escolha feita.
   if (
@@ -433,6 +447,12 @@ export async function applyAgendaAction(
   }
 
   if (action.type === 'reschedule') {
+    if (open?.status === 'CONFIRMADA') {
+      return {
+        kind: 'handoff',
+        reason: 'Cliente pediu para reagendar uma reserva já paga',
+      };
+    }
     if (!open || open.status !== 'AGUARDANDO_PIX') {
       return {
         kind: 'refused',
@@ -523,6 +543,14 @@ export type CreateSalesAgendaDepsInput = {
       | 'claimExpiredReservations'
       | 'listReservationsPendingEventRemoval'
       | 'wakeSalesWorkerForConversation'
+      | 'confirmReservationForPayment'
+      | 'restoreReservationForPayment'
+      | 'markReservationEventConfirmed'
+      | 'listReservationsPendingEventConfirmation'
+      | 'claimReservationCustomerConfirmation'
+      | 'getConversationOutboundTarget'
+      | 'getConversationLastInbound'
+      | 'recordReservationConfirmationMessage'
     >;
   googleCalendar: SalesAgendaGoogleOptions;
   /** Chave de 32 bytes derivada de `KAPSO_KEY_ENCRYPTION_KEY`, já validada. */

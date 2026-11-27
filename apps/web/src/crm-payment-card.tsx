@@ -85,6 +85,15 @@ export function CrmPaymentCardSection({
         return;
       }
       setNotice('Pagamento confirmado. O contato foi para Comprou.');
+      const body = (await response.json().catch(() => null)) as {
+        reservationWarning?: string;
+        reservationLabel?: string | null;
+      } | null;
+      if (body?.reservationWarning === 'horario_indisponivel') {
+        setNotice(
+          `O horário de ${body.reservationLabel ?? 'reserva'} não está mais livre. Combine outro horário com o cliente.`,
+        );
+      }
       await cardsResource.reload();
       onChanged();
     } catch {
