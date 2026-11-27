@@ -1,3 +1,4 @@
+import { agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
 import { AI_CONTACT_STAGES, type ContextPack, type SalesTurnDecision } from './contracts.js';
 import {
   customerRecentlyRequestedPix,
@@ -26,6 +27,8 @@ const humanPricingPattern =
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const bareQuestionWord =
   /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|sai|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite)$/;
+
+const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
 
 function normalize(text: string) {
   return text
@@ -125,6 +128,23 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       },
       context,
     );
+  }
+
+  // Um pedido de horário com agenda no Context Pack recebe os horários que o
+  // backend calculou, no mesmo texto determinístico do guard de horário.
+  const lastInbound = normalize(
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '',
+  );
+  if (
+    context.agenda &&
+    offeredLabels(context.agenda).length > 0 &&
+    scheduleRequestPattern.test(lastInbound)
+  ) {
+    return {
+      ...agendaTimeFallbackDecision(context),
+      signals: ['cliente pediu um horário da agenda'],
+    };
   }
 
   const quoted = catalogPriceForRequest(context);

@@ -43,6 +43,7 @@ import {
   customerRecentlyRequestedPix,
   validateSalesDecision,
 } from '../src/sales/decision.js';
+import { rejectedDecisionFallback } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { simulateAssistant } from '../src/assistant-simulation.js';
 import { webhookHelpers } from './test-helpers.js';
@@ -434,6 +435,34 @@ describe('sales agenda decision guardrail', () => {
     expect(decision.reply_parts).toEqual([
       'Tenho sexta, 27/11 às 09:30 ou às 10:00, qual prefere?',
     ]);
+  });
+
+  it('falls back to the offered slots instead of Handoff when the customer asks for a time', () => {
+    const asking = {
+      ...contextWithAgenda(),
+      recent_messages: [
+        {
+          direction: 'INBOUND' as const,
+          body: 'Oi, quais horários vocês têm livres pro corte?',
+          sent_at: new Date(0).toISOString(),
+          interaction: null,
+          media: null,
+        },
+      ],
+    };
+    const fallback = rejectedDecisionFallback(asking);
+    expect(fallback.proposed_action).toBe('REPLY_ONLY');
+    expect(fallback.handoff.requested).toBe(false);
+    expect(fallback.reply_parts[0]).toContain('sexta, 27/11 às 09:30; sexta, 27/11 às 10:00');
+
+    const noAgenda: ContextPack = { ...asking };
+    delete noAgenda.agenda;
+    expect(rejectedDecisionFallback(noAgenda).proposed_action).toBe('HANDOFF');
+    const otherSubject = {
+      ...asking,
+      recent_messages: [{ ...asking.recent_messages[0]!, body: 'Vocês fazem desconto?' }],
+    };
+    expect(rejectedDecisionFallback(otherSubject).proposed_action).toBe('HANDOFF');
   });
 
   it('ignores a Pix request already answered with the approved key', () => {
