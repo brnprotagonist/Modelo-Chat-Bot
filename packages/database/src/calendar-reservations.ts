@@ -33,6 +33,7 @@ export type CalendarReservation = {
   customerNoticeSkippedReason: string | null;
   customerConfirmedNotifiedAt: Date | null;
   googleEventConfirmedAt: Date | null;
+  paymentConfirmedAt: Date | null;
 };
 
 export type CreateProvisionalReservationInput = {
@@ -88,6 +89,7 @@ type ReservationRow = {
   customer_notice_skipped_reason: string | null;
   customer_confirmed_notified_at: Date | null;
   google_event_confirmed_at: Date | null;
+  payment_confirmed_at: Date | null;
 };
 
 const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, service_name,
@@ -95,12 +97,17 @@ const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, se
   google_event_removed_at, idempotency_key, cancel_reason, created_at, updated_at,
   confirmed_at, expired_at, cancelled_at, customer_notified_at,
   customer_notice_skipped_reason, customer_confirmed_notified_at,
-  google_event_confirmed_at`;
+  google_event_confirmed_at, payment_confirmed_at`;
 
-/** Vaga ocupada: confirmada ou provisória dentro do prazo do Pix. */
+/**
+ * Vaga ocupada: confirmada, provisória dentro do prazo do Pix ou paga em
+ * qualquer estado elegível. O pagamento confirmado prende a vaga até a
+ * varredura terminar a confirmação no Google (#442).
+ */
 const ACTIVE_RESERVATION_PREDICATE = `(
   status = 'CONFIRMADA'
   OR (status = 'AGUARDANDO_PIX' AND hold_expires_at > now())
+  OR (payment_confirmed_at IS NOT NULL AND status IN ('AGUARDANDO_PIX', 'EXPIRADA'))
 )`;
 
 function mapReservation(row: ReservationRow): CalendarReservation {
@@ -128,6 +135,7 @@ function mapReservation(row: ReservationRow): CalendarReservation {
     customerNoticeSkippedReason: row.customer_notice_skipped_reason,
     customerConfirmedNotifiedAt: row.customer_confirmed_notified_at,
     googleEventConfirmedAt: row.google_event_confirmed_at,
+    paymentConfirmedAt: row.payment_confirmed_at,
   };
 }
 
@@ -148,6 +156,132 @@ async function findReservationByIdempotencyKey(
   );
   const row = result.rows[0];
   return row ? mapReservation(row) : null;
+}
+
+/**
+ * Marca o pagamento confirmado na reserva elegível da conversa (#442). Roda
+ * dentro da transação que grava a confirmação do pagamento, então o pagamento
+ * e a proteção da vaga commitam juntos. A reserva do passado ou já cancelada
+ * nunca é tocada.
+ */
+export async function markReservationForConfirmedPayment(
+  client: PoolClient,
+  tenantId: string,
+  conversationId: string,
+): Promise<ConfirmReservationForPaymentResult> {
+  // A transação do painel autentica o ator do Tenant; a reserva é atualizada
+  // pela política do worker comercial. Restaura o principal antes de devolver
+  // para a decisão de pagamento continuar com as próprias políticas.
+  const previous = await client.query<{ worker: string | null; tenant: string | null }>(
+    `SELECT current_setting('app.worker', true) AS worker,
+            current_setting('app.tenant_id', true) AS tenant`,
+  );
+  const worker = previous.rows[0]?.worker ?? '';
+  const tenant = previous.rows[0]?.tenant ?? '';
+  await client.query(
+    `SELECT set_config('app.worker', 'sales', true), set_config('app.tenant_id', $1, true)`,
+    [tenantId],
+  );
+  try {
+    return await confirmReservationForPaymentTx(client, tenantId, conversationId);
+  } finally {
+    // Se a transação já abortou, restaurar o principal também falha; o erro
+    // original é que precisa chegar à decisão de pagamento.
+    await client
+      .query(
+        `SELECT set_config('app.worker', $1, true), set_config('app.tenant_id', $2, true)`,
+        [worker, tenant],
+      )
+      .catch(() => undefined);
+  }
+}
+
+async function confirmReservationForPaymentTx(
+  client: PoolClient,
+  tenantId: string,
+  conversationId: string,
+): Promise<ConfirmReservationForPaymentResult> {
+  const locked = await client.query<ReservationRow>(
+    `SELECT ${RESERVATION_COLUMNS}
+     FROM calendar_reservations
+     WHERE tenant_id = $1 AND conversation_id = $2
+     ORDER BY created_at DESC
+     LIMIT 1
+     FOR UPDATE`,
+    [tenantId, conversationId],
+  );
+  const row = locked.rows[0];
+  if (!row) return { outcome: 'not_found' as const };
+  // Fora do horário do compromisso nada é tocado: nem uma reserva antiga de
+  // outra compra, nem o aviso de confirmação com data passada.
+  if (row.starts_at.getTime() <= Date.now()) return { outcome: 'not_found' as const };
+  if (row.status === 'CONFIRMADA') {
+    return { outcome: 'already_confirmed' as const, reservation: mapReservation(row) };
+  }
+  // Só a reserva mais recente e ainda no futuro pode receber este pagamento.
+  // Uma reserva antiga de outra compra nunca volta a valer.
+  if (row.status !== 'AGUARDANDO_PIX' && row.status !== 'EXPIRADA') {
+    return { outcome: 'not_found' as const };
+  }
+
+  if (row.status === 'AGUARDANDO_PIX' && row.hold_expires_at.getTime() > Date.now()) {
+    const confirmed = await client.query<ReservationRow>(
+      `UPDATE calendar_reservations
+       SET status = 'CONFIRMADA', confirmed_at = now(), payment_confirmed_at = now(),
+           updated_at = now(), google_event_confirmed_at = NULL
+       WHERE tenant_id = $1 AND id = $2
+       RETURNING ${RESERVATION_COLUMNS}`,
+      [tenantId, row.id],
+    );
+    return { outcome: 'confirmed' as const, reservation: mapReservation(confirmed.rows[0]!) };
+  }
+
+  // O prazo passou: a vaga só continua se ainda houver capacidade. A contagem
+  // exclui a própria linha e repete a trava de `createProvisionalReservation`.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+    `calendar_reservation:${tenantId}`,
+    row.catalog_item_id,
+  ]);
+  const settings = await client.query<{ services: AgendaService[] }>(
+    `SELECT services FROM google_calendar_settings WHERE tenant_id = $1`,
+    [tenantId],
+  );
+  const service = Array.isArray(settings.rows[0]?.services)
+    ? settings.rows[0].services.find((item) => item.catalogItemId === row.catalog_item_id)
+    : undefined;
+  const occupied = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM calendar_reservations
+     WHERE tenant_id = $1
+       AND catalog_item_id = $2
+       AND id <> $5
+       AND starts_at < $4
+       AND ends_at > $3
+       AND ${ACTIVE_RESERVATION_PREDICATE}`,
+    [tenantId, row.catalog_item_id, row.starts_at, row.ends_at, row.id],
+  );
+  if (!service || (occupied.rows[0]?.count ?? 0) >= service.capacity) {
+    return { outcome: 'unavailable' as const, reservation: mapReservation(row) };
+  }
+  if (row.status === 'AGUARDANDO_PIX') {
+    const confirmed = await client.query<ReservationRow>(
+      `UPDATE calendar_reservations
+       SET status = 'CONFIRMADA', confirmed_at = now(), payment_confirmed_at = now(),
+           updated_at = now(), google_event_confirmed_at = NULL
+       WHERE tenant_id = $1 AND id = $2
+       RETURNING ${RESERVATION_COLUMNS}`,
+      [tenantId, row.id],
+    );
+    return { outcome: 'confirmed' as const, reservation: mapReservation(confirmed.rows[0]!) };
+  }
+  const marked = await client.query<ReservationRow>(
+    `UPDATE calendar_reservations
+     SET payment_confirmed_at = now(), updated_at = now(), google_event_confirmed_at = NULL
+     WHERE tenant_id = $1 AND id = $2
+     RETURNING ${RESERVATION_COLUMNS}`,
+    [tenantId, row.id],
+  );
+  return { outcome: 'restorable' as const, reservation: mapReservation(marked.rows[0]!) };
 }
 
 export function createCalendarReservationsStore(pool: Pool) {
@@ -318,6 +452,7 @@ export function createCalendarReservationsStore(pool: Pool) {
              FROM calendar_reservations
              WHERE status = 'AGUARDANDO_PIX'
                AND hold_expires_at <= now()
+               AND payment_confirmed_at IS NULL
              ORDER BY hold_expires_at
              FOR UPDATE SKIP LOCKED
              LIMIT $1
@@ -530,64 +665,9 @@ export function createCalendarReservationsStore(pool: Pool) {
       tenantId: string,
       conversationId: string,
     ): Promise<ConfirmReservationForPaymentResult> {
-      return transactions.asWorker('sales', tenantId, async (client) => {
-        const locked = await client.query<ReservationRow>(
-          `SELECT ${RESERVATION_COLUMNS}
-           FROM calendar_reservations
-           WHERE tenant_id = $1 AND conversation_id = $2
-           ORDER BY created_at DESC
-           LIMIT 1
-           FOR UPDATE`,
-          [tenantId, conversationId],
-        );
-        const row = locked.rows[0];
-        if (!row) return { outcome: 'not_found' as const };
-        if (row.status === 'CONFIRMADA') {
-          return { outcome: 'already_confirmed' as const, reservation: mapReservation(row) };
-        }
-        if (row.status === 'CANCELADA') return { outcome: 'not_found' as const };
-
-        if (row.status === 'AGUARDANDO_PIX' && row.hold_expires_at.getTime() > Date.now()) {
-          const confirmed = await client.query<ReservationRow>(
-            `UPDATE calendar_reservations
-             SET status = 'CONFIRMADA', confirmed_at = now(), updated_at = now(),
-                 google_event_confirmed_at = NULL
-             WHERE tenant_id = $1 AND id = $2
-             RETURNING ${RESERVATION_COLUMNS}`,
-            [tenantId, row.id],
-          );
-          return { outcome: 'confirmed' as const, reservation: mapReservation(confirmed.rows[0]!) };
-        }
-
-        // Vencida: a vaga precisa continuar livre. A contagem exclui a própria
-        // linha e repete a trava de `createProvisionalReservation`.
-        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
-          `calendar_reservation:${tenantId}`,
-          row.catalog_item_id,
-        ]);
-        const settings = await client.query<{ services: AgendaService[] }>(
-          `SELECT services FROM google_calendar_settings WHERE tenant_id = $1`,
-          [tenantId],
-        );
-        const service = Array.isArray(settings.rows[0]?.services)
-          ? settings.rows[0].services.find((item) => item.catalogItemId === row.catalog_item_id)
-          : undefined;
-        const occupied = await client.query<{ count: number }>(
-          `SELECT count(*)::int AS count
-           FROM calendar_reservations
-           WHERE tenant_id = $1
-             AND catalog_item_id = $2
-             AND id <> $5
-             AND starts_at < $4
-             AND ends_at > $3
-             AND ${ACTIVE_RESERVATION_PREDICATE}`,
-          [tenantId, row.catalog_item_id, row.starts_at, row.ends_at, row.id],
-        );
-        if (!service || (occupied.rows[0]?.count ?? 0) >= service.capacity) {
-          return { outcome: 'unavailable' as const, reservation: mapReservation(row) };
-        }
-        return { outcome: 'restorable' as const, reservation: mapReservation(row) };
-      });
+      return transactions.asWorker('sales', tenantId, (client) =>
+        confirmReservationForPaymentTx(client, tenantId, conversationId),
+      );
     },
 
     /** Fecha a confirmação de uma reserva vencida depois do freeBusy do Google. */
@@ -622,6 +702,7 @@ export function createCalendarReservationsStore(pool: Pool) {
         if (row.status !== 'AGUARDANDO_PIX' && row.status !== 'EXPIRADA') {
           return { outcome: 'not_restorable' as const };
         }
+        if (!row.payment_confirmed_at) return { outcome: 'not_restorable' as const };
         const settings = await client.query<{ services: AgendaService[] }>(
           `SELECT services FROM google_calendar_settings WHERE tenant_id = $1`,
           [tenantId],
@@ -671,14 +752,18 @@ export function createCalendarReservationsStore(pool: Pool) {
       });
     },
 
-    /** Eventos confirmados que ainda não receberam o resumo: retry da varredura. */
+    /** Eventos confirmados ou pagos que ainda não receberam o resumo: retry da varredura. */
     async listReservationsPendingEventConfirmation(limit: number): Promise<CalendarReservation[]> {
       return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query<ReservationRow>(
           `SELECT ${RESERVATION_COLUMNS}
            FROM calendar_reservations
-           WHERE status = 'CONFIRMADA'
-             AND google_event_confirmed_at IS NULL
+           WHERE starts_at > now()
+             AND (
+               (status = 'CONFIRMADA' AND google_event_confirmed_at IS NULL)
+               OR (payment_confirmed_at IS NOT NULL AND google_event_confirmed_at IS NULL)
+               OR (payment_confirmed_at IS NOT NULL AND status <> 'CONFIRMADA')
+             )
            ORDER BY updated_at
            LIMIT $1`,
           [positiveLimit(limit)],

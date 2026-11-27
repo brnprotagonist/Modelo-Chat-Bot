@@ -100,7 +100,12 @@ export async function deliverReservationExpiryNotice(
     job.tenantId,
     job.conversationId,
   );
-  if (!latest || latest.status !== 'EXPIRADA' || latest.cancelReason !== 'reservation_expired') {
+  if (
+    !latest ||
+    latest.status !== 'EXPIRADA' ||
+    latest.cancelReason !== 'reservation_expired' ||
+    latest.paymentConfirmedAt !== null
+  ) {
     return { handled: false };
   }
 

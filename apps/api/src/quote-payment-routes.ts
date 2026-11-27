@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { createDatabase } from '@pulso/database';
+import type { ConfirmReservationForPaymentResult, createDatabase } from '@pulso/database';
 import type { ConfirmReservationAfterPaymentResult } from './integrations/calendar-reservations.js';
 import { reservationSlotLabel } from './integrations/calendar-reservations.js';
 import type { WhatsAppTextSender } from './sales/contracts.js';
@@ -60,6 +60,7 @@ export function registerQuotePaymentRoutes(
       tenantId: string;
       conversationId: string;
       sender?: WhatsAppTextSender | null;
+      reservation?: ConfirmReservationForPaymentResult | null;
     }): Promise<ConfirmReservationAfterPaymentResult>;
   } | null,
 ) {
@@ -185,6 +186,7 @@ export function registerQuotePaymentRoutes(
                 tenantId: actor.tenant.id,
                 conversationId: verification.verification.conversationId,
                 sender: sender ?? null,
+                reservation: 'reservation' in result ? result.reservation : null,
               });
             }
           } catch (error) {

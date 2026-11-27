@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createDatabase, migrate } from '@pulso/database';
 import { applyAgendaAction } from '../src/sales/agenda.js';
 import { createCalendarReservations } from '../src/integrations/calendar-reservations.js';
+import { createReservationExpirySweep } from '../src/integrations/reservation-expiry.js';
+import { deliverReservationExpiryNotice } from '../src/sales/reservation-notice.js';
 import {
   createGoogleCalendarOAuth,
   GOOGLE_CALENDAR_EVENTS_ENDPOINT,
@@ -32,6 +34,7 @@ function createFakeGoogle() {
   const state = {
     accesses: 0,
     patchStatus: 200,
+    freeBusyStatus: 200,
     inserts: [] as GoogleCall[],
     patches: [] as GoogleCall[],
     busy: [] as Busy[],
@@ -46,6 +49,13 @@ function createFakeGoogle() {
       };
     }
     if (url === GOOGLE_CALENDAR_FREEBUSY_ENDPOINT) {
+      if (state.freeBusyStatus >= 400) {
+        return {
+          ok: false,
+          status: state.freeBusyStatus,
+          json: async () => ({ error: 'freebusy failed' }),
+        };
+      }
       return {
         ok: true,
         status: 200,
@@ -103,6 +113,36 @@ async function createReservation() {
   });
   if (!reserved.ok) throw new Error(`reservation failed: ${reserved.reason}`);
   return { calendar, google, reservation: reserved.reservation };
+}
+
+function expirySweep(google: ReturnType<typeof createFakeGoogle>) {
+  const oauth = createGoogleCalendarOAuth({
+    clientId: 'google-client-payment',
+    clientSecret: 'google-secret-payment',
+    fetch: google.fetch,
+  });
+  return createReservationExpirySweep({
+    database,
+    google: oauth,
+    encryptionKey,
+    request: google.fetch,
+  });
+}
+
+function noticeJob() {
+  return {
+    id: 'payment-confirm-job',
+    tenantId,
+    conversationId,
+    phoneNumberId,
+    latestExternalMessageId: 'wamid.payment-confirm',
+    generation: 1,
+    claimToken: 'claim-payment-confirm',
+    decision: null,
+    decisionGeneration: null,
+    sendState: 'NONE' as const,
+    sentReplyParts: 0,
+  };
 }
 
 describeWithDatabase('payment confirmation of a calendar reservation (#442)', () => {
@@ -194,9 +234,10 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
       customer_confirmed_notified_at: Date | null;
       google_event_id: string | null;
       google_event_confirmed_at: Date | null;
+      payment_confirmed_at: Date | null;
     }>(
       `SELECT status, confirmed_at, customer_confirmed_notified_at,
-              google_event_id, google_event_confirmed_at
+              google_event_id, google_event_confirmed_at, payment_confirmed_at
        FROM calendar_reservations WHERE id = $1`,
       [id],
     );
@@ -335,6 +376,150 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
     const row = await stored(reservation.id);
     expect(row.status).toBe('CONFIRMADA');
     expect(row.google_event_confirmed_at).toBeNull();
+  });
+
+  it('never touches an old expired reservation whose slot is in the past', async () => {
+    const { calendar, google, reservation } = await createReservation();
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET status = 'EXPIRADA', expired_at = now(), hold_expires_at = now() - interval '1 minute',
+           cancel_reason = 'reservation_expired',
+           starts_at = now() - interval '2 days',
+           ends_at = now() - interval '2 days' + interval '30 minutes'
+       WHERE id = $1`,
+      [reservation.id],
+    );
+    google.state.patches.length = 0;
+    google.state.inserts.length = 0;
+    const sender = vi.fn(async () => ({ messageId: 'wamid.never.old' }));
+
+    const result = await calendar.confirmReservationAfterPayment({
+      tenantId,
+      conversationId,
+      sender,
+    });
+
+    expect(result).toEqual({
+      reservation: null,
+      warning: null,
+      customerNotice: 'none',
+      eventSynced: false,
+    });
+    expect(sender).not.toHaveBeenCalled();
+    expect(google.state.patches).toEqual([]);
+    expect(google.state.inserts).toEqual([]);
+    await expect(
+      database.listActiveReservations(tenantId, serviceId, startsAt, endsAt),
+    ).resolves.toEqual([]);
+
+    const row = await stored(reservation.id);
+    expect(row.status).toBe('EXPIRADA');
+    expect(row.payment_confirmed_at).toBeNull();
+    expect(row.customer_confirmed_notified_at).toBeNull();
+  });
+
+  it('keeps a paid slot protected when Google fails and a later sweep finishes it', async () => {
+    const { calendar, google, reservation } = await createReservation();
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET hold_expires_at = now() - interval '1 minute'
+       WHERE id = $1`,
+      [reservation.id],
+    );
+    google.state.freeBusyStatus = 500;
+    google.state.patchStatus = 500;
+
+    const first = await calendar.confirmReservationAfterPayment({
+      tenantId,
+      conversationId,
+      sender: null,
+    });
+    expect(first.warning).toBeNull();
+    expect(first.eventSynced).toBe(false);
+    expect(first.reservation?.status).toBe('CONFIRMADA');
+    let row = await stored(reservation.id);
+    expect(row.status).toBe('CONFIRMADA');
+    expect(row.payment_confirmed_at).not.toBeNull();
+    expect(row.google_event_confirmed_at).toBeNull();
+
+    // Google ainda fora: a varredura não expira a vaga paga, só tenta de novo.
+    const sweep = expirySweep(google);
+    const failed = await sweep.runReservationExpirySweep({ now: new Date() });
+    expect(failed).toMatchObject({
+      expired: 0,
+      woken: 0,
+      pendingConfirmed: 1,
+      eventsConfirmed: 0,
+    });
+    row = await stored(reservation.id);
+    expect(row.status).toBe('CONFIRMADA');
+    expect(row.payment_confirmed_at).not.toBeNull();
+
+    await expect(
+      database.getLatestReservationForConversation(tenantId, conversationId),
+    ).resolves.toMatchObject({ status: 'CONFIRMADA', paymentConfirmedAt: expect.any(Date) });
+    const adapters = { sendWhatsAppText: vi.fn() } as never;
+    await expect(
+      deliverReservationExpiryNotice({
+        database,
+        agenda: {} as never,
+        job: noticeJob(),
+        adapters,
+        round: {} as never,
+      }),
+    ).resolves.toEqual({ handled: false });
+    await expect(
+      database.listActiveReservations(tenantId, serviceId, startsAt, endsAt),
+    ).resolves.toEqual([{ start: startsAt, end: endsAt }]);
+
+    // Google volta: a varredura seguinte termina a confirmação e para.
+    google.state.freeBusyStatus = 200;
+    google.state.patchStatus = 200;
+    const later = await sweep.runReservationExpirySweep({ now: new Date() });
+    expect(later).toMatchObject({ pendingConfirmed: 1, eventsConfirmed: 1 });
+    row = await stored(reservation.id);
+    expect(row.google_event_confirmed_at).not.toBeNull();
+  });
+
+  it('never sends the expiry notice for an expired reservation with confirmed payment', async () => {
+    const { calendar, google, reservation } = await createReservation();
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET status = 'EXPIRADA', expired_at = now(), hold_expires_at = now() - interval '1 minute',
+           cancel_reason = 'reservation_expired'
+       WHERE id = $1`,
+      [reservation.id],
+    );
+    google.state.freeBusyStatus = 500;
+    const sender = vi.fn(async () => ({ messageId: 'wamid.never.expiry' }));
+
+    const result = await calendar.confirmReservationAfterPayment({
+      tenantId,
+      conversationId,
+      sender,
+    });
+    expect(result.warning).toBe('horario_indisponivel');
+    expect(sender).not.toHaveBeenCalled();
+    const row = await stored(reservation.id);
+    expect(row.status).toBe('EXPIRADA');
+    expect(row.payment_confirmed_at).not.toBeNull();
+    await expect(database.claimExpiredReservations(10)).resolves.toEqual([]);
+    await expect(
+      database.listActiveReservations(tenantId, serviceId, startsAt, endsAt),
+    ).resolves.toEqual([{ start: startsAt, end: endsAt }]);
+
+    const sendWhatsAppText = vi.fn(async () => ({ messageId: 'wamid.never.expiry' }));
+    const adapters = { sendWhatsAppText } as never;
+    await expect(
+      deliverReservationExpiryNotice({
+        database,
+        agenda: {} as never,
+        job: noticeJob(),
+        adapters,
+        round: {} as never,
+      }),
+    ).resolves.toEqual({ handled: false });
+    expect(sendWhatsAppText).not.toHaveBeenCalled();
   });
 
   it('opens Handoff instead of cancelling or rescheduling a paid reservation', async () => {

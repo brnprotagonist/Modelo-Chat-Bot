@@ -162,6 +162,7 @@ function fakeDeps(
           customerNoticeSkippedReason: null,
           customerConfirmedNotifiedAt: null,
           googleEventConfirmedAt: null,
+          paymentConfirmedAt: null,
         };
         reservations.set(input.idempotencyKey, reservation);
         return { ok: true, created: true, reservation };
@@ -321,6 +322,7 @@ describe('sales agenda context pack', () => {
       customerNoticeSkippedReason: null,
       customerConfirmedNotifiedAt: null,
       googleEventConfirmedAt: null,
+      paymentConfirmedAt: null,
     };
     const loaded = await load({ openReservation });
     expect(loaded.result.agenda?.openReservation).toEqual({

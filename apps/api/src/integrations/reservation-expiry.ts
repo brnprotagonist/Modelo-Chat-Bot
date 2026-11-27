@@ -72,12 +72,14 @@ export function createReservationExpirySweep(deps: ReservationExpiryDeps) {
       if (await calendar.removeGoogleEvent(reservation)) result.pendingRemoved += 1;
     }
 
-    // Pagamento confirmado com o Google fora do ar: tenta renomear o evento de
-    // novo na mesma varredura, sem tocar no pagamento.
+    // Pagamento confirmado com o Google fora do ar: a linha marcada não expira
+    // e a mesma varredura retoma a confirmação, inclusive a restauração da
+    // reserva que já tinha vencido. Para no horário do compromisso.
     const pendingConfirmation = await deps.database.listReservationsPendingEventConfirmation(50);
     result.pendingConfirmed = pendingConfirmation.length;
     for (const reservation of pendingConfirmation) {
-      if (await calendar.confirmGoogleEvent(reservation)) result.eventsConfirmed += 1;
+      const finished = await calendar.finishPaymentConfirmation(reservation);
+      if (finished.eventSynced) result.eventsConfirmed += 1;
     }
 
     return result;

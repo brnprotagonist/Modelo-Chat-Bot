@@ -750,6 +750,7 @@ for (const payment of agendaPayments) {
        cancel_reason = EXCLUDED.cancel_reason,
        expired_at = EXCLUDED.expired_at,
        confirmed_at = EXCLUDED.confirmed_at,
+       payment_confirmed_at = NULL,
        customer_confirmed_notified_at = NULL,
        google_event_confirmed_at = NULL`,
     [
