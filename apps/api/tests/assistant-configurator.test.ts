@@ -529,7 +529,7 @@ describe('configurator proposals are untrusted configuration', () => {
       message: 'Quero chamar de Lia',
       signal: AbortSignal.timeout(5000),
     });
-    expect(result.output).toEqual({ ...output, nextExample: null });
+    expect(result.output).toEqual({ ...output, nextExample: null, agendaCapacity: null });
     expect(result.inputTokens).toBe(100);
     const request = JSON.parse(fetcher.mock.calls[0]![1].body);
     expect(request.model).toBe('openai/gpt-6-luna');

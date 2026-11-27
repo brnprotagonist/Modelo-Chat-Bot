@@ -110,6 +110,8 @@ O proprietário publica pelo painel. A versão publicada é imutável. Não exis
 
 `Mais ajustes` reúne identidade, tom, limites, catálogo e publicação. `Adicionar serviço` abre o catálogo. `Dados da empresa` abre a entrevista de dados do negócio.
 
+A conversa também conhece a agenda. Quando o dono informa a capacidade de um serviço já configurado ("tenho 3 boxes de lavagem"), o Meu Assistente grava a capacidade na configuração da agenda e confirma o valor novo. Serviço ausente da agenda, nome que combina com mais de um serviço ou serviço só no catálogo fazem o assistente perguntar ou explicar como marcar "Precisa de horário" e a duração em Perfil da empresa > Integrações, sem gravar nada. Sem Google Agenda conectado, ele orienta a conectar e também não grava. Só o proprietário altera a capacidade pela conversa. O assistente explica a aba Integrações: conexão do Google Agenda, serviços com duração e capacidade, horário de funcionamento com intervalos e prazo da reserva sem Pix (15, 30 ou 60 minutos).
+
 ## Página `Perfil da empresa`
 
 Arquivo: `apps/web/src/settings.tsx` e `apps/web/src/company-profile-tabs.tsx`.

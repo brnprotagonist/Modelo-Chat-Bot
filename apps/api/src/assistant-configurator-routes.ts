@@ -1,8 +1,9 @@
 import { AiUsageLimitError, reportedUsage, runMeteredAiCall } from './ai-usage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { createDatabase } from '@pulso/database';
+import type { ActorScope, AgendaSettings, createDatabase } from '@pulso/database';
 import {
+  applyAgendaCapacityReply,
   applyConfiguratorResult,
   CONFIGURATOR_MODEL,
   configurationSchema,
@@ -12,11 +13,18 @@ import {
   type ConfiguratorProvider,
   type ConfiguratorState,
 } from './assistant-configurator.js';
+import {
+  agendaCapacityFrom,
+  agendaCapacityReply,
+  resolveAgendaCapacity,
+  type ConfiguratorAgendaContext,
+} from './assistant-configurator-agenda.js';
+import { publishedCatalogServices } from './integrations/agenda-settings.js';
 import { audioDuration, MAX_AUDIO_BYTES } from './assistant-audio.js';
 
 type Actor = {
   authSubject: string;
-  scope: string;
+  scope: ActorScope;
   tenant: { id: string; name: string; role: string };
 };
 const revision = z.number().int().min(0).max(2147483646);
@@ -108,6 +116,26 @@ export function registerConfiguratorRoutes(
       },
     };
   }
+  async function agendaContext(
+    actor: Actor,
+  ): Promise<{ agenda: ConfiguratorAgendaContext; settings: AgendaSettings }> {
+    const [connection, catalog, settings] = await Promise.all([
+      input.database.getGoogleCalendarConnection(actor.authSubject, actor.tenant.id, actor.scope),
+      input.database.getAssistantCatalog(actor.authSubject, actor.tenant.id),
+      input.database.getAgendaSettings(actor.tenant.id),
+    ]);
+    if (connection.status === 'forbidden' || catalog.status === 'forbidden')
+      throw new Error('configurator_forbidden');
+    return {
+      agenda: {
+        connected:
+          connection.connection.hasRefreshToken && connection.connection.disconnectedAt === null,
+        services: settings.services,
+        catalogServices: publishedCatalogServices(catalog.entries),
+      },
+      settings,
+    };
+  }
   app.get(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
     if (!actor) return;
@@ -163,6 +191,7 @@ export function registerConfiguratorRoutes(
     const signal = AbortSignal.timeout(30_000);
     try {
       const previous = state(reserved.current, actor.tenant.name);
+      const { agenda, settings: currentSettings } = await agendaContext(actor);
       const result = await Promise.race([
         runMeteredAiCall({
           database: input.database,
@@ -174,6 +203,7 @@ export function registerConfiguratorRoutes(
             const result = await input.provider!.configure({
               state: previous,
               message: parsed.data.message,
+              agenda,
               signal,
             });
             reportUsage(reportedUsage(result));
@@ -191,16 +221,33 @@ export function registerConfiguratorRoutes(
         result,
         actor.tenant.name,
       );
+      const action = agendaCapacityFrom(result.output);
+      let final = next;
+      if (action) {
+        const outcome = resolveAgendaCapacity(action, agenda, currentSettings);
+        if (outcome.kind === 'saved') {
+          const agendaSaved = await input.database.saveAgendaSettings(
+            actor.tenant.id,
+            outcome.settings,
+            actor.authSubject,
+            request.id,
+            actor.scope,
+          );
+          if (agendaSaved === 'forbidden') throw new Error('configurator_forbidden');
+        }
+        const reply = agendaCapacityReply(outcome, currentSettings);
+        if (reply) final = applyAgendaCapacityReply(next, reply);
+      }
       const saved = await input.database.finishConfiguratorCall(
         actor.authSubject,
         actor.tenant.id,
         reserved.run,
-        next,
+        final,
         true,
       );
       timing(request, reply, 'persist');
       if (!saved) return reply.code(409).send({ error: 'configurator_conflict' });
-      return { ...next, revision: saved.revision };
+      return { ...final, revision: saved.revision };
     } catch (error) {
       timing(request, reply, 'provider');
       if (error instanceof Error && error.message === 'configurator_forbidden')
