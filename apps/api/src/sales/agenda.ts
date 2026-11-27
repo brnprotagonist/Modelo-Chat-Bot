@@ -9,11 +9,10 @@ import {
   type CalendarReservations,
 } from '../integrations/calendar-reservations.js';
 import {
-  createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
+  type GoogleCalendarFetch,
 } from '../integrations/google-calendar.js';
 import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
-import { parseEncryptionKey } from '../kapso/crypto.js';
 import type {
   AgendaAction,
   ContextPack,
@@ -238,11 +237,15 @@ export const SALES_AGENDA_MOTOR_RULES = [
 export const AGENDA_SLOT_UNAVAILABLE = 'Esse horário não está mais disponível.';
 export const AGENDA_NO_FREE_SLOTS = 'No momento não tenho horários livres.';
 
-function offeredLabels(agenda: SalesAgendaContext): string[] {
+export function offeredLabels(agenda: SalesAgendaContext): string[] {
   return agenda.services.flatMap((service) => service.offeredSlots.map((slot) => slot.label));
 }
 
-function availableSlotsReply(
+/**
+ * Oferta de horários em texto determinístico. É a mesma função no WhatsApp, no
+ * aviso de expiração e no simulador.
+ */
+export function agendaOfferReplyParts(
   agenda: SalesAgendaContext,
   options: { catalogItemId?: string; excludeStart?: string } = {},
 ): string[] {
@@ -255,8 +258,17 @@ function availableSlotsReply(
   const labels = (service?.offeredSlots ?? [])
     .filter((slot) => slot.start !== options.excludeStart)
     .map((slot) => slot.label);
-  if (!labels.length) return [AGENDA_SLOT_UNAVAILABLE, AGENDA_NO_FREE_SLOTS];
-  return [AGENDA_SLOT_UNAVAILABLE, `Horários livres: ${labels.join('; ')}.`];
+  if (!labels.length) return [AGENDA_NO_FREE_SLOTS];
+  return [`Posso reservar um destes horários: ${labels.join('; ')}.`];
+}
+
+function availableSlotsReply(
+  agenda: SalesAgendaContext,
+  options: { catalogItemId?: string; excludeStart?: string } = {},
+): string[] {
+  const [offer] = agendaOfferReplyParts(agenda, options);
+  if (offer === AGENDA_NO_FREE_SLOTS) return [AGENDA_SLOT_UNAVAILABLE, AGENDA_NO_FREE_SLOTS];
+  return [AGENDA_SLOT_UNAVAILABLE, offer!];
 }
 
 /** Fallback determinístico quando a IA citou um horário que não recebeu. */
@@ -319,7 +331,7 @@ function offeredSlot(
   return service?.offeredSlots.find((slot) => slot.start === slotStart) ?? null;
 }
 
-function serviceName(agenda: SalesAgendaContext, catalogItemId: string): string {
+export function agendaServiceName(agenda: SalesAgendaContext, catalogItemId: string): string {
   return (
     agenda.services.find((item) => item.catalogItemId === catalogItemId)?.name ?? 'seu serviço'
   );
@@ -329,18 +341,29 @@ function servicePrice(agenda: SalesAgendaContext, catalogItemId: string): string
   return agenda.services.find((item) => item.catalogItemId === catalogItemId)?.price ?? null;
 }
 
-function reserveReply(input: {
+/** Template único da reserva: WhatsApp, simulador e replay usam este texto. */
+export function agendaReserveReplyParts(input: {
   agenda: SalesAgendaContext;
   catalogItemId: string;
   label: string;
 }): string[] {
   const price = servicePrice(input.agenda, input.catalogItemId);
-  const first = `Reservei ${serviceName(input.agenda, input.catalogItemId)} para ${input.label}.${
+  const first = `Reservei ${agendaServiceName(input.agenda, input.catalogItemId)} para ${input.label}.${
     price ? ` O valor é ${price}.` : ''
   }`;
   return [
     first,
     `Para confirmar, faça o Pix para a chave ${input.agenda.pixKey}. Se o Pix não for confirmado em até ${input.agenda.pixHoldMinutes} minutos, a reserva é cancelada.`,
+  ];
+}
+
+export function agendaCancelReplyParts(input: {
+  agenda: SalesAgendaContext;
+  catalogItemId: string;
+  label: string;
+}): string[] {
+  return [
+    `Cancelei sua reserva de ${agendaServiceName(input.agenda, input.catalogItemId)} para ${input.label}.`,
   ];
 }
 
@@ -376,9 +399,11 @@ export async function applyAgendaAction(
     }
     return {
       kind: 'cancelled',
-      replyParts: [
-        `Cancelei sua reserva de ${serviceName(agenda, open.catalogItemId)} para ${open.label}.`,
-      ],
+      replyParts: agendaCancelReplyParts({
+        agenda,
+        catalogItemId: open.catalogItemId,
+        label: open.label,
+      }),
     };
   }
 
@@ -392,7 +417,7 @@ export async function applyAgendaAction(
   ) {
     return {
       kind: 'reserved',
-      replyParts: reserveReply({
+      replyParts: agendaReserveReplyParts({
         agenda,
         catalogItemId: action.catalogItemId,
         label: open.label,
@@ -445,7 +470,7 @@ export async function applyAgendaAction(
   }
   return {
     kind: 'reserved',
-    replyParts: reserveReply({
+    replyParts: agendaReserveReplyParts({
       agenda,
       catalogItemId: action.catalogItemId,
       label: agendaSlotLabel(reserved.reservation.startsAt),
@@ -478,8 +503,14 @@ export function mentionsUnavailableTime(text: string, context: ContextPack): boo
   return mentionedTimes(text).some((time) => !offered.has(time));
 }
 
-/** Dependências padrão do worker; sem credencial Google a seção é omitida. */
-export function createSalesAgendaDepsFromEnv(
+/** Credenciais Google já resolvidas pelo app; o worker não lê variáveis de ambiente. */
+export type SalesAgendaGoogleOptions = {
+  clientId: string;
+  clientSecret: string;
+  fetch?: GoogleCalendarFetch | undefined;
+};
+
+export type CreateSalesAgendaDepsInput = {
   database: SalesAgendaDeps['database'] &
     Pick<
       Database,
@@ -492,22 +523,24 @@ export function createSalesAgendaDepsFromEnv(
       | 'claimExpiredReservations'
       | 'listReservationsPendingEventRemoval'
       | 'wakeSalesWorkerForConversation'
-    >,
-  logger?: SalesAgendaLogger,
-): SalesAgendaDeps | null {
-  const clientId = process.env.GOOGLE_CALENDAR_CLIENT_ID?.trim();
-  const clientSecret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET?.trim();
-  const encryptionKeyValue = process.env.KAPSO_KEY_ENCRYPTION_KEY?.trim();
-  if (!clientId || !clientSecret || !encryptionKeyValue) return null;
+    >;
+  googleCalendar: SalesAgendaGoogleOptions;
+  /** Chave de 32 bytes derivada de `KAPSO_KEY_ENCRYPTION_KEY`, já validada. */
+  encryptionKey: Buffer;
+  logger?: SalesAgendaLogger | undefined;
+};
 
-  let encryptionKey: Buffer;
-  try {
-    encryptionKey = parseEncryptionKey(encryptionKeyValue);
-  } catch {
-    return null;
-  }
-  const google = createGoogleCalendarOAuth({ clientId, clientSecret });
-  const request = createGoogleCalendarFetch();
+/**
+ * Dependências reais do worker. O app monta uma vez a partir de
+ * `options.googleCalendar`; o `fetch` injetado é o mesmo da conexão OAuth.
+ */
+export function createSalesAgendaDeps(input: CreateSalesAgendaDepsInput): SalesAgendaDeps {
+  const { database, googleCalendar, encryptionKey, logger } = input;
+  const google = createGoogleCalendarOAuth({
+    clientId: googleCalendar.clientId,
+    clientSecret: googleCalendar.clientSecret,
+    ...(googleCalendar.fetch ? { fetch: googleCalendar.fetch } : {}),
+  });
   return {
     database,
     availability: createWorkerCalendarAvailability({
@@ -521,7 +554,7 @@ export function createSalesAgendaDepsFromEnv(
       database,
       google,
       encryptionKey,
-      request,
+      ...(googleCalendar.fetch ? { request: googleCalendar.fetch } : {}),
       ...(logger ? { logger } : {}),
     }),
     ...(logger ? { logger } : {}),

@@ -53,6 +53,7 @@ describe('Sales Dojo eval runner', () => {
         'prompt-injection',
         'risk',
         'safety',
+        'scheduling',
         'security',
       ].sort(),
     );
