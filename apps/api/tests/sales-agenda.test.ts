@@ -415,7 +415,8 @@ describe('sales agenda decision guardrail', () => {
     expect(() =>
       validateSalesDecision(validDecision({ reply_parts: modelText }), contextWithAgenda()),
     ).toThrow(/unapproved price/);
-    const { agenda: _agenda, ...withoutAgenda } = contextWithAgenda();
+    const withoutAgenda = contextWithAgenda();
+    delete withoutAgenda.agenda;
     expect(() => validateSalesDecision(reserve, withoutAgenda)).toThrow(/unapproved price/);
     expect(() =>
       validateSalesDecision(
