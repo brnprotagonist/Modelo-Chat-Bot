@@ -303,7 +303,7 @@ export function AgendaSettingsSection() {
 
   return (
     <Section title="Agenda">
-      <form className="profile-form agenda-form" onSubmit={save}>
+      <form className="profile-form agenda-form" onSubmit={save} noValidate>
         <div className="profile-subsection">
           <h3 className="profile-subtitle">Serviços com horário</h3>
           <p className="profile-hint">

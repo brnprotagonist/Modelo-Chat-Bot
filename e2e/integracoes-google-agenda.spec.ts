@@ -282,7 +282,7 @@ test('sem o Google conectado, a configuração da agenda não aparece', async ({
   await signIn(page);
   const card = await openIntegrations(page);
   await expect(card.getByRole('button', { name: 'Conectar', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Agenda' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Agenda', exact: true })).toHaveCount(0);
   await expect(page.getByText('Serviços com horário')).toHaveCount(0);
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
   await expect(page.getByText('Prazo para o Pix')).toHaveCount(0);
@@ -293,7 +293,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await signIn(page);
   await openIntegrations(page);
 
-  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
   await expect(agenda).toBeVisible();
   const service = agenda
     .getByTestId('agenda-service')
@@ -317,8 +317,8 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await expect(agenda.getByText('Agenda salva.')).toBeVisible();
 
   await page.goto('/#perfil/integracoes');
-  await expect(page.getByRole('region', { name: 'Agenda' })).toBeVisible();
-  const reloaded = page.getByRole('region', { name: 'Agenda' });
+  await expect(page.getByRole('region', { name: 'Agenda', exact: true })).toBeVisible();
+  const reloaded = page.getByRole('region', { name: 'Agenda', exact: true });
   const reloadedService = reloaded
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
@@ -343,7 +343,7 @@ test('valor inválido mostra o erro no campo e não salva', async ({ page }) => 
   await signIn(page);
   await openIntegrations(page);
 
-  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
   const service = agenda
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
@@ -381,7 +381,7 @@ test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
   await signIn(page);
   await openIntegrations(page);
 
-  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
   const service = agenda
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
