@@ -188,10 +188,10 @@ export async function markReservationForConfirmedPayment(
     // Se a transação já abortou, restaurar o principal também falha; o erro
     // original é que precisa chegar à decisão de pagamento.
     await client
-      .query(
-        `SELECT set_config('app.worker', $1, true), set_config('app.tenant_id', $2, true)`,
-        [worker, tenant],
-      )
+      .query(`SELECT set_config('app.worker', $1, true), set_config('app.tenant_id', $2, true)`, [
+        worker,
+        tenant,
+      ])
       .catch(() => undefined);
   }
 }
