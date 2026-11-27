@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bootstrapRobinsonOwner,
   ROBINSON_ROBINSON_TENANT_ID,
@@ -771,7 +771,7 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
   });
 
   async function expiredReservation(input: {
-    lastInboundAt: string;
+    lastInboundAt: Date;
     idempotencyKey: string;
   }): Promise<{ conversationId: string }> {
     // O job inicial do beforeEach foi só a mensagem de entrada; libera a
@@ -1013,7 +1013,7 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
 
   it('notifies an expired reservation once with fresh slots inside the 24h window', async () => {
     const { conversationId } = await expiredReservation({
-      lastInboundAt: '2026-11-27T11:00:00.000Z',
+      lastInboundAt: new Date(Date.now() - 60 * 60_000),
       idempotencyKey: 'expired-notice-1',
     });
     const noticeJob = await wakeAndClaim(conversationId);
@@ -1059,7 +1059,7 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
 
   it('records janela_fechada and sends nothing when the 24h window is closed', async () => {
     const { conversationId } = await expiredReservation({
-      lastInboundAt: '2026-11-25T11:00:00.000Z',
+      lastInboundAt: new Date(Date.now() - 25 * 60 * 60_000),
       idempotencyKey: 'expired-notice-closed',
     });
     const noticeJob = await wakeAndClaim(conversationId);
@@ -1121,6 +1121,10 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
       action: fixture.agendaAction!,
     });
     expect(whatsappResult.kind).toBe('reserved');
+
+    // O simulador não tem credencial nem cliente Google: nenhum endpoint pode
+    // ser chamado durante a reserva em memória.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
     const simulation = await simulateAssistant({
       tenant: { id: tenantId, name: 'Empresa Teste' },
@@ -1203,6 +1207,8 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
       [tenantId],
     );
     expect(afterCancel.rows[0]!.count).toBe(before.rows[0]!.count);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 
   it('creates exactly one reservation and sends the catalog price, Pix key and deadline', async () => {
