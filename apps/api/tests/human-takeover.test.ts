@@ -243,13 +243,20 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       await database.resumeResolvedHandoffs();
       expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
 
+      // `opened_at` vem do relógio do PostgreSQL (microssegundos) e o eco
+      // carrega um Date do Node (milissegundos, com outro relógio). O +1 ms
+      // cobre esse corte e mantém a resposta do dono comprovadamente depois
+      // do pedido, sem depender do relógio do processo de teste.
+      const ownerReplyAt = await pool.query<{ sent_at: Date }>(
+        `SELECT now() + interval '1 millisecond' AS sent_at`,
+      );
       await database.ingestWhatsAppAppEchoes(phoneNumberId, [
         {
           externalMessageId: 'wamid.ticket-echo.owner',
           to: '5513995000301',
           messageType: 'text',
           textBody: 'Oi, aqui é o Daniel. Já te ajudo.',
-          sentAt: new Date(),
+          sentAt: ownerReplyAt.rows[0]!.sent_at,
         },
       ]);
       expect(await openPendencies(conversationId)).toBe(0);
