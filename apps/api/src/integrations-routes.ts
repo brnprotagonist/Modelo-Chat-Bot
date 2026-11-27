@@ -137,6 +137,10 @@ export function registerIntegrationRoutes(
     }),
   );
 
+  // A volta do Google é uma navegação cross-site e o cookie SameSite=strict
+  // pode não chegar. O state assinado, de uso único e criado por um
+  // proprietário autenticado é a autorização desta rota; o token do Google
+  // nunca passa pelo navegador.
   app.get('/api/integrations/google-calendar/callback', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const query = callbackQuerySchema.safeParse(request.query);
