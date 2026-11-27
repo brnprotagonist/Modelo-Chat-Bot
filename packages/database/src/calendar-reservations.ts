@@ -1,0 +1,372 @@
+import type { Pool, PoolClient } from 'pg';
+import type { AgendaService } from './google-calendar-settings.js';
+import { createTenantTransaction } from './tenant-transaction.js';
+
+/**
+ * Reserva da agenda da Pulso (#440). A provisória fica `AGUARDANDO_PIX` e
+ * bloqueia a vaga até `hold_expires_at`; só `CONFIRMADA` ocupa a vaga depois
+ * disso. O evento no Google é opcional nesta camada.
+ */
+export type CalendarReservationStatus = 'AGUARDANDO_PIX' | 'CONFIRMADA' | 'EXPIRADA' | 'CANCELADA';
+
+export type CalendarReservation = {
+  id: string;
+  tenantId: string;
+  conversationId: string;
+  catalogItemId: string;
+  serviceName: string;
+  customerName: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  status: CalendarReservationStatus;
+  holdExpiresAt: Date;
+  googleEventId: string | null;
+  googleEventRemovedAt: Date | null;
+  idempotencyKey: string;
+  cancelReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  confirmedAt: Date | null;
+  expiredAt: Date | null;
+  cancelledAt: Date | null;
+};
+
+export type CreateProvisionalReservationInput = {
+  tenantId: string;
+  conversationId: string;
+  catalogItemId: string;
+  customerName: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  idempotencyKey: string;
+};
+
+export type CreateProvisionalReservationResult =
+  | { ok: true; created: boolean; reservation: CalendarReservation }
+  | { ok: false; reason: 'sem_vaga' | 'servico_sem_agenda' };
+
+export type CancelReservationResult =
+  'cancelled' | 'already_cancelled' | 'not_cancellable' | 'not_found';
+
+type ReservationRow = {
+  id: string;
+  tenant_id: string;
+  conversation_id: string;
+  catalog_item_id: string;
+  service_name: string;
+  customer_name: string | null;
+  starts_at: Date;
+  ends_at: Date;
+  status: CalendarReservationStatus;
+  hold_expires_at: Date;
+  google_event_id: string | null;
+  google_event_removed_at: Date | null;
+  idempotency_key: string;
+  cancel_reason: string | null;
+  created_at: Date;
+  updated_at: Date;
+  confirmed_at: Date | null;
+  expired_at: Date | null;
+  cancelled_at: Date | null;
+};
+
+const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, service_name,
+  customer_name, starts_at, ends_at, status, hold_expires_at, google_event_id,
+  google_event_removed_at, idempotency_key, cancel_reason, created_at, updated_at,
+  confirmed_at, expired_at, cancelled_at`;
+
+/** Vaga ocupada: confirmada ou provisória dentro do prazo do Pix. */
+const ACTIVE_RESERVATION_PREDICATE = `(
+  status = 'CONFIRMADA'
+  OR (status = 'AGUARDANDO_PIX' AND hold_expires_at > now())
+)`;
+
+function mapReservation(row: ReservationRow): CalendarReservation {
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    conversationId: row.conversation_id,
+    catalogItemId: row.catalog_item_id,
+    serviceName: row.service_name,
+    customerName: row.customer_name,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    status: row.status,
+    holdExpiresAt: row.hold_expires_at,
+    googleEventId: row.google_event_id,
+    googleEventRemovedAt: row.google_event_removed_at,
+    idempotencyKey: row.idempotency_key,
+    cancelReason: row.cancel_reason,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    confirmedAt: row.confirmed_at,
+    expiredAt: row.expired_at,
+    cancelledAt: row.cancelled_at,
+  };
+}
+
+function positiveLimit(limit: number): number {
+  return Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 1;
+}
+
+async function findReservationByIdempotencyKey(
+  client: PoolClient,
+  tenantId: string,
+  idempotencyKey: string,
+): Promise<CalendarReservation | null> {
+  const result = await client.query<ReservationRow>(
+    `SELECT ${RESERVATION_COLUMNS}
+     FROM calendar_reservations
+     WHERE tenant_id = $1 AND idempotency_key = $2`,
+    [tenantId, idempotencyKey],
+  );
+  const row = result.rows[0];
+  return row ? mapReservation(row) : null;
+}
+
+export function createCalendarReservationsStore(pool: Pool) {
+  const transactions = createTenantTransaction(pool);
+
+  return {
+    /**
+     * Cria a reserva provisória numa transação só. A trava por empresa e
+     * serviço serializa as criações concorrentes, então a contagem de vagas e
+     * o insert enxergam o mesmo estado.
+     */
+    async createProvisionalReservation(
+      input: CreateProvisionalReservationInput,
+    ): Promise<CreateProvisionalReservationResult> {
+      return transactions.asWorker('sales', input.tenantId, async (client) => {
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+          `calendar_reservation:${input.tenantId}`,
+          input.catalogItemId,
+        ]);
+
+        const existing = await findReservationByIdempotencyKey(
+          client,
+          input.tenantId,
+          input.idempotencyKey,
+        );
+        if (existing) return { ok: true as const, created: false, reservation: existing };
+
+        const settings = await client.query<{
+          pix_hold_minutes: number;
+          services: AgendaService[];
+        }>(
+          `SELECT pix_hold_minutes, services
+           FROM google_calendar_settings
+           WHERE tenant_id = $1`,
+          [input.tenantId],
+        );
+        const settingsRow = settings.rows[0];
+        const service = Array.isArray(settingsRow?.services)
+          ? settingsRow.services.find((item) => item.catalogItemId === input.catalogItemId)
+          : undefined;
+        if (!settingsRow || !service) return { ok: false as const, reason: 'servico_sem_agenda' };
+
+        const occupied = await client.query<{ count: number }>(
+          `SELECT count(*)::int AS count
+           FROM calendar_reservations
+           WHERE tenant_id = $1
+             AND catalog_item_id = $2
+             AND starts_at < $4
+             AND ends_at > $3
+             AND ${ACTIVE_RESERVATION_PREDICATE}`,
+          [input.tenantId, input.catalogItemId, input.startsAt, input.endsAt],
+        );
+        if ((occupied.rows[0]?.count ?? 0) >= service.capacity) {
+          return { ok: false as const, reason: 'sem_vaga' };
+        }
+
+        const inserted = await client.query<ReservationRow>(
+          `INSERT INTO calendar_reservations (
+             tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+             starts_at, ends_at, status, hold_expires_at, idempotency_key
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, 'AGUARDANDO_PIX',
+             now() + ($8 * interval '1 minute'), $9
+           )
+           ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+           RETURNING ${RESERVATION_COLUMNS}`,
+          [
+            input.tenantId,
+            input.conversationId,
+            input.catalogItemId,
+            service.name,
+            input.customerName,
+            input.startsAt,
+            input.endsAt,
+            settingsRow.pix_hold_minutes,
+            input.idempotencyKey,
+          ],
+        );
+        const row = inserted.rows[0];
+        if (row) return { ok: true as const, created: true, reservation: mapReservation(row) };
+
+        // Outra transação gravou a mesma chave entre a leitura e o insert.
+        const raced = await findReservationByIdempotencyKey(
+          client,
+          input.tenantId,
+          input.idempotencyKey,
+        );
+        if (!raced) throw new Error('calendar reservation idempotency conflict without a row');
+        return { ok: true as const, created: false, reservation: raced };
+      });
+    },
+
+    /** Intervalos ocupados que alimentam `findFreeSlots`. */
+    async listActiveReservations(
+      tenantId: string,
+      catalogItemId: string,
+      from: Date,
+      to: Date,
+    ): Promise<{ start: Date; end: Date }[]> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<{ starts_at: Date; ends_at: Date }>(
+          `SELECT starts_at, ends_at
+           FROM calendar_reservations
+           WHERE tenant_id = $1
+             AND catalog_item_id = $2
+             AND starts_at < $4
+             AND ends_at > $3
+             AND ${ACTIVE_RESERVATION_PREDICATE}
+           ORDER BY starts_at`,
+          [tenantId, catalogItemId, from, to],
+        );
+        return result.rows.map((row) => ({ start: row.starts_at, end: row.ends_at }));
+      });
+    },
+
+    async setReservationGoogleEvent(id: string, eventId: string): Promise<boolean> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query(
+          `UPDATE calendar_reservations
+           SET google_event_id = $2, updated_at = now()
+           WHERE id = $1`,
+          [id, eventId],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    /** Cancela só a reserva provisória; repetir depois não muda a linha. */
+    async cancelReservation(id: string, reason: string): Promise<CancelReservationResult> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const cancelled = await client.query(
+          `UPDATE calendar_reservations
+           SET status = 'CANCELADA',
+               cancelled_at = now(),
+               cancel_reason = $2,
+               updated_at = now()
+           WHERE id = $1 AND status = 'AGUARDANDO_PIX'
+           RETURNING id`,
+          [id, reason],
+        );
+        if (cancelled.rowCount === 1) return 'cancelled' as const;
+        const current = await client.query<{ status: CalendarReservationStatus }>(
+          `SELECT status FROM calendar_reservations WHERE id = $1`,
+          [id],
+        );
+        const row = current.rows[0];
+        if (!row) return 'not_found' as const;
+        return row.status === 'CANCELADA'
+          ? ('already_cancelled' as const)
+          : ('not_cancellable' as const);
+      });
+    },
+
+    /**
+     * Job de expiração entre empresas: cada reserva vencida sai uma vez só.
+     * Duas chamadas em paralelo dividem as linhas com SKIP LOCKED.
+     */
+    async claimExpiredReservations(limit: number): Promise<CalendarReservation[]> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `UPDATE calendar_reservations
+           SET status = 'EXPIRADA',
+               expired_at = now(),
+               updated_at = now()
+           WHERE id IN (
+             SELECT id
+             FROM calendar_reservations
+             WHERE status = 'AGUARDANDO_PIX'
+               AND hold_expires_at <= now()
+             ORDER BY hold_expires_at
+             FOR UPDATE SKIP LOCKED
+             LIMIT $1
+           )
+           RETURNING ${RESERVATION_COLUMNS}`,
+          [positiveLimit(limit)],
+        );
+        return result.rows.map(mapReservation);
+      });
+    },
+
+    async markGoogleEventRemoved(id: string): Promise<boolean> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query(
+          `UPDATE calendar_reservations
+           SET google_event_removed_at = now(), updated_at = now()
+           WHERE id = $1
+             AND google_event_id IS NOT NULL
+             AND google_event_removed_at IS NULL`,
+          [id],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async listReservationsPendingEventRemoval(limit: number): Promise<CalendarReservation[]> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE status IN ('EXPIRADA', 'CANCELADA')
+             AND google_event_id IS NOT NULL
+             AND google_event_removed_at IS NULL
+           ORDER BY updated_at
+           LIMIT $1`,
+          [positiveLimit(limit)],
+        );
+        return result.rows.map(mapReservation);
+      });
+    },
+
+    async getOpenReservationForConversation(
+      tenantId: string,
+      conversationId: string,
+    ): Promise<CalendarReservation | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<ReservationRow>(
+          `SELECT ${RESERVATION_COLUMNS}
+           FROM calendar_reservations
+           WHERE tenant_id = $1
+             AND conversation_id = $2
+             AND status IN ('AGUARDANDO_PIX', 'CONFIRMADA')
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [tenantId, conversationId],
+        );
+        const row = result.rows[0];
+        return row ? mapReservation(row) : null;
+      });
+    },
+
+    /**
+     * Ciphertext do refresh token para `createCalendarAvailability`, que não
+     * fala com a RLS de membro. Só a conexão ativa da empresa é devolvida.
+     */
+    async loadGoogleRefreshTokenCiphertextForWorker(tenantId: string): Promise<string | null> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const result = await client.query<{ refresh_token_ciphertext: string | null }>(
+          `SELECT refresh_token_ciphertext
+           FROM tenant_google_calendar_connections
+           WHERE tenant_id = $1
+             AND disconnected_at IS NULL`,
+          [tenantId],
+        );
+        return result.rows[0]?.refresh_token_ciphertext ?? null;
+      });
+    },
+  };
+}

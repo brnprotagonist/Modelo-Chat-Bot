@@ -93,6 +93,14 @@ export type {
   CompanyProfileView,
   WhatsAppConnectionStatus,
 } from './company-profile.js';
+import { createCalendarReservationsStore } from './calendar-reservations.js';
+export type {
+  CalendarReservation,
+  CalendarReservationStatus,
+  CancelReservationResult,
+  CreateProvisionalReservationInput,
+  CreateProvisionalReservationResult,
+} from './calendar-reservations.js';
 import { createGoogleCalendarStore } from './google-calendar.js';
 export type {
   GoogleCalendarConnectionStatus,
@@ -377,6 +385,7 @@ export function createDatabase(
   const companyProfile = createCompanyProfileStore(pool);
   const googleCalendar = createGoogleCalendarStore(pool);
   const googleCalendarSettings = createGoogleCalendarSettingsStore(pool);
+  const calendarReservations = createCalendarReservationsStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -496,6 +505,7 @@ export function createDatabase(
     ...companyProfile,
     ...googleCalendar,
     ...googleCalendarSettings,
+    ...calendarReservations,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },
