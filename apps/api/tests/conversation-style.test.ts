@@ -111,6 +111,12 @@ describe('Pulso Human Conversation v1', () => {
     ).toContain('question_colon');
   });
 
+  it('does not treat the colon of a time as a question colon', () => {
+    expect(
+      conversationStyleWarnings(['Tenho sexta, 27/11 às 09:30 ou às 10:00, qual prefere?']),
+    ).not.toContain('question_colon');
+  });
+
   it('flags multiple full stops packed into one bubble', () => {
     expect(
       conversationStyleWarnings([

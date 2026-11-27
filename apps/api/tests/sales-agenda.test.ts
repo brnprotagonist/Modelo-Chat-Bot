@@ -38,7 +38,11 @@ import { createWorkerCalendarAvailability } from '../src/integrations/calendar-a
 import { encryptSecret } from '../src/kapso/crypto.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
-import { AgendaTimeRejectedError, validateSalesDecision } from '../src/sales/decision.js';
+import {
+  AgendaTimeRejectedError,
+  customerRecentlyRequestedPix,
+  validateSalesDecision,
+} from '../src/sales/decision.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { simulateAssistant } from '../src/assistant-simulation.js';
 import { webhookHelpers } from './test-helpers.js';
@@ -387,6 +391,83 @@ describe('sales agenda decision guardrail', () => {
     expect(validateSalesDecision(validDecision(), contextWithAgenda()).agendaAction).toBe(
       undefined,
     );
+  });
+
+  it('skips reply text guards when the agenda template replaces the AI text', () => {
+    // Texto real do modelo num turno de reserva: cita o preço e a chave com as
+    // próprias palavras. O worker troca esse texto pelo template do backend.
+    const modelText = [
+      'Fechado! Reservei o Corte de cabelo de R$ 45,00 para sexta às 09:30.',
+      'A chave Pix é outra@exemplo.com, me manda o comprovante. Tá bom?',
+    ];
+    const reserve = validDecision({
+      reply_parts: modelText,
+      agendaAction: {
+        type: 'reserve',
+        catalogItemId: cutId,
+        slotStart: '2026-11-27T12:30:00.000Z',
+      },
+    });
+    expect(validateSalesDecision(reserve, contextWithAgenda()).agendaAction).toEqual(
+      reserve.agendaAction,
+    );
+
+    expect(() =>
+      validateSalesDecision(validDecision({ reply_parts: modelText }), contextWithAgenda()),
+    ).toThrow(/unapproved price/);
+    const { agenda: _agenda, ...withoutAgenda } = contextWithAgenda();
+    expect(() => validateSalesDecision(reserve, withoutAgenda)).toThrow(/unapproved price/);
+    expect(() =>
+      validateSalesDecision(
+        { ...reserve, proposed_action: 'HANDOFF', handoff: { requested: false, reason: null } },
+        contextWithAgenda(),
+      ),
+    ).toThrow(/inconsistent handoff/);
+  });
+
+  it('keeps a slot time intact when the style repair removes a question colon', () => {
+    const decision = validateSalesDecision(
+      validDecision({ reply_parts: ['Tenho sexta, 27/11 às 09:30 ou às 10:00, qual prefere?'] }),
+      contextWithAgenda(),
+    );
+    expect(decision.reply_parts).toEqual([
+      'Tenho sexta, 27/11 às 09:30 ou às 10:00, qual prefere?',
+    ]);
+  });
+
+  it('ignores a Pix request already answered with the approved key', () => {
+    const message = (direction: 'INBOUND' | 'OUTBOUND', body: string, at: number) => ({
+      direction,
+      body,
+      sent_at: new Date(at).toISOString(),
+      interaction: null,
+      media: null,
+    });
+    const answered = {
+      ...contextWithAgenda(),
+      recent_messages: [
+        message('INBOUND', 'qual o pix? me fala que eu já pago aqui', 0),
+        message('OUTBOUND', `Claro! A chave Pix é ${pix.key}.`, 1),
+        message('INBOUND', 'Quero agendar. Quais horários vocês têm?', 2),
+      ],
+    };
+    expect(customerRecentlyRequestedPix(answered)).toBe(false);
+    expect(
+      validateSalesDecision(
+        validDecision({ reply_parts: ['Tenho sexta, 27/11 às 09:30 livre.'] }),
+        answered,
+      ).reply_parts,
+    ).toEqual(['Tenho sexta, 27/11 às 09:30 livre.']);
+
+    const unanswered = {
+      ...answered,
+      recent_messages: [
+        message('INBOUND', 'qual o pix?', 0),
+        message('OUTBOUND', 'Já vejo pra você.', 1),
+        message('INBOUND', 'em', 2),
+      ],
+    };
+    expect(customerRecentlyRequestedPix(unanswered)).toBe(true);
   });
 });
 

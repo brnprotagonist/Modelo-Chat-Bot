@@ -103,7 +103,8 @@ export function conversationStyleWarnings(
     warnings.add('canned_acknowledgement');
   if (/[;—“”"]/.test(reply)) warnings.add('formal_punctuation');
   if (/[—–]/.test(reply)) warnings.add('dash_punctuation');
-  if (replyParts.some((part) => part.includes(':') && part.includes('?')))
+  // O dois-pontos de um horário ("15:00") não é pontuação de pergunta.
+  if (replyParts.some((part) => /(?<!\d):(?!\d)/.test(part) && part.includes('?')))
     warnings.add('question_colon');
   if (replyParts.some((part) => (part.match(/\.(?=\s|$)/g) ?? []).length >= 2))
     warnings.add('period_heavy_bubble');
