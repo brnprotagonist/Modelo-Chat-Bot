@@ -53,13 +53,20 @@ const pixRequestPattern =
   /(?:\b(?:onde|cade|qual|tem|me\s+pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pode\s+mandar)\b.{0,40}\b(?:pix|chave)\b|\b(?:pix|chave)\b.{0,40}\b(?:onde|cade|qual|tem|pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pagar|pagamento)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i;
 
 export function customerRecentlyRequestedPix(context: ContextPack): boolean {
-  return [...context.recent_messages]
-    .reverse()
-    .filter((message) => message.direction === 'INBOUND')
-    .slice(0, 3)
-    .some((message) =>
-      pixRequestPattern.test((message.body ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '')),
-    );
+  const pixKey = context.payment.pix?.key;
+  const inbound: string[] = [];
+  for (const message of [...context.recent_messages].reverse()) {
+    if (message.direction !== 'INBOUND') {
+      // Uma resposta que já levou a chave Pix atende os pedidos anteriores a ela.
+      if (pixKey && (message.body ?? '').includes(pixKey)) break;
+      continue;
+    }
+    inbound.push(message.body ?? '');
+    if (inbound.length === 3) break;
+  }
+  return inbound.some((body) =>
+    pixRequestPattern.test(body.normalize('NFD').replace(/\p{Diacritic}/gu, '')),
+  );
 }
 
 class SchemaRejectedDecisionError extends RejectedDecisionError {}
@@ -150,7 +157,7 @@ function softenColdTechnicalLanguage(value: string): string {
     .replace(/\bpr[oó]xima a[cç][aã]o\b/gi, 'próximo passo')
     .replace(/\bqualifica[cç][aã]o\b/gi, 'atendimento')
     .replace(/[—–]/g, ',')
-    .replace(/:(?=[^?]*\?)/g, ',')
+    .replace(/(?<!\d):(?!\d)(?=[^?]*\?)/g, ',')
     .replace(/^./, (char) => char.toUpperCase());
 }
 
@@ -329,6 +336,31 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   });
   const replyText = decision.reply_parts.join('\n');
   const normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  const allowedSources = new Set([
+    `playbook:${context.playbook.version}`,
+    ...context.approved_sources,
+  ]);
+  if (decision.knowledge_sources_used.some((source) => !allowedSources.has(source))) {
+    throw new RejectedDecisionError(
+      'AI decision cited a knowledge source outside the Context Pack',
+    );
+  }
+  const handoffAction = decision.proposed_action === 'HANDOFF';
+  if (handoffAction !== decision.handoff.requested) {
+    throw new RejectedDecisionError('AI decision has inconsistent handoff state');
+  }
+
+  // Com agenda no Context Pack, uma agendaAction é validada contra a oferta do
+  // backend, e o texto do turno vira o template determinístico (preço do
+  // catálogo, chave Pix padrão, horário oferecido) ou o aviso de Handoff. O
+  // texto do modelo é descartado, então os guards de texto não se aplicam.
+  if (decision.agendaAction && context.agenda && !handoffAction) {
+    return {
+      ...decision,
+      memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
+    };
+  }
   // Currency spelling is not authorization. Every detected value still needs
   // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
@@ -393,20 +425,6 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   }
   if (customerRequestedPixData && !context.payment.pix && decision.proposed_action !== 'HANDOFF') {
     throw new RejectedDecisionError('AI must hand off when requested Pix data is not configured');
-  }
-
-  const allowedSources = new Set([
-    `playbook:${context.playbook.version}`,
-    ...context.approved_sources,
-  ]);
-  if (decision.knowledge_sources_used.some((source) => !allowedSources.has(source))) {
-    throw new RejectedDecisionError(
-      'AI decision cited a knowledge source outside the Context Pack',
-    );
-  }
-  const handoffAction = decision.proposed_action === 'HANDOFF';
-  if (handoffAction !== decision.handoff.requested) {
-    throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
 
   const lastCustomerMessage =
