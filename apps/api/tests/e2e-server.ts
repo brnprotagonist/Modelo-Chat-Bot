@@ -1,8 +1,47 @@
 import { buildApp } from '../src/app.js';
 import type { InvitationEmailMessage } from '../src/invitations.js';
+import {
+  GOOGLE_CALENDAR_REVOKE_ENDPOINT,
+  GOOGLE_CALENDAR_SCOPES,
+  GOOGLE_CALENDAR_TOKEN_ENDPOINT,
+  type GoogleCalendarFetch,
+} from '../src/integrations/google-calendar.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('TEST_DATABASE_URL or DATABASE_URL is required');
+
+function fakeGoogleIdToken(email: string) {
+  const encode = (value: unknown) =>
+    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    email,
+    email_verified: true,
+  })}.e2e`;
+}
+
+/** Google simulado do e2e: troca só o código fixo e nunca chama a internet. */
+const googleCalendarFetch: GoogleCalendarFetch = async (url, init) => {
+  if (url === GOOGLE_CALENDAR_TOKEN_ENDPOINT) {
+    const body = new URLSearchParams(init.body ?? '');
+    if (body.get('code') !== 'e2e-google-code') {
+      return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        access_token: 'e2e-google-access-token',
+        refresh_token: 'e2e-google-refresh-token',
+        id_token: fakeGoogleIdToken('dono.e2e@example.test'),
+        scope: GOOGLE_CALENDAR_SCOPES.join(' '),
+      }),
+    };
+  }
+  if (url === GOOGLE_CALENDAR_REVOKE_ENDPOINT) {
+    return { ok: true, status: 200, json: async () => ({}) };
+  }
+  throw new Error(`unexpected Google call in e2e: ${url}`);
+};
 
 let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
@@ -230,6 +269,13 @@ const app = await buildApp({
   accessRateLimitIp: false,
   authCookieSecret:
     process.env.NEON_AUTH_COOKIE_SECRET ?? 'e2e-cookie-secret-that-is-longer-than-32-bytes',
+  // O e2e conecta o Google Agenda com um Google simulado e uma chave de cifra local.
+  kapsoKeyEncryptionKey: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  googleCalendar: {
+    clientId: 'e2e-google-client-id.apps.googleusercontent.com',
+    clientSecret: 'e2e-google-client-secret',
+    fetch: googleCalendarFetch,
+  },
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
   metaAppSecret: process.env.META_APP_SECRET ?? 'e2e-meta-app-secret',
   metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? 'e2e-meta-verify-token',
