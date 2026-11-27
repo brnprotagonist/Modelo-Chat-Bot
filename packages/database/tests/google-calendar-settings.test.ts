@@ -90,7 +90,9 @@ describeWithDatabase('Google Calendar agenda settings store', () => {
 
   beforeEach(async () => {
     if (!databaseUrl) return;
-    await admin.query(`DELETE FROM google_calendar_settings`);
+    await admin.query(`DELETE FROM google_calendar_settings WHERE tenant_id = ANY($1::uuid[])`, [
+      [tenantA, tenantB],
+    ]);
     await admin.query(`DELETE FROM audit_events WHERE tenant_id = ANY($1::uuid[])`, [
       [tenantA, tenantB],
     ]);

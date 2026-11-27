@@ -113,9 +113,16 @@ describeWithDatabase('Calendar provisional reservations', () => {
 
   beforeEach(async () => {
     if (!databaseUrl) return;
-    await admin.query(`DELETE FROM calendar_reservations`);
-    await admin.query(`DELETE FROM google_calendar_settings`);
-    await admin.query(`DELETE FROM tenant_google_calendar_connections`);
+    await admin.query(`DELETE FROM calendar_reservations WHERE tenant_id = ANY($1::uuid[])`, [
+      [tenantA, tenantB],
+    ]);
+    await admin.query(`DELETE FROM google_calendar_settings WHERE tenant_id = ANY($1::uuid[])`, [
+      [tenantA, tenantB],
+    ]);
+    await admin.query(
+      `DELETE FROM tenant_google_calendar_connections WHERE tenant_id = ANY($1::uuid[])`,
+      [[tenantA, tenantB]],
+    );
     await admin.query(
       `INSERT INTO google_calendar_settings (
          tenant_id, pix_hold_minutes, weekly_hours, services, updated_at, updated_by

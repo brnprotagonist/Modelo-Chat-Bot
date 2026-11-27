@@ -74,8 +74,14 @@ describeWithDatabase('Google Calendar connection store', () => {
 
   beforeEach(async () => {
     if (!databaseUrl) return;
-    await admin.query(`DELETE FROM google_calendar_oauth_states`);
-    await admin.query(`DELETE FROM tenant_google_calendar_connections`);
+    await admin.query(
+      `DELETE FROM google_calendar_oauth_states WHERE tenant_id = ANY($1::uuid[])`,
+      [[tenantA, tenantB]],
+    );
+    await admin.query(
+      `DELETE FROM tenant_google_calendar_connections WHERE tenant_id = ANY($1::uuid[])`,
+      [[tenantA, tenantB]],
+    );
     await admin.query(`DELETE FROM audit_events WHERE tenant_id = ANY($1::uuid[])`, [
       [tenantA, tenantB],
     ]);
