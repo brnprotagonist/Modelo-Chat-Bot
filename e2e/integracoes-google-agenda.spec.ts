@@ -382,9 +382,11 @@ test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
   await openIntegrations(page);
 
   const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
+  await expect(agenda).toBeVisible();
   const service = agenda
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
+  await expect(service).toBeVisible();
   await service
     .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
     .check();
@@ -393,7 +395,7 @@ test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
   await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
 
   for (const width of [390, 1440]) {
-    await page.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
+    await page.setViewportSize({ width, height: width < 1000 ? 3200 : 2200 });
     await expect(agenda).toBeVisible();
     const sizes = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,
@@ -402,6 +404,7 @@ test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
     }));
     expect(sizes.document).toBeLessThanOrEqual(sizes.viewport + 1);
     expect(sizes.body).toBeLessThanOrEqual(sizes.viewport + 1);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: `docs/engineering/evidence/perfil-integracoes-agenda-${width}.png`,
       fullPage: true,
