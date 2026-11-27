@@ -1,4 +1,9 @@
-import type { CalendarReservation, CancelReservationResult, createDatabase } from '@pulso/database';
+import type {
+  CalendarReservation,
+  CancelReservationResult,
+  ConfirmReservationForPaymentResult,
+  createDatabase,
+} from '@pulso/database';
 import { decryptSecret } from '../kapso/crypto.js';
 import type { WhatsAppTextSender } from '../sales/contracts.js';
 import {
@@ -323,6 +328,40 @@ export function createCalendarReservations(deps: CalendarReservationsDeps) {
     }
   }
 
+  /**
+   * Continua a confirmação depois do commit: evento no Google e, para reserva
+   * vencida, freeBusy + restauração. Falha deixa a linha marcada para a
+   * varredura retomar.
+   */
+  async function finishPaymentConfirmation(reservation: CalendarReservation): Promise<{
+    reservation: CalendarReservation;
+    warning: boolean;
+    eventSynced: boolean;
+  }> {
+    let current = reservation;
+    if (current.status === 'CANCELADA') {
+      return { reservation: current, warning: false, eventSynced: false };
+    }
+    if (current.status === 'EXPIRADA') {
+      if (!(await slotFreeInGoogle(current))) {
+        return { reservation: current, warning: true, eventSynced: false };
+      }
+      const restored = await deps.database.restoreReservationForPayment(
+        current.tenantId,
+        current.id,
+      );
+      if (restored.outcome !== 'restored') {
+        return { reservation: current, warning: true, eventSynced: false };
+      }
+      current = restored.reservation;
+    }
+    return {
+      reservation: current,
+      warning: false,
+      eventSynced: await confirmGoogleEvent(current),
+    };
+  }
+
   return {
     /** Confirma a reserva da conversa depois do pagamento e sincroniza o aviso. */
     async confirmReservationAfterPayment(input: {
@@ -330,11 +369,12 @@ export function createCalendarReservations(deps: CalendarReservationsDeps) {
       conversationId: string;
       sender?: WhatsAppTextSender | null;
       now?: Date;
+      /** Marcação feita na transação do pagamento; sem ela, marca agora. */
+      reservation?: ConfirmReservationForPaymentResult | null;
     }): Promise<ConfirmReservationAfterPaymentResult> {
-      const result = await deps.database.confirmReservationForPayment(
-        input.tenantId,
-        input.conversationId,
-      );
+      const result =
+        input.reservation ??
+        (await deps.database.confirmReservationForPayment(input.tenantId, input.conversationId));
       if (result.outcome === 'not_found') {
         return { reservation: null, warning: null, customerNotice: 'none', eventSynced: false };
       }
@@ -347,45 +387,36 @@ export function createCalendarReservations(deps: CalendarReservationsDeps) {
         };
       }
 
-      let reservation = result.reservation;
-      if (result.outcome === 'restorable') {
-        if (!(await slotFreeInGoogle(reservation))) {
-          return {
-            reservation,
-            warning: RESERVATION_CONFIRM_WARNING,
-            customerNotice: 'none',
-            eventSynced: false,
-          };
-        }
-        const restored = await deps.database.restoreReservationForPayment(
-          input.tenantId,
-          reservation.id,
-        );
-        if (restored.outcome !== 'restored') {
-          return {
-            reservation,
-            warning: RESERVATION_CONFIRM_WARNING,
-            customerNotice: 'none',
-            eventSynced: false,
-          };
-        }
-        reservation = restored.reservation;
+      const finished = await finishPaymentConfirmation(result.reservation);
+      if (finished.warning) {
+        return {
+          reservation: finished.reservation,
+          warning: RESERVATION_CONFIRM_WARNING,
+          customerNotice: 'none',
+          eventSynced: false,
+        };
       }
-
-      const eventSynced = await confirmGoogleEvent(reservation);
 
       let customerNotice: CustomerConfirmationNotice = 'none';
       if (input.sender) {
         customerNotice = await sendCustomerConfirmation({
-          reservation,
+          reservation: finished.reservation,
           sender: input.sender,
           now: input.now ?? new Date(deps.now ? deps.now() : Date.now()),
         });
       } else if (result.outcome !== 'already_confirmed') {
         customerNotice = 'skipped';
       }
-      return { reservation, warning: null, customerNotice, eventSynced };
+      return {
+        reservation: finished.reservation,
+        warning: null,
+        customerNotice,
+        eventSynced: finished.eventSynced,
+      };
     },
+
+    /** Retry da varredura para uma marcação de pagamento ainda não concluída. */
+    finishPaymentConfirmation,
 
     /**
      * Cria a reserva e o evento. A reserva entra primeiro porque ela é a vaga;

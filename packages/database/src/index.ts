@@ -93,7 +93,10 @@ export type {
   CompanyProfileView,
   WhatsAppConnectionStatus,
 } from './company-profile.js';
-import { createCalendarReservationsStore } from './calendar-reservations.js';
+import {
+  createCalendarReservationsStore,
+  markReservationForConfirmedPayment,
+} from './calendar-reservations.js';
 export type {
   CalendarReservation,
   CalendarReservationStatus,
@@ -1595,9 +1598,17 @@ export function createDatabase(
         const row = verification.rows[0];
         if (!row) return { status: 'not_found' as const };
         if (row.status !== 'PENDING_VERIFICATION') {
-          return row.status === input.result
-            ? { status: 'ok' as const, result: row.status, idempotent: true }
-            : { status: 'conflict' as const };
+          if (row.status !== input.result) return { status: 'conflict' as const };
+          const reservation =
+            row.status === 'CONFIRMED'
+              ? await markReservationForConfirmedPayment(client, tenantId, row.conversation_id)
+              : null;
+          return {
+            status: 'ok' as const,
+            result: row.status,
+            idempotent: true,
+            ...(reservation ? { reservation } : {}),
+          };
         }
 
         if (input.result !== 'CONFIRMED') {
@@ -1659,6 +1670,13 @@ export function createDatabase(
            WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_VERIFICATION'`,
           [tenantId, verificationId, input.amountCents, authSubject, input.note],
         );
+        // A reserva da agenda é confirmada na mesma transação do pagamento: se
+        // o commit acontece, a vaga já está protegida da expiração (#442).
+        const reservation = await markReservationForConfirmedPayment(
+          client,
+          tenantId,
+          row.conversation_id,
+        );
         await client.query(
           `UPDATE opportunities
            SET result = 'WON', commercial_stage = 'WON', won_at = now(),
@@ -1715,7 +1733,12 @@ export function createDatabase(
           status: 'ASSUMED',
           conversationId: row.conversation_id,
         });
-        return { status: 'ok' as const, result: 'CONFIRMED' as const, idempotent: false };
+        return {
+          status: 'ok' as const,
+          result: 'CONFIRMED' as const,
+          idempotent: false,
+          reservation,
+        };
       });
     },
 

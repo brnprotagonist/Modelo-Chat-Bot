@@ -187,6 +187,83 @@ describeWithDatabase('Calendar provisional reservations', () => {
     ).resolves.toEqual([{ start: overlappingStartsAt, end: overlappingEndsAt }]);
   });
 
+  it('marks payment confirmation before the Google work and never expires the paid slot', async () => {
+    const created = await store.createProvisionalReservation(createInput('paid-hold'));
+    if (!created.ok) throw new Error('expected a reservation');
+
+    const confirmed = await store.confirmReservationForPayment(tenantA, conversationA);
+    expect(confirmed).toMatchObject({
+      outcome: 'confirmed',
+      reservation: { status: 'CONFIRMADA', paymentConfirmedAt: expect.any(Date) },
+    });
+
+    await admin.query(
+      `UPDATE calendar_reservations SET hold_expires_at = now() - interval '1 minute'`,
+    );
+    await expect(store.claimExpiredReservations(10)).resolves.toEqual([]);
+    await expect(
+      store.listActiveReservations(tenantA, service.catalogItemId, startsAt, endsAt),
+    ).resolves.toEqual([{ start: startsAt, end: endsAt }]);
+    await expect(store.listReservationsPendingEventConfirmation(10)).resolves.toMatchObject([
+      { id: created.reservation.id, status: 'CONFIRMADA', paymentConfirmedAt: expect.any(Date) },
+    ]);
+  });
+
+  it('never touches an expired reservation whose slot is in the past', async () => {
+    const created = await store.createProvisionalReservation(createInput('past-expired'));
+    if (!created.ok) throw new Error('expected a reservation');
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET status = 'EXPIRADA', expired_at = now(), hold_expires_at = now() - interval '1 minute',
+           cancel_reason = 'reservation_expired',
+           starts_at = now() - interval '2 days',
+           ends_at = now() - interval '2 days' + interval '30 minutes'
+       WHERE id = $1`,
+      [created.reservation.id],
+    );
+
+    await expect(store.confirmReservationForPayment(tenantA, conversationA)).resolves.toEqual({
+      outcome: 'not_found',
+    });
+    const row = await admin.query<{ status: string; payment_confirmed_at: Date | null }>(
+      `SELECT status, payment_confirmed_at FROM calendar_reservations WHERE id = $1`,
+      [created.reservation.id],
+    );
+    expect(row.rows[0]).toEqual({ status: 'EXPIRADA', payment_confirmed_at: null });
+    await expect(
+      store.listActiveReservations(tenantA, service.catalogItemId, startsAt, endsAt),
+    ).resolves.toEqual([]);
+  });
+
+  it('counts a paid expired reservation as an active slot until the sweep confirms it', async () => {
+    const created = await store.createProvisionalReservation(createInput('paid-expired'));
+    if (!created.ok) throw new Error('expected a reservation');
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET status = 'EXPIRADA', expired_at = now(), hold_expires_at = now() - interval '1 minute'
+       WHERE id = $1`,
+      [created.reservation.id],
+    );
+
+    await expect(store.confirmReservationForPayment(tenantA, conversationA)).resolves.toMatchObject(
+      {
+        outcome: 'restorable',
+        reservation: { status: 'EXPIRADA', paymentConfirmedAt: expect.any(Date) },
+      },
+    );
+    await expect(
+      store.createProvisionalReservation({
+        ...createInput('paid-expired-other'),
+        startsAt: overlappingStartsAt,
+        endsAt: overlappingEndsAt,
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'sem_vaga' });
+    await expect(store.claimExpiredReservations(10)).resolves.toEqual([]);
+    await expect(
+      store.listActiveReservations(tenantA, service.catalogItemId, startsAt, overlappingEndsAt),
+    ).resolves.toEqual([{ start: startsAt, end: endsAt }]);
+  });
+
   it('never exceeds capacity with ten parallel creations on separate connections', async () => {
     await admin.query(
       `UPDATE google_calendar_settings SET services = $2::jsonb WHERE tenant_id = $1`,
