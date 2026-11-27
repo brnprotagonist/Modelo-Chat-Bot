@@ -25,6 +25,26 @@ async function openIntegrations(page: Page) {
   return page.getByRole('region', { name: 'Google Agenda' });
 }
 
+const agendaServices = [
+  {
+    kind: 'SERVICE',
+    name: 'Reforma de sofá e2e agenda',
+    priceCents: 15_000,
+    currency: 'BRL',
+    unit: 'SESSION',
+  },
+  {
+    kind: 'SERVICE',
+    name: 'Limpeza de tapete e2e agenda',
+    priceCents: 8_000,
+    currency: 'BRL',
+    unit: 'UNIT',
+  },
+];
+
+let previousCatalogVersion: number | null = null;
+let agendaCatalogVersion = 0;
+
 async function resetGoogleCalendar() {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
@@ -32,8 +52,31 @@ async function resetGoogleCalendar() {
     await pool.query(`DELETE FROM tenant_google_calendar_connections WHERE tenant_id = $1`, [
       tenantId,
     ]);
+    await pool.query(`DELETE FROM google_calendar_settings WHERE tenant_id = $1`, [tenantId]);
     await pool.query(
       `DELETE FROM audit_events WHERE tenant_id = $1 AND target_type = 'INTEGRATION'`,
+      [tenantId],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Fixture da conexão: o painel só precisa do estado salvo, nunca do token real. */
+async function connectGoogleCalendar() {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await pool.query(
+      `INSERT INTO tenant_google_calendar_connections
+         (tenant_id, account_email, refresh_token_ciphertext, scopes, connected_at, disconnected_at)
+       VALUES ($1, 'dono.e2e@example.test', 'e2e-agenda-refresh-token',
+         ARRAY['https://www.googleapis.com/auth/calendar'], now(), NULL)
+       ON CONFLICT (tenant_id) DO UPDATE SET
+         account_email = EXCLUDED.account_email,
+         refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
+         scopes = EXCLUDED.scopes,
+         connected_at = EXCLUDED.connected_at,
+         disconnected_at = NULL`,
       [tenantId],
     );
   } finally {
@@ -75,6 +118,55 @@ test.beforeEach(async () => {
 
 test.afterEach(async () => {
   await resetGoogleCalendar();
+});
+
+test.beforeAll(async () => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    const active = await pool.query<{ version: number }>(
+      'SELECT version FROM assistant_catalog_active WHERE tenant_id = $1',
+      [tenantId],
+    );
+    previousCatalogVersion = active.rows[0]?.version ?? null;
+    const latest = await pool.query<{ version: number }>(
+      'SELECT COALESCE(MAX(version), 0) AS version FROM assistant_catalog_versions WHERE tenant_id = $1',
+      [tenantId],
+    );
+    agendaCatalogVersion = latest.rows[0]!.version + 1;
+    await pool.query(
+      `INSERT INTO assistant_catalog_versions
+         (tenant_id, version, entries, published_by_auth_subject)
+       VALUES ($1, $2, $3::jsonb, 'auth-e2e-owner')`,
+      [tenantId, agendaCatalogVersion, JSON.stringify(agendaServices)],
+    );
+    await pool.query(
+      `INSERT INTO assistant_catalog_active (tenant_id, version) VALUES ($1, $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET version = EXCLUDED.version`,
+      [tenantId, agendaCatalogVersion],
+    );
+  } finally {
+    await pool.end();
+  }
+});
+
+test.afterAll(async () => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    if (previousCatalogVersion === null) {
+      await pool.query('DELETE FROM assistant_catalog_active WHERE tenant_id = $1', [tenantId]);
+    } else {
+      await pool.query('UPDATE assistant_catalog_active SET version = $2 WHERE tenant_id = $1', [
+        tenantId,
+        previousCatalogVersion,
+      ]);
+    }
+    await pool.query(
+      'DELETE FROM assistant_catalog_versions WHERE tenant_id = $1 AND version = $2',
+      [tenantId, agendaCatalogVersion],
+    );
+  } finally {
+    await pool.end();
+  }
 });
 
 test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ page }) => {
@@ -184,6 +276,138 @@ test('só o proprietário vê o controle da integração', async ({ page }) => {
       page.getByRole('region', { name: 'Google Agenda' }).getByRole('button', { name: 'Conectar' }),
     ).toHaveCount(0);
   });
+});
+
+test('sem o Google conectado, a configuração da agenda não aparece', async ({ page }) => {
+  await signIn(page);
+  const card = await openIntegrations(page);
+  await expect(card.getByRole('button', { name: 'Conectar', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda' })).toHaveCount(0);
+  await expect(page.getByText('Serviços com horário')).toHaveCount(0);
+  await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
+  await expect(page.getByText('Prazo para o Pix')).toHaveCount(0);
+});
+
+test('edita e salva a agenda com o Google conectado', async ({ page }) => {
+  await connectGoogleCalendar();
+  await signIn(page);
+  await openIntegrations(page);
+
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  await expect(agenda).toBeVisible();
+  const service = agenda
+    .getByTestId('agenda-service')
+    .filter({ hasText: 'Reforma de sofá e2e agenda' });
+  await service
+    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .check();
+  await service.getByLabel('Duração (min)').fill('45');
+  await service.getByLabel('Capacidade').fill('3');
+
+  const monday = agenda.getByTestId('agenda-day-1');
+  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+  await monday.getByLabel('Segunda abre às').fill('08:00');
+  await monday.getByLabel('Segunda fecha às').fill('18:00');
+  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+  await monday.getByLabel('Segunda intervalo 1 início').fill('12:00');
+  await monday.getByLabel('Segunda intervalo 1 fim').fill('13:00');
+  await agenda.getByLabel('Prazo para o Pix').selectOption('60');
+
+  await agenda.getByRole('button', { name: 'Salvar agenda' }).click();
+  await expect(agenda.getByText('Agenda salva.')).toBeVisible();
+
+  await page.goto('/#perfil/integracoes');
+  await expect(page.getByRole('region', { name: 'Agenda' })).toBeVisible();
+  const reloaded = page.getByRole('region', { name: 'Agenda' });
+  const reloadedService = reloaded
+    .getByTestId('agenda-service')
+    .filter({ hasText: 'Reforma de sofá e2e agenda' });
+  await expect(
+    reloadedService.getByRole('checkbox', {
+      name: 'Precisa de horário para Reforma de sofá e2e agenda',
+    }),
+  ).toBeChecked();
+  await expect(reloadedService.getByLabel('Duração (min)')).toHaveValue('45');
+  await expect(reloadedService.getByLabel('Capacidade')).toHaveValue('3');
+  const reloadedMonday = reloaded.getByTestId('agenda-day-1');
+  await expect(reloadedMonday.getByRole('checkbox', { name: 'Segunda aberto' })).toBeChecked();
+  await expect(reloadedMonday.getByLabel('Segunda abre às')).toHaveValue('08:00');
+  await expect(reloadedMonday.getByLabel('Segunda fecha às')).toHaveValue('18:00');
+  await expect(reloadedMonday.getByLabel('Segunda intervalo 1 início')).toHaveValue('12:00');
+  await expect(reloadedMonday.getByLabel('Segunda intervalo 1 fim')).toHaveValue('13:00');
+  await expect(reloaded.getByLabel('Prazo para o Pix')).toHaveValue('60');
+});
+
+test('valor inválido mostra o erro no campo e não salva', async ({ page }) => {
+  await connectGoogleCalendar();
+  await signIn(page);
+  await openIntegrations(page);
+
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const service = agenda
+    .getByTestId('agenda-service')
+    .filter({ hasText: 'Reforma de sofá e2e agenda' });
+  await service
+    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .check();
+  await service.getByLabel('Duração (min)').fill('0');
+
+  const monday = agenda.getByTestId('agenda-day-1');
+  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+  await monday.getByLabel('Segunda abre às').fill('08:00');
+  await monday.getByLabel('Segunda fecha às').fill('18:00');
+  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+  await monday.getByLabel('Segunda intervalo 1 início').fill('07:00');
+  await monday.getByLabel('Segunda intervalo 1 fim').fill('08:00');
+
+  await agenda.getByRole('button', { name: 'Salvar agenda' }).click();
+  await expect(service.getByText('A duração deve ser entre 5 e 720 minutos.')).toBeVisible();
+  await expect(monday.getByText('O intervalo deve ficar dentro do funcionamento.')).toBeVisible();
+  await expect(agenda.getByText('Agenda salva.')).toHaveCount(0);
+
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    const saved = await pool.query('SELECT 1 FROM google_calendar_settings WHERE tenant_id = $1', [
+      tenantId,
+    ]);
+    expect(saved.rowCount).toBe(0);
+  } finally {
+    await pool.end();
+  }
+});
+
+test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
+  await connectGoogleCalendar();
+  await signIn(page);
+  await openIntegrations(page);
+
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const service = agenda
+    .getByTestId('agenda-service')
+    .filter({ hasText: 'Reforma de sofá e2e agenda' });
+  await service
+    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .check();
+  const monday = agenda.getByTestId('agenda-day-1');
+  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
+    await expect(agenda).toBeVisible();
+    const sizes = await page.evaluate(() => ({
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(sizes.document).toBeLessThanOrEqual(sizes.viewport + 1);
+    expect(sizes.body).toBeLessThanOrEqual(sizes.viewport + 1);
+    await page.screenshot({
+      path: `docs/engineering/evidence/perfil-integracoes-agenda-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
+  }
 });
 
 test('o card diz que a integração está indisponível sem as credenciais', async ({ page }) => {

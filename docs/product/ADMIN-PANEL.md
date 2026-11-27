@@ -144,6 +144,8 @@ O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fic
 
 Conectado o Google, o backend guarda a configuração da agenda em `GET` e `PUT /api/integrations/google-calendar/settings`. Só o proprietário lê e grava, e sem conexão ativa as duas rotas respondem `google_not_connected`. `GET` devolve `{ settings, catalogServices }`: os serviços vêm do catálogo publicado e são identificados pelo id estável do item. A configuração tem o fuso `America/Sao_Paulo`, o prazo da reserva sem Pix (15, 30 ou 60 minutos, padrão 30), o horário por dia da semana com intervalos e, por serviço, a duração em minutos (5 a 720) e a capacidade (1 a 50, padrão 1). Dia ausente da semana significa fechado. O `PUT` valida tudo no backend e devolve `400` com `fieldErrors` por campo, em caminhos como `services.0.durationMinutes` e `weeklyHours.1.close`; o nome do serviço é sempre o do catálogo publicado, nunca o enviado pelo cliente.
 
+Com o Google conectado, a seção `Agenda` aparece abaixo do card. `Serviços com horário` marca quais serviços do catálogo publicado precisam de horário, com `Duração (min)` e `Capacidade` (padrão 1, com a dica `Quantos atendimentos ao mesmo tempo`). `Horário de funcionamento` lista segunda a domingo, com `Aberto`, abre, fecha e intervalos removíveis em `Adicionar intervalo`. `Prazo para o Pix` escolhe 15, 30 (padrão) ou 60 minutos, com a dica de que a reserva é cancelada se o Pix não for confirmado nesse prazo. Um único `Salvar agenda` grava a configuração; um erro `400` do backend aparece sob o campo que o gerou e nada é salvo. Sem o Google conectado, a seção não é renderizada.
+
 ### Produtos e serviços
 
 Reúne os produtos e serviços com nome, descrição e condições. A IA só cita o que estiver publicado.

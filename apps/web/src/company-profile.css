@@ -490,6 +490,105 @@
   background: transparent;
 }
 
+/* Integrações: configuração da agenda (#438), só com o Google conectado. */
+.agenda-list {
+  display: grid;
+  gap: 0;
+  margin: var(--ui-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agenda-service,
+.agenda-weekday {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  padding: var(--ui-space-3) 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.agenda-service-head,
+.agenda-weekday-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.agenda-service-name,
+.agenda-weekday-name {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.agenda-weekday-name {
+  min-width: 96px;
+}
+
+.agenda-service-toggle,
+.agenda-open {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: 40px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
+.agenda-service-toggle input,
+.agenda-open input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-brand);
+}
+
+.agenda-service-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: var(--ui-space-3);
+  max-width: 440px;
+}
+
+.agenda-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ui-space-2) var(--ui-space-3);
+}
+
+.agenda-times > .ui-field {
+  flex: 0 1 132px;
+}
+
+.agenda-times > .ui-field .ui-field-control {
+  min-height: 44px;
+}
+
+.agenda-breaks {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--ui-space-2);
+}
+
+.agenda-break {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ui-space-2);
+}
+
+.agenda-break > .ui-field {
+  flex: 0 1 120px;
+}
+
+.agenda-closed {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
 @media (max-width: 760px) {
   .ui-page .ui-tablist {
     display: flex;
