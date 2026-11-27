@@ -1,9 +1,13 @@
 import type { ContactStage } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
+import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
 
 export class RejectedDecisionError extends Error {}
+
+/** A IA citou horário fora dos `offeredSlots` do turno; o fallback lista a oferta. */
+export class AgendaTimeRejectedError extends RejectedDecisionError {}
 
 /** Normaliza o `commercial_stage` livre de decisões antigas para uma Etapa do funil. */
 function legacyContactStage(commercialStage: string): ContactStage | null {
@@ -359,6 +363,12 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError(
       'AI reply attempted an unapproved warranty, deadline or availability commitment',
     );
+  }
+
+  // Um horário na resposta precisa existir na oferta do backend; com ação de
+  // agenda o texto é substituído pelo template, então o guard só vale sem ação.
+  if (!decision.agendaAction && mentionsUnavailableTime(replyText, context)) {
+    throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
 
   const attemptedPixData = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i.test(replyText);

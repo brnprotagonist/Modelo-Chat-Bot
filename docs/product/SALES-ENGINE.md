@@ -516,3 +516,32 @@ Depois que a estrutura principal estiver validada, um módulo de reativação po
 Quando a venda for concluída, recusada ou o atendimento esfriar, a Etapa registra o momento sem apagar o histórico.
 
 Se o cliente voltar, a IA atende de novo, usa o histórico permitido e move a Etapa a partir do novo contexto, sem restaurar preço ou condição antiga automaticamente.
+
+## 14. Agenda e reserva provisória — DECIDIDA em 26/11/2026
+
+A agenda é do Google do dono, na agenda principal, e a IA nunca calcula horário por conta própria.
+
+### 14.1 Context Pack
+
+Quando a empresa tem Google conectado, serviços de agenda salvos e uma chave Pix padrão ativa, o Context Pack ganha `agenda`:
+
+- `services`, no máximo 5, só com serviços que têm um único preço fixo no catálogo publicado: `catalogItemId`, `name`, `durationMinutes`, `price` integral e até 3 `offeredSlots` com `start` em ISO UTC e `label` em `America/Sao_Paulo`;
+- `pixHoldMinutes`, a chave Pix padrão e a `openReservation` da conversa, quando existe.
+
+Os horários vêm de uma única consulta de eventos ocupados por turno, compartilhada por todos os serviços, mais as reservas ativas de cada serviço. Se o Google falhar, não houver chave Pix padrão ou nenhum serviço tiver preço fixo, a seção é omitida com o motivo registrado e o turno responde normalmente sem agenda.
+
+### 14.2 Decisão e autoridade do backend
+
+A decisão do turno aceita `agendaAction` opcional: `reserve`, `cancel` ou `reschedule`, sempre com `slotStart` copiado de um horário oferecido. Ação sem campo continua válida.
+
+O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`; reserva `CONFIRMADA` é recusada aqui e depende de uma pessoa. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
+
+### 14.3 Texto ao cliente
+
+Quando a reserva é criada, o backend substitui a resposta da IA por um texto determinístico com serviço, horário, valor integral do catálogo, chave Pix e prazo em minutos. No cancelamento, confirma o cancelamento. Quando a reserva falha, a resposta determinística diz que o horário não está mais disponível e lista os horários que continuam oferecidos, sem segunda chamada ao modelo.
+
+Sem ação bem-sucedida, uma resposta que cite horário fora dos oferecidos é rejeitada e trocada pelo fallback determinístico que lista os horários do turno.
+
+### 14.4 Comprovante
+
+Comprovante com reserva `AGUARDANDO_PIX` aberta segue o fluxo existente: abre a Pendência **Confirmar pagamento** e o aviso de sempre. A reserva continua `AGUARDANDO_PIX` até a confirmação autorizada no painel.

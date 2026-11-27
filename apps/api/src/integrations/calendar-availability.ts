@@ -63,14 +63,29 @@ export type GetFreeSlotsInput = {
   reservations: CalendarInterval[];
 };
 
+export type GetFreeSlotsBatchInput = {
+  tenantId: string;
+  now: Date;
+  /** Um item por serviço; a busca de eventos do Google é única para todos. */
+  services: Array<{
+    catalogItemId: string;
+    rules: CalendarAvailabilityRules;
+    reservations: CalendarInterval[];
+  }>;
+};
+
+export type CalendarAvailabilityBatchResult =
+  | { slots: Record<string, FreeSlot[]>; failure: null }
+  | { slots: Record<string, never>; failure: CalendarAvailabilityFailure };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const FAILURE_MESSAGES: Record<CalendarAvailabilityFailureCode, string> = {
   google_not_connected: 'A agenda do Google não está conectada.',
   google_reconnect_required: 'A conexão com o Google precisa ser refeita.',
   google_unavailable: 'A agenda do Google não respondeu.',
   google_invalid_response: 'A agenda do Google devolveu uma resposta inesperada.',
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function failureCodeFor(error: unknown): CalendarAvailabilityFailureCode {
   if (error instanceof GoogleCalendarError) {
@@ -90,53 +105,60 @@ export function createCalendarAvailability(deps: CalendarAvailabilityDeps) {
     ...(deps.now ? { now: deps.now } : {}),
   });
 
-  async function getFreeSlots(input: GetFreeSlotsInput): Promise<CalendarAvailabilityResult> {
-    function failed(
-      code: CalendarAvailabilityFailureCode,
-      cause?: unknown,
-    ): CalendarAvailabilityResult {
-      deps.logger?.warn(
-        {
-          tenantId: input.tenantId,
-          code,
-          ...(cause instanceof GoogleCalendarError
-            ? { kind: cause.kind, status: cause.status }
-            : {}),
-        },
-        'calendar_availability_failed',
-      );
-      return { slots: [], failure: { code, message: FAILURE_MESSAGES[code] } };
-    }
+  function failed(
+    tenantId: string,
+    code: CalendarAvailabilityFailureCode,
+    cause?: unknown,
+  ): CalendarAvailabilityFailure {
+    deps.logger?.warn(
+      {
+        tenantId,
+        code,
+        ...(cause instanceof GoogleCalendarError ? { kind: cause.kind, status: cause.status } : {}),
+      },
+      'calendar_availability_failed',
+    );
+    return { code, message: FAILURE_MESSAGES[code] };
+  }
 
+  /** Uma consulta de eventos ocupados serve todos os serviços do turno. */
+  async function loadBusy(
+    tenantId: string,
+    now: Date,
+    horizonDays: number,
+  ): Promise<{ busy: GoogleCalendarBusyInterval[]; failure: null } | CalendarAvailabilityFailure> {
     let ciphertext: string | null;
     try {
-      ciphertext = await deps.loadRefreshTokenCiphertext(input.tenantId);
+      ciphertext = await deps.loadRefreshTokenCiphertext(tenantId);
     } catch {
-      return failed('google_unavailable');
+      return failed(tenantId, 'google_unavailable');
     }
-    if (!ciphertext) return failed('google_not_connected');
+    if (!ciphertext) return failed(tenantId, 'google_not_connected');
 
     let refreshToken: string;
     try {
       refreshToken = decryptSecret(ciphertext, deps.encryptionKey);
     } catch {
       // Cifra ilegível equivale a conexão perdida: o dono reconecta.
-      return failed('google_reconnect_required');
+      return failed(tenantId, 'google_reconnect_required');
     }
 
-    const horizonDays = input.rules.horizonDays ?? 14;
-    let accessToken: string;
-    let busy: GoogleCalendarBusyInterval[];
     try {
-      accessToken = await tokenCache.get(input.tenantId, refreshToken);
-      busy = await deps.google.queryFreeBusy({
+      const accessToken = await tokenCache.get(tenantId, refreshToken);
+      const busy = await deps.google.queryFreeBusy({
         accessToken,
-        timeMin: input.now,
-        timeMax: new Date(input.now.getTime() + horizonDays * DAY_MS),
+        timeMin: now,
+        timeMax: new Date(now.getTime() + horizonDays * DAY_MS),
       });
+      return { busy, failure: null };
     } catch (error) {
-      return failed(failureCodeFor(error), error);
+      return failed(tenantId, failureCodeFor(error), error);
     }
+  }
+
+  async function getFreeSlots(input: GetFreeSlotsInput): Promise<CalendarAvailabilityResult> {
+    const loaded = await loadBusy(input.tenantId, input.now, input.rules.horizonDays ?? 14);
+    if ('code' in loaded) return { slots: [], failure: loaded };
 
     return {
       slots: findFreeSlots({
@@ -146,7 +168,7 @@ export function createCalendarAvailability(deps: CalendarAvailabilityDeps) {
         durationMinutes: input.rules.durationMinutes,
         capacity: input.rules.capacity,
         reservations: input.reservations,
-        busy,
+        busy: loaded.busy,
         ...(input.rules.limit === undefined ? {} : { limit: input.rules.limit }),
         ...(input.rules.horizonDays === undefined ? {} : { horizonDays: input.rules.horizonDays }),
         ...(input.rules.stepMinutes === undefined ? {} : { stepMinutes: input.rules.stepMinutes }),
@@ -155,7 +177,39 @@ export function createCalendarAvailability(deps: CalendarAvailabilityDeps) {
     };
   }
 
-  return { getFreeSlots };
+  async function getFreeSlotsBatch(
+    input: GetFreeSlotsBatchInput,
+  ): Promise<CalendarAvailabilityBatchResult> {
+    const horizonDays = Math.max(
+      1,
+      ...input.services.map((service) => service.rules.horizonDays ?? 14),
+    );
+    const loaded = await loadBusy(input.tenantId, input.now, horizonDays);
+    if ('code' in loaded) return { slots: {}, failure: loaded };
+
+    const slots: Record<string, FreeSlot[]> = {};
+    for (const service of input.services) {
+      slots[service.catalogItemId] = findFreeSlots({
+        now: input.now,
+        timeZone: service.rules.timeZone,
+        weeklyHours: service.rules.weeklyHours,
+        durationMinutes: service.rules.durationMinutes,
+        capacity: service.rules.capacity,
+        reservations: service.reservations,
+        busy: loaded.busy,
+        ...(service.rules.limit === undefined ? {} : { limit: service.rules.limit }),
+        ...(service.rules.horizonDays === undefined
+          ? {}
+          : { horizonDays: service.rules.horizonDays }),
+        ...(service.rules.stepMinutes === undefined
+          ? {}
+          : { stepMinutes: service.rules.stepMinutes }),
+      });
+    }
+    return { slots, failure: null };
+  }
+
+  return { getFreeSlots, getFreeSlotsBatch };
 }
 
 export type CalendarAvailability = ReturnType<typeof createCalendarAvailability>;
