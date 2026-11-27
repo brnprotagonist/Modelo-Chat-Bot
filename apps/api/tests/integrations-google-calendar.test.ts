@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
@@ -7,6 +8,7 @@ import {
   GOOGLE_CALENDAR_REVOKE_ENDPOINT,
   GOOGLE_CALENDAR_SCOPES,
   GOOGLE_CALENDAR_TOKEN_ENDPOINT,
+  GOOGLE_CALENDAR_USERINFO_ENDPOINT,
   signGoogleCalendarOAuthState,
   verifyGoogleCalendarOAuthState,
   type GoogleCalendarFetch,
@@ -30,6 +32,9 @@ const errorRedirect = `${panelUrl}/?google=error#perfil/integracoes`;
 
 const googleCalls: Array<{ url: string; body: string | undefined }> = [];
 let tokenMode: 'ok' | 'error' = 'ok';
+let tokenScope = GOOGLE_CALENDAR_SCOPES.join(' ');
+let refreshToken = 'refresh-437';
+let pkceChallenge: string | null = null;
 
 function fakeGoogleIdToken(email: string) {
   const encode = (value: unknown) =>
@@ -43,19 +48,29 @@ const googleFetch: GoogleCalendarFetch = async (url, init) => {
     if (tokenMode === 'error') {
       return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
     }
+    // Confere o PKCE do /start contra o verifier que chega na troca.
+    const verifier = new URLSearchParams(init.body ?? '').get('code_verifier') ?? '';
+    expect(createHash('sha256').update(verifier).digest('base64url')).toBe(pkceChallenge);
     return {
       ok: true,
       status: 200,
       json: async () => ({
         access_token: 'access-437',
-        refresh_token: 'refresh-437',
+        refresh_token: refreshToken,
         id_token: fakeGoogleIdToken('dono-google@example.test'),
-        scope: GOOGLE_CALENDAR_SCOPES.join(' '),
+        scope: tokenScope,
       }),
     };
   }
   if (url === GOOGLE_CALENDAR_REVOKE_ENDPOINT) {
     return { ok: true, status: 200, json: async () => ({}) };
+  }
+  if (url === GOOGLE_CALENDAR_USERINFO_ENDPOINT) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ email: 'dono-google@example.test' }),
+    };
   }
   throw new Error(`unexpected Google call: ${url}`);
 };
@@ -65,6 +80,7 @@ describeWithDatabase('Google Calendar integration routes', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let unavailableApp: Awaited<ReturnType<typeof buildApp>>;
+  let missingKeyApp: Awaited<ReturnType<typeof buildApp>>;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -112,12 +128,28 @@ describeWithDatabase('Google Calendar integration routes', () => {
       },
     });
     unavailableApp = await buildApp(base);
+    missingKeyApp = await buildApp({
+      databaseUrl,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: panelUrl,
+      metaAppSecret: 'integrations-app-secret',
+      metaWebhookVerifyToken: 'integrations-verify-token',
+      googleCalendar: {
+        clientId: 'google-client-437',
+        clientSecret: 'google-client-secret-437',
+        fetch: googleFetch,
+      },
+    });
   });
 
   beforeEach(async () => {
     if (!databaseUrl) return;
     googleCalls.length = 0;
     tokenMode = 'ok';
+    tokenScope = GOOGLE_CALENDAR_SCOPES.join(' ');
+    refreshToken = 'refresh-437';
+    pkceChallenge = null;
     await pool.query(`DELETE FROM google_calendar_oauth_states WHERE tenant_id = ANY($1::uuid[])`, [
       [tenantId, otherTenantId],
     ]);
@@ -132,6 +164,7 @@ describeWithDatabase('Google Calendar integration routes', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
+    await missingKeyApp?.close();
     await unavailableApp?.close();
     await app?.close();
     if (authServer) await authServer.close();
@@ -148,13 +181,28 @@ describeWithDatabase('Google Calendar integration routes', () => {
     const url = new URL((response.json() as { url: string }).url);
     const state = url.searchParams.get('state');
     expect(state).toBeTruthy();
-    return { url, state: state! };
+    pkceChallenge = url.searchParams.get('code_challenge');
+    return { url, state: state!, cookie: oauthCookieHeader(response.headers['set-cookie']) };
   }
 
-  async function callback(state: string, code = 'code-437') {
+  // O cookie do fluxo é HttpOnly: só o par nome=valor interessa ao inject. A
+  // resposta do /start também carrega o cookie de sessão do proxy de auth.
+  function oauthCookieHeader(header: string | string[] | undefined): string {
+    const raw = flowSetCookie(header);
+    expect(raw).toBeTruthy();
+    return raw.split(';')[0]!;
+  }
+
+  function flowSetCookie(header: string | string[] | undefined): string {
+    const all = Array.isArray(header) ? header : header ? [header] : [];
+    return all.find((value) => value.startsWith('pulso_gcal_oauth=')) ?? '';
+  }
+
+  async function callback(state: string, options: { cookie?: string | null; code?: string } = {}) {
     return app.inject({
       method: 'GET',
-      url: `${callbackPath}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+      url: `${callbackPath}?code=${encodeURIComponent(options.code ?? 'code-437')}&state=${encodeURIComponent(state)}`,
+      ...(options.cookie ? { headers: { cookie: options.cookie } } : {}),
     });
   }
 
@@ -183,8 +231,39 @@ describeWithDatabase('Google Calendar integration routes', () => {
     expect(start.json()).toEqual({ error: 'google_calendar_unavailable' });
   });
 
+  it('keeps Google unavailable when the encryption key is missing', async () => {
+    const state = await missingKeyApp.inject({
+      method: 'GET',
+      url: '/api/integrations',
+      headers: { cookie: ownerCookie },
+    });
+    expect(state.statusCode).toBe(200);
+    expect(state.json()).toEqual({
+      googleCalendar: {
+        available: false,
+        connected: false,
+        accountEmail: null,
+        connectedAt: null,
+      },
+    });
+
+    const start = await missingKeyApp.inject({
+      method: 'POST',
+      url: '/api/integrations/google-calendar/start',
+      headers: { cookie: ownerCookie },
+    });
+    expect(start.statusCode).toBe(503);
+    expect(start.json()).toEqual({ error: 'google_calendar_unavailable' });
+  });
+
   it('builds the Google consent URL with offline access, PKCE and the registered redirect', async () => {
-    const { url } = await startConnection();
+    const start = await app.inject({
+      method: 'POST',
+      url: '/api/integrations/google-calendar/start',
+      headers: { cookie: ownerCookie },
+    });
+    expect(start.statusCode).toBe(200);
+    const url = new URL((start.json() as { url: string }).url);
     expect(url.origin).toBe('https://accounts.google.com');
     expect(url.pathname).toBe('/o/oauth2/v2/auth');
     expect(url.searchParams.get('client_id')).toBe('google-client-437');
@@ -200,13 +279,25 @@ describeWithDatabase('Google Calendar integration routes', () => {
     expect(scope).toContain('https://www.googleapis.com/auth/calendar.freebusy');
     expect(scope).toContain('openid');
     expect(scope).toContain('email');
+
+    const cookie = oauthCookieHeader(start.headers['set-cookie']);
+    expect(cookie).toMatch(/^pulso_gcal_oauth=[A-Za-z0-9_-]{43}$/);
+    const attributes = flowSetCookie(start.headers['set-cookie']);
+    expect(attributes).toContain('HttpOnly');
+    expect(attributes).toContain('SameSite=Lax');
+    expect(attributes).toContain(`Path=${callbackPath}`);
+    expect(attributes).toContain('Max-Age=600');
+    expect(attributes).not.toContain('Secure');
   });
 
   it('connects, stores the refresh token encrypted and returns only the account state', async () => {
-    const { state } = await startConnection();
-    const connected = await callback(state);
+    const { state, cookie } = await startConnection();
+    const connected = await callback(state, { cookie });
     expect(connected.statusCode).toBe(302);
     expect(connected.headers.location).toBe(successRedirect);
+    const cleared = flowSetCookie(connected.headers['set-cookie']);
+    expect(cleared).toContain('pulso_gcal_oauth=');
+    expect(cleared).toContain('Max-Age=0');
 
     const stored = await pool.query<{
       account_email: string;
@@ -256,10 +347,10 @@ describeWithDatabase('Google Calendar integration routes', () => {
   });
 
   it('refuses a tampered state without calling Google or saving a connection', async () => {
-    const { state } = await startConnection();
+    const { state, cookie } = await startConnection();
     const [payload, signature] = state.split('.');
     const tampered = `${payload}.${signature?.startsWith('A') ? 'B' : 'A'}${signature?.slice(1)}`;
-    const response = await callback(tampered);
+    const response = await callback(tampered, { cookie });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(errorRedirect);
     expect(googleCalls).toEqual([]);
@@ -268,22 +359,22 @@ describeWithDatabase('Google Calendar integration routes', () => {
   });
 
   it('refuses an expired state without calling Google', async () => {
-    const { state } = await startConnection();
+    const { state, cookie } = await startConnection();
     await pool.query(
       `UPDATE google_calendar_oauth_states
        SET expires_at = now() - interval '1 second' WHERE tenant_id = $1`,
       [tenantId],
     );
-    const expired = await callback(state);
+    const expired = await callback(state, { cookie });
     expect(expired.statusCode).toBe(302);
     expect(expired.headers.location).toBe(errorRedirect);
     expect(googleCalls).toEqual([]);
   });
 
   it('refuses a reused state and keeps the first connection', async () => {
-    const { state } = await startConnection();
-    expect((await callback(state)).headers.location).toBe(successRedirect);
-    const reused = await callback(state);
+    const { state, cookie } = await startConnection();
+    expect((await callback(state, { cookie })).headers.location).toBe(successRedirect);
+    const reused = await callback(state, { cookie });
     expect(reused.statusCode).toBe(302);
     expect(reused.headers.location).toBe(errorRedirect);
     expect(googleCalls.filter((call) => call.url.includes('/token'))).toHaveLength(1);
@@ -296,10 +387,58 @@ describeWithDatabase('Google Calendar integration routes', () => {
 
   it('keeps the token out of the database when Google fails the exchange', async () => {
     tokenMode = 'error';
+    const { state, cookie } = await startConnection();
+    const response = await callback(state, { cookie });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(errorRedirect);
+    const rows = await pool.query(`SELECT 1 FROM tenant_google_calendar_connections`);
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('refuses the callback without the flow cookie and does not consume the state', async () => {
     const { state } = await startConnection();
     const response = await callback(state);
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(errorRedirect);
+    expect(googleCalls).toEqual([]);
+    const stateRow = await pool.query<{ consumed_at: Date | null }>(
+      `SELECT consumed_at FROM google_calendar_oauth_states WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stateRow.rows).toEqual([{ consumed_at: null }]);
+    const rows = await pool.query(`SELECT 1 FROM tenant_google_calendar_connections`);
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('refuses a flow cookie from another attempt and does not consume the state', async () => {
+    const first = await startConnection();
+    const second = await startConnection();
+    const response = await callback(second.state, { cookie: first.cookie });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(errorRedirect);
+    expect(googleCalls).toEqual([]);
+    const stateRow = await pool.query<{ consumed_at: Date | null }>(
+      `SELECT consumed_at FROM google_calendar_oauth_states WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stateRow.rows).toEqual([{ consumed_at: null }]);
+    const rows = await pool.query(`SELECT 1 FROM tenant_google_calendar_connections`);
+    expect(rows.rowCount).toBe(0);
+
+    const connected = await callback(second.state, { cookie: second.cookie });
+    expect(connected.headers.location).toBe(successRedirect);
+  });
+
+  it('revokes the token and refuses the connection when the calendar scopes are missing', async () => {
+    tokenScope = GOOGLE_CALENDAR_SCOPES.filter(
+      (scope) => !scope.endsWith('calendar.freebusy'),
+    ).join(' ');
+    const { state, cookie } = await startConnection();
+    const response = await callback(state, { cookie });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(`${panelUrl}/?google=missing_scopes#perfil/integracoes`);
+    const revoke = googleCalls.find((call) => call.url === GOOGLE_CALENDAR_REVOKE_ENDPOINT);
+    expect(revoke?.body).toContain(encodeURIComponent('refresh-437'));
     const rows = await pool.query(`SELECT 1 FROM tenant_google_calendar_connections`);
     expect(rows.rowCount).toBe(0);
   });
@@ -326,8 +465,8 @@ describeWithDatabase('Google Calendar integration routes', () => {
     });
     expect(memberDisconnect.statusCode).toBe(403);
 
-    const { state } = await startConnection();
-    await callback(state);
+    const { state, cookie } = await startConnection();
+    await callback(state, { cookie });
 
     const otherState = await app.inject({
       method: 'GET',
@@ -360,8 +499,8 @@ describeWithDatabase('Google Calendar integration routes', () => {
   });
 
   it('revokes at Google and clears the connection, idempotently', async () => {
-    const { state } = await startConnection();
-    await callback(state);
+    const { state, cookie } = await startConnection();
+    await callback(state, { cookie });
     googleCalls.length = 0;
 
     const disconnected = await app.inject({
@@ -406,6 +545,62 @@ describeWithDatabase('Google Calendar integration routes', () => {
     expect(googleCalls.filter((call) => call.url === GOOGLE_CALENDAR_REVOKE_ENDPOINT)).toHaveLength(
       1,
     );
+  });
+
+  it('revokes the previous token after reconnecting and keeps the new one', async () => {
+    refreshToken = 'refresh-437-old';
+    const first = await startConnection();
+    expect((await callback(first.state, { cookie: first.cookie })).headers.location).toBe(
+      successRedirect,
+    );
+
+    googleCalls.length = 0;
+    refreshToken = 'refresh-437-new';
+    const second = await startConnection();
+    expect((await callback(second.state, { cookie: second.cookie })).headers.location).toBe(
+      successRedirect,
+    );
+
+    const revokes = googleCalls.filter((call) => call.url === GOOGLE_CALENDAR_REVOKE_ENDPOINT);
+    expect(revokes).toHaveLength(1);
+    expect(revokes[0]?.body).toContain(encodeURIComponent('refresh-437-old'));
+
+    const stored = await pool.query<{ refresh_token_ciphertext: string }>(
+      `SELECT refresh_token_ciphertext
+       FROM tenant_google_calendar_connections WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(
+      decryptSecret(stored.rows[0]!.refresh_token_ciphertext, Buffer.from(encryptionKeyHex, 'hex')),
+    ).toBe('refresh-437-new');
+  });
+
+  it('clears a connection whose token cannot be decrypted without calling Google', async () => {
+    const { state, cookie } = await startConnection();
+    await callback(state, { cookie });
+    await pool.query(
+      `UPDATE tenant_google_calendar_connections
+       SET refresh_token_ciphertext = 'corrupted'
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    googleCalls.length = 0;
+
+    const disconnected = await app.inject({
+      method: 'POST',
+      url: '/api/integrations/google-calendar/disconnect',
+      headers: { cookie: ownerCookie },
+    });
+    expect(disconnected.statusCode).toBe(200);
+    expect(disconnected.json()).toEqual({ status: 'disconnected' });
+    expect(googleCalls).toEqual([]);
+
+    const stored = await pool.query<{ refresh_token_ciphertext: string | null }>(
+      `SELECT refresh_token_ciphertext
+       FROM tenant_google_calendar_connections WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stored.rows[0]?.refresh_token_ciphertext).toBeNull();
   });
 });
 

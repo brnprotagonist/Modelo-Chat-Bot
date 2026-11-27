@@ -140,7 +140,7 @@ Mostra o estado da conexão, o número comercial e o botão `Reconectar` quando 
 
 O proprietário conecta o Google Agenda da empresa pelo consentimento Google. O card `Google Agenda` explica que a IA consulta horários livres e cria reservas na agenda principal, e que as notificações chegam pelo app do Google Agenda no celular. Conectado, mostra a conta Google e permite `Desconectar`, que revoga o acesso no Google. Sem `GOOGLE_CALENDAR_CLIENT_ID` e `GOOGLE_CALENDAR_CLIENT_SECRET` no servidor, o card diz que a integração está indisponível.
 
-O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fica no servidor. O token nunca vai para o navegador. A volta do Google abre esta aba com `?google=connected` ou `?google=error`. As configurações de duração, capacidade e horário de funcionamento só aparecem depois da conexão, na issue #438.
+O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fica no servidor. Um cookie `pulso_gcal_oauth` prende o fluxo ao navegador que o iniciou e o banco guarda só o hash dele: sem o cookie, ou com o cookie de outra tentativa, a volta não troca o código nem grava conexão. O token nunca vai para o navegador. A volta do Google abre esta aba com `?google=connected`, `?google=missing_scopes` (o consentimento não liberou agenda) ou `?google=error`. As configurações de duração, capacidade e horário de funcionamento só aparecem depois da conexão, na issue #438.
 
 ### Produtos e serviços
 

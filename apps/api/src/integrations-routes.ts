@@ -3,11 +3,16 @@ import type { createDatabase } from '@pulso/database';
 import { z } from 'zod';
 import { decryptSecret, encryptSecret } from './kapso/crypto.js';
 import {
+  createGoogleCalendarBrowserToken,
   createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
   createGoogleCalendarOAuthNonce,
   createGoogleCalendarPkce,
+  googleCalendarBrowserTokenHash,
+  googleCalendarBrowserTokenMatches,
   googleCalendarNonceHash,
+  GOOGLE_CALENDAR_OAUTH_COOKIE,
+  GOOGLE_CALENDAR_OAUTH_COOKIE_MAX_AGE_SECONDS,
   GOOGLE_CALENDAR_OAUTH_STATE_TTL_MS,
   GoogleCalendarError,
   revokeGoogleCalendarToken,
@@ -31,6 +36,17 @@ const callbackQuerySchema = z
   })
   .passthrough();
 
+const browserTokenSchema = /^[A-Za-z0-9_-]{43}$/;
+
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return rest.join('=') || null;
+  }
+  return null;
+}
+
 function ownerOnly(actor: TenantActor): { status: number; body: { error: string } } | null {
   return actor.scope !== 'TENANT' || actor.tenant.role !== 'OWNER'
     ? { status: 403, body: { error: 'owner_required' } }
@@ -50,14 +66,28 @@ export function registerIntegrationRoutes(
 ) {
   const { database, googleCalendar, encryptionKey, stateSecret } = options;
   const panelOrigin = new URL(options.panelPublicUrl).origin;
-  const redirectUri = new URL('/api/integrations/google-calendar/callback', panelOrigin).toString();
-  const available = googleCalendar !== null;
+  const callbackUrl = new URL('/api/integrations/google-calendar/callback', panelOrigin);
+  const redirectUri = callbackUrl.toString();
+  const available = googleCalendar !== null && encryptionKey !== null;
   const tenantRoute = createTenantRoute({ resolveActor: options.resolveActor });
+  const oauthCookieAttributes = [
+    'HttpOnly',
+    'SameSite=Lax',
+    `Path=${callbackUrl.pathname}`,
+    ...(callbackUrl.protocol === 'https:' ? ['Secure'] : []),
+  ].join('; ');
 
-  function panelRedirect(result: 'connected' | 'error'): string {
+  function panelRedirect(result: 'connected' | 'error' | 'missing_scopes'): string {
     const url = new URL('/', panelOrigin);
     url.searchParams.set('google', result);
     return `${url.toString()}#perfil/integracoes`;
+  }
+
+  function clearOAuthCookie(reply: FastifyReply) {
+    reply.header(
+      'set-cookie',
+      `${GOOGLE_CALENDAR_OAUTH_COOKIE}=; Max-Age=0; ${oauthCookieAttributes}`,
+    );
   }
 
   function oauthClient() {
@@ -96,13 +126,14 @@ export function registerIntegrationRoutes(
     '/api/integrations/google-calendar/start',
     tenantRoute({
       gate: ownerOnly,
-      handle: async ({ actor }) => {
+      handle: async ({ actor, reply }) => {
         const oauth = oauthClient();
         if (!oauth || !encryptionKey) {
           throw new TenantRouteError(503, { error: 'google_calendar_unavailable' });
         }
         const pkce = createGoogleCalendarPkce();
         const nonce = createGoogleCalendarOAuthNonce();
+        const browserToken = createGoogleCalendarBrowserToken();
         const expiresAt = new Date(Date.now() + GOOGLE_CALENDAR_OAUTH_STATE_TTL_MS);
         const state = signGoogleCalendarOAuthState(
           {
@@ -118,6 +149,7 @@ export function registerIntegrationRoutes(
           actor.tenant.id,
           {
             nonceHash: googleCalendarNonceHash(nonce),
+            browserTokenHash: googleCalendarBrowserTokenHash(browserToken),
             codeVerifier: pkce.verifier,
             expiresAt,
           },
@@ -126,6 +158,10 @@ export function registerIntegrationRoutes(
         if (saved === 'forbidden') {
           throw new TenantRouteError(403, { error: 'owner_required' });
         }
+        reply.header(
+          'set-cookie',
+          `${GOOGLE_CALENDAR_OAUTH_COOKIE}=${browserToken}; Max-Age=${GOOGLE_CALENDAR_OAUTH_COOKIE_MAX_AGE_SECONDS}; ${oauthCookieAttributes}`,
+        );
         return {
           url: oauth.authorizationUrl({
             redirectUri,
@@ -137,12 +173,14 @@ export function registerIntegrationRoutes(
     }),
   );
 
-  // A volta do Google é uma navegação cross-site e o cookie SameSite=strict
-  // pode não chegar. O state assinado, de uso único e criado por um
-  // proprietário autenticado é a autorização desta rota; o token do Google
-  // nunca passa pelo navegador.
+  // A volta do Google é uma navegação cross-site e o cookie de sessão
+  // SameSite=strict pode não chegar. O state assinado é de uso único e o cookie
+  // `pulso_gcal_oauth` o prende ao navegador que iniciou o fluxo: sem os dois,
+  // o callback não troca código nem grava conexão.
   app.get('/api/integrations/google-calendar/callback', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
+    // O cookie do fluxo é descartável: some em toda resposta do callback.
+    clearOAuthCookie(reply);
     const query = callbackQuerySchema.safeParse(request.query);
     if (!query.success || query.data.error || !query.data.code || !query.data.state) {
       return reply.redirect(panelRedirect('error'), 302);
@@ -151,7 +189,22 @@ export function registerIntegrationRoutes(
     if (!state) return reply.redirect(panelRedirect('error'), 302);
     const oauth = oauthClient();
     if (!oauth || !encryptionKey) return reply.redirect(panelRedirect('error'), 302);
+    const browserToken = readCookie(request.headers.cookie, GOOGLE_CALENDAR_OAUTH_COOKIE);
+    if (!browserToken || !browserTokenSchema.test(browserToken)) {
+      return reply.redirect(panelRedirect('error'), 302);
+    }
     try {
+      const binding = await database.getGoogleCalendarOAuthStateBinding(
+        state.authSubject,
+        state.tenantId,
+        googleCalendarNonceHash(state.nonce),
+      );
+      if (
+        binding.status !== 'ok' ||
+        !googleCalendarBrowserTokenMatches(binding.browserTokenHash, browserToken)
+      ) {
+        return reply.redirect(panelRedirect('error'), 302);
+      }
       const consumed = await database.consumeGoogleCalendarOAuthState(
         state.authSubject,
         state.tenantId,
@@ -163,27 +216,40 @@ export function registerIntegrationRoutes(
         codeVerifier: consumed.codeVerifier,
         redirectUri,
       });
+      const refreshTokenCiphertext = encryptSecret(exchanged.refreshToken, encryptionKey);
       const saved = await database.saveGoogleCalendarConnection(
         state.authSubject,
         state.tenantId,
         {
           accountEmail: exchanged.email,
-          refreshTokenCiphertext: encryptSecret(exchanged.refreshToken, encryptionKey),
+          refreshTokenCiphertext,
           scopes: exchanged.scopes,
         },
         request.id,
       );
-      if (saved === 'forbidden') return reply.redirect(panelRedirect('error'), 302);
+      if (saved.status === 'forbidden') return reply.redirect(panelRedirect('error'), 302);
+      // Reconectar troca o token: o anterior só é revogado depois do commit.
+      if (saved.previousCiphertext && saved.previousCiphertext !== refreshTokenCiphertext) {
+        try {
+          const previousToken = decryptSecret(saved.previousCiphertext, encryptionKey);
+          if (previousToken !== exchanged.refreshToken) await oauth.revoke(previousToken);
+        } catch {
+          // A conexão nova já está salva; falha da revogação só gera log.
+          request.log.warn(
+            { googleError: 'previous_token_not_revoked' },
+            'google calendar previous token could not be revoked',
+          );
+        }
+      }
       return reply.redirect(panelRedirect('connected'), 302);
     } catch (error) {
       // Nunca registra code, state ou token: só a classe do erro do Google.
-      request.log.warn(
-        {
-          googleError: error instanceof GoogleCalendarError ? error.kind : 'unexpected',
-        },
-        'google calendar callback failed',
+      const kind = error instanceof GoogleCalendarError ? error.kind : 'unexpected';
+      request.log.warn({ googleError: kind }, 'google calendar callback failed');
+      return reply.redirect(
+        panelRedirect(kind === 'missing_scopes' ? 'missing_scopes' : 'error'),
+        302,
       );
-      return reply.redirect(panelRedirect('error'), 302);
     }
   });
 
@@ -200,15 +266,21 @@ export function registerIntegrationRoutes(
         if (token.status === 'forbidden') {
           throw new TenantRouteError(403, { error: 'owner_required' });
         }
-        if (token.refreshTokenCiphertext) {
+        const revoke = async (ciphertext: string) => {
           if (!encryptionKey) {
             throw new TenantRouteError(503, { error: 'google_calendar_unavailable' });
           }
           let refreshToken: string;
           try {
-            refreshToken = decryptSecret(token.refreshTokenCiphertext, encryptionKey);
+            refreshToken = decryptSecret(ciphertext, encryptionKey);
           } catch {
-            throw new TenantRouteError(503, { error: 'google_calendar_unavailable' });
+            // Sem o segredo não há como revogar no Google; o estado local ainda
+            // é limpo e o log não carrega token nem ciphertext.
+            request.log.warn(
+              { googleError: 'token_undecryptable' },
+              'google calendar token could not be decrypted; skipping revoke',
+            );
+            return;
           }
           try {
             await revokeGoogleCalendarToken(
@@ -218,15 +290,42 @@ export function registerIntegrationRoutes(
           } catch {
             throw new TenantRouteError(502, { error: 'google_error' });
           }
-        }
-        const result = await database.disconnectGoogleCalendar(
+        };
+        let expectedCiphertext = token.refreshTokenCiphertext;
+        if (expectedCiphertext) await revoke(expectedCiphertext);
+        let result = await database.disconnectGoogleCalendar(
           actor.authSubject,
           actor.tenant.id,
+          expectedCiphertext,
           request.id,
           actor.scope,
         );
+        if (result === 'conflict') {
+          // Uma reconexão trocou o token entre a leitura e a limpeza: revoga o
+          // token atual e tenta limpar uma única vez mais.
+          const current = await database.getGoogleCalendarToken(
+            actor.authSubject,
+            actor.tenant.id,
+            actor.scope,
+          );
+          if (current.status === 'forbidden') {
+            throw new TenantRouteError(403, { error: 'owner_required' });
+          }
+          expectedCiphertext = current.refreshTokenCiphertext;
+          if (expectedCiphertext) await revoke(expectedCiphertext);
+          result = await database.disconnectGoogleCalendar(
+            actor.authSubject,
+            actor.tenant.id,
+            expectedCiphertext,
+            request.id,
+            actor.scope,
+          );
+        }
         if (result === 'forbidden') {
           throw new TenantRouteError(403, { error: 'owner_required' });
+        }
+        if (result === 'conflict') {
+          throw new TenantRouteError(409, { error: 'google_calendar_changed' });
         }
         return {
           status: result === 'disconnected' ? 'disconnected' : 'already_disconnected',

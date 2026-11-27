@@ -548,11 +548,11 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   );
 }
 
-type GoogleNotice = 'connected' | 'error' | null;
+type GoogleNotice = 'connected' | 'error' | 'missing_scopes' | null;
 
 function googleNoticeFromLocation(): GoogleNotice {
   const value = new URLSearchParams(window.location.search).get('google');
-  return value === 'connected' || value === 'error' ? value : null;
+  return value === 'connected' || value === 'error' || value === 'missing_scopes' ? value : null;
 }
 
 function connectedAtLabel(value: string | null) {
@@ -670,6 +670,9 @@ export function IntegrationsTab() {
         notificações no celular pelo app do Google Agenda.
       </p>
       {notice === 'connected' ? <Feedback tone="success">Google Agenda conectado.</Feedback> : null}
+      {notice === 'missing_scopes' ? (
+        <Feedback tone="error">Permita o acesso à agenda para conectar.</Feedback>
+      ) : null}
       {notice === 'error' ? (
         <Feedback tone="error">Não foi possível conectar o Google Agenda. Tente de novo.</Feedback>
       ) : null}

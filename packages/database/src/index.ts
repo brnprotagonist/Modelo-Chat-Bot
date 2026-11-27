@@ -99,6 +99,7 @@ export type {
   GoogleCalendarConnectionView,
   GoogleCalendarTokenStatus,
   SaveGoogleCalendarConnectionInput,
+  SaveGoogleCalendarConnectionResult,
 } from './google-calendar.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';

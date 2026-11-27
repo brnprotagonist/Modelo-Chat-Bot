@@ -8,7 +8,22 @@ export const GOOGLE_CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.freebusy',
 ] as const;
 
+/** Sem estes dois escopos a IA não consulta horários nem cria reservas. */
+export const GOOGLE_CALENDAR_REQUIRED_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar.freebusy',
+] as const;
+
 export const GOOGLE_CALENDAR_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Cookie que prende o `state` assinado ao navegador que iniciou o fluxo. O
+ * valor nunca é gravado: o banco guarda só o hash SHA-256 dele.
+ */
+export const GOOGLE_CALENDAR_OAUTH_COOKIE = 'pulso_gcal_oauth';
+export const GOOGLE_CALENDAR_OAUTH_COOKIE_MAX_AGE_SECONDS = 600;
+
+const GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS = 10_000;
 
 export const GOOGLE_CALENDAR_AUTHORIZATION_ENDPOINT =
   'https://accounts.google.com/o/oauth2/v2/auth';
@@ -18,7 +33,12 @@ export const GOOGLE_CALENDAR_USERINFO_ENDPOINT = 'https://openidconnect.googleap
 
 export type GoogleCalendarFetch = (
   url: string,
-  init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string },
+  init: {
+    method: 'GET' | 'POST';
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 export type GoogleCalendarOAuthStatePayload = {
@@ -35,7 +55,8 @@ export type GoogleCalendarAuthorizationCodeResult = {
 };
 
 export class GoogleCalendarError extends Error {
-  readonly kind: 'http' | 'invalid_response' | 'missing_refresh_token' | 'missing_email';
+  readonly kind:
+    'http' | 'invalid_response' | 'missing_refresh_token' | 'missing_email' | 'missing_scopes';
   readonly status: number | null;
 
   constructor(kind: GoogleCalendarError['kind'], status: number | null = null) {
@@ -104,6 +125,22 @@ export function verifyGoogleCalendarOAuthState(
 
 export function googleCalendarNonceHash(nonce: string): string {
   return createHash('sha256').update(nonce).digest('hex');
+}
+
+/** Valor aleatório que só existe no cookie do navegador que abriu o fluxo. */
+export function createGoogleCalendarBrowserToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export function googleCalendarBrowserTokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+/** Compara os hashes em tempo constante; formato inválido nunca casa. */
+export function googleCalendarBrowserTokenMatches(knownHash: string, token: string): boolean {
+  const expected = Buffer.from(knownHash, 'utf8');
+  const received = Buffer.from(googleCalendarBrowserTokenHash(token), 'utf8');
+  return expected.length === received.length && timingSafeEqual(expected, received);
 }
 
 /** Par aleatório do PKCE: verifier de 43 caracteres e challenge S256 em base64url. */
@@ -180,6 +217,7 @@ export async function revokeGoogleCalendarToken(
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token }).toString(),
+      signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new GoogleCalendarError('http', null);
@@ -201,6 +239,7 @@ export function createGoogleCalendarOAuth(options: {
     const response = await request(GOOGLE_CALENDAR_USERINFO_ENDPOINT, {
       method: 'GET',
       headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     const parsed = userInfoSchema.safeParse(await response.json().catch(() => null));
@@ -235,6 +274,7 @@ export function createGoogleCalendarOAuth(options: {
             grant_type: 'authorization_code',
             code_verifier: input.codeVerifier,
           }).toString(),
+          signal: AbortSignal.timeout(GOOGLE_CALENDAR_REQUEST_TIMEOUT_MS),
         });
       } catch {
         throw new GoogleCalendarError('http', null);
@@ -244,14 +284,20 @@ export function createGoogleCalendarOAuth(options: {
       if (!parsed.success) throw new GoogleCalendarError('invalid_response');
       const refreshToken = parsed.data.refresh_token;
       if (!refreshToken) throw new GoogleCalendarError('missing_refresh_token');
+      const scopes = (parsed.data.scope ?? '')
+        .split(/\s+/)
+        .map((scope) => scope.trim())
+        .filter(Boolean);
+      if (!GOOGLE_CALENDAR_REQUIRED_SCOPES.every((required) => scopes.includes(required))) {
+        // O consentimento não cobriu a agenda: revoga o token recém-emitido
+        // antes de recusar a conexão. Falha da revogação não muda a resposta.
+        await revokeGoogleCalendarToken(refreshToken, request).catch(() => undefined);
+        throw new GoogleCalendarError('missing_scopes');
+      }
       const email =
         emailFromIdToken(parsed.data.id_token) ??
         (await fetchAccountEmail(parsed.data.access_token));
       if (!email) throw new GoogleCalendarError('missing_email');
-      const scopes = parsed.data.scope
-        ?.split(/\s+/)
-        .map((scope) => scope.trim())
-        .filter(Boolean) ?? [...GOOGLE_CALENDAR_SCOPES];
       return { refreshToken, email, scopes };
     },
 

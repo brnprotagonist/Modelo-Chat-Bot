@@ -15,6 +15,7 @@ const memberA = 'auth-google-calendar-member-a';
 const ownerB = 'auth-google-calendar-owner-b';
 const password = 'google-calendar-rls-test';
 const nonceHash = 'a'.repeat(64);
+const browserTokenHash = 'f'.repeat(64);
 const codeVerifier = 'b'.repeat(43);
 
 describeWithDatabase('Google Calendar connection store', () => {
@@ -85,16 +86,16 @@ describeWithDatabase('Google Calendar connection store', () => {
     if (admin) await admin.end();
   });
 
-  async function connect(tenantId = tenantA, owner = ownerA) {
+  async function connect(tenantId = tenantA, owner = ownerA, ciphertext = 'v1.cipher.refresh') {
     return store.saveGoogleCalendarConnection(owner, tenantId, {
       accountEmail: 'dono@example.test',
-      refreshTokenCiphertext: 'v1.cipher.refresh',
+      refreshTokenCiphertext: ciphertext,
       scopes: ['https://www.googleapis.com/auth/calendar.events'],
     });
   }
 
   it('saves, reads and keeps the connection inside the owner tenant', async () => {
-    await expect(connect()).resolves.toBe('saved');
+    await expect(connect()).resolves.toEqual({ status: 'saved', previousCiphertext: null });
 
     const own = await store.getGoogleCalendarConnection(ownerA, tenantA);
     expect(own).toEqual({
@@ -129,7 +130,7 @@ describeWithDatabase('Google Calendar connection store', () => {
         refreshTokenCiphertext: 'v1.cipher.member',
         scopes: [],
       }),
-    ).resolves.toBe('forbidden');
+    ).resolves.toEqual({ status: 'forbidden' });
 
     const audit = await admin.query<{ action: string }>(
       `SELECT action FROM audit_events WHERE tenant_id = $1 ORDER BY created_at`,
@@ -166,7 +167,7 @@ describeWithDatabase('Google Calendar connection store', () => {
   it('disconnects only the own connection and is idempotent', async () => {
     await connect();
 
-    await expect(store.disconnectGoogleCalendar(ownerB, tenantB)).resolves.toBe(
+    await expect(store.disconnectGoogleCalendar(ownerB, tenantB, null)).resolves.toBe(
       'already_disconnected',
     );
     const stillConnected = await store.getGoogleCalendarConnection(ownerA, tenantA);
@@ -175,7 +176,9 @@ describeWithDatabase('Google Calendar connection store', () => {
       expect(stillConnected.connection.hasRefreshToken).toBe(true);
     }
 
-    await expect(store.disconnectGoogleCalendar(ownerA, tenantA)).resolves.toBe('disconnected');
+    await expect(
+      store.disconnectGoogleCalendar(ownerA, tenantA, 'v1.cipher.refresh'),
+    ).resolves.toBe('disconnected');
     const cleared = await store.getGoogleCalendarConnection(ownerA, tenantA);
     expect(cleared).toEqual({
       status: 'ok',
@@ -188,9 +191,9 @@ describeWithDatabase('Google Calendar connection store', () => {
       },
     });
 
-    await expect(store.disconnectGoogleCalendar(ownerA, tenantA)).resolves.toBe(
-      'already_disconnected',
-    );
+    await expect(
+      store.disconnectGoogleCalendar(ownerA, tenantA, 'v1.cipher.refresh'),
+    ).resolves.toBe('already_disconnected');
     const audit = await admin.query<{ action: string }>(
       `SELECT action FROM audit_events WHERE tenant_id = $1 ORDER BY created_at`,
       [tenantA],
@@ -201,15 +204,39 @@ describeWithDatabase('Google Calendar connection store', () => {
     ]);
   });
 
+  it('returns the previous ciphertext on reconnect and refuses a stale disconnect', async () => {
+    await connect();
+    await expect(connect(tenantA, ownerA, 'v1.cipher.new')).resolves.toEqual({
+      status: 'saved',
+      previousCiphertext: 'v1.cipher.refresh',
+    });
+
+    await expect(
+      store.disconnectGoogleCalendar(ownerA, tenantA, 'v1.cipher.refresh'),
+    ).resolves.toBe('conflict');
+    const kept = await store.getGoogleCalendarConnection(ownerA, tenantA);
+    expect(kept.status).toBe('ok');
+    if (kept.status === 'ok') expect(kept.connection.hasRefreshToken).toBe(true);
+
+    await expect(store.disconnectGoogleCalendar(ownerA, tenantA, 'v1.cipher.new')).resolves.toBe(
+      'disconnected',
+    );
+  });
+
   it('consumes an OAuth state only once, before it expires and in the right tenant', async () => {
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     await expect(
       store.createGoogleCalendarOAuthState(ownerA, tenantA, {
         nonceHash,
+        browserTokenHash,
         codeVerifier,
         expiresAt,
       }),
     ).resolves.toBe('created');
+
+    await expect(
+      store.getGoogleCalendarOAuthStateBinding(ownerA, tenantA, nonceHash),
+    ).resolves.toEqual({ status: 'ok', browserTokenHash });
 
     await expect(
       store.consumeGoogleCalendarOAuthState(ownerA, tenantA, nonceHash),
@@ -217,9 +244,13 @@ describeWithDatabase('Google Calendar connection store', () => {
     await expect(
       store.consumeGoogleCalendarOAuthState(ownerA, tenantA, nonceHash),
     ).resolves.toEqual({ status: 'invalid' });
+    await expect(
+      store.getGoogleCalendarOAuthStateBinding(ownerA, tenantA, nonceHash),
+    ).resolves.toEqual({ status: 'invalid' });
 
     await store.createGoogleCalendarOAuthState(ownerA, tenantA, {
       nonceHash: 'c'.repeat(64),
+      browserTokenHash,
       codeVerifier,
       expiresAt,
     });
@@ -234,6 +265,7 @@ describeWithDatabase('Google Calendar connection store', () => {
 
     await store.createGoogleCalendarOAuthState(ownerA, tenantA, {
       nonceHash: 'd'.repeat(64),
+      browserTokenHash,
       codeVerifier,
       expiresAt,
     });
@@ -243,9 +275,33 @@ describeWithDatabase('Google Calendar connection store', () => {
     await expect(
       store.createGoogleCalendarOAuthState(memberA, tenantA, {
         nonceHash: 'e'.repeat(64),
+        browserTokenHash,
         codeVerifier,
         expiresAt,
       }),
     ).resolves.toBe('forbidden');
+  });
+
+  it('deletes every previous state of the tenant when a new attempt starts', async () => {
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await store.createGoogleCalendarOAuthState(ownerA, tenantA, {
+      nonceHash,
+      browserTokenHash,
+      codeVerifier,
+      expiresAt,
+    });
+    await store.createGoogleCalendarOAuthState(ownerA, tenantA, {
+      nonceHash: 'c'.repeat(64),
+      browserTokenHash: 'e'.repeat(64),
+      codeVerifier,
+      expiresAt,
+    });
+
+    await expect(
+      store.getGoogleCalendarOAuthStateBinding(ownerA, tenantA, nonceHash),
+    ).resolves.toEqual({ status: 'invalid' });
+    await expect(
+      store.getGoogleCalendarOAuthStateBinding(ownerA, tenantA, 'c'.repeat(64)),
+    ).resolves.toEqual({ status: 'ok', browserTokenHash: 'e'.repeat(64) });
   });
 });
