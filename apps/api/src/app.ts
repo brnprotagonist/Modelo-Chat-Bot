@@ -32,6 +32,11 @@ import {
   type GoogleCalendarIntegrationOptions,
 } from './integrations-routes.js';
 import { registerIntegrationAgendaRoutes } from './integrations-agenda-routes.js';
+import {
+  createGoogleCalendarFetch,
+  createGoogleCalendarOAuth,
+} from './integrations/google-calendar.js';
+import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -377,6 +382,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.crmEnabled,
       )
     : null;
+  const reservationExpiryWorker =
+    options.googleCalendar && kapsoEncryptionKey
+      ? startReservationExpiryWorker({
+          database,
+          google: createGoogleCalendarOAuth(options.googleCalendar),
+          encryptionKey: kapsoEncryptionKey,
+          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+          onExpired: () => salesWorker?.wake(),
+          onError: (error) => app.log.error({ err: error }, 'reservation expiry sweep failed'),
+        })
+      : null;
   const mediaRetentionWorker = mediaWorkerAdapters
     ? startMediaRetentionWorker(database, mediaWorkerAdapters)
     : null;
@@ -1046,6 +1062,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
 
   app.addHook('onClose', async () => {
+    await reservationExpiryWorker?.stop();
     await salesWorker?.stop();
     await notificationWorker?.stop();
     await mediaRetentionWorker?.stop();
