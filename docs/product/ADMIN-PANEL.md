@@ -142,6 +142,8 @@ O proprietário conecta o Google Agenda da empresa pelo consentimento Google. O 
 
 O `state` do OAuth é assinado, de uso único e expira em 10 minutos; o PKCE fica no servidor. Um cookie `pulso_gcal_oauth` prende o fluxo ao navegador que o iniciou e o banco guarda só o hash dele: sem o cookie, ou com o cookie de outra tentativa, a volta não troca o código nem grava conexão. O token nunca vai para o navegador. A volta do Google abre esta aba com `?google=connected`, `?google=missing_scopes` (o consentimento não liberou agenda) ou `?google=error`. As configurações de duração, capacidade e horário de funcionamento só aparecem depois da conexão, na issue #438.
 
+Conectado o Google, o backend guarda a configuração da agenda em `GET` e `PUT /api/integrations/google-calendar/settings`. Só o proprietário lê e grava, e sem conexão ativa as duas rotas respondem `google_not_connected`. `GET` devolve `{ settings, catalogServices }`: os serviços vêm do catálogo publicado e são identificados pelo id estável do item. A configuração tem o fuso `America/Sao_Paulo`, o prazo da reserva sem Pix (15, 30 ou 60 minutos, padrão 30), o horário por dia da semana com intervalos e, por serviço, a duração em minutos (5 a 720) e a capacidade (1 a 50, padrão 1). Dia ausente da semana significa fechado. O `PUT` valida tudo no backend e devolve `400` com `fieldErrors` por campo, em caminhos como `services.0.durationMinutes` e `weeklyHours.1.close`; o nome do serviço é sempre o do catálogo publicado, nunca o enviado pelo cliente.
+
 ### Produtos e serviços
 
 Reúne os produtos e serviços com nome, descrição e condições. A IA só cita o que estiver publicado.
