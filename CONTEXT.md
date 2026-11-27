@@ -22,6 +22,10 @@ Aba do Perfil da empresa onde o dono conecta serviços externos. Nesta atualiza�
 
 A conexão exige o consentimento Google e pode ser desconectada pelo painel. O token fica cifrado no servidor e nunca chega ao navegador. As configurações da agenda, como duração por serviço, capacidade e horário de funcionamento, só aparecem depois da conexão.
 
+## Reserva provisória
+
+Reserva `AGUARDANDO_PIX` de um serviço da agenda que bloqueia a vaga até o limite de capacidade e expira se o Pix não for confirmado no prazo.
+
 ## Proprietário
 
 Pessoa que detém a autoridade principal sobre o tenant. No piloto da Robinson & Robinson, é o usuário administrativo inicial.
