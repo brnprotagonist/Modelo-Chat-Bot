@@ -782,6 +782,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
       [tenantId],
     );
     const conversationId = conversation.rows[0]!.id;
+    // A expiração acontece cinco minutos depois da última mensagem: o aviso é
+    // de um despertar sem mensagem nova, e um inbound posterior é turno da IA.
+    const expiredAt = new Date(input.lastInboundAt.getTime() + 5 * 60_000);
     await admin.query(
       `INSERT INTO calendar_reservations (
          tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
@@ -790,9 +793,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
        ) VALUES (
          $1, $2, $3, 'Corte de cabelo', 'Cliente Agenda',
          '2026-11-27T13:00:00.000Z', '2026-11-27T13:30:00.000Z', 'EXPIRADA',
-         '2026-11-27T12:30:00.000Z', $4, 'reservation_expired', '2026-11-27T12:30:00.000Z'
+         $5, $4, 'reservation_expired', $5
        )`,
-      [tenantId, conversationId, cutId, input.idempotencyKey],
+      [tenantId, conversationId, cutId, input.idempotencyKey, expiredAt],
     );
     await admin.query(
       `UPDATE messages SET received_at = $2
@@ -1085,6 +1088,40 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     expect(skipped.rows[0]).toEqual({
       customer_notified_at: null,
       customer_notice_skipped_reason: 'janela_fechada',
+    });
+  });
+
+  it('answers a new customer message after the expiry instead of sending the notice', async () => {
+    await expiredReservation({
+      lastInboundAt: new Date(Date.now() - 60 * 60_000),
+      idempotencyKey: 'expired-notice-new-inbound',
+    });
+    const inboundJob = await ingest(
+      'wamid.agenda.441.after-expiry',
+      'Preciso remarcar para outro dia',
+    );
+    const outcome = await processSalesJob({
+      database,
+      job: inboundJob,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () =>
+        validDecision({ reply_parts: ['Claro, me diga o novo horário.'] }),
+      ),
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Claro, me diga o novo horário.']);
+    const notice = await admin.query<{
+      customer_notified_at: Date | null;
+      customer_notice_skipped_reason: string | null;
+    }>(
+      `SELECT customer_notified_at, customer_notice_skipped_reason
+       FROM calendar_reservations WHERE tenant_id = $1 AND idempotency_key = 'expired-notice-new-inbound'`,
+      [tenantId],
+    );
+    expect(notice.rows[0]).toEqual({
+      customer_notified_at: null,
+      customer_notice_skipped_reason: null,
     });
   });
 

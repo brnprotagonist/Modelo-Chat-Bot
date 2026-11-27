@@ -120,9 +120,14 @@ export async function deliverReservationExpiryNotice(
     return { handled: false };
   }
 
-  // Só o despertar da expiração responde com o aviso: se o job carrega uma
-  // mensagem nova do cliente, o turno é da IA e o aviso espera outro despertar.
-  if (lastInbound && lastInbound.externalMessageId !== job.latestExternalMessageId) {
+  // Só o despertar da expiração responde com o aviso. Uma mensagem do cliente
+  // depois da expiração é um turno da IA: o aviso não pode consumi-lo em vez
+  // de responder à mensagem.
+  if (
+    latest.expiredAt &&
+    lastInbound &&
+    lastInbound.receivedAt.getTime() > latest.expiredAt.getTime()
+  ) {
     return { handled: false };
   }
 
