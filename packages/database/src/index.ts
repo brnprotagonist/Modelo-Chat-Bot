@@ -93,6 +93,14 @@ export type {
   CompanyProfileView,
   WhatsAppConnectionStatus,
 } from './company-profile.js';
+import { createGoogleCalendarStore } from './google-calendar.js';
+export type {
+  GoogleCalendarConnectionStatus,
+  GoogleCalendarConnectionView,
+  GoogleCalendarTokenStatus,
+  SaveGoogleCalendarConnectionInput,
+  SaveGoogleCalendarConnectionResult,
+} from './google-calendar.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
 export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
@@ -354,6 +362,7 @@ export function createDatabase(
     billingEnabled: options.billingEnabled ?? false,
   });
   const companyProfile = createCompanyProfileStore(pool);
+  const googleCalendar = createGoogleCalendarStore(pool);
 
   /**
    * Devolve à IA as conversas em Handoff já resolvidas.
@@ -471,6 +480,7 @@ export function createDatabase(
     ...billing,
     ...setupAssistant,
     ...companyProfile,
+    ...googleCalendar,
     async assertRuntimeRole() {
       await assertRuntimeDatabaseRole(pool);
     },

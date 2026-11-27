@@ -9,6 +9,8 @@ User=pulso-api
 Group=pulso-api
 WorkingDirectory=/opt/pulso/current
 EnvironmentFile=/etc/pulso/runtime.env
+# Credenciais do Google Agenda (#437); o arquivo é opcional e privado.
+EnvironmentFile=-/etc/pulso/google-calendar.env
 Environment=HOME=/var/lib/pulso-api
 Environment=PATH=/opt/pulso/toolchain/bin:/usr/local/bin:/usr/bin:/bin
 Environment=XDG_CACHE_HOME=/var/cache/pulso-api

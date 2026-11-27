@@ -27,6 +27,7 @@ const FRESH = {
 const PROFILE_TABS = [
   'dados',
   'whatsapp',
+  'integracoes',
   'produtos',
   'assistente',
   'pagamento',
@@ -365,7 +366,7 @@ test('matriz completa', () => {
   console.log(
     `larguras: ${panel} telas do painel + ${access} de acesso = ${panel + access} provas; ${prints} prints`,
   );
-  expect(panel).toBe(140);
+  expect(panel).toBe(150);
   expect(access).toBe(25);
-  expect(prints).toBe(123);
+  expect(prints).toBe(130);
 });

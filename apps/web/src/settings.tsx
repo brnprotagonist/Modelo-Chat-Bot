@@ -4,6 +4,7 @@ import { apiFetch } from './api.js';
 import { AssistantCatalog } from './assistant-catalog.js';
 import {
   CompanyDataTab,
+  IntegrationsTab,
   type ProfileTabId,
   ProfileTabSkeleton,
   profileTabs,
@@ -592,6 +593,8 @@ export function SettingsPage(props: {
         <CompanyDataTab />
       ) : entry.id === 'whatsapp' ? (
         renderSettingsTab((view) => <WhatsAppTab whatsapp={view.whatsapp} />)
+      ) : entry.id === 'integracoes' ? (
+        <IntegrationsTab />
       ) : entry.id === 'produtos' ? (
         <AssistantCatalog />
       ) : entry.id === 'assinatura' ? (

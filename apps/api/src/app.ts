@@ -27,6 +27,10 @@ import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { registerCompanyProfileRoutes } from './company-profile-routes.js';
+import {
+  registerIntegrationRoutes,
+  type GoogleCalendarIntegrationOptions,
+} from './integrations-routes.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
 import { createKapsoAccountService } from './kapso/accounts.js';
@@ -133,6 +137,8 @@ export type BuildAppOptions = {
   kapsoClient?: KapsoClient;
   kapsoKeyEncryptionKey?: string;
   kapsoWebhookUrl?: string;
+  /** Integração do Google Agenda; sem as credenciais o card fica indisponível. */
+  googleCalendar?: GoogleCalendarIntegrationOptions | null;
   /** Limitador único das sondas de saúde da Kapso; o teste pode injetar um. */
   kapsoHealthProbeLimiter?: HealthProbeLimiter;
   /** Recebe a sonda disparada por um evento para o teste poder esperá-la. */
@@ -403,6 +409,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   registerCompanyProfileRoutes(app, database, resolveTenantRequestActor, {
     registry: connectionCheckRegistry,
+  });
+  registerIntegrationRoutes(app, {
+    database,
+    resolveActor: resolveTenantRequestActor,
+    googleCalendar: options.googleCalendar ?? null,
+    encryptionKey: kapsoEncryptionKey,
+    panelPublicUrl: options.panelPublicUrl ?? options.webOrigin,
+    stateSecret: options.authCookieSecret,
   });
   registerWhatsAppHealthRoutes(app, {
     database,

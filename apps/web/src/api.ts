@@ -220,6 +220,47 @@ export async function saveCompanyProfile(
   return (await response.json()) as CompanyProfile;
 }
 
+/** Estado da aba Integrações. O token do Google nunca chega ao navegador. */
+export type GoogleCalendarIntegration = {
+  available: boolean;
+  connected: boolean;
+  accountEmail: string | null;
+  connectedAt: string | null;
+};
+
+export type IntegrationsView = { googleCalendar: GoogleCalendarIntegration };
+
+/** `null` quando o ator não administra a empresa: a aba mostra o aviso do dono. */
+export async function loadIntegrations(signal?: AbortSignal) {
+  const response = await apiFetch('/api/integrations', signal ? { signal } : {});
+  if (response.status === 403) return null;
+  if (!response.ok) throw new Error('integrations_failed');
+  return (await response.json()) as IntegrationsView;
+}
+
+export async function startGoogleCalendarConnection(): Promise<
+  { url: string } | { error: string }
+> {
+  const response = await apiFetch('/api/integrations/google-calendar/start', { method: 'POST' });
+  const body = (await response.json().catch(() => null)) as {
+    url?: unknown;
+    error?: unknown;
+  } | null;
+  if (response.ok && typeof body?.url === 'string') return { url: body.url };
+  return {
+    error: typeof body?.error === 'string' ? body.error : 'google_calendar_unavailable',
+  };
+}
+
+export async function disconnectGoogleCalendar(): Promise<'disconnected' | 'already_disconnected'> {
+  const response = await apiFetch('/api/integrations/google-calendar/disconnect', {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error('disconnect_failed');
+  const body = (await response.json().catch(() => null)) as { status?: unknown } | null;
+  return body?.status === 'already_disconnected' ? 'already_disconnected' : 'disconnected';
+}
+
 export async function requestWhatsAppConnection(): Promise<{ url: string } | { error: string }> {
   const response = await apiFetch('/api/onboarding/whatsapp/connection', { method: 'POST' });
   const body = (await response.json().catch(() => null)) as {

@@ -43,6 +43,13 @@ const configuratorProvider = configuratorEnv
 const providerEnv = env.SALES_WORKER_ENABLED ? parseSalesProviderEnv() : null;
 const inviteEmailEnv = parseInviteEmailEnv();
 const kapsoEnv = parseKapsoEnv();
+const googleCalendar =
+  env.GOOGLE_CALENDAR_CLIENT_ID && env.GOOGLE_CALENDAR_CLIENT_SECRET
+    ? {
+        clientId: env.GOOGLE_CALENDAR_CLIENT_ID,
+        clientSecret: env.GOOGLE_CALENDAR_CLIENT_SECRET,
+      }
+    : null;
 const amploPayEnv = requireAmploPayEnv(env.BILLING_ENABLED);
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
@@ -220,6 +227,7 @@ const app = await buildApp({
         kapsoWebhookUrl: kapsoEnv.KAPSO_WEBHOOK_URL,
       }
     : {}),
+  ...(googleCalendar ? { googleCalendar } : {}),
   ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
   billingEnabled: env.BILLING_ENABLED,
   operationalAlerts,
