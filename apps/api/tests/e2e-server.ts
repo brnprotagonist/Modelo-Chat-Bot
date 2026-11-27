@@ -168,6 +168,15 @@ const app = await buildApp({
                 reply: message.startsWith('Alinhamento empresarial:')
                   ? 'Preparei os serviços e preços no rascunho para sua revisão.'
                   : 'Anotei sua preferência.',
+                ...(message.includes('boxes de lavagem')
+                  ? {
+                      agendaCapacity: {
+                        catalogItemId: null,
+                        serviceName: 'Lavagem',
+                        capacity: 3,
+                      },
+                    }
+                  : {}),
                 updatedFields: [
                   'assistantName',
                   'businessSummary',
