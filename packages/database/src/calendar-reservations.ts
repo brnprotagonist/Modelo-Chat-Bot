@@ -656,10 +656,7 @@ export function createCalendarReservationsStore(pool: Pool) {
     },
 
     /** Marca o evento já renomeado para "✅ Confirmado" e limpa a remoção. */
-    async markReservationEventConfirmed(
-      id: string,
-      eventId: string | null,
-    ): Promise<boolean> {
+    async markReservationEventConfirmed(id: string, eventId: string | null): Promise<boolean> {
       return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
           `UPDATE calendar_reservations
@@ -714,7 +711,10 @@ export function createCalendarReservationsStore(pool: Pool) {
       conversationId: string,
     ): Promise<{ phoneNumberId: string; to: string } | null> {
       return transactions.asWorker('sales', tenantId, async (client) => {
-        const result = await client.query<{ phone_number_id: string | null; whatsapp_user_id: string }>(
+        const result = await client.query<{
+          phone_number_id: string | null;
+          whatsapp_user_id: string;
+        }>(
           `SELECT conversations.phone_number_id, contacts.whatsapp_user_id
            FROM conversations
            JOIN contacts

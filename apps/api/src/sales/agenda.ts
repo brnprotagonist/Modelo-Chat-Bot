@@ -414,6 +414,13 @@ export async function applyAgendaAction(
     };
   }
 
+  if (action.type === 'reschedule' && open?.status === 'CONFIRMADA') {
+    return {
+      kind: 'handoff',
+      reason: 'Cliente pediu para reagendar uma reserva já paga',
+    };
+  }
+
   const slot = offeredSlot(agenda, action.catalogItemId, action.slotStart);
   // Reexecução do mesmo turno: a reserva aberta já é a escolha feita.
   if (

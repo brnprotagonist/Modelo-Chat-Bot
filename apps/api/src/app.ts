@@ -36,9 +36,7 @@ import {
   createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
 } from './integrations/google-calendar.js';
-import {
-  createCalendarReservations,
-} from './integrations/calendar-reservations.js';
+import { createCalendarReservations } from './integrations/calendar-reservations.js';
 import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
 import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';

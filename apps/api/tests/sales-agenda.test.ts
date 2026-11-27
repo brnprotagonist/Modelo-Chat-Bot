@@ -1317,6 +1317,47 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     expect(sends[1]).toContain('sexta, 27/11 às 09:30');
   });
 
+  it('opens Handoff and keeps the paid reservation when the customer asks to cancel', async () => {
+    await admin.query(
+      `INSERT INTO calendar_reservations (
+         tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+         starts_at, ends_at, status, hold_expires_at, idempotency_key, confirmed_at
+       ) VALUES ($1, $2, $3, 'Corte de cabelo', 'Cliente Agenda',
+         '2026-11-27T13:30:00.000Z', '2026-11-27T14:00:00.000Z', 'CONFIRMADA',
+         '2026-11-27T12:00:00.000Z', 'paid-reservation-cancel', now())`,
+      [tenantId, job!.conversationId, cutId],
+    );
+    const outcome = await processSalesJob({
+      database,
+      job: job!,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () =>
+        validDecision({
+          proposed_action: 'HANDOFF',
+          handoff: { requested: true, reason: 'Cliente pediu para cancelar a reserva' },
+          agendaAction: { type: 'cancel' },
+        }),
+      ),
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Avisei a equipe, alguém vai te responder por aqui.']);
+    const pendency = await admin.query<{ reason_code: string; status: string }>(
+      `SELECT reason_code, status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, job!.conversationId],
+    );
+    expect(pendency.rows[0]).toMatchObject({ status: 'OPEN' });
+    expect(pendency.rows[0]?.reason_code).toContain('Cliente pediu para cancelar');
+    const reservation = await admin.query<{ status: string }>(
+      `SELECT status FROM calendar_reservations
+       WHERE tenant_id = $1 AND idempotency_key = 'paid-reservation-cancel'`,
+      [tenantId],
+    );
+    expect(reservation.rows[0]?.status).toBe('CONFIRMADA');
+  });
+
   it('replaces an AI reply that mentions a time outside the offer', async () => {
     const outcome = await processSalesJob({
       database,
