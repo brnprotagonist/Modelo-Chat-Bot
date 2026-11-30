@@ -155,6 +155,7 @@ import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
   OPEN_HANDOFF_PENDENCY_SQL,
+  readConversationSilence,
   recordHumanHandoffAction,
   syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
@@ -175,6 +176,7 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
+export type { ConversationSilence } from './handoff.js';
 export type { HandoffTarget } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
@@ -2056,6 +2058,17 @@ export function createDatabase(
     async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
         synchronizeHandoff(client, { tenantId, conversationId }),
+      );
+    },
+    /**
+     * Leitura do controle da conversa antes de a IA falar.
+     *
+     * O worker comercial não infere nem age enquanto uma pessoa controla a
+     * conversa (`HUMAN_ACTIVE`) ou existe Pendência de Handoff aberta.
+     */
+    async conversationSilence(tenantId: string, conversationId: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        readConversationSilence(client, { tenantId, conversationId }),
       );
     },
 

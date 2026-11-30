@@ -103,3 +103,43 @@ export async function syncHandoffFromOpenPendencies(
   );
   return updated.rowCount === 1;
 }
+
+/**
+ * Se a IA pode falar nesta conversa agora.
+ *
+ * `control_state` é a verdade do controle; uma Pendência de Handoff ainda
+ * aberta também conta como silêncio, mesmo quando o estado sincronizado está
+ * atrasado por uma corrida entre webhook, painel e worker. O worker comercial
+ * lê isto antes de qualquer inferência.
+ */
+export type ConversationSilence =
+  { silent: false } | { silent: true; reason: 'HUMAN_ACTIVE' | 'OPEN_HANDOFF_PENDENCY' };
+
+export async function readConversationSilence(
+  client: PoolClient,
+  target: HandoffTarget,
+): Promise<ConversationSilence> {
+  const result = await client.query<{
+    control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
+    open_handoff: boolean;
+  }>(
+    `SELECT conversations.control_state,
+            EXISTS (
+              SELECT 1
+              FROM actionable_pendencies
+              WHERE actionable_pendencies.tenant_id = conversations.tenant_id
+                AND actionable_pendencies.conversation_id = conversations.id
+                AND ${OPEN_HANDOFF_PENDENCY_SQL}
+            ) AS open_handoff
+     FROM conversations
+     WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+    [target.tenantId, target.conversationId],
+  );
+  const row = result.rows[0];
+  // Conversa fora do alcance do worker não fala: silêncio é o desfecho seguro.
+  if (!row || row.control_state !== 'AI_ACTIVE') {
+    return { silent: true, reason: 'HUMAN_ACTIVE' };
+  }
+  if (row.open_handoff) return { silent: true, reason: 'OPEN_HANDOFF_PENDENCY' };
+  return { silent: false };
+}

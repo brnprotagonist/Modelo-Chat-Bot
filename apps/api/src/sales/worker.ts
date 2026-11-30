@@ -49,6 +49,12 @@ export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
   );
 }
 
+/**
+ * Motivo gravado em `conversation_jobs.last_error` quando o turno é pulado
+ * porque uma pessoa controla a conversa.
+ */
+export const HUMAN_CONTROL_SKIP_REASON = 'Conversation is controlled by a person';
+
 function salesLogBase(job: ClaimedSalesJob) {
   return {
     entryPoint: 'sales_worker',
@@ -227,6 +233,31 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
 
   if (await database.conversationAppReplyPaused(job.tenantId, job.conversationId)) {
     return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
+  }
+
+  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) ou uma Pendência de
+  // Handoff aberta silencia a IA antes de qualquer inferência: o modelo não é
+  // chamado e nenhuma ação de agenda é aplicada. A mensagem do cliente já está
+  // registrada; a rodada volta quando o controle voltar para a IA.
+  let silence: Awaited<ReturnType<Database['conversationSilence']>>;
+  try {
+    silence = await database.conversationSilence(job.tenantId, job.conversationId);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Conversation control read failed',
+    };
+  }
+  if (silence.silent) {
+    logger?.info(
+      {
+        event: 'sales_turn_silenced_by_human',
+        ...salesLogBase(job),
+        reason: silence.reason,
+      },
+      'sales turn silenced while a person controls the conversation',
+    );
+    return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
   }
 
   // The sales round owns the Context Pack assembly and loads the conversation data
