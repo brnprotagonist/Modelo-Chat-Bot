@@ -222,6 +222,22 @@ describe('oferta de horários do serviço', () => {
     ]);
   });
 
+  it('mantém 3 horários para um serviço longo com capacidade 1', async () => {
+    const offered = await offeredSlotsFor({
+      settings: productionSettings({
+        services: [
+          { catalogItemId: trainingId, name: 'Treinamento', durationMinutes: 240, capacity: 1 },
+        ],
+      }),
+    });
+
+    expect(offered.map((slot) => slot.label)).toEqual([
+      'sexta, 27/11 às 08:00',
+      'sexta, 27/11 às 12:00',
+      'sábado, 28/11 às 08:00',
+    ]);
+  });
+
   it('escolhe o próximo horário que começa no fim do anterior', () => {
     const picked = nonOverlappingSlots(
       [

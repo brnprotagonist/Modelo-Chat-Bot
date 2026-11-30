@@ -63,11 +63,17 @@ export type SalesAgendaOmissionCode =
   | 'google_invalid_response';
 
 const SLOTS_PER_SERVICE = 3;
+/** Passo padrão de `findFreeSlots`, que `loadSalesAgenda` não sobrescreve. */
+const SCAN_STEP_MINUTES = 30;
 /**
- * Candidatos pedidos à varredura quando a capacidade é 1: a oferta filtra os
- * sobrepostos depois, então precisa de mais candidatos para ainda dar 3.
+ * Candidatos pedidos à varredura quando a capacidade é 1: a oferta descarta os
+ * horários sobrepostos depois, então precisa de mais candidatos para ainda dar
+ * 3 horários. Cada horário aceito consome no máximo `duração / passo` candidatos.
  */
-const SLOT_CANDIDATES_PER_SERVICE = SLOTS_PER_SERVICE * 4;
+function slotCandidateLimit(durationMinutes: number): number {
+  const stride = Math.max(1, Math.ceil(durationMinutes / SCAN_STEP_MINUTES));
+  return SLOTS_PER_SERVICE * stride;
+}
 const MAX_AGENDA_SERVICES = 5;
 const HORIZON_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -251,7 +257,10 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
         weeklyHours: settings.weeklyHours,
         durationMinutes: item.service.durationMinutes,
         capacity: item.service.capacity,
-        limit: item.service.capacity === 1 ? SLOT_CANDIDATES_PER_SERVICE : SLOTS_PER_SERVICE,
+        limit:
+          item.service.capacity === 1
+            ? slotCandidateLimit(item.service.durationMinutes)
+            : SLOTS_PER_SERVICE,
         horizonDays: HORIZON_DAYS,
       },
       reservations: item.reservations.map((reservation) => ({
