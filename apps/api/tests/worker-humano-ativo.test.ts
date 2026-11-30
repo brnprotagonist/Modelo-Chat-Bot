@@ -417,6 +417,45 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(control.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
   });
 
+  it('não aplica ação de agenda quando a pessoa assume durante a inferência', async () => {
+    const from = '5513997700004';
+    await ingest(from, 'wamid.worker-humano.4', 'Quero fechar um horário');
+    const conversationId = await conversationIdForWhatsappUser(from);
+
+    const job = await claimJobFor(conversationId);
+    const agenda = fakeAgenda();
+    let decideCalls = 0;
+    let sends = 0;
+    const outcome = await processSalesJob({
+      database,
+      job,
+      agenda: agenda.deps,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (context) => {
+          decideCalls += 1;
+          // A pessoa assume depois de o modelo começar a responder.
+          await setHumanActive(conversationId);
+          return reserveDecision(context);
+        },
+        sendWhatsAppText: async () => {
+          sends += 1;
+          return { messageId: 'should-not-send-after-late-takeover' };
+        },
+      },
+    });
+
+    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
+    expect(decideCalls).toBe(1);
+    expect(sends).toBe(0);
+    expect(agenda.calls.reserve).toHaveLength(0);
+    const reservations = await pool.query(
+      `SELECT 1 FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(reservations.rowCount).toBe(0);
+  });
+
   it('volta a chamar o modelo e aplica a ação de agenda depois de devolver para a IA', async () => {
     const from = '5513997700003';
     const externalMessageId = 'wamid.worker-humano.3';

@@ -462,6 +462,28 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       // A ação de agenda é validada contra a oferta do backend e o texto do
       // turno vira o template determinístico antes de a decisão ser gravada.
       if (context.agenda && agendaDeps && decision.agendaAction) {
+        // Uma pessoa pode assumir durante a inferência. Nenhuma ação de agenda
+        // pode ser aplicada depois disso, mesmo que o modelo já tenha decidido.
+        let control: Awaited<ReturnType<Database['conversationSilence']>>;
+        try {
+          control = await database.conversationSilence(job.tenantId, job.conversationId);
+        } catch (error) {
+          return {
+            outcome: 'retry',
+            reason: error instanceof Error ? error.message : 'Conversation control read failed',
+          };
+        }
+        if (control.silent) {
+          logger?.info(
+            {
+              event: 'sales_agenda_action_silenced_by_human',
+              ...salesLogBase(job),
+              reason: control.reason,
+            },
+            'sales agenda action skipped while a person controls the conversation',
+          );
+          return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
+        }
         const data = await round.data();
         const agendaResult = await applyAgendaAction({
           deps: agendaDeps,
