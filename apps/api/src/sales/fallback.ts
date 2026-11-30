@@ -19,13 +19,13 @@ const priceRequestPattern =
 /**
  * Assunto que pede uma pessoa: condição de pagamento, desconto, prazo, data,
  * entrega, modalidade ou quantidade. As palavras valem para as 3 últimas
- * mensagens do cliente; o número (`\d+`) só vale para a última, porque um
- * número no nome do serviço ("NR-17") não é quantidade nem prazo (F6).
+ * mensagens do cliente; o número solto (`\b\d+\b`) só vale para a última (F6).
+ * Um número colado no nome, como "NR17", não conta como quantidade.
  */
 const humanPricingWordsPattern =
   /\b(?:descontos?|parcel\w*|negoci\w*|barat\w*|abaix\w*|em conta|vista|vezes|cartao|credito|debito|boleto|pix|prazo|tempo|demora|quando|data|hoje|amanha|semana|mes|sabado|domingo|segunda|terca|quarta|quinta|sexta|horario|agenda\w*|frete|entrega|online|presencial|remoto|distancia|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|cem|cento|mil|condic\w*|pagament\w*|pag(?:ar|ando|o|a)|promo\w*|cupo\w*|juros|entrada|mensal\w*|por mes|assinatur\w*|sinal|adiantad\w*|reembols\w*|garantia|contrato)\b|%/;
 
-const humanPricingQuantityPattern = /\d/;
+const humanPricingQuantityPattern = /\b\d+\b/;
 
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const bareQuestionWord =
