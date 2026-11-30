@@ -5,6 +5,7 @@ import {
   type ConversationMessage,
 } from './conversation-history.js';
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
+import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './conversations.css';
@@ -286,10 +287,28 @@ function stateCopy(state: ConversationStateView) {
   };
 }
 
+/** Rótulos do estado de controle para o dono (#A-01). O nome do enum do backend
+ * fica só para depuração: a tela nunca mostra `AI_ACTIVE` nem `HUMAN_ACTIVE`. */
+const controlStateLabels: Record<string, string> = {
+  AI_ACTIVE: 'IA atendendo',
+  HUMAN_ACTIVE: 'Você está atendendo',
+};
+
+function controlStateLabel(state: string | null | undefined): string {
+  if (!state) return 'Estado não informado';
+  return controlStateLabels[state] ?? 'Estado não informado';
+}
+
+/** Rótulo da tela para o estado já traduzido em `ConversationStateView`. */
+function stateLabel(state: ConversationStateView) {
+  if (state.kind === 'pendencia') return 'Pendência aberta';
+  return controlStateLabel(state.kind === 'humano' ? 'HUMAN_ACTIVE' : 'AI_ACTIVE');
+}
+
 function stateBadge(state: ConversationStateView) {
-  if (state.kind === 'ia') return <Badge tone="brand">IA atendendo</Badge>;
-  if (state.kind === 'pendencia') return <Badge tone="warning">Pendência aberta</Badge>;
-  return <Badge tone="success">Você está atendendo</Badge>;
+  if (state.kind === 'ia') return <Badge tone="brand">{stateLabel(state)}</Badge>;
+  if (state.kind === 'pendencia') return <Badge tone="warning">{stateLabel(state)}</Badge>;
+  return <Badge tone="success">{stateLabel(state)}</Badge>;
 }
 
 function ConversationList({
@@ -482,6 +501,32 @@ export function ConversationChat({
   const history = useConversationHistory(detail, tenantId, historyRef);
   const conversationId = detail?.id ?? null;
   const copy = stateCopy(state);
+  const [returning, setReturning] = useState(false);
+  const [returnError, setReturnError] = useState('');
+
+  /** Devolve a conversa para a IA direto do detalhe (#A4) e avisa a tela. */
+  async function returnToAi() {
+    if (!conversationId || returning) return;
+    setReturning(true);
+    setReturnError('');
+    try {
+      const response = await apiFetch(`/api/conversations/${conversationId}/return-to-ai`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setReturnError(
+          body?.message ?? 'Não foi possível devolver a conversa para a IA. Tente de novo.',
+        );
+        return;
+      }
+      notifyConversationChanged(conversationId);
+    } catch {
+      setReturnError('Não foi possível devolver a conversa para a IA. Tente de novo.');
+    } finally {
+      setReturning(false);
+    }
+  }
 
   useLayoutEffect(() => {
     if (!conversationId || openedConversationIdRef.current === conversationId) return;
@@ -526,6 +571,16 @@ export function ConversationChat({
               </div>
             </div>
             <div className="conv-chat-tools">
+              {state.kind !== 'ia' ? (
+                <Button
+                  size="sm"
+                  variant="soft"
+                  disabled={returning}
+                  onClick={() => void returnToAi()}
+                >
+                  {returning ? 'Devolvendo…' : 'Devolver para a IA'}
+                </Button>
+              ) : null}
               <button
                 className="conv-text-button conv-contact-toggle"
                 type="button"
@@ -559,6 +614,11 @@ export function ConversationChat({
             {copy.side}
           </span>
         </div>
+      ) : null}
+      {returnError ? (
+        <p className="conv-inline-error conv-return-error" role="alert">
+          {returnError}
+        </p>
       ) : null}
       {!detail ? (
         error ? (
@@ -712,12 +772,7 @@ function CustomerDetails({
     .map((fact) => `${fact.label}: ${fact.value}`)
     .join(' · ');
   const controlState = detail?.controlState ?? conversation?.controlState;
-  const stateLine =
-    state.kind === 'ia'
-      ? 'AI_ACTIVE · IA atendendo'
-      : state.kind === 'pendencia'
-        ? 'HUMAN_ACTIVE · pendência aberta'
-        : 'HUMAN_ACTIVE · você está atendendo';
+  const stateLine = stateLabel(state);
   return (
     <aside className="conv-pane conv-pane-details" aria-label="Contexto comercial">
       <div className="conv-pane-head conv-details-head">
@@ -840,8 +895,9 @@ function WorkspaceSkeleton() {
 /**
  * Tela Conversas em 3 painéis (#385): lista, conversa e detalhes do cliente.
  *
- * Não envia mensagem e não assume nem devolve a conversa: o dono responde pelo
- * app do WhatsApp Business. Aqui só se lê o estado que o backend já mantém.
+ * Não envia mensagem e não assume a conversa: o dono responde pelo app do
+ * WhatsApp Business. O único controle aqui é devolver para a IA uma conversa em
+ * que ela está em silêncio.
  */
 export function ConversationsPage({
   conversations,
@@ -887,12 +943,15 @@ export function ConversationsPage({
   >(new Map());
   const [controlError, setControlError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  /** Detalhe buscado de novo depois de uma ação, enquanto a tela está aberta (#A4). */
+  const [freshDetail, setFreshDetail] = useState<ConversationDetail | null>(null);
 
   const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
+  const currentDetail = freshDetail?.id === selectedId ? freshDetail : detail;
   const selectedControl = selected ? controlByConversation.get(selected.id) : undefined;
   const selectedState = conversationStateView(
     selectedControl,
-    selected?.controlState ?? detail?.controlState ?? 'AI_ACTIVE',
+    selected?.controlState ?? currentDetail?.controlState ?? 'AI_ACTIVE',
     now,
   );
 
@@ -923,6 +982,26 @@ export function ConversationsPage({
     void loadControl(controller.signal);
     return () => controller.abort();
   }, [loadControl, conversations]);
+
+  // Depois de qualquer ação que muda uma conversa (devolver para a IA), a lista,
+  // o estado e o detalhe vêm da API outra vez, sem recarregar a página (#A4).
+  useEffect(
+    () =>
+      onConversationChanged((changedId) => {
+        void loadControl();
+        void onRetry().catch(() => undefined);
+        if (changedId !== selectedId) return;
+        void getJson<ConversationDetail>(
+          `/api/conversations/${changedId}`,
+          'Não foi possível atualizar a conversa.',
+        )
+          .then(setFreshDetail)
+          .catch(() => undefined);
+      }),
+    [loadControl, onRetry, selectedId],
+  );
+
+  useEffect(() => setFreshDetail(null), [selectedId]);
 
   const hasHumanConversation = useMemo(
     () =>
@@ -1147,7 +1226,7 @@ export function ConversationsPage({
           </button>
           <ConversationChat
             key={getSessionGeneration() + ':' + selectedId}
-            detail={detail?.id === selectedId ? detail : null}
+            detail={currentDetail?.id === selectedId ? currentDetail : null}
             tenantId={tenantId}
             error={error}
             state={selectedState}
@@ -1169,7 +1248,7 @@ export function ConversationsPage({
           </button>
           <CustomerDetails
             conversation={selected}
-            detail={detail?.id === selectedId ? detail : null}
+            detail={currentDetail?.id === selectedId ? currentDetail : null}
             state={selectedState}
             onClose={closeDetails}
           />
