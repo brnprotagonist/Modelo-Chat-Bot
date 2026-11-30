@@ -10,6 +10,7 @@ import {
 } from '@pulso/database';
 import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
 import type { ReserveSlotInput } from '../src/integrations/calendar-reservations.js';
+import type { MediaExternalAdapters } from '../src/media.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { HUMAN_CONTROL_SKIP_REASON, processSalesJob } from '../src/sales/worker.js';
@@ -223,10 +224,11 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     if (!databaseUrl) return;
     await pool.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
-    await pool.query(`DELETE FROM calendar_reservations WHERE tenant_id = $1`, [tenantId]);
+    // A verificação referencia reserva e orçamento com RESTRICT: sai primeiro.
     await pool.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM quote_versions WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM quote_requests WHERE tenant_id = $1`, [tenantId]);
+    await pool.query(`DELETE FROM calendar_reservations WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM opportunities WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM messages WHERE tenant_id = $1`, [tenantId]);
     await pool.query(
@@ -310,6 +312,159 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
        ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT', 'HUMAN_REQUESTED')`,
       [tenantId, conversationId, conversationId],
     );
+  }
+
+  async function ingestImage(from: string, externalMessageId: string, caption: string | null) {
+    const ingested = await database.ingestWhatsAppMessages(phoneNumberId, [
+      {
+        externalMessageId,
+        from,
+        contactName: 'Cliente Humano',
+        messageType: 'image',
+        textBody: caption,
+        interaction: null,
+        media: {
+          externalMediaId: `media-${externalMessageId}`,
+          kind: 'IMAGE',
+          mimeType: 'image/jpeg',
+          filename: null,
+          caption,
+          sourceSha256: null,
+        },
+        sentAt: now,
+      },
+    ]);
+    expect(ingested).toBe(true);
+  }
+
+  /** Funil mínimo para a verificação de pagamento achar o alvo do comprovante. */
+  async function openOpportunity(conversationId: string) {
+    const contact = await pool.query<{ contact_id: string }>(
+      `SELECT contact_id FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const result = await pool.query<{
+      id: string;
+      contact_id: string;
+      conversation_id: string;
+    }>(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary
+       ) VALUES ($1, $2, $3, 'CLOSING', 'QUENTE', '[]', '[]', 'teste', 'aguardar',
+                 'REPLY_ONLY', '{}')
+       RETURNING id, contact_id, conversation_id`,
+      [tenantId, conversationId, contact.rows[0]!.contact_id],
+    );
+    return result.rows[0]!;
+  }
+
+  async function sendQuote(
+    opportunity: { id: string; contact_id: string; conversation_id: string },
+    externalMessageId: string,
+  ) {
+    const quote = await pool.query<{ id: string }>(
+      `INSERT INTO quote_requests (
+         tenant_id, contact_id, conversation_id, opportunity_id, source_external_message_id,
+         scope_snapshot, scope_fingerprint, status
+       ) VALUES ($1, $2, $3, $4, $5, '{}'::jsonb, 'fingerprint', 'SENT')
+       RETURNING id`,
+      [
+        tenantId,
+        opportunity.contact_id,
+        opportunity.conversation_id,
+        opportunity.id,
+        externalMessageId,
+      ],
+    );
+    const quoteId = quote.rows[0]!.id;
+    await pool.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents,
+         approved_by_auth_subject, send_state, presented_at
+       ) VALUES ($1, $2, 1, 'FINAL', 5000, $3, 'SENT', now())`,
+      [tenantId, quoteId, owner],
+    );
+    return quoteId;
+  }
+
+  async function insertProvisionalReservation(conversationId: string) {
+    const result = await pool.query<{ id: string }>(
+      `INSERT INTO calendar_reservations (
+         tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
+         starts_at, ends_at, status, hold_expires_at, idempotency_key
+       ) VALUES (
+         $1, $2, $3, 'Corte de cabelo', 'Cliente Humano',
+         now() + interval '1 day', now() + interval '1 day 30 minutes',
+         'AGUARDANDO_PIX', now() + interval '30 minutes', $4
+       )
+       RETURNING id`,
+      [tenantId, conversationId, cutId, `worker-humano-${conversationId}`],
+    );
+    return result.rows[0]!.id;
+  }
+
+  async function mediaOf(conversationId: string) {
+    const result = await pool.query<{
+      id: string;
+      storage_status: string;
+      processing_status: string;
+      mime_type: string | null;
+    }>(
+      `SELECT media.id, media.storage_status, media.processing_status, media.mime_type
+       FROM message_media AS media
+       JOIN messages
+         ON messages.tenant_id = media.tenant_id
+        AND messages.id = media.message_id
+       WHERE media.tenant_id = $1 AND messages.conversation_id = $2
+       ORDER BY media.created_at`,
+      [tenantId, conversationId],
+    );
+    return result.rows;
+  }
+
+  async function verificationsOf(conversationId: string) {
+    const result = await pool.query<{
+      id: string;
+      status: string;
+      quote_request_id: string | null;
+      quote_version: number | null;
+      calendar_reservation_id: string | null;
+      expected_amount_cents: string | null;
+    }>(
+      `SELECT id, status, quote_request_id, quote_version, calendar_reservation_id,
+              expected_amount_cents::text AS expected_amount_cents
+       FROM payment_verifications
+       WHERE tenant_id = $1 AND conversation_id = $2
+       ORDER BY created_at`,
+      [tenantId, conversationId],
+    );
+    return result.rows;
+  }
+
+  function fakeMediaAdapters() {
+    const stored: string[] = [];
+    const adapters: MediaExternalAdapters = {
+      downloadWhatsAppMedia: async () => ({
+        bytes: Buffer.from('receipt-image'),
+        mimeType: 'image/jpeg',
+        sha256: 'sha-receipt',
+      }),
+      storeRawMedia: async ({ key }) => {
+        stored.push(key);
+      },
+      deleteRawMedia: async () => undefined,
+      transcribeAudio: async () => '',
+      interpretMedia: async () => ({
+        visibleFacts: ['Comprovante Pix visível na imagem.'],
+        inferredFacts: [],
+        uncertainty: [],
+        needsMoreEvidence: false,
+        suggestedQuestions: [],
+      }),
+    };
+    return { adapters, stored };
   }
 
   async function jobRow(jobId: string) {
@@ -415,6 +570,181 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
       [tenantId, conversationId],
     );
     expect(control.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+  });
+
+  it('processa a mídia e abre a verificação do comprovante com a conversa em HUMAN_ACTIVE', async () => {
+    const from = '5513997700011';
+    const externalMessageId = 'wamid.worker-humano.11';
+    await ingestImage(from, externalMessageId, 'Segue o comprovante do Pix');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    const opportunity = await openOpportunity(conversationId);
+    const quoteId = await sendQuote(opportunity, externalMessageId);
+    await setHumanActive(conversationId);
+
+    const job = await claimJobFor(conversationId);
+    const agenda = fakeAgenda();
+    const media = fakeMediaAdapters();
+    let decideCalls = 0;
+    let sends = 0;
+    const outcome = await processSalesJob({
+      database,
+      job,
+      mediaAdapters: media.adapters,
+      agenda: agenda.deps,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (context) => {
+          decideCalls += 1;
+          return reserveDecision(context);
+        },
+        sendWhatsAppText: async () => {
+          sends += 1;
+          return { messageId: 'should-not-send-human-active-receipt' };
+        },
+      },
+    });
+
+    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
+    // Só a fala e a agenda param: o registro do comprovante continua.
+    expect(decideCalls).toBe(0);
+    expect(sends).toBe(0);
+    expect(agenda.calls.reserve).toHaveLength(0);
+    expect(agenda.calls.cancel).toHaveLength(0);
+
+    const stored = await mediaOf(conversationId);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      storage_status: 'STORED',
+      processing_status: 'PROCESSED',
+      mime_type: 'image/jpeg',
+    });
+    expect(media.stored).toHaveLength(1);
+    // A mesma leitura que o painel usa para mostrar o comprovante.
+    await expect(
+      database.getConversationMedia(owner, tenantId, conversationId, stored[0]!.id),
+    ).resolves.toMatchObject({ kind: 'IMAGE', mimeType: 'image/jpeg' });
+
+    const verifications = await verificationsOf(conversationId);
+    expect(verifications).toHaveLength(1);
+    expect(verifications[0]).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+      quote_request_id: quoteId,
+      quote_version: 1,
+      calendar_reservation_id: null,
+    });
+
+    const row = await jobRow(job.id);
+    expect(row.last_error).toBe(HUMAN_CONTROL_SKIP_REASON);
+  });
+
+  it('abre a verificação com o valor da reserva provisória com a conversa em HUMAN_ACTIVE', async () => {
+    const from = '5513997700012';
+    const externalMessageId = 'wamid.worker-humano.12';
+    // Foto sem legenda: a verificação só abre se a observação da mídia for gravada.
+    await ingestImage(from, externalMessageId, null);
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openOpportunity(conversationId);
+    const reservationId = await insertProvisionalReservation(conversationId);
+    await setHumanActive(conversationId);
+
+    const job = await claimJobFor(conversationId);
+    const media = fakeMediaAdapters();
+    let decideCalls = 0;
+    let sends = 0;
+    const outcome = await processSalesJob({
+      database,
+      job,
+      mediaAdapters: media.adapters,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (context) => {
+          decideCalls += 1;
+          return reserveDecision(context);
+        },
+        sendWhatsAppText: async () => {
+          sends += 1;
+          return { messageId: 'should-not-send-human-active-reservation' };
+        },
+      },
+    });
+
+    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
+    expect(decideCalls).toBe(0);
+    expect(sends).toBe(0);
+
+    expect(await mediaOf(conversationId)).toEqual([
+      expect.objectContaining({ storage_status: 'STORED' }),
+    ]);
+    expect(media.stored).toHaveLength(1);
+    const verifications = await verificationsOf(conversationId);
+    expect(verifications).toHaveLength(1);
+    expect(verifications[0]).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+      quote_request_id: null,
+      calendar_reservation_id: reservationId,
+      expected_amount_cents: '5000',
+    });
+  });
+
+  it('processa a mídia e abre a verificação do comprovante com Pendência de Handoff aberta', async () => {
+    const from = '5513997700013';
+    const externalMessageId = 'wamid.worker-humano.13';
+    await ingestImage(from, externalMessageId, 'Pix feito, segue o comprovante');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openOpportunity(conversationId);
+    const reservationId = await insertProvisionalReservation(conversationId);
+    await openHumanRequest(conversationId);
+
+    const job = await claimJobFor(conversationId);
+    const agenda = fakeAgenda();
+    const media = fakeMediaAdapters();
+    let decideCalls = 0;
+    let sends = 0;
+    const outcome = await processSalesJob({
+      database,
+      job,
+      mediaAdapters: media.adapters,
+      agenda: agenda.deps,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (context) => {
+          decideCalls += 1;
+          return reserveDecision(context);
+        },
+        sendWhatsAppText: async () => {
+          sends += 1;
+          return { messageId: 'should-not-send-pendency-receipt' };
+        },
+      },
+    });
+
+    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
+    expect(decideCalls).toBe(0);
+    expect(sends).toBe(0);
+    expect(agenda.calls.reserve).toHaveLength(0);
+
+    const stored = await mediaOf(conversationId);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      storage_status: 'STORED',
+      processing_status: 'PROCESSED',
+    });
+
+    const verifications = await verificationsOf(conversationId);
+    expect(verifications).toHaveLength(1);
+    expect(verifications[0]).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+      calendar_reservation_id: reservationId,
+    });
+
+    const control = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+
+    const row = await jobRow(job.id);
+    expect(row.last_error).toBe(HUMAN_CONTROL_SKIP_REASON);
   });
 
   it('não aplica ação de agenda quando a pessoa assume durante a inferência', async () => {

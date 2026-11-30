@@ -66,6 +66,40 @@ function salesLogBase(job: ClaimedSalesJob) {
   };
 }
 
+/**
+ * Registra o que o cliente enviou, sem falar com ele: processa a mídia
+ * pendente e abre a verificação de pagamento de um comprovante.
+ *
+ * É o trabalho que continua com uma pessoa no controle da conversa. Não chama
+ * o modelo de vendas nem aplica ação de agenda; devolve o desfecho de falha ou
+ * `null` quando o registro terminou.
+ */
+async function recordInboundEvidence(
+  database: Database,
+  mediaAdapters: MediaExternalAdapters | undefined,
+  job: ClaimedSalesJob,
+): Promise<SalesJobOutcome | null> {
+  try {
+    await processPendingMediaForSalesJob(database, mediaAdapters, job);
+  } catch (error) {
+    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Media processing failed',
+    };
+  }
+
+  try {
+    await database.ensurePaymentVerificationForIncoming(job);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+    };
+  }
+  return null;
+}
+
 export type SalesJobOutcome =
   | { outcome: 'delivered'; replyPartCount: number }
   | { outcome: 'send_settled' }
@@ -236,9 +270,11 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   }
 
   // Uma pessoa no controle da conversa (HUMAN_ACTIVE) ou uma Pendência de
-  // Handoff aberta silencia a IA antes de qualquer inferência: o modelo não é
-  // chamado e nenhuma ação de agenda é aplicada. A mensagem do cliente já está
-  // registrada; a rodada volta quando o controle voltar para a IA.
+  // Handoff aberta silencia a fala da IA: o modelo não é chamado, nenhuma ação
+  // de agenda é aplicada e nenhuma resposta sai. O registro do que o cliente
+  // enviou continua: a mídia é processada e um comprovante ainda abre a
+  // verificação para o dono conferir. A mensagem já está registrada; a rodada
+  // volta quando o controle voltar para a IA.
   let silence: Awaited<ReturnType<Database['conversationSilence']>>;
   try {
     silence = await database.conversationSilence(job.tenantId, job.conversationId);
@@ -257,6 +293,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       },
       'sales turn silenced while a person controls the conversation',
     );
+    const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
+    if (evidenceFailure) return evidenceFailure;
     return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
   }
 
@@ -388,24 +426,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  try {
-    await processPendingMediaForSalesJob(database, mediaAdapters, job);
-  } catch (error) {
-    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
-    return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Media processing failed',
-    };
-  }
-
-  try {
-    await database.ensurePaymentVerificationForIncoming(job);
-  } catch (error) {
-    return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
-    };
-  }
+  const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
+  if (evidenceFailure) return evidenceFailure;
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
