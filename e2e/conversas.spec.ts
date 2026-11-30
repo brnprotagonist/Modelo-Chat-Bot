@@ -232,9 +232,7 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
   }
 });
 
-test('shows the state, never a send box and never assumir/devolver in the chat', async ({
-  page,
-}) => {
+test('shows the state, never a send box and never assumir in the chat', async ({ page }) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const seeded = await seed(pool);
   try {
@@ -246,8 +244,9 @@ test('shows the state, never a send box and never assumir/devolver in the chat',
     const chat = page.getByRole('region', { name: 'Conversa aberta' });
     await expect(chat.getByRole('textbox')).toHaveCount(0);
     await expect(chat.locator('textarea')).toHaveCount(0);
-    // "Devolver para a IA" fica só no aviso de cliente esperando, nunca na conversa.
-    await expect(chat.getByRole('button', { name: /assumir|devolver/i })).toHaveCount(0);
+    // O painel nunca assume a conversa; devolver para a IA fica dentro do detalhe (#A4).
+    await expect(chat.getByRole('button', { name: /assumir/i })).toHaveCount(0);
+    await expect(chat.getByRole('button', { name: 'Devolver para a IA' })).toBeVisible();
     await expect(chat).toContainText('Você responde pelo WhatsApp Business.');
   } finally {
     await cleanup(pool, seeded);
