@@ -1049,11 +1049,11 @@ export function createDatabase(
             status: PaymentVerificationView['status'];
             conversation_id: string;
             opportunity_id: string;
-            quote_request_id: string;
-            quote_version: number;
+            quote_request_id: string | null;
+            quote_version: number | null;
             display_name: string | null;
             whatsapp_user_id: string;
-            quote_amount_cents: string;
+            quote_amount_cents: string | null;
             quote_conditions: string | null;
             expected_amount_cents: string | null;
             confirmed_amount_cents: string | null;
@@ -1082,7 +1082,7 @@ export function createDatabase(
              JOIN contacts
                ON contacts.tenant_id = payment_verifications.tenant_id
               AND contacts.id = payment_verifications.contact_id
-             JOIN quote_versions
+             LEFT JOIN quote_versions
                ON quote_versions.tenant_id = payment_verifications.tenant_id
               AND quote_versions.quote_request_id = payment_verifications.quote_request_id
               AND quote_versions.version = payment_verifications.quote_version
@@ -1096,10 +1096,10 @@ export function createDatabase(
             status: row.status,
             conversationId: row.conversation_id,
             opportunityId: row.opportunity_id,
-            quoteRequestId: row.quote_request_id,
-            quoteVersion: row.quote_version,
+            quoteRequestId: row.quote_request_id ?? '',
+            quoteVersion: row.quote_version ?? 0,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteAmountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
             quoteConditions: row.quote_conditions,
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
@@ -1496,11 +1496,11 @@ export function createDatabase(
           status: PaymentVerificationView['status'];
           conversation_id: string;
           opportunity_id: string;
-          quote_request_id: string;
-          quote_version: number;
+          quote_request_id: string | null;
+          quote_version: number | null;
           display_name: string | null;
           whatsapp_user_id: string;
-          quote_amount_cents: string;
+          quote_amount_cents: string | null;
           quote_conditions: string | null;
           expected_amount_cents: string | null;
           confirmed_amount_cents: string | null;
@@ -1529,7 +1529,7 @@ export function createDatabase(
            JOIN contacts
              ON contacts.tenant_id = payment_verifications.tenant_id
             AND contacts.id = payment_verifications.contact_id
-           JOIN quote_versions
+           LEFT JOIN quote_versions
              ON quote_versions.tenant_id = payment_verifications.tenant_id
             AND quote_versions.quote_request_id = payment_verifications.quote_request_id
             AND quote_versions.version = payment_verifications.quote_version
@@ -1545,10 +1545,10 @@ export function createDatabase(
             status: row.status,
             conversationId: row.conversation_id,
             opportunityId: row.opportunity_id,
-            quoteRequestId: row.quote_request_id,
-            quoteVersion: row.quote_version,
+            quoteRequestId: row.quote_request_id ?? '',
+            quoteVersion: row.quote_version ?? 0,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteAmountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
             quoteConditions: row.quote_conditions,
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),

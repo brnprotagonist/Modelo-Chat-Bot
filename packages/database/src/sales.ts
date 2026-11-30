@@ -637,23 +637,73 @@ export function createSalesStore(pool: Pool) {
            LIMIT 1`,
           [job.tenantId, job.conversationId],
         );
-        const row = closeContext.rows[0];
-        if (!row) return null;
+        const quote = closeContext.rows[0];
+
+        // O orçamento SENT tem prioridade. Sem ele, uma reserva provisória da
+        // agenda é o alvo do pagamento: o valor sai do serviço no catálogo
+        // publicado (o item é identificado pelo nome; ver PM-20261127-106ea2eb).
+        // Serviço sem preço abre a verificação sem valor — a coluna
+        // `expected_amount_cents` aceita NULL — para a decisão humana informar
+        // o valor recebido; sem isso, o comprovante nunca abriria o botão.
+        const reservationContext = quote
+          ? null
+          : await client.query<{
+              contact_id: string;
+              opportunity_id: string;
+              calendar_reservation_id: string;
+              price_cents: string | null;
+            }>(
+              `SELECT opportunities.contact_id, opportunities.id AS opportunity_id,
+                      reservations.id AS calendar_reservation_id,
+                      pricing.price_cents::text AS price_cents
+               FROM calendar_reservations AS reservations
+               JOIN opportunities
+                 ON opportunities.tenant_id = reservations.tenant_id
+                AND opportunities.conversation_id = reservations.conversation_id
+                AND opportunities.result IS NULL
+               LEFT JOIN LATERAL (
+                 SELECT (entry->>'priceCents')::bigint AS price_cents
+                 FROM assistant_catalog_active AS active
+                 JOIN assistant_catalog_versions AS versions
+                   ON versions.tenant_id = active.tenant_id
+                  AND versions.version = active.version
+                 CROSS JOIN LATERAL jsonb_array_elements(versions.entries) AS entry
+                 WHERE active.tenant_id = reservations.tenant_id
+                   AND entry->>'kind' = 'SERVICE'
+                   AND btrim(entry->>'name') = btrim(reservations.service_name)
+                   AND jsonb_typeof(entry->'priceCents') = 'number'
+                   AND entry->>'priceCents' ~ '^[0-9]+$'
+                   AND (entry->>'priceCents')::bigint > 0
+                 LIMIT 1
+               ) AS pricing ON true
+               WHERE reservations.tenant_id = $1
+                 AND reservations.conversation_id = $2
+                 AND reservations.status = 'AGUARDANDO_PIX'
+                 AND reservations.hold_expires_at > now()
+               ORDER BY reservations.created_at DESC
+               LIMIT 1`,
+              [job.tenantId, job.conversationId],
+            );
+        const reservation = reservationContext?.rows[0] ?? null;
+        if (!quote && !reservation) return null;
 
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO payment_verifications (
              tenant_id, contact_id, conversation_id, opportunity_id,
-             quote_request_id, quote_version, source_external_message_id, receipt_received_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             quote_request_id, quote_version, calendar_reservation_id,
+             expected_amount_cents, source_external_message_id, receipt_received_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
            RETURNING id`,
           [
             job.tenantId,
-            row.contact_id,
+            quote?.contact_id ?? reservation!.contact_id,
             job.conversationId,
-            row.opportunity_id,
-            row.quote_request_id,
-            row.quote_version,
+            quote?.opportunity_id ?? reservation!.opportunity_id,
+            quote?.quote_request_id ?? null,
+            quote?.quote_version ?? null,
+            reservation?.calendar_reservation_id ?? null,
+            reservation?.price_cents ? Number(reservation.price_cents) : null,
             job.latestExternalMessageId,
             message.sent_at,
           ],
