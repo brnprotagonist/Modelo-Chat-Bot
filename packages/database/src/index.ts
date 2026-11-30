@@ -610,12 +610,14 @@ export function createDatabase(
           const insertedMessageId = insertedMessage.rows[0]?.id;
           if (insertedMessageId && message.media) {
             const storageKey = `${tenantId}/${message.externalMessageId}/${message.media.externalMediaId}`;
+            // Sem ON CONFLICT: a idempotência já vem do INSERT da mensagem acima
+            // (reentrega não devolve id e não chega aqui) e o ON CONFLICT exigiria
+            // uma política de SELECT que o worker `ingest` não tem na message_media.
             await client.query(
               `INSERT INTO message_media (
                  tenant_id, message_id, external_media_id, kind, mime_type,
                  filename, caption, source_sha256, storage_key
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-               ON CONFLICT (tenant_id, message_id) DO NOTHING`,
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
               [
                 tenantId,
                 insertedMessageId,
