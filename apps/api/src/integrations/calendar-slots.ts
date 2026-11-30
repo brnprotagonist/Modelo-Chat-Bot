@@ -134,6 +134,23 @@ function validInterval(interval: CalendarInterval): boolean {
   return Number.isFinite(start) && Number.isFinite(end) && end > start;
 }
 
+/**
+ * Oferta de um serviço com capacidade 1: um horário por vez. Escolher um
+ * horário bloqueia todos os que se sobrepõem, então os oferecidos não podem se
+ * sobrepor. A varredura (`findFreeSlots`) mantém o passo dela; só a escolha da
+ * oferta usa o fim do horário anterior como piso.
+ */
+export function nonOverlappingSlots(slots: readonly FreeSlot[], limit: number): FreeSlot[] {
+  const picked: FreeSlot[] = [];
+  for (const slot of slots) {
+    if (picked.length >= limit) break;
+    const previous = picked[picked.length - 1];
+    if (previous && slot.start.getTime() < previous.end.getTime()) continue;
+    picked.push(slot);
+  }
+  return picked;
+}
+
 export function findFreeSlots(query: CalendarSlotsQuery): FreeSlot[] {
   const limit = query.limit ?? 3;
   const horizonDays = query.horizonDays ?? 14;

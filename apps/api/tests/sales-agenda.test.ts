@@ -631,7 +631,7 @@ describe('sales agenda action', () => {
     expect(calls.cancel).toEqual(['reservation-open']);
     if (rescheduled.kind === 'reserved') {
       expect(rescheduled.replyParts[0]).toBe(
-        `Reservei Corte de cabelo para sexta, 27/11 às 10:00. O valor é ${formatAgendaPrice(5000)}.`,
+        'Troquei sua reserva de sexta, 27/11 às 09:30 para sexta, 27/11 às 10:00.',
       );
     }
 
