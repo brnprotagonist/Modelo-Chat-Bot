@@ -310,6 +310,36 @@ function openHold(start: Date): NonNullable<SalesAgendaContext['openReservation'
   };
 }
 
+/** Linha da reserva aberta no dublê, para o cancelamento ter o que alterar. */
+function openReservationRow(start: Date): CalendarReservation {
+  return {
+    id: 'reservation-open',
+    tenantId,
+    conversationId,
+    catalogItemId: trainingId,
+    serviceName: 'Treinamento',
+    customerName: 'Cliente',
+    startsAt: start,
+    endsAt: new Date(start.getTime() + 60 * 60_000),
+    status: 'AGUARDANDO_PIX',
+    holdExpiresAt: new Date(start.getTime() + 30 * 60_000),
+    googleEventId: null,
+    googleEventRemovedAt: null,
+    idempotencyKey: 'key-open',
+    cancelReason: null,
+    createdAt: now,
+    updatedAt: now,
+    confirmedAt: null,
+    expiredAt: null,
+    cancelledAt: null,
+    customerNotifiedAt: null,
+    customerNoticeSkippedReason: null,
+    customerConfirmedNotifiedAt: null,
+    googleEventConfirmedAt: null,
+    paymentConfirmedAt: null,
+  };
+}
+
 function actionDeps(seed: readonly CalendarReservation[] = []) {
   const holds = new Map(seed.map((reservation) => [reservation.id, reservation]));
   const calls = { reserves: [] as ReserveSlotInput[], cancels: [] as string[] };
@@ -385,9 +415,9 @@ function actionDeps(seed: readonly CalendarReservation[] = []) {
 
 describe('reserva com reserva provisória aberta', () => {
   it('um segundo reserve vira reagendamento e deixa uma reserva aberta só', async () => {
-    const { deps, calls, openHolds } = actionDeps([expiredReservation(at('08:00'))]);
     const oldStart = at('09:00');
     const newStart = at('10:00');
+    const { deps, calls, openHolds } = actionDeps([openReservationRow(oldStart)]);
     const agenda = agendaContext({ openReservation: openHold(oldStart) });
 
     const result = await applyAgendaAction({
