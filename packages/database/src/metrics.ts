@@ -111,7 +111,7 @@ export function createMetricsStore(transactions: TenantTransaction) {
              (
                SELECT COALESCE(sum(COALESCE(payment_verifications.expected_amount_cents, quote_versions.amount_cents)), 0)::text
                FROM payment_verifications
-               JOIN quote_versions
+               LEFT JOIN quote_versions
                  ON quote_versions.tenant_id = payment_verifications.tenant_id
                 AND quote_versions.quote_request_id = payment_verifications.quote_request_id
                 AND quote_versions.version = payment_verifications.quote_version

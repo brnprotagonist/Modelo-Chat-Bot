@@ -101,7 +101,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
           display_name: string | null;
           whatsapp_user_id: string;
           stage: string;
-          amount_cents: string;
+          amount_cents: string | null;
           expected_amount_cents: string | null;
           receipt_received_at: Date;
         }>(
@@ -114,7 +114,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
            JOIN contacts
              ON contacts.tenant_id = payment_verifications.tenant_id
             AND contacts.id = payment_verifications.contact_id
-           JOIN quote_versions
+           LEFT JOIN quote_versions
              ON quote_versions.tenant_id = payment_verifications.tenant_id
             AND quote_versions.quote_request_id = payment_verifications.quote_request_id
             AND quote_versions.version = payment_verifications.quote_version
@@ -134,7 +134,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
             contactName: row.display_name,
             whatsappUserId: row.whatsapp_user_id,
             contactStage: row.stage,
-            quoteAmountCents: Number(row.amount_cents),
+            quoteAmountCents: Number(row.amount_cents ?? row.expected_amount_cents ?? 0),
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
             receiptReceivedAt: row.receipt_received_at,
