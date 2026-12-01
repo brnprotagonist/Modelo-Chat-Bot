@@ -163,13 +163,14 @@ export type {
   KapsoCustomerCreation,
 } from './kapso-accounts.js';
 import {
+  claimWaitingMessage,
   HANDOFF_RESUME_DELAY_MS,
   holdConversationForHuman,
   markConversationAiActive,
   OPEN_HANDOFF_PENDENCY_SQL,
   readConversationSilence,
+  readOpenPendencies,
   recordHumanHandoffAction,
-  syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
 } from './handoff.js';
 export { OPEN_HANDOFF_PENDENCY_SQL } from './handoff.js';
@@ -190,8 +191,9 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
+export { WAITING_MESSAGE_INTERVAL_MS } from './handoff.js';
 export type { ConversationSilence } from './handoff.js';
-export type { HandoffTarget } from './handoff.js';
+export type { HandoffTarget, OpenPendency, PendingSubject } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,
@@ -424,11 +426,11 @@ export function createDatabase(
   const calendarReservations = createCalendarReservationsStore(pool);
 
   /**
-   * Devolve à IA as conversas em Handoff já resolvidas.
+   * Devolve à IA as conversas na janela de 15 minutos de uma ação humana.
    *
-   * Só volta quando não resta Pendência acionável aberta e passaram
-   * `inactivityMs` desde a última ação humana. A mensagem do cliente recebida
-   * durante o silêncio entra na fila junto com a volta.
+   * Um Assumir conversa explícito (`HUMAN_TAKEOVER`) só volta por Devolver
+   * para a IA. Pendência aberta não bloqueia a volta (#459): a mensagem do
+   * cliente recebida durante o silêncio entra na fila junto com a volta.
    */
   async function resumeResolvedHandoffs(
     inactivityMs = HANDOFF_RESUME_DELAY_MS,
@@ -455,13 +457,8 @@ export function createDatabase(
            LIMIT 1
          ) AS latest_inbound ON true
          WHERE conversations.control_state = 'HUMAN_ACTIVE'
+           AND conversations.control_mode = 'HUMAN_ACTIVITY'
            AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
-           AND NOT EXISTS (
-             SELECT 1 FROM actionable_pendencies
-             WHERE actionable_pendencies.tenant_id = conversations.tenant_id
-               AND actionable_pendencies.conversation_id = conversations.id
-               AND ${OPEN_HANDOFF_PENDENCY_SQL}
-           )
            AND NOT EXISTS (
              SELECT 1 FROM human_message_attempts
              WHERE human_message_attempts.tenant_id = conversations.tenant_id
@@ -662,19 +659,9 @@ export function createDatabase(
               ],
             );
           }
-          let handoffActive = conversation.rows[0]!.control_state !== 'AI_ACTIVE';
-          if (salesReady) {
-            // Uma Pendência acionável aberta coloca a conversa em Handoff antes
-            // de qualquer novo job: a IA não responde enquanto ninguém age.
-            // O módulo grava sob o worker `sales`, o único com UPDATE na conversa.
-            await client.query(`SELECT set_config('app.worker', 'sales', true)`);
-            handoffActive =
-              (await synchronizeHandoff(client, {
-                tenantId,
-                conversationId: conversation.rows[0]!.id,
-              })) || handoffActive;
-            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          }
+          const handoffActive = conversation.rows[0]!.control_state !== 'AI_ACTIVE';
+          // Pendência aberta não cria Handoff (#459): só `control_state`
+          // silencia, e o job segue para o worker comercial normalmente.
           if (
             salesReady &&
             !handoffActive &&
@@ -2092,9 +2079,8 @@ export function createDatabase(
       return resumeResolvedHandoffs(HANDOFF_RESUME_DELAY_MS, limit);
     },
     /**
-     * Quando fecha a próxima janela de 15 minutos de um Handoff ainda em
-     * contagem. Conversas com a janela já vencida, mas presas por uma
-     * Pendência ou envio em curso, não entram: elas voltam na varredura.
+     * Quando fecha a próxima janela de 15 minutos de uma ação humana.
+     * Conversas assumidas por uma pessoa não voltam sozinhas.
      */
     async nextHandoffResumeAt(): Promise<Date | null> {
       return tenantTransaction.asWorker('lifecycle', null, async (client) => {
@@ -2102,16 +2088,23 @@ export function createDatabase(
           `SELECT MIN(control_updated_at) + ($1 * interval '1 millisecond') AS resume_at
            FROM conversations
            WHERE control_state = 'HUMAN_ACTIVE'
+             AND control_mode = 'HUMAN_ACTIVITY'
              AND control_updated_at > now() - ($1 * interval '1 millisecond')`,
           [HANDOFF_RESUME_DELAY_MS],
         );
         return result.rows[0]?.resume_at ?? null;
       });
     },
-    /** Fecha o silêncio quando uma Pendência acionável está aberta. */
-    async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
+    /** Pendências abertas da conversa, para o Context Pack e a espera (#459). */
+    async openPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
-        synchronizeHandoff(client, { tenantId, conversationId }),
+        readOpenPendencies(client, { tenantId, conversationId }),
+      );
+    },
+    /** Reserva a mensagem fixa de espera: uma por conversa a cada 30 minutos. */
+    async claimWaitingMessage(tenantId: string, conversationId: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        claimWaitingMessage(client, { tenantId, conversationId }),
       );
     },
     /**
@@ -2128,8 +2121,9 @@ export function createDatabase(
     /**
      * Leitura do controle da conversa antes de a IA falar.
      *
-     * O worker comercial não infere nem age enquanto uma pessoa controla a
-     * conversa (`HUMAN_ACTIVE`) ou existe Pendência de Handoff aberta.
+     * Só uma pessoa no controle (`HUMAN_ACTIVE`) silencia a IA: a janela de 15
+     * minutos depois de uma ação humana ou um Assumir conversa explícito.
+     * Pendência aberta não cala mais a IA (#459).
      */
     async conversationSilence(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>

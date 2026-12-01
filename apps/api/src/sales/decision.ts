@@ -1,4 +1,4 @@
-import type { ContactStage } from '@pulso/database';
+import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -155,6 +155,40 @@ export function handoffCustomerMessage(reasonCode: string | null | undefined): s
 
 /** O modelo pediu Handoff por um motivo fora da lista fechada (vira venda). */
 export class UnrecognizedHandoffReasonError extends RejectedDecisionError {}
+
+/**
+ * Mensagem fixa de espera por assunto (#459). Uma cobrança do cliente sobre o
+ * assunto em espera nunca é respondida pelo modelo: o backend envia este texto
+ * uma vez a cada 30 minutos.
+ */
+export const PENDING_SUBJECT_WAITING_MESSAGES: Record<PendingSubject, string> = {
+  orçamento: 'Ainda estou cuidando do seu orçamento, já te retorno!',
+  condição: 'Ainda estou avaliando a condição que você pediu, já te retorno!',
+  comprovante: 'Ainda estou conferindo seu comprovante, já te retorno!',
+  atendimento: 'Ainda estou cuidando do seu pedido, já te retorno!',
+  pergunta: 'Ainda estou cuidando do seu pedido, já te retorno!',
+};
+
+export function waitingMessageForSubject(subject: PendingSubject): string {
+  return PENDING_SUBJECT_WAITING_MESSAGES[subject];
+}
+
+/** `true` quando o turno é a mensagem fixa de espera de algum assunto. */
+export function isWaitingMessageReply(replyParts: readonly string[]): boolean {
+  if (replyParts.length !== 1) return false;
+  return Object.values(PENDING_SUBJECT_WAITING_MESSAGES).includes(replyParts[0]!);
+}
+
+/** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
+function withWaitingReply(decision: SalesTurnDecision, text: string): SalesTurnDecision {
+  return {
+    ...decision,
+    reply_parts: [text],
+    proposed_action: 'REPLY_ONLY',
+    handoff: { requested: false, reason: null, reason_code: null },
+    agendaAction: undefined,
+  };
+}
 
 function softenColdTechnicalLanguage(value: string): string {
   return value
@@ -372,6 +406,16 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       'AI decision cited a knowledge source outside the Context Pack',
     );
   }
+  // Cobrança do assunto em espera: o backend responde com a espera fixa do
+  // assunto mais antigo. O texto do modelo é descartado e nenhuma nova
+  // Pendência nasce deste turno (#459).
+  const openPendencyWaiting =
+    context.open_pendencies && context.open_pendencies.length > 0
+      ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
+      : null;
+  if (openPendencyWaiting && decision.chasing_pending_subject === true) {
+    return withWaitingReply(decision, openPendencyWaiting);
+  }
   const handoffAction = decision.proposed_action === 'HANDOFF';
   if (handoffAction !== decision.handoff.requested) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
@@ -415,6 +459,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const hasValidatedCatalogPrice =
     hasCommercialValue && usesOnlyOwnerApprovedCatalogPrices(replyText, context);
   if (hasCommercialValue && !hasValidatedCatalogPrice) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
@@ -426,6 +471,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       normalizedReply,
     )
   ) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
   }
 
@@ -434,6 +480,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const unsupportedCommitment =
     /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
   if (unsupportedCommitment.test(normalizedReply)) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError(
       'AI reply attempted an unapproved warranty, deadline or availability commitment',
     );
@@ -442,6 +489,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // Um horário na resposta precisa existir na oferta do backend; com ação de
   // agenda o texto é substituído pelo template, então o guard só vale sem ação.
   if (!decision.agendaAction && mentionsUnavailableTime(replyText, context)) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
 

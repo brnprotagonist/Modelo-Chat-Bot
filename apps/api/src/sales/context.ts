@@ -43,6 +43,14 @@ const motorRules = [
   'contact.stage é a Etapa atual do contato. Preencha contact_stage com a Etapa resultante deste turno: Em atendimento na conversa ativa sem orçamento em jogo, Aguardando orçamento quando o cliente pediu um valor que depende de pessoa, Orçamento enviado quando o orçamento já foi apresentado, Aguardando pagamento quando o cliente aceitou, Comprovante enviado quando há comprovante a verificar, Sem interesse somente após recusa clara da compra e Novo apenas sem atendimento. Nunca use Comprou: pagamento confirmado só existe pelo botão Confirmar pagamento. Nenhuma Etapa autoriza silêncio; se o contato estava em Comprou ou Sem interesse e volta com interesse, use Em atendimento.',
 ];
 
+/**
+ * Regra do Motor quando existe assunto em espera (#459): a IA continua
+ * atendendo, mas nunca decide nem promete nada sobre o que o dono está
+ * resolvendo.
+ */
+export const OPEN_PENDENCY_MOTOR_RULE =
+  'open_pendencies lista assuntos em espera com o dono (orçamento, condição, comprovante, atendimento ou pergunta) e desde quando. Nunca decida, prometa, aprove, recuse, remeta ou confirme nada sobre um assunto em open_pendencies; ele depende de uma pessoa. Continue respondendo normalmente todo o resto: dúvidas, catálogo, horários, reserva e demais serviços. Quando o cliente cobrar apenas o assunto em espera, marque chasing_pending_subject como true e deixe o backend responder com a mensagem fixa de espera.';
+
 const assistantTones = {
   FRIENDLY_CLOSE:
     'Simpático e próximo: caloroso e pessoal, em linguagem cotidiana, com no máximo 1 emoji quando o momento for leve',
@@ -429,6 +437,7 @@ export function buildContextPack(input: {
     })),
     missing_required_fields: [],
     quote_state: freshFirstContact ? null : (input.quoteState ?? null),
+    open_pendencies: [],
     payment: {
       pix: input.paymentPix
         ? {

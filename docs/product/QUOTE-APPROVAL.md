@@ -46,7 +46,7 @@ preço aprovado                   ↓
    └───────────────> bot continua a venda
 ```
 
-A pendência fica aberta enquanto o orçamento não é enviado. A IA fica em silêncio durante a pendência e volta 15 minutos depois da última ação humana que a resolveu.
+A pendência fica aberta enquanto o orçamento não é enviado. O valor é assunto do dono: a IA nunca decide nem promete esse orçamento, mas continua atendendo o resto da conversa. Depois da ação humana que resolveu a pendência, a IA fica 15 minutos calada e volta sozinha.
 
 
 ---
