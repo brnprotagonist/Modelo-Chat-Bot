@@ -1,3 +1,4 @@
+import { APP_REPLY_AI_PAUSE_MS } from './app-reply-pause.js';
 import type { ActorScope } from './principal.js';
 import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 
@@ -22,8 +23,21 @@ function optionalNumber(value: string | null): number | null {
 
 /**
  * Números do topo de Hoje. Cada métrica sai de uma tabela que registra o fato:
- * conversa com mensagem no período, venda confirmada em `opportunities`,
- * resposta enviada depois de uma mensagem recebida e Pendência fechada.
+ *
+ * - `conversations`: conversas com pelo menos uma mensagem dentro do período.
+ * - `sales`: contatos que chegaram a _Comprou_ (`opportunities.result = 'WON'`)
+ *   com `won_at` dentro do período.
+ * - `aiResponseSeconds`: média do tempo entre uma mensagem do cliente e a
+ *   resposta que a IA enviou em seguida. Só entram pares em que a mensagem do
+ *   cliente e a resposta estão no mesmo período, e a resposta saiu com a IA no
+ *   controle: nada depois de um takeover e nada dentro dos 15 minutos de pausa
+ *   causados por uma resposta do dono pelo app.
+ * - `humanResponseSeconds`: média do tempo entre a abertura e o fechamento de
+ *   uma Pendência que só uma pessoa resolve (pedido de humano ou bloqueio de
+ *   conhecimento), contando as que abriram e fecharam no período. É o tempo até
+ *   a pessoa responder, não o tempo de vida de qualquer Pendência.
+ * - `openPendencies`: Pendências abertas agora, independentes do período.
+ *
  * Sem fato no período a métrica volta `null` para a tela mostrar "Sem dado".
  */
 export function createTodayStore(transactions: TenantTransaction) {
@@ -64,11 +78,34 @@ export function createTodayStore(transactions: TenantTransaction) {
              )
            ),
            response_times AS (
-             SELECT EXTRACT(EPOCH FROM (sent_at - previous_sent_at)) AS seconds
+             SELECT EXTRACT(EPOCH FROM (ordered_messages.sent_at - ordered_messages.previous_sent_at)) AS seconds
              FROM ordered_messages
-             WHERE direction = 'OUTBOUND'
-               AND previous_direction = 'INBOUND'
-               AND sent_at >= $2 AND sent_at < $3
+             JOIN conversations
+               ON conversations.tenant_id = $1
+              AND conversations.id = ordered_messages.conversation_id
+             WHERE ordered_messages.direction = 'OUTBOUND'
+               AND ordered_messages.previous_direction = 'INBOUND'
+               -- Pergunta e resposta no mesmo período: responder hoje uma
+               -- mensagem de ontem não é tempo de resposta do dia.
+               AND ordered_messages.previous_sent_at >= $2
+               AND ordered_messages.sent_at < $3
+               -- Depois de um takeover quem responde é a pessoa, não a IA.
+               AND NOT EXISTS (
+                 SELECT 1 FROM audit_events
+                 WHERE audit_events.tenant_id = $1
+                   AND audit_events.action = 'CONVERSATION_TAKEOVER'
+                   AND audit_events.target_id = ordered_messages.conversation_id
+                   AND audit_events.created_at <= ordered_messages.sent_at
+               )
+               -- O eco do app do dono pausa a IA por 15 min
+               -- (APP_REPLY_AI_PAUSE_MS): resposta dentro da janela saiu do app,
+               -- não da IA.
+               AND NOT (
+                 conversations.last_app_echo_at IS NOT NULL
+                 AND ordered_messages.sent_at >= conversations.last_app_echo_at
+                 AND ordered_messages.sent_at <
+                   conversations.last_app_echo_at + ($4::double precision * interval '1 millisecond')
+               )
            )
            SELECT
              (
@@ -86,7 +123,9 @@ export function createTodayStore(transactions: TenantTransaction) {
                SELECT avg(EXTRACT(EPOCH FROM (closed_at - opened_at)))::text
                FROM actionable_pendencies
                WHERE tenant_id = $1
+                 AND kind IN ('HUMAN_REQUEST', 'CRITICAL_BLOCK')
                  AND status IN ('RESOLVED', 'ASSUMED')
+                 AND opened_at >= $2
                  AND closed_at >= $2 AND closed_at < $3
              ) AS human_response_seconds,
              (
@@ -98,7 +137,7 @@ export function createTodayStore(transactions: TenantTransaction) {
                   WHERE tenant_id = $1 AND status = 'OPEN'
                     AND kind IN ('HUMAN_REQUEST', 'CRITICAL_BLOCK'))
              )::text AS open_pendencies`,
-          [tenantId, period.from, period.to],
+          [tenantId, period.from, period.to, APP_REPLY_AI_PAUSE_MS],
         );
         const row = summary.rows[0]!;
         const conversations = number(row.conversations);
