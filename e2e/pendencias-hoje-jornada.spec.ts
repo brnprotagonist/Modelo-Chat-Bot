@@ -134,12 +134,12 @@ test('pendência mostra motivo em português e todos os contadores batem', async
     expect(count).toBeGreaterThan(0);
     const label = `${count} ${count === 1 ? 'pendência' : 'pendências'}`;
 
-    // Hoje e menu lateral (o selo do menu é desenhado pelo CSS, fora do texto).
+    // Hoje e menu lateral (o selo é um `aria-hidden` com o número no CSS).
     await expect(metric(page, 'pendencias')).toHaveText(String(count));
     const menuBadge = page.getByTestId('nav-pendency-count');
     await expect(menuBadge).toHaveAttribute('data-badge', String(count));
     expect(
-      await menuBadge.evaluate((element) => getComputedStyle(element, '::after').content),
+      await menuBadge.evaluate((element) => getComputedStyle(element, '::before').content),
     ).toBe(`"${count}"`);
 
     // Atendimento: subtítulo e aba Pendências.
