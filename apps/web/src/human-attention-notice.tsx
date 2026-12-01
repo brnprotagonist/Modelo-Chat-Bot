@@ -57,9 +57,12 @@ function readSeen(tenantId: string): Set<string> {
 export function HumanAttentionNotice({
   tenantId,
   onOpenConversation,
+  pendingBlocker,
 }: {
   tenantId: string;
   onOpenConversation: (conversationId: string) => void;
+  /** Pendência real que trava a devolução para a IA naquela conversa. */
+  pendingBlocker?: (conversationId: string) => string | null;
 }) {
   const [items, setItems] = useState<Array<WaitingItem & { conversationId: string }>>([]);
   const [popupOpen, setPopupOpen] = useState(false);
@@ -124,7 +127,22 @@ export function HumanAttentionNotice({
         method: 'POST',
       });
       if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+          message?: string;
+        } | null;
+        // O backend recusa a devolução porque ainda há orçamento ou pagamento
+        // aberto. O texto nomeia a pendência desta conversa; sem ela mapeada,
+        // fala de "uma pendência aberta" em vez de afirmar as duas.
+        if (body?.error === 'conversation_pending_action') {
+          const blocker = pendingBlocker?.(conversationId);
+          setError(
+            blocker
+              ? `Antes de devolver para a IA, resolva ${blocker} desta conversa.`
+              : 'Esta conversa ainda tem uma pendência aberta. Resolva-a antes de devolver para a IA.',
+          );
+          return;
+        }
         setError(body?.message ?? 'Não foi possível devolver a conversa para a IA. Tente de novo.');
         return;
       }

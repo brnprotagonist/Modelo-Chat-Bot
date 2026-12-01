@@ -498,6 +498,20 @@ export function App() {
   // leem a mesma lista acionável, não consultas paralelas que ficam defasadas.
   const openPendencyCount = useMemo(() => pendencyCount(actionCenter), [actionCenter]);
 
+  // O aviso "Cliente esperando você" nomeia o que de fato trava a devolução para
+  // a IA naquela conversa (o orçamento ou o pagamento aberto), em vez de repetir
+  // uma frase fixa sobre as duas coisas ao mesmo tempo.
+  const pendingBlockerFor = useMemo(() => {
+    const blockers = new Map<string, string>();
+    actionCenter?.quotesAwaitingValue.items.forEach((item) =>
+      blockers.set(item.conversationId, 'o orçamento aguardando valor'),
+    );
+    actionCenter?.paymentsAwaitingVerification.items.forEach((item) =>
+      blockers.set(item.conversationId, 'o pagamento para conferir'),
+    );
+    return (conversationId: string) => blockers.get(conversationId) ?? null;
+  }, [actionCenter]);
+
   useEffect(() => {
     const expireSession = (event: Event) => {
       const expiredGeneration = (event as CustomEvent<{ generation?: number }>).detail?.generation;
@@ -1180,6 +1194,7 @@ export function App() {
               key={`human-attention:${session.tenant.id}`}
               tenantId={session.tenant.id}
               onOpenConversation={openPendingConversation}
+              pendingBlocker={pendingBlockerFor}
             />
           ) : null}
           {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
