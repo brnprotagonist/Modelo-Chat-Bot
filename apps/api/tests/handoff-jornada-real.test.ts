@@ -315,4 +315,59 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     );
     expect(jobState.rows[0]?.last_error).toContain('Meta recusou');
   });
+
+  it('mantém a conversa com uma pessoa quando a Pendência do Handoff não abre', async () => {
+    const sends: Send[] = [];
+    const logged: string[] = [];
+    const { job, conversationId } = await seedTurn({ body: 'Quero falar com uma pessoa' });
+    // O aviso ao cliente sai; a gravação da Pendência falha (revisão da W2a).
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION w2a_refuse_handoff_pendency() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'forced pendency failure for the W2A handoff test';
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+      CREATE TRIGGER w2a_refuse_handoff_pendency
+      BEFORE INSERT ON actionable_pendencies
+      FOR EACH ROW WHEN (NEW.tenant_id = '${tenantId}'::uuid)
+      EXECUTE FUNCTION w2a_refuse_handoff_pendency()
+    `);
+
+    let outcome: Awaited<ReturnType<typeof processSalesJob>> | undefined;
+    try {
+      outcome = await processSalesJob({
+        database,
+        job,
+        catalogTenantSlug: '*',
+        logger: {
+          info: () => {},
+          warn: () => {},
+          error: (_bindings, message) => {
+            logged.push(message ?? '');
+          },
+        },
+        adapters: adapters(async () => handoffDecision(), sends),
+      });
+    } finally {
+      await pool.query(
+        `DROP TRIGGER IF EXISTS w2a_refuse_handoff_pendency ON actionable_pendencies`,
+      );
+      await pool.query(`DROP FUNCTION IF EXISTS w2a_refuse_handoff_pendency()`);
+    }
+
+    expect(outcome?.outcome).toBe('delivered');
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_NOTICE }]);
+    // O cliente ouviu que uma pessoa vai responder: a IA não pode continuar
+    // falando. Sem Pendência, o silêncio e o erro ficam registrados no job.
+    expect(await openPendency(conversationId)).toEqual([]);
+    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    const jobState = await pool.query<{ last_error: string | null }>(
+      'SELECT last_error FROM conversation_jobs WHERE id = $1',
+      [job.id],
+    );
+    expect(jobState.rows[0]?.last_error).toContain('forced pendency failure');
+    expect(logged).toContain('sales handoff pendency failed; conversation kept with a person');
+  });
 });

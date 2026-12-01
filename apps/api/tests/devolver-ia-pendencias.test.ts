@@ -6,8 +6,10 @@ import { createDatabase, migrate } from '@pulso/database';
 /**
  * Achado #16 da jornada real de 01/12/2026: "Devolver para a IA" deixou a
  * conversa `AI_ACTIVE` com uma `SALES_RETRY_BLOCKED` aberta. Devolver é
- * explícito: fecha todos os Handoffs e bloqueios humanos da conversa na mesma
- * transação. Orçamento e pagamento abertos continuam bloqueando a devolução.
+ * explícito: fecha o pedido de humano e os bloqueios da própria IA da conversa
+ * na mesma transação. Orçamento e pagamento abertos continuam bloqueando a
+ * devolução, e o envio incerto de um orçamento também: `quote_versions` fica
+ * `UNCERTAIN` e só uma pessoa confere se a mensagem chegou (revisão da W2b).
  */
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -181,6 +183,46 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
     expect(await pendencies(conversationId)).toEqual([
       { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
       { kind: 'QUOTE_REQUEST', reason_code: null, status: 'OPEN' },
+    ]);
+  });
+
+  it('recusa a devolução e preserva o sinal quando o envio do orçamento está incerto', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'QUOTE_SEND_UNCERTAIN');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'pending_action' });
+    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    // O envio incerto é o único sinal de que o orçamento pode não ter chegado
+    // ao cliente: nada muda até uma pessoa conferir.
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'QUOTE_SEND_UNCERTAIN', status: 'OPEN' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
+    ]);
+    const audit = await pool.query(
+      `SELECT 1 FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2 AND action = 'CONVERSATION_RETURNED_TO_AI'`,
+      [tenantId, conversationId],
+    );
+    expect(audit.rowCount).toBe(0);
+  });
+
+  it('não apaga a falha de entrega do WhatsApp ao devolver para a IA', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'WHATSAPP_WINDOW_CLOSED');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    // Devolver encerra o que a pessoa já pode responder pelo painel, não o
+    // fato de uma mensagem não ter chegado ao cliente.
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'WHATSAPP_WINDOW_CLOSED', status: 'OPEN' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
     ]);
   });
 });
