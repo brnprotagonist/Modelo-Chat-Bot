@@ -62,7 +62,7 @@ test('ativa as notificações no celular e mostra o passo a passo do iPhone', as
   await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
   await expect(page.getByText('No iPhone')).toBeVisible();
   await expect(page.getByText('Abra o painel no Safari do iPhone.')).toBeVisible();
-  await expect(page.getByText('Adicionar à Tela de Início', { exact: false })).toBeVisible();
+  await expect(page.getByText('Escolha "Adicionar à Tela de Início".')).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
