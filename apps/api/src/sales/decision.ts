@@ -129,8 +129,8 @@ export const HANDOFF_CUSTOMER_MESSAGES = {
   QUOTE: 'Um momento, vou avaliar com a equipe e já te retorno com o valor.',
   /** Pergunta que a IA não sabe responder. */
   QUESTION: 'Essa eu vou confirmar e já te falo.',
-  /** Comprovante para conferir: mantém o fluxo do Pix já existente. */
-  RECEIPT: 'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+  /** Comprovante para conferir fora de uma reserva: acusa sem citar a equipe (#462). */
+  RECEIPT: 'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
 } as const;
 
 /** Fala fixa por motivo fechado; `null` para motivo ausente ou desconhecido. */

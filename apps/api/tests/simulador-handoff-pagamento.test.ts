@@ -112,7 +112,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     const result = await simulate('paguei, segue o comprovante', async () =>
       decision({
         reply_parts: [
-          'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+          'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
         ],
         intent: 'PAYMENT',
         commercial_stage: 'CLOSING',
@@ -120,7 +120,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     );
 
     expect(result.replyParts).toEqual([
-      'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+      'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
     ]);
     expect(result.notices).toEqual([{ kind: 'PAYMENT', text: SIMULATION_PAYMENT_NOTICE }]);
     expect(await count('payment_verifications')).toBe(before);
