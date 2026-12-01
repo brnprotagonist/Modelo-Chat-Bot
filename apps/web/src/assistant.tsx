@@ -493,6 +493,9 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       setNotice(
         'Rascunho salvo. A configuração completa já pode ser testada. O WhatsApp usa a versão publicada até você autorizar a atualização.',
       );
+      // O portão de ativação é calculado no servidor: recarrega a lista do que
+      // falta para o botão de publicar refletir a resposta que acabou de salvar.
+      void load(controller.current!.signal);
     } catch {
       if (current()) {
         setSaveFailed(true);

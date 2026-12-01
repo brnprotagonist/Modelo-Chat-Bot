@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { completeMandatoryAssistantQuestions } from './assistant-company.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 test.skip(
@@ -93,6 +94,7 @@ async function saveTestPublish(page: Page) {
     expect((await response).status()).toBe(200);
   }
 
+  await completeMandatoryAssistantQuestions(page);
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   panel = page.getByRole('dialog', { name: 'Mais ajustes' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });

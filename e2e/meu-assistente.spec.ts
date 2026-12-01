@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { completeMandatoryAssistantQuestions } from './assistant-company.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -521,6 +522,7 @@ test('owner publishes profile instructions and restores approved history in desk
   page,
 }) => {
   await signIn(page);
+  await completeMandatoryAssistantQuestions(page);
   const form = await openAssistant(page);
   const publication = page.getByRole('region', { name: 'Publicação do perfil' });
   await expect(publication).toBeVisible();
@@ -596,6 +598,7 @@ test('owner publishes profile instructions and restores approved history in desk
 
 test('published area lists the new active version and the saved draft', async ({ page }) => {
   await signIn(page);
+  await completeMandatoryAssistantQuestions(page);
   const form = await openAssistant(page);
   const publishedName = `Lia Área ${Date.now()}`;
   await form.getByLabel('Nome do assistente').fill(publishedName);

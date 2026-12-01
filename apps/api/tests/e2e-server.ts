@@ -87,6 +87,12 @@ const googleCalendarFetch: GoogleCalendarFetch = async (url, init) => {
   throw new Error(`unexpected Google call in e2e: ${url}`);
 };
 
+const e2eCommercialPolicy = {
+  discount: { offered: true, maxPercentPix: 5 },
+  installments: { offered: true, maxInstallments: 3, withInterest: false },
+  deposit: { required: false, percent: null },
+};
+
 let messageSequence = 0;
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
@@ -156,6 +162,7 @@ const app = await buildApp({
                   ...(message.startsWith('Encaminhar:')
                     ? {
                         handoffRules: state.configuration.handoffRules + '\n' + message,
+                        commercialPolicy: e2eCommercialPolicy,
                         companyFieldsReviewed: [
                           'business',
                           'objective',
@@ -164,6 +171,19 @@ const app = await buildApp({
                           'handoff',
                         ],
                         pendingFields: ['personality'],
+                      }
+                    : {}),
+                  ...(message.includes('parcelo em 3x')
+                    ? {
+                        commercialPolicy: {
+                          ...state.configuration.commercialPolicy,
+                          discount: { offered: true, maxPercentPix: 5 },
+                          installments: {
+                            offered: true,
+                            maxInstallments: 3,
+                            withInterest: null,
+                          },
+                        },
                       }
                     : {}),
                   ...(message.startsWith('Alinhamento empresarial:')
@@ -178,6 +198,7 @@ const app = await buildApp({
                         requiredCustomerData: 'Nome, empresa e serviço desejado.',
                         handoffRules:
                           'Encaminhar apenas pedidos especiais ou serviços fora do catálogo. Não inventar preço ou disponibilidade.',
+                        commercialPolicy: e2eCommercialPolicy,
                         proposedCatalogEntries: [
                           {
                             kind: 'SERVICE',
@@ -231,6 +252,7 @@ const app = await buildApp({
                   'proposedCatalogEntries',
                   'requiredCustomerData',
                   'handoffRules',
+                  'commercialPolicy',
                 ],
                 nextQuestion: message.startsWith('Alinhamento empresarial:')
                   ? null

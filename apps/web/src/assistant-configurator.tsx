@@ -115,7 +115,7 @@ export const assistantQuestionLabels: Record<string, string> = {
 
 /** Leva à pergunta em Meu Assistente; o configurador lê `pergunta` na URL. */
 export function assistantQuestionHref(key: string) {
-  return `/?pergunta=${encodeURIComponent(key)}#perfil/assistente`;
+  return `/?pergunta=${encodeURIComponent(key)}#assistente`;
 }
 
 /** Lista do que falta para ligar/publicar a IA, com link para cada pergunta. */

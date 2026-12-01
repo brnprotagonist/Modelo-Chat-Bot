@@ -17,6 +17,9 @@ describe('passo Ligar a IA', () => {
     expect(enableAiErrorMessage('subscription_required')).toBe(
       'Ative a assinatura antes de ligar a IA.',
     );
+    expect(enableAiErrorMessage('assistant_incomplete')).toBe(
+      'Responda as perguntas obrigatórias do Meu Assistente antes de ligar a IA.',
+    );
     expect(enableAiErrorMessage('qualquer_outro')).toBe(
       'Não foi possível ligar a IA. Tente de novo.',
     );
