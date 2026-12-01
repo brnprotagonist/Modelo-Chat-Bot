@@ -157,6 +157,109 @@ export function handoffCustomerMessage(reasonCode: string | null | undefined): s
 export class UnrecognizedHandoffReasonError extends RejectedDecisionError {}
 
 /**
+ * Leitura determinística da política comercial em uma resposta. Um desconto,
+ * parcelamento ou sinal dentro do que o dono configurou passa; acima (ou
+ * quando a pergunta foi respondida com "não"), o turno vira Handoff por
+ * condição fora da política. Sem política no Context Pack, todo valor de
+ * desconto, parcela ou sinal está fora.
+ */
+export function analyzeCommercialPolicyReply(
+  replyText: string,
+  policy: ContextPack['commercial_policy'],
+): {
+  violation: 'discount' | 'installments' | 'deposit' | null;
+  approved: boolean;
+  cleanedReply: string;
+} {
+  const normalized = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const ranges: Array<[number, number]> = [];
+  let violation: 'discount' | 'installments' | 'deposit' | null = null;
+  const window = (index: number, length: number) =>
+    normalized.slice(Math.max(0, index - 48), Math.min(normalized.length, index + length + 32));
+  const discount = policy?.discount ?? null;
+  const installments = policy?.installments ?? null;
+  const deposit = policy?.deposit ?? null;
+
+  for (const match of normalized.matchAll(/(\d{1,3})\s*%/g)) {
+    const index = match.index ?? 0;
+    const percent = Number(match[1]);
+    if (!Number.isInteger(percent)) continue;
+    const near = window(index, match[0].length);
+    const depositClaim = /\b(?:sinal|entrada)\b/.test(near);
+    const discountClaim = /\bdesconto\b|\boff\b|\bpix\b|\ba\s*vista\b/.test(near);
+    if (depositClaim) {
+      if (!deposit?.required || deposit.percent === null || deposit.percent !== percent) {
+        violation = 'deposit';
+        break;
+      }
+      ranges.push([index, index + match[0].length]);
+      continue;
+    }
+    if (discountClaim) {
+      if (
+        !discount?.offered ||
+        discount.maxPercentPix === null ||
+        percent > discount.maxPercentPix
+      ) {
+        violation = 'discount';
+        break;
+      }
+      ranges.push([index, index + match[0].length]);
+    }
+  }
+
+  if (!violation) {
+    for (const match of normalized.matchAll(/(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b)/g)) {
+      const count = Number(match[1]);
+      // "1x" é pagamento à vista, não parcelamento.
+      if (count < 2) continue;
+      if (
+        !installments?.offered ||
+        installments.maxInstallments === null ||
+        count > installments.maxInstallments
+      ) {
+        violation = 'installments';
+        break;
+      }
+      ranges.push([match.index ?? 0, (match.index ?? 0) + match[0].length]);
+    }
+  }
+
+  if (violation) return { violation, approved: false, cleanedReply: replyText };
+  if (ranges.length === 0) return { violation: null, approved: false, cleanedReply: replyText };
+
+  let cleanedReply = '';
+  let cursor = 0;
+  for (const [start, end] of ranges.sort((left, right) => left[0] - right[0])) {
+    cleanedReply += replyText.slice(cursor, start) + ' ';
+    cursor = end;
+  }
+  cleanedReply += replyText.slice(cursor);
+  return {
+    violation: null,
+    approved: true,
+    // As palavras que acompanham o valor aprovado não são um novo valor.
+    cleanedReply: cleanedReply.replace(/\b(?:desconto|parcelamento|parcelas?)\b/gi, ' '),
+  };
+}
+
+/** A resposta prometeu condição fora da política: mensagem fixa + Pendência. */
+export function commercialPolicyExceptionDecision(decision: SalesTurnDecision): SalesTurnDecision {
+  return {
+    ...decision,
+    reply_parts: [HANDOFF_CUSTOMER_MESSAGES.CONDITION],
+    proposed_action: 'HANDOFF',
+    knowledge_status: 'SUFFICIENT',
+    handoff: {
+      requested: true,
+      reason: 'Condição fora da política comercial',
+      reason_code: 'COMMERCIAL_POLICY_EXCEPTION',
+    },
+    agendaAction: undefined,
+  };
+}
+
+/**
  * Mensagem fixa de espera por assunto (#459). Uma cobrança do cliente sobre o
  * assunto em espera nunca é respondida pelo modelo: o backend envia este texto
  * uma vez a cada 30 minutos.
@@ -320,8 +423,12 @@ const commercialValuePattern =
   /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
 
 // A fixed advertised catalog price is different from a negotiated quote.
-function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
-  if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
+function usesOnlyOwnerApprovedCatalogPrices(
+  replyText: string,
+  context: ContextPack,
+  policyValuesApproved = false,
+): boolean {
+  if (!policyValuesApproved && /desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
   const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
   const matches = [...replyText.matchAll(prices)];
   if (!matches.length) return false;
@@ -447,6 +554,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
     };
   }
+  // Política comercial: a resposta pode repetir exatamente desconto,
+  // parcelamento e sinal do Meu Assistente. Acima disso (ou quando a resposta
+  // foi "não"), o turno vira Handoff por condição fora da política, com a
+  // mensagem fixa ao cliente e a Pendência do dono. Nenhuma segunda inferência.
+  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
+  if (policyOffer.violation) {
+    return commercialPolicyExceptionDecision(decision);
+  }
   // Currency spelling is not authorization. Every detected value still needs
   // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
@@ -455,9 +570,13 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }
 
-  const hasCommercialValue = commercialValuePattern.test(normalizedReply);
+  const commercialReplyText = policyOffer.cleanedReply;
+  const hasCommercialValue = commercialValuePattern.test(
+    commercialReplyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+  );
   const hasValidatedCatalogPrice =
-    hasCommercialValue && usesOnlyOwnerApprovedCatalogPrices(replyText, context);
+    hasCommercialValue &&
+    usesOnlyOwnerApprovedCatalogPrices(commercialReplyText, context, policyOffer.approved);
   if (hasCommercialValue && !hasValidatedCatalogPrice) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
@@ -582,10 +701,13 @@ export async function acceptSalesDecision(
   const lastCustomerMessage =
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
+  const replyText = decision.reply_parts.join('\n');
+  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
   const hasValidatedCatalogPrice =
     commercialValuePattern.test(
-      decision.reply_parts.join('\n').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
-    ) && usesOnlyOwnerApprovedCatalogPrices(decision.reply_parts.join('\n'), context);
+      policyOffer.cleanedReply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+    ) &&
+    usesOnlyOwnerApprovedCatalogPrices(policyOffer.cleanedReply, context, policyOffer.approved);
   const warnings = styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
   return {
     decision,

@@ -171,6 +171,15 @@ test('the countdown drops by itself and turns into IA atendendo without reload',
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const seeded = await seed(pool);
   try {
+    // Este cenário prova a volta do controle para a IA, não o portão de
+    // ativação: mantém os fatos reais e libera o Meu Assistente.
+    await page.route('**/api/setup-assistant', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), missingAssistantQuestions: [] },
+      });
+    });
     await page.clock.install({ time: new Date() });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
