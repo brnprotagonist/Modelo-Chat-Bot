@@ -13,6 +13,7 @@ import {
   type Field,
 } from './crm-api.js';
 import { Button, Icon, Popup, PopupSection, Skeleton, SkeletonText } from './ui/index.js';
+import { useAiGate } from './subscription-panel.js';
 
 /** Etiquetas e campos personalizados de um contato, iguais na lista e no card. */
 export function ContactFields({
@@ -134,6 +135,7 @@ export function CrmContactPopup({
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const gate = useAiGate();
   const { contactId, phone } = card;
   useEffect(() => {
     let active = true;
@@ -233,7 +235,7 @@ export function CrmContactPopup({
             </div>
             <div>
               <dt>Atendimento</dt>
-              <dd>{controlStateText(card.controlState)}</dd>
+              <dd>{controlStateText(card.controlState, gate)}</dd>
             </div>
             {temperature ? (
               <div>

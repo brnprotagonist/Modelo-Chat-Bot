@@ -6,7 +6,7 @@ import {
   type SetupProgress,
   type WhatsAppConnectionReason,
 } from './api.js';
-import { loadBillingCapability } from './subscription-panel.js';
+import { loadBillingCapability, subscriptionUpdatedEvent } from './subscription-panel.js';
 import './alerts.css';
 
 type TenantAlert = {
@@ -47,62 +47,98 @@ const bannerStyles: Record<string, BannerStyle> = {
 export function AlertBanners() {
   const [alerts, setAlerts] = useState<TenantAlert[]>([]);
   const [trialExpired, setTrialExpired] = useState(false);
+  const [billingEnabled, setBillingEnabled] = useState<boolean | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
+  /**
+   * O aviso do teste grátis não pode ficar preso na primeira carga: ele é
+   * relido no foco da aba e depois de qualquer ação de cobrança (achado 6).
+   */
   useEffect(() => {
     const controller = new AbortController();
     const generation = getSessionGeneration();
-    setLoadFailed(false);
-    apiFetch('/api/alerts', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('alerts_unavailable');
-        const body = (await response.json()) as { alerts: TenantAlert[] };
-        if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-        setAlerts(body.alerts);
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setLoadFailed(true);
-      });
+    let active = true;
+    let inFlight = false;
+    const stale = () =>
+      !active || controller.signal.aborted || generation !== getSessionGeneration();
 
-    void (async () => {
-      const billingEnabled = await loadBillingCapability();
-      if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-      if (billingEnabled) {
-        try {
-          const response = await apiFetch('/api/billing/subscription', {
-            signal: controller.signal,
-          });
-          if (!response.ok) throw new Error('billing_unavailable');
-          const body = (await response.json()) as TrialBilling;
-          if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-          const paid =
-            body.subscription?.status === 'active' || body.subscription?.status === 'pending';
-          setTrialExpired(body.trial?.expired === true && !paid);
-          return;
-        } catch {
-          if (controller.signal.aborted) return;
+    const loadAlerts = () => {
+      apiFetch('/api/alerts', { signal: controller.signal })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('alerts_unavailable');
+          const body = (await response.json()) as { alerts: TenantAlert[] };
+          if (stale()) return;
+          setAlerts(body.alerts);
+        })
+        .catch(() => {
+          if (stale()) return;
+          setLoadFailed(true);
+        });
+    };
+
+    const loadTrial = () => {
+      if (inFlight) return;
+      inFlight = true;
+      setLoadFailed(false);
+      void (async () => {
+        const enabled = await loadBillingCapability();
+        if (stale()) return;
+        setBillingEnabled(enabled);
+        if (enabled) {
+          try {
+            const response = await apiFetch('/api/billing/subscription', {
+              signal: controller.signal,
+            });
+            if (!response.ok) throw new Error('billing_unavailable');
+            const body = (await response.json()) as TrialBilling;
+            if (stale()) return;
+            const paid =
+              body.subscription?.status === 'active' || body.subscription?.status === 'pending';
+            setTrialExpired(body.trial?.expired === true && !paid);
+            return;
+          } catch {
+            if (stale()) return;
+          }
         }
-      }
-      // Sem cobrança ligada, o progresso do assistente traz o teste grátis.
-      let progress: TrialProgress | null;
-      try {
-        progress = (await loadSetupProgress()) as TrialProgress | null;
-      } catch {
-        progress = null;
-      }
-      if (controller.signal.aborted || generation !== getSessionGeneration()) return;
-      if (!progress) {
-        // Sem nenhuma das duas fontes não dá para saber se o teste acabou.
-        setLoadFailed(true);
-        return;
-      }
-      setTrialExpired(
-        progress?.facts.trial?.expired === true && !progress.facts.subscriptionAllowsAi,
-      );
-    })();
-    return () => controller.abort();
+        // Sem cobrança ligada, o progresso do assistente traz o teste grátis.
+        let progress: TrialProgress | null;
+        try {
+          progress = (await loadSetupProgress()) as TrialProgress | null;
+        } catch {
+          progress = null;
+        }
+        if (stale()) return;
+        if (!progress) {
+          // Sem nenhuma das duas fontes não dá para saber se o teste acabou.
+          setLoadFailed(true);
+          return;
+        }
+        setTrialExpired(
+          progress.facts.trial?.expired === true && !progress.facts.subscriptionAllowsAi,
+        );
+      })().finally(() => {
+        inFlight = false;
+      });
+    };
+
+    const revalidate = () => loadTrial();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+
+    loadAlerts();
+    loadTrial();
+    window.addEventListener('focus', revalidate);
+    window.addEventListener(subscriptionUpdatedEvent, revalidate);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      controller.abort();
+      window.removeEventListener('focus', revalidate);
+      window.removeEventListener(subscriptionUpdatedEvent, revalidate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [attempt]);
 
   const banners = alerts.filter((alert) => bannerStyles[alert.kind]);
@@ -121,6 +157,9 @@ export function AlertBanners() {
       {trialExpired ? (
         <div className="subscription-alert danger" role="status" data-alert-kind="trial_expired">
           <span>Seu teste grátis acabou e a IA está pausada.</span>
+          {billingEnabled === false ? (
+            <span className="alert-reason-step">Pagamento em breve · cobrança indisponível</span>
+          ) : null}
           <a href="#perfil/assinatura">Ver assinatura</a>
         </div>
       ) : null}

@@ -1,5 +1,6 @@
 import { apiFetch } from './api.js';
 import { formatDateTime } from './format-date.js';
+import { aiGateText, type AiGate } from './subscription-panel.js';
 
 export type FieldValue = string | number | boolean;
 export type FieldType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE';
@@ -85,11 +86,12 @@ export const money = (cents: number) =>
 export const activity = (iso: string | null) => (iso ? formatDateTime(iso) : 'Sem atividade');
 export const temperatureText = (temperature: Temperature) =>
   temperature ? { FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[temperature] : null;
-export const controlStateText = (state: BoardCard['controlState']) =>
+export const controlStateText = (state: BoardCard['controlState'], gate?: AiGate | null) =>
   state === 'HUMAN_ACTIVE'
     ? 'Atendimento humano'
     : state === 'AI_ACTIVE'
-      ? 'IA ativa'
+      ? // Com a cobrança ou o `ai_enabled` bloqueando, o card não diz "IA ativa".
+        (aiGateText(gate) ?? 'IA ativa')
       : 'Sem conversa';
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

@@ -7,6 +7,7 @@ import {
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
+import { aiGateHint, aiGateText, useAiGate, type AiGate } from './subscription-panel.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './conversations.css';
 
@@ -276,8 +277,16 @@ export function conversationStateView(
   return { kind: 'humano', remainingMs };
 }
 
-function stateCopy(state: ConversationStateView) {
+function stateCopy(state: ConversationStateView, gate?: AiGate | null) {
   if (state.kind === 'ia') {
+    const paused = aiGateText(gate);
+    if (paused) {
+      return {
+        title: paused,
+        text: aiGateHint(gate) ?? 'A IA está pausada e não responde sozinha.',
+        side: 'IA pausada',
+      };
+    }
     return {
       title: 'IA atendendo',
       text: 'A IA está conduzindo a conversa e responde sozinha.',
@@ -316,13 +325,21 @@ function controlStateLabel(state: string | null | undefined): string {
 }
 
 /** Rótulo da tela para o estado já traduzido em `ConversationStateView`. */
-function stateLabel(state: ConversationStateView) {
+function stateLabel(state: ConversationStateView, gate?: AiGate | null) {
   if (state.kind === 'pendencia') return 'Pendência aberta';
+  if (state.kind === 'ia' && aiGateText(gate)) return 'IA pausada';
   return controlStateLabel(state.kind === 'humano' ? 'HUMAN_ACTIVE' : 'AI_ACTIVE');
 }
 
-function stateBadge(state: ConversationStateView) {
-  if (state.kind === 'ia') return <Badge tone="brand">{stateLabel(state)}</Badge>;
+function stateBadge(state: ConversationStateView, gate?: AiGate | null) {
+  if (state.kind === 'ia') {
+    const paused = aiGateText(gate);
+    return paused ? (
+      <Badge tone="neutral">IA pausada</Badge>
+    ) : (
+      <Badge tone="brand">{stateLabel(state)}</Badge>
+    );
+  }
   if (state.kind === 'pendencia') return <Badge tone="warning">{stateLabel(state)}</Badge>;
   return <Badge tone="success">{stateLabel(state)}</Badge>;
 }
@@ -333,6 +350,7 @@ function ConversationList({
   pendingConversationIds,
   controlByConversation,
   now,
+  gate,
   onOpen,
   onCollapse,
 }: {
@@ -341,6 +359,8 @@ function ConversationList({
   pendingConversationIds: Set<string>;
   controlByConversation: Map<string, ConversationControl>;
   now: number;
+  /** Portão da cobrança: com a IA pausada a lista não promete resposta. */
+  gate?: AiGate | null;
   onOpen: (id: string) => void;
   onCollapse: () => void;
 }) {
@@ -468,7 +488,7 @@ function ConversationList({
                     {conversation.contact.stage ? (
                       <Badge tone="brand">{conversation.contact.stage}</Badge>
                     ) : null}
-                    {stateBadge(state)}
+                    {stateBadge(state, gate)}
                     {opportunity ? (
                       <span className="conv-temperature">
                         <span
@@ -499,6 +519,7 @@ export function ConversationChat({
   error,
   state,
   view,
+  gate,
   onBackToList,
   onShowContact,
   onCollapseDetails,
@@ -508,6 +529,7 @@ export function ConversationChat({
   error: string;
   state: ConversationStateView;
   view: 'list' | 'chat' | 'context';
+  gate?: AiGate | null;
   onBackToList: () => void;
   onShowContact: () => void;
   onCollapseDetails: () => void;
@@ -516,7 +538,7 @@ export function ConversationChat({
   const openedConversationIdRef = useRef<string | null>(null);
   const history = useConversationHistory(detail, tenantId, historyRef);
   const conversationId = detail?.id ?? null;
-  const copy = stateCopy(state);
+  const copy = stateCopy(state, gate);
   const [returning, setReturning] = useState(false);
   const [returnError, setReturnError] = useState('');
 
@@ -777,12 +799,14 @@ export function ConversationChat({
 function CustomerDetails({
   conversation,
   state,
+  gate,
   crmEnabled,
   onOpenCrmContact,
   onClose,
 }: {
   conversation: Conversation | null;
   state: ConversationStateView;
+  gate?: AiGate | null;
   crmEnabled: boolean;
   onOpenCrmContact: (phone: string) => void;
   onClose: () => void;
@@ -793,7 +817,8 @@ function CustomerDetails({
     .slice(0, 3)
     .map((fact) => `${fact.label}: ${fact.value}`)
     .join(' · ');
-  const stateLine = stateLabel(state);
+  const stateLine = stateLabel(state, gate);
+  const pausedHint = state.kind === 'ia' ? aiGateHint(gate) : null;
   return (
     <aside className="conv-pane conv-pane-details" aria-label="Contexto comercial">
       <div className="conv-pane-head conv-details-head">
@@ -868,6 +893,8 @@ function CustomerDetails({
                 Você está atendendo esta conversa. A IA volta 15 minutos depois da sua última
                 resposta.
               </p>
+            ) : pausedHint ? (
+              <p className="conv-detail-hint">{pausedHint}</p>
             ) : null}
           </div>
           {crmEnabled && state.kind !== 'ia' ? (
@@ -979,6 +1006,8 @@ export function ConversationsPage({
   >(new Map());
   const [controlError, setControlError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  /** Portão da IA (cobrança e `ai_enabled`): a tela nunca promete resposta pausada. */
+  const gate = useAiGate();
   /** Detalhe buscado de novo depois de uma ação, enquanto a tela está aberta (#A4). */
   const [freshDetail, setFreshDetail] = useState<ConversationDetail | null>(null);
 
@@ -1243,6 +1272,7 @@ export function ConversationsPage({
             pendingConversationIds={pendingConversationIds}
             controlByConversation={controlByConversation}
             now={now}
+            gate={gate}
             onOpen={(id) => {
               onOpen(id);
               setMobileView('chat');
@@ -1267,6 +1297,7 @@ export function ConversationsPage({
             error={error}
             state={selectedState}
             view={mobileView}
+            gate={gate}
             onBackToList={() => setMobileView('list')}
             onShowContact={openDetailsView}
             onCollapseDetails={closeDetails}
@@ -1285,6 +1316,7 @@ export function ConversationsPage({
           <CustomerDetails
             conversation={selected}
             state={selectedState}
+            gate={gate}
             crmEnabled={crmEnabled}
             onOpenCrmContact={(phone) => onOpenCrmContact?.(phone)}
             onClose={closeDetails}

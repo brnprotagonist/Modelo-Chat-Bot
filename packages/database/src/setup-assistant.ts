@@ -50,11 +50,14 @@ export type EnableAiRefusal =
   | 'subscription_required'
   | 'whatsapp_not_connected';
 
-export function setupStepFromFacts(facts: SetupFacts): SetupStep {
+export function setupStepFromFacts(facts: SetupFacts, billingEnabled = false): SetupStep {
   if (!facts.assistantExplained) return 'explain';
   if (facts.questionsTested < TESTED_QUESTIONS_REQUIRED) return 'test';
   if (!facts.assistantPublished) return 'publish';
-  if (!facts.whatsappConnected || !facts.subscriptionAllowsAi) return 'subscribe_connect';
+  // O passo do WhatsApp é o fato da conexão. A assinatura só faz parte dele
+  // quando a cobrança está ligada, porque aí o passo é "Assinar e conectar".
+  if (!facts.whatsappConnected) return 'subscribe_connect';
+  if (billingEnabled && !facts.subscriptionAllowsAi) return 'subscribe_connect';
   if (!facts.aiEnabled) return 'enable_ai';
   if (!facts.firstConversation) return 'first_conversation';
   return 'done';
@@ -161,7 +164,7 @@ async function readProgress(
   };
   return {
     selfService: row.self_service,
-    step: setupStepFromFacts(facts),
+    step: setupStepFromFacts(facts, billingEnabled),
     facts,
     billingEnabled,
   };
