@@ -88,7 +88,10 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
       decision({
         reply_parts: ['Vou chamar alguém da equipe.'],
         proposed_action: 'HANDOFF',
-        handoff: { requested: true, reason: 'Cliente pediu atendimento humano sobre um caso especial.' },
+        handoff: {
+          requested: true,
+          reason: 'Cliente pediu atendimento humano sobre um caso especial.',
+        },
       }),
     );
 
@@ -107,7 +110,9 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     const before = await count('payment_verifications');
     const result = await simulate('paguei, segue o comprovante', async () =>
       decision({
-        reply_parts: ['Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui'],
+        reply_parts: [
+          'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+        ],
         intent: 'PAYMENT',
         commercial_stage: 'CLOSING',
       }),

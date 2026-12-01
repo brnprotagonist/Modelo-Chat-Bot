@@ -751,25 +751,6 @@ button.assistant-send-button {
   animation: assistant-typing 1s ease-in-out infinite;
 }
 
-/* O que o WhatsApp faria além da conversa: fala com o dono, não com o cliente. */
-.assistant-simulator-notice {
-  align-self: stretch;
-  margin: 0 !important;
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border-left: 3px solid var(--ui-warning);
-  border-radius: var(--ui-radius-xs);
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning-ink);
-  font-size: var(--ui-text-xs);
-  line-height: 1.4;
-}
-
-.assistant-simulator-notice.payment {
-  border-left-color: var(--ui-info);
-  background: var(--ui-info-soft);
-  color: var(--ui-info-ink);
-}
-
 .assistant-phone form {
   padding: var(--ui-space-2);
   background: var(--ui-surface);

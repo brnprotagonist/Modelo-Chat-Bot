@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
+import './assistant-simulator-notice.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; at?: string };
 type SimulationNotice = { kind: 'HANDOFF' | 'PAYMENT'; text: string };
@@ -274,10 +275,7 @@ export function AssistantSimulator(props: {
             ))
           )}
           {notices.map((notice, index) => (
-            <p
-              key={index}
-              className={'assistant-simulator-notice ' + notice.kind.toLowerCase()}
-            >
+            <p key={index} className={'assistant-simulator-notice ' + notice.kind.toLowerCase()}>
               {notice.text}
             </p>
           ))}

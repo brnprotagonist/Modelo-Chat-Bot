@@ -209,7 +209,10 @@ export async function simulateAssistantTurn(
     ) {
       throw new Error('simulation_external_action_rejected');
     }
-    return { replyParts: decision.reply_parts, notices: simulationNotices(decision, input.messages) };
+    return {
+      replyParts: decision.reply_parts,
+      notices: simulationNotices(decision, input.messages),
+    };
   } finally {
     if (timeout) clearTimeout(timeout);
   }
