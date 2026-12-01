@@ -1,4 +1,4 @@
-import { agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
+import { agendaServiceName, agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
 import { closedHandoffReasonText } from './handoff.js';
 import {
   AI_CONTACT_STAGES,
@@ -11,6 +11,7 @@ import {
   HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from './decision.js';
+import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 const unitLabels = {
   COURSE: ' por curso completo',
@@ -560,8 +561,42 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   }
 
   // Comprovante com orçamento enviado ou reserva aguardando Pix: acusa o
-  // recebimento e deixa a conferência para a equipe, sem confirmar o pagamento.
+  // recebimento e deixa a conferência para o dono, sem confirmar o pagamento.
+  // Na reserva, o texto é o fixo que garante o horário e pausa o prazo (#462);
+  // ele é um template do backend, então não passa pelo guard de promessa da IA.
   if (lastInboundMessage && awaitsPayment(context) && isReceiptMessage(lastInboundMessage)) {
+    const openReservation =
+      context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
+        ? context.agenda.openReservation
+        : null;
+    if (openReservation) {
+      const state = receiptReservationOwnerState({
+        serviceName: agendaServiceName(context.agenda!, openReservation.catalogItemId),
+        label: openReservation.label,
+      });
+      return {
+        reply_parts: [RESERVATION_RECEIPT_REPLY],
+        intent: 'PAYMENT',
+        commercial_stage: 'CLOSING',
+        contact_stage: state.contact_stage,
+        temperature: 'MORNO',
+        signals: ['cliente enviou comprovante para conferência'],
+        classification_reason:
+          'Fallback determinístico acusa o comprovante da reserva sem confirmar o pagamento.',
+        owner_summary: state.owner_summary,
+        objection: null,
+        facts_learned: [],
+        media_observations: [],
+        knowledge_sources_used: [source],
+        knowledge_status: 'SUFFICIENT',
+        missing_required_fields: [],
+        next_best_action: state.next_best_action,
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null },
+        memory_updates: [],
+        opportunity_updates: [],
+      };
+    }
     const receipt = validatedFallbackReply(context, {
       reply: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
       intent: 'PAYMENT',

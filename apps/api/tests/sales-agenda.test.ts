@@ -44,6 +44,7 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { RESERVATION_RECEIPT_REPLY } from '../src/sales/post-reservation.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { simulateAssistant } from '../src/assistant-simulation.js';
 import { webhookHelpers } from './test-helpers.js';
@@ -557,8 +558,7 @@ describe('sales agenda action', () => {
     expect(first.kind).toBe('reserved');
     if (first.kind !== 'reserved') return;
     expect(first.replyParts).toEqual([
-      `Reservei Corte de cabelo para sexta, 27/11 às 09:30. O valor é ${formatAgendaPrice(5000)}.`,
-      'Para confirmar, faça o Pix para a chave pix@empresa.test. Se o Pix não for confirmado em até 30 minutos, a reserva é cancelada.',
+      `Perfeito, reservei sexta, 27/11 às 09:30! Faça o Pix de ${formatAgendaPrice(5000)} para a chave pix@empresa.test. A reserva fica segura por 30 minutos.`,
     ]);
     expect(second).toEqual(first);
     expect(calls.reserve).toHaveLength(2);
@@ -1000,7 +1000,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     expect(stored.rows[0]!.status).toBe('AGUARDANDO_PIX');
     // A11: a fala curta da IA abre a resposta; o template é a única bolha com horário.
     expect(sends[0]).toBe('Fechado.');
-    expect(sends[1]).toContain('Reservei Corte de cabelo');
+    expect(sends[1]).toContain('Perfeito, reservei sexta, 27/11 às 09:30');
+    expect(sends[1]).toContain(`Faça o Pix de ${formatAgendaPrice(5000)}`);
+    expect(sends[1]).toContain('A reserva fica segura por 30 minutos');
   });
 
   it('AGENDA-003 cliente pede horário não oferecido: não reserva e recebe os oferecidos', async () => {
@@ -1380,6 +1382,72 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     fetchSpy.mockRestore();
   });
 
+  it('o simulador recebe o comprovante da reserva com o mesmo texto fixo do WhatsApp', async () => {
+    const simulationAgenda = {
+      database: {
+        getAgendaSettings: async () => settings,
+        listActiveReservations: async () => [],
+      },
+      paymentPix: {
+        label: pix.label,
+        keyType: pix.keyType,
+        key: pix.key,
+        recipientName: pix.recipientName,
+      },
+      now: () => now,
+    };
+    const draft = {
+      assistantName: 'Lia',
+      personality: 'FRIENDLY_CLOSE' as const,
+      objectiveText: 'Agendar serviços.',
+      revision: 1,
+      companyConfiguration: null,
+    };
+    const firstMessage = 'Quero reservar um horário e depois mando o comprovante';
+    const reserved = await simulateAssistant({
+      tenant: { id: tenantId, name: 'Empresa Teste' },
+      draft,
+      playbook: { version: '0.4', contentMarkdown: '', sourceRefs: [] },
+      approvedCatalog: catalog,
+      messages: [{ role: 'user', content: firstMessage }],
+      decider: {
+        model: 'fake-provider-in-test-only',
+        decide: async (context) =>
+          validDecision({
+            reply_parts: ['Fechado.'],
+            agendaAction: {
+              type: 'reserve',
+              catalogItemId: context.agenda!.services[0]!.catalogItemId,
+              slotStart: context.agenda!.services[0]!.offeredSlots[0]!.start,
+            },
+          }),
+      },
+      agenda: simulationAgenda,
+    });
+    expect(reserved.join(' ')).toContain('A reserva fica segura por 30 minutos');
+
+    const receipt = await simulateAssistant({
+      tenant: { id: tenantId, name: 'Empresa Teste' },
+      draft,
+      playbook: { version: '0.4', contentMarkdown: '', sourceRefs: [] },
+      approvedCatalog: catalog,
+      messages: [
+        { role: 'user', content: firstMessage },
+        { role: 'assistant', content: reserved.join(' ') },
+        { role: 'user', content: 'Segue o comprovante do Pix' },
+      ],
+      decider: {
+        model: 'fake-provider-in-test-only',
+        decide: async () => validDecision({ reply_parts: ['Texto que não pode ir ao cliente.'] }),
+      },
+      agenda: simulationAgenda,
+    });
+
+    expect(receipt).toEqual([RESERVATION_RECEIPT_REPLY]);
+    expect(receipt.join(' ')).not.toContain('equipe');
+    expect(receipt.join(' ')).not.toContain('Texto que não pode ir ao cliente');
+  });
+
   it('creates exactly one reservation and sends the catalog price, Pix key and deadline', async () => {
     const outcome = await processSalesJob({
       database,
@@ -1395,11 +1463,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     );
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0]!.status).toBe('AGUARDANDO_PIX');
+    expect(sends).toHaveLength(1);
     expect(sends[0]).toBe(
-      `Reservei Corte de cabelo para sexta, 27/11 às 09:30. O valor é ${formatAgendaPrice(5000)}.`,
-    );
-    expect(sends[1]).toBe(
-      'Para confirmar, faça o Pix para a chave pix@empresa.test. Se o Pix não for confirmado em até 30 minutos, a reserva é cancelada.',
+      `Perfeito, reservei sexta, 27/11 às 09:30! Faça o Pix de ${formatAgendaPrice(5000)} para a chave pix@empresa.test. A reserva fica segura por 30 minutos.`,
     );
     expect(googleCalls.freeBusy).toBe(1);
 

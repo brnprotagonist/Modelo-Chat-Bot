@@ -7,6 +7,10 @@ import {
   RejectedDecisionError,
 } from './sales/decision.js';
 import { rejectedDecisionFallback } from './sales/fallback.js';
+import {
+  receiptReservationOwnerState,
+  RESERVATION_RECEIPT_REPLY,
+} from './sales/post-reservation.js';
 import { buildSalesRoundContext } from './sales/round.js';
 import {
   createSimulationAgenda,
@@ -185,7 +189,35 @@ export async function simulateAssistantTurn(
       }),
     ]);
     let decision = result.decision;
-    if (context.agenda && decision.agendaAction && simulationAgenda) {
+    const lastInbound = [...input.messages].reverse().find((message) => message.role === 'user');
+    const openReservation =
+      context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
+        ? context.agenda.openReservation
+        : null;
+    // O comprovante de uma reserva aberta recebe o mesmo texto fixo do
+    // WhatsApp e não aplica ação de agenda: o prazo fica pausado até o dono
+    // decidir (#462).
+    if (openReservation && lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
+      const serviceName =
+        context.agenda?.services.find(
+          (item) => item.catalogItemId === openReservation.catalogItemId,
+        )?.name ?? 'seu serviço';
+      const state = receiptReservationOwnerState({
+        serviceName,
+        label: openReservation.label,
+      });
+      decision = {
+        ...decision,
+        reply_parts: [RESERVATION_RECEIPT_REPLY],
+        intent: 'PAYMENT',
+        contact_stage: state.contact_stage,
+        owner_summary: state.owner_summary,
+        next_best_action: state.next_best_action,
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null, reason_code: null },
+        agendaAction: undefined,
+      };
+    } else if (context.agenda && decision.agendaAction && simulationAgenda) {
       const applied = await simulationAgenda.applyAction({
         tenantId: input.tenant.id,
         agenda: context.agenda,

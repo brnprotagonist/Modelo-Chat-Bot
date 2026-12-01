@@ -614,6 +614,26 @@ export function createSalesStore(pool: Pool) {
           .join('\n');
         if (!paymentEvidencePattern.test(paymentEvidence)) return null;
 
+        // O comprovante pausa o prazo da reserva provisória da conversa: ela
+        // fica segura até o dono decidir, mesmo depois do `hold_expires_at`
+        // original (#462). Repetir o comprovante mantém a pausa original.
+        await client.query(
+          `UPDATE calendar_reservations
+           SET hold_paused_at = COALESCE(hold_paused_at, now()), updated_at = now()
+           WHERE id = (
+             SELECT id
+             FROM calendar_reservations
+             WHERE tenant_id = $1
+               AND conversation_id = $2
+               AND status = 'AGUARDANDO_PIX'
+               AND payment_confirmed_at IS NULL
+               AND (hold_expires_at > now() OR hold_paused_at IS NOT NULL)
+             ORDER BY created_at DESC
+             LIMIT 1
+           )`,
+          [job.tenantId, job.conversationId],
+        );
+
         const closeContext = await client.query<{
           contact_id: string;
           opportunity_id: string;
@@ -679,7 +699,7 @@ export function createSalesStore(pool: Pool) {
                WHERE reservations.tenant_id = $1
                  AND reservations.conversation_id = $2
                  AND reservations.status = 'AGUARDANDO_PIX'
-                 AND reservations.hold_expires_at > now()
+                 AND (reservations.hold_expires_at > now() OR reservations.hold_paused_at IS NOT NULL)
                ORDER BY reservations.created_at DESC
                LIMIT 1`,
               [job.tenantId, job.conversationId],

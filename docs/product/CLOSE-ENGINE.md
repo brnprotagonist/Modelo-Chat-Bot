@@ -24,6 +24,7 @@ cliente aceita orçamento
 → bot envia cobrança Pix aprovada
 → bot pede comprovante
 → cliente envia comprovante
+→ prazo da reserva pausa e o horário fica garantido até a decisão do dono
 → PAYMENT_PENDING_VERIFICATION
 → cria Solicitação de Verificação de Pagamento
 → Etapa = Comprovante enviado e o dono é notificado
@@ -49,17 +50,17 @@ A IA pode repetir o valor de um orçamento enviado pelo painel. Depois da coexis
 
 Receber uma mensagem `paguei` ou uma imagem de comprovante nunca altera a Etapa para *Comprou*.
 
-Ao receber o comprovante, o bot responde de forma equivalente a:
+Ao receber o comprovante de uma reserva da agenda, o bot responde sempre com o texto fixo:
 
 ```text
-Recebi o comprovante. Vou encaminhar para conferência e seguimos assim que o recebimento for validado.
+Recebi seu comprovante! Seu horário está garantido. Assim que o Pix cair, te mando a confirmação final.
 ```
 
-A Etapa permanece:
+O comprovante **pausa o prazo da reserva provisória** (`hold_paused_at`): o horário continua bloqueado e não expira até a decisão do dono. A Etapa permanece:
 
 `Comprovante enviado`
 
-até uma fonte autorizada confirmar o recebimento.
+até uma fonte autorizada confirmar o recebimento. Nenhum texto deste fluxo pede para o cliente falar com a equipe.
 
 ### Solicitação de Verificação de Pagamento
 
@@ -130,11 +131,18 @@ PAYMENT_CONFIRMED
 → registrar ADM e horário
 → Etapa = Comprou
 → pendência resolvida
+→ bot envia: "Pagamento confirmado! <serviço> agendado para <dia> às <hora>. ✅"
 ```
 
 #### Pagamento não identificado
 
-O ADM informa o motivo, que fica registrado no contato, e revisa o texto pronto. O envio resolve a pendência, leva o contato a *Aguardando pagamento* e a IA pode continuar depois de 15 minutos da última ação humana.
+O ADM informa o motivo, que fica registrado no contato, e o bot envia o texto fixo:
+
+```text
+Ainda não localizamos seu Pix de R$ <valor>. Pode conferir se foi para a chave <chave>? Se já enviou, me manda o comprovante de novo.
+```
+
+O valor sai do catálogo publicado e a chave do Pix padrão ativo em `Configurações > Pagamento`; o painel não edita esse texto. O envio resolve a pendência, leva o contato a *Aguardando pagamento* e devolve **30 minutos** ao prazo da reserva. Um novo comprovante pausa o prazo outra vez; sem novidade, a reserva expira e a IA oferece novos horários sem Handoff.
 
 O bot só comunica a divergência usando informação fornecida/aprovada pelo ADM.
 
@@ -153,6 +161,8 @@ O mesmo comprovante ou mensagem externa não pode criar múltiplas verificaçõe
 ## Evolução futura
 
 Se um cliente real justificar integração bancária ou PSP, a confirmação `CONFIRMED` poderá vir de webhook confiável em vez do ADM. O restante do fluxo permanece igual.
+
+Próximo passo registrado: quando a **AmploPay** estiver ligada, o webhook dela confirma o Pix automaticamente e o passo **Confirmar pagamento** deixa de ser manual. O comprovante sozinho continua sem confirmar enquanto a integração não existir.
 
 ## Etapa *Comprou* — DECIDIDO
 

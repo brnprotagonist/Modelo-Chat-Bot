@@ -44,6 +44,20 @@ export function registerPaymentCardRoutes(
       invalid: 'invalid_payment_not_identified',
       handle: async ({ request, actor, params, body }) => {
         if (!sender) throw new TenantRouteError(503, { error: 'whatsapp_sender_unavailable' });
+        // O texto do botão é do backend. Comprovante de reserva usa o texto
+        // fixo com valor e chave do tenant; orçamento sem reserva mantém o
+        // texto revisado pelo dono no painel (#462).
+        const text = await database.getPaymentNotIdentifiedText(
+          actor.authSubject,
+          actor.tenant.id,
+          params.verificationId,
+          body.message,
+          actor.scope,
+        );
+        if (text.status === 'forbidden')
+          throw new TenantRouteError(403, { error: 'missing_permission' });
+        if (text.status === 'not_found')
+          throw new TenantRouteError(404, { error: 'payment_verification_not_found' });
         const result = await sendPaymentNotIdentified({
           database,
           sender,
@@ -51,7 +65,7 @@ export function registerPaymentCardRoutes(
           tenantId: actor.tenant.id,
           verificationId: params.verificationId,
           reason: body.reason,
-          message: body.message,
+          message: text.message,
           correlationId: request.id,
           scope: actor.scope,
         });

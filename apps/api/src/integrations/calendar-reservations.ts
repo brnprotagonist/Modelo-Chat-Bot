@@ -141,7 +141,7 @@ export function reservationConfirmedCustomerText(input: {
   serviceName: string;
   startsAt: Date;
 }): string {
-  return `Sua reserva de ${input.serviceName} está confirmada para ${reservationSlotLabel(input.startsAt)}.`;
+  return `Pagamento confirmado! ${input.serviceName} agendado para ${reservationSlotLabel(input.startsAt)}. ✅`;
 }
 
 export const RESERVATION_CONFIRM_WARNING = 'horario_indisponivel';
