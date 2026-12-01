@@ -130,7 +130,17 @@ export type {
 } from './google-calendar-settings.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
-export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
+export type {
+  AssistantQuestionKey,
+  EnableAiRefusal,
+  SetupFacts,
+  SetupProgress,
+  SetupStep,
+} from './setup-assistant.js';
+export {
+  mandatoryAssistantQuestionKeys,
+  missingMandatoryAssistantQuestions,
+} from './setup-assistant.js';
 export type {
   BillingAccess,
   BillingSubscriptionSummary,
@@ -172,6 +182,7 @@ export {
 } from './contact-stage.js';
 export type { ContactStage } from './contact-stage.js';
 export type {
+  CommercialPolicy,
   CompanyCatalogEntry,
   CompanyConfiguration,
   AssistantDraftInput,

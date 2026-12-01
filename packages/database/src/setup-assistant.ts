@@ -7,6 +7,7 @@ import {
   type BillingTrial,
   type SubscriptionState,
 } from './billing.js';
+import type { CompanyConfiguration } from './assistant.js';
 import { whatsappConnectedSql } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
@@ -36,17 +37,78 @@ export type SetupFacts = {
   firstConversation: boolean;
 };
 
+/**
+ * Perguntas obrigatórias do Meu Assistente. A ordem é a ordem em que a
+ * configuradora pergunta e a chave é a mesma de `missingFields`.
+ */
+export const mandatoryAssistantQuestionKeys = [
+  'identity',
+  'business',
+  'objective',
+  'personality',
+  'pricing',
+  'customerData',
+  'handoff',
+  'discount',
+  'installments',
+  'deposit',
+] as const;
+export type AssistantQuestionKey = (typeof mandatoryAssistantQuestionKeys)[number];
+
+export type AssistantGateFacts = {
+  companyName: string | null;
+  assistantName: string | null;
+  objectiveText: string | null;
+  configuration: CompanyConfiguration | null;
+};
+
+/**
+ * Lista as perguntas obrigatórias do Meu Assistente ainda em aberto para os
+ * fatos que a IA vai receber (rascunho ou perfil publicado). Fonte única do
+ * portão de ativação: a rota de ligar/pausar usa a mesma função no runtime.
+ */
+export function missingMandatoryAssistantQuestions(
+  facts: AssistantGateFacts,
+): AssistantQuestionKey[] {
+  const configuration = facts.configuration;
+  const pricing = configuration?.pricingPolicy;
+  const policy = configuration?.commercialPolicy ?? null;
+  const installments = policy?.installments ?? null;
+  const missing: AssistantQuestionKey[] = [];
+  if (!facts.assistantName?.trim() || !facts.companyName?.trim()) missing.push('identity');
+  if (!configuration?.businessSummary?.trim()) missing.push('business');
+  if (!facts.objectiveText?.trim()) missing.push('objective');
+  // Personalidade tem um padrão aprovado; nunca fica em aberto.
+  if (
+    !pricing ||
+    pricing === 'PENDING' ||
+    (pricing === 'FIXED' &&
+      !(configuration?.catalogEntries ?? []).some((entry) => entry.priceCents !== null))
+  )
+    missing.push('pricing');
+  if (!configuration?.requiredCustomerData?.trim()) missing.push('customerData');
+  if (!configuration?.handoffRules?.trim()) missing.push('handoff');
+  if (!policy?.discount) missing.push('discount');
+  if (!installments || (installments.offered && installments.maxInstallments === null))
+    missing.push('installments');
+  if (!policy?.deposit) missing.push('deposit');
+  return missing;
+}
+
 export type SetupProgress = {
   /** Empresa criada pelo cadastro público; só ela abre o Assistente de configuração. */
   selfService: boolean;
   step: SetupStep;
   facts: SetupFacts;
   billingEnabled: boolean;
+  /** Perguntas obrigatórias do Meu Assistente que impedem ligar a IA. */
+  missingAssistantQuestions: AssistantQuestionKey[];
 };
 
 export type EnableAiRefusal =
   | 'assistant_not_published'
   | 'assistant_not_tested'
+  | 'assistant_incomplete'
   | 'subscription_required'
   | 'whatsapp_not_connected';
 
@@ -92,6 +154,7 @@ async function readProgress(
   const result = await client.query<{
     ai_enabled: boolean;
     self_service: boolean;
+    name: string;
     trial_started_at: Date | null;
     explained: boolean;
     published: boolean;
@@ -100,9 +163,13 @@ async function readProgress(
     first_conversation: boolean;
     subscription_status: SubscriptionState | null;
     current_period_end: Date | null;
+    assistant_name: string | null;
+    objective_text: string | null;
+    company_configuration: CompanyConfiguration | null;
   }>(
     `SELECT t.ai_enabled,
             t.created_by_auth_subject IS NOT NULL AS self_service,
+            t.name,
             t.trial_started_at,
             (
               EXISTS (SELECT 1 FROM assistant_drafts d WHERE d.tenant_id = t.id)
@@ -131,9 +198,14 @@ async function readProgress(
             ) AS connected,
             EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = t.id LIMIT 1) AS first_conversation,
             b.status AS subscription_status,
-            b.current_period_end
+            b.current_period_end,
+            p.assistant_name,
+            p.objective_text,
+            p.company_configuration
      FROM tenants t
      LEFT JOIN billing_subscriptions b ON b.tenant_id = t.id
+     LEFT JOIN assistant_profile_active pa ON pa.tenant_id = t.id
+     LEFT JOIN assistant_profile_versions p ON p.tenant_id = pa.tenant_id AND p.version = pa.version
      WHERE t.id = $1`,
     [tenantId],
   );
@@ -168,6 +240,12 @@ async function readProgress(
     step: setupStepFromFacts(facts, billingEnabled),
     facts,
     billingEnabled,
+    missingAssistantQuestions: missingMandatoryAssistantQuestions({
+      companyName: row.name,
+      assistantName: row.assistant_name,
+      objectiveText: row.objective_text,
+      configuration: row.company_configuration,
+    }),
   };
 }
 
@@ -244,7 +322,7 @@ export function createSetupAssistantStore(pool: Pool, options: { billingEnabled?
     ): Promise<
       | { status: 'enabled' | 'already_enabled' }
       | { status: 'forbidden' }
-      | { status: 'refused'; reason: EnableAiRefusal }
+      | { status: 'refused'; reason: EnableAiRefusal; missing?: AssistantQuestionKey[] }
     > {
       const actor = { authSubject, tenantId, scope };
       return transactions.asTenantActor(actor, async (client) => {
@@ -256,6 +334,12 @@ export function createSetupAssistantStore(pool: Pool, options: { billingEnabled?
         if (progress.facts.aiEnabled) return { status: 'already_enabled' as const };
         const reason = enableAiRefusal(progress.facts);
         if (reason) return { status: 'refused' as const, reason };
+        if (progress.missingAssistantQuestions.length)
+          return {
+            status: 'refused' as const,
+            reason: 'assistant_incomplete' as const,
+            missing: progress.missingAssistantQuestions,
+          };
         const updated = await client.query(
           `UPDATE tenants
            SET ai_enabled = true, ai_enabled_at = now(),

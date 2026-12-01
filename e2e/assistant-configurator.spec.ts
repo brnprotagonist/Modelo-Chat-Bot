@@ -669,6 +669,11 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     catalogEntries: [
       { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
     ],
+    commercialPolicy: {
+      discount: { offered: false, maxPercentPix: null },
+      installments: { offered: false, maxInstallments: null, withInterest: null },
+      deposit: { required: false, percent: null },
+    },
   };
   const saved = await page.request.put(settingsEndpoint, {
     data: {

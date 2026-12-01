@@ -24,8 +24,18 @@ export type ConfiguratorConfiguration = {
   }>;
   requiredCustomerData: string;
   handoffRules: string;
+  commercialPolicy?: CommercialPolicyShape | null;
   pendingFields: string[];
   companyFieldsReviewed?: string[];
+};
+export type CommercialPolicyShape = {
+  discount: { offered: boolean; maxPercentPix: number | null } | null;
+  installments: {
+    offered: boolean;
+    maxInstallments: number | null;
+    withInterest: boolean | null;
+  } | null;
+  deposit: { required: boolean; percent: number | null } | null;
 };
 export type ConfiguratorSite = {
   url: string;
@@ -61,6 +71,7 @@ export const companyBriefItems = [
   'Preços fixos ou sob orçamento',
   'Dados que pedir ao cliente',
   'Encaminhamento humano e limites',
+  'Desconto, parcelamento e sinal',
 ];
 export function companyBriefComplete(c: ConfiguratorConfiguration) {
   const reviewed = c.companyFieldsReviewed ?? [];
@@ -87,6 +98,49 @@ const tones = {
   PROFESSIONAL_DIRECT: 'Profissional e objetivo',
   CASUAL_WELCOMING: 'Descontraído e acolhedor',
 };
+
+/** Perguntas obrigatórias: o painel usa a mesma chave do backend. */
+export const assistantQuestionLabels: Record<string, string> = {
+  identity: 'Nome do assistente',
+  business: 'O que a empresa faz e quem costuma procurar',
+  objective: 'Primeira função do assistente',
+  personality: 'Jeito de conversar',
+  pricing: 'Preços fixos ou sob orçamento',
+  customerData: 'Dados que o cliente informa',
+  handoff: 'Quando chamar uma pessoa e limites',
+  discount: 'Você dá desconto?',
+  installments: 'Parcela?',
+  deposit: 'Pede sinal ou entrada?',
+};
+
+/** Leva à pergunta em Meu Assistente; o configurador lê `pergunta` na URL. */
+export function assistantQuestionHref(key: string) {
+  return `/?pergunta=${encodeURIComponent(key)}#assistente`;
+}
+
+/** Lista do que falta para ligar/publicar a IA, com link para cada pergunta. */
+export function MissingAssistantQuestions({ keys }: { keys: readonly string[] }) {
+  if (!keys.length) return null;
+  return (
+    <div className="assistant-missing-questions" role="note">
+      <strong>
+        {keys.length === 1
+          ? 'Falta 1 pergunta obrigatória no Meu Assistente:'
+          : `Faltam ${keys.length} perguntas obrigatórias no Meu Assistente:`}
+      </strong>
+      <ul>
+        {keys.map((key) => (
+          <li key={key}>
+            <a href={assistantQuestionHref(key)}>
+              {assistantQuestionLabels[key] ?? key}
+              <span aria-hidden="true"> →</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function AssistantConfigurator(props: {
   canSave: boolean;
@@ -118,6 +172,7 @@ export function AssistantConfigurator(props: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [siteUrl, setSiteUrl] = useState('');
+  const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
   const confirm = useConfirm();
   const [conflict, setConflict] = useState(false);
   const generation = useRef(getSessionGeneration());
@@ -176,6 +231,18 @@ export function AssistantConfigurator(props: {
       stream.current?.getTracks().forEach((track) => track.stop());
     };
   }, [refresh]);
+
+  useEffect(() => {
+    const key = new URLSearchParams(window.location.search).get('pergunta');
+    if (key && assistantQuestionLabels[key]) setFocusedQuestion(key);
+  }, []);
+
+  useEffect(() => {
+    if (!focusedQuestion) return;
+    const element = document.querySelector<HTMLElement>('.assistant-question-focus');
+    element?.scrollIntoView({ block: 'start' });
+    composer.current?.focus({ preventScroll: true });
+  }, [focusedQuestion]);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'instant' });
@@ -487,6 +554,23 @@ export function AssistantConfigurator(props: {
           {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
         </span>
       </header>
+      {focusedQuestion ? (
+        <div className="assistant-question-focus" role="note">
+          <div>
+            <span>Pergunta obrigatória em aberto</span>
+            <strong>{assistantQuestionLabels[focusedQuestion]}</strong>
+            <p>Responda abaixo, por texto ou áudio, para liberar a IA.</p>
+          </div>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setFocusedQuestion(null)}
+            aria-label="Fechar a pergunta em aberto"
+          >
+            Fechar
+          </button>
+        </div>
+      ) : null}
       <form className="assistant-site-lookup" onSubmit={(event) => void studySite(event)}>
         <label>
           Site da empresa

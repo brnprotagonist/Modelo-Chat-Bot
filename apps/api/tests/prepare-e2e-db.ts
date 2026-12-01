@@ -159,15 +159,29 @@ const activeAssistantProfile = await pool.query(
   'SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1',
   [tenantId],
 );
+const e2eCommercialPolicy = {
+  discount: { offered: true, maxPercentPix: 5 },
+  installments: { offered: true, maxInstallments: 3, withInterest: false },
+  deposit: { required: false, percent: null },
+};
+const e2eCompanyConfiguration = {
+  businessSummary: 'Tapeçaria residencial em São Paulo.',
+  pricingPolicy: 'QUOTE_REQUIRED',
+  requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+  handoffRules: 'Chamar uma pessoa para condições fora da política comercial.',
+  catalogEntries: [],
+  commercialPolicy: e2eCommercialPolicy,
+};
 if (activeAssistantProfile.rowCount === 0) {
   await pool.query(
     `INSERT INTO assistant_profile_versions
      (tenant_id, version, draft_revision, assistant_name, personality, objective_text,
-      instructions_text, published_at, published_by_auth_subject)
+      instructions_text, company_configuration, published_at, published_by_auth_subject)
      VALUES ($1, 1, 999999, 'Lia E2E', 'FRIENDLY_CLOSE',
-       'Atender os clientes da Robinson & Robinson.', '', '2026-11-20T15:30:00Z', 'auth-e2e-owner')
+       'Atender os clientes da Robinson & Robinson.', '', $2::jsonb, '2026-11-20T15:30:00Z',
+       'auth-e2e-owner')
      ON CONFLICT (tenant_id, version) DO NOTHING`,
-    [tenantId],
+    [tenantId, JSON.stringify(e2eCompanyConfiguration)],
   );
   await pool.query(
     `INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)
@@ -175,6 +189,17 @@ if (activeAssistantProfile.rowCount === 0) {
     [tenantId],
   );
 }
+// O dono E2E já respondeu as perguntas obrigatórias; o portão de ativação não
+// pode esconder os botões de publicar e ligar a IA que estes cenários exercitam.
+await pool.query(
+  `INSERT INTO assistant_drafts
+   (tenant_id, assistant_name, personality, objective_text, instructions_text,
+    company_configuration, updated_by_auth_subject)
+   VALUES ($1, 'Lia E2E', 'FRIENDLY_CLOSE', 'Atender os clientes da Robinson & Robinson.', '',
+     $2::jsonb, 'auth-e2e-owner')
+   ON CONFLICT (tenant_id) DO NOTHING`,
+  [tenantId, JSON.stringify(e2eCompanyConfiguration)],
+);
 const previousMonthBase = new Date();
 previousMonthBase.setUTCMonth(previousMonthBase.getUTCMonth() - 1, 15);
 previousMonthBase.setUTCHours(12, 0, 0, 0);

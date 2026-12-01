@@ -181,6 +181,7 @@ describeWithDatabase('public signup and setup assistant', () => {
       step: string;
       facts: Record<string, unknown>;
       billingEnabled: boolean;
+      missingAssistantQuestions: string[];
     };
   }
 
@@ -317,6 +318,48 @@ describeWithDatabase('public signup and setup assistant', () => {
       [`setup-phone-${tenantId}`, tenantId],
     );
     expect((await progress()).step).toBe('enable_ai');
+
+    // O portão de ativação vale para fatos incompletos: a IA não liga com pergunta aberta.
+    const incomplete = await enableAi(ownerCookie);
+    expect(incomplete.statusCode).toBe(409);
+    expect(incomplete.json()).toMatchObject({ error: 'assistant_incomplete' });
+    expect(incomplete.json().missing).toEqual([
+      'business',
+      'pricing',
+      'customerData',
+      'handoff',
+      'discount',
+      'installments',
+      'deposit',
+    ]);
+    expect((await progress()).missingAssistantQuestions).toEqual(incomplete.json().missing);
+
+    // Respondidas as perguntas obrigatórias, a ativação é aceita.
+    await pool.query(
+      `UPDATE assistant_profile_versions SET company_configuration = $2::jsonb
+       WHERE tenant_id = $1 AND version = 1`,
+      [
+        tenantId,
+        JSON.stringify({
+          businessSummary: 'Padaria de bairro.',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'Nome e telefone.',
+          handoffRules: 'Chamar uma pessoa para condições especiais.',
+          catalogEntries: [],
+          commercialPolicy: {
+            discount: { offered: true, maxPercentPix: 5 },
+            installments: { offered: true, maxInstallments: 3, withInterest: false },
+            deposit: { required: false, percent: null },
+          },
+        }),
+      ],
+    );
+    expect((await progress()).missingAssistantQuestions).toEqual([]);
+    expect((await enableAi(ownerCookie)).statusCode).toBe(200);
+    // O próximo teste liga a IA de novo e espera que a hora seja registrada nele.
+    await pool.query(`UPDATE tenants SET ai_enabled = false, ai_enabled_at = NULL WHERE id = $1`, [
+      tenantId,
+    ]);
   });
 
   it('answers only messages received after the AI was turned on', async () => {

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { missingMandatoryAssistantQuestions } from './setup-assistant.js';
 import type { TenantTransaction } from './tenant-transaction.js';
 
 export type CompanyCatalogEntry = {
@@ -10,12 +11,35 @@ export type CompanyCatalogEntry = {
   scope?: string | undefined;
   durationDays?: number | null | undefined;
 };
+/** Resposta da pergunta obrigatória de desconto; `null` enquanto não respondida. */
+export type DiscountPolicy = { offered: boolean; maxPercentPix: number | null };
+/** Resposta da pergunta obrigatória de parcelamento; `null` enquanto não respondida. */
+export type InstallmentsPolicy = {
+  offered: boolean;
+  maxInstallments: number | null;
+  withInterest: boolean | null;
+};
+/** Resposta da pergunta obrigatória de sinal/entrada; `null` enquanto não respondida. */
+export type DepositPolicy = { required: boolean; percent: number | null };
+
+/**
+ * Política comercial do Meu Assistente. Cada pergunta obrigatória tem seu
+ * próprio objeto: `null` significa pergunta em aberto. A IA só lê a política
+ * publicada; o valor nunca é inventado pela conversa do cliente.
+ */
+export type CommercialPolicy = {
+  discount: DiscountPolicy | null;
+  installments: InstallmentsPolicy | null;
+  deposit: DepositPolicy | null;
+};
+
 export type CompanyConfiguration = {
   businessSummary: string;
   pricingPolicy: 'PENDING' | 'QUOTE_REQUIRED' | 'FIXED';
   requiredCustomerData: string;
   handoffRules: string;
   catalogEntries: CompanyCatalogEntry[];
+  commercialPolicy?: CommercialPolicy | null | undefined;
   configuratorRevision?: number | null | undefined;
 };
 
@@ -139,6 +163,19 @@ export function createAssistantStore(transactions: TenantTransaction) {
               );
         const draft = source.rows[0];
         if (!draft) return { status: 'conflict' as const };
+        if (restoreVersion === null) {
+          const tenant = await client.query<{ name: string }>(
+            'SELECT name FROM tenants WHERE id=$1',
+            [tenantId],
+          );
+          const missing = missingMandatoryAssistantQuestions({
+            companyName: tenant.rows[0]?.name ?? null,
+            assistantName: draft.assistantName,
+            objectiveText: draft.objectiveText,
+            configuration: draft.companyConfiguration,
+          });
+          if (missing.length) return { status: 'incomplete' as const, missing };
+        }
         if (
           (await hasIntegratedPublishedProfile(client, tenantId)) &&
           draft.companyConfiguration === null

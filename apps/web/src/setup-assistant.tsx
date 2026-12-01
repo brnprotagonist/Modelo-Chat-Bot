@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { apiFetch, readApiError } from './api.js';
 import { ConnectReturnPage } from './connect-return.js';
+import { MissingAssistantQuestions } from './assistant-configurator.js';
 import { Button, ConfirmDialog, ErrorState, Page } from './ui/index.js';
 import './setup-assistant.css';
 
@@ -23,12 +24,14 @@ type Progress = {
     firstConversation: boolean;
   };
   billingEnabled: boolean;
+  missingAssistantQuestions?: string[];
 };
 
 const enableAiErrors: Record<string, string> = {
   assistant_not_published: 'Publique o assistente antes de ligar a IA.',
   assistant_not_tested: 'Teste a IA com 3 perguntas antes de ligar.',
   whatsapp_not_connected: 'Conecte o WhatsApp antes de ligar a IA.',
+  assistant_incomplete: 'Responda as perguntas obrigatórias do Meu Assistente antes de ligar a IA.',
 };
 
 /** A mensagem do erro da ativação: o servidor manda o código, a tela traduz. */
@@ -144,7 +147,8 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
     progress.facts.assistantPublished &&
     progress.facts.questionsTested >= 3 &&
     progress.facts.whatsappConnected &&
-    progress.facts.subscriptionAllowsAi;
+    progress.facts.subscriptionAllowsAi &&
+    !(progress.missingAssistantQuestions?.length ?? 0);
 
   if (activated || progress.facts.aiEnabled) {
     return (
@@ -196,6 +200,7 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
                 </li>
               ) : null}
             </ul>
+            <MissingAssistantQuestions keys={progress.missingAssistantQuestions ?? []} />
             <a className="ai-step-link" href="/#assistente">
               Voltar aos Primeiros passos
             </a>
