@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
+import { formatDateTime } from './format-date.js';
 import { usePanelResource } from './panel-resource.js';
+import { Button } from './ui/index.js';
 
 type PaymentCardItem = {
   id: string;
@@ -172,20 +174,20 @@ export function CrmPaymentCardSection({
                 <span>{item.whatsappUserId}</span>
                 <span>
                   Valor previsto: {money.format(amount / 100)} · recebido em{' '}
-                  {new Date(item.receiptReceivedAt).toLocaleString('pt-BR')}
+                  {formatDateTime(item.receiptReceivedAt)}
                 </span>
                 <span>Etapa: {item.contactStage}</span>
               </div>
               <form className="crm-receipt-actions" onSubmit={(event) => void decide(event, item)}>
-                <button
+                <Button
                   type="submit"
-                  className="crm-primary"
                   name="result"
                   value="CONFIRMED"
+                  variant="primary"
                   disabled={Boolean(busy)}
                 >
                   Confirmar pagamento
-                </button>
+                </Button>
                 <button
                   type="button"
                   className="secondary"

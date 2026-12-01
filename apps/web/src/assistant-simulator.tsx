@@ -216,20 +216,14 @@ export function AssistantSimulator(props: {
               : 'IA · aguardando rascunho'}
         </span>
       </div>
-      <p className="assistant-simulator-caption">
-        Cada envio consulta a IA e consome créditos. Use o rascunho salvo para testar o atendimento.
-      </p>
+      <p className="assistant-simulator-caption">Cada envio consulta a IA e consome créditos.</p>
       {props.publicationStatus ? (
         <p className="assistant-simulator-caption">{props.publicationStatus}</p>
       ) : null}
       {!props.simulationAvailable ? (
         <p role="status">O teste com IA não está disponível para esta sessão.</p>
-      ) : !props.canUseAi ? (
+      ) : !props.canUseAi && (props.savingDraft || props.saveError) ? (
         <div className="settings-feedback">
-          <p>
-            O teste usa o rascunho salvo. Suas edições salvam sozinhas: o botão libera assim que o
-            salvamento terminar.
-          </p>
           {props.savingDraft ? <small>Salvando…</small> : null}
           {props.saveError ? (
             <p role="alert" className="error">

@@ -288,6 +288,11 @@ button.ui-list-row {
   font-size: 22px;
 }
 
+.ui-state-icon .ui-icon {
+  width: 26px;
+  height: 26px;
+}
+
 .ui-state-card[data-tone='error'] .ui-state-icon {
   background: var(--ui-danger-soft);
   color: var(--ui-danger-ink);

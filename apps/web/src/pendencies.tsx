@@ -49,9 +49,7 @@ export type ConversationView = {
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function formatAge(iso: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
-  if (minutes < 1) return 'agora';
-  return formatElapsedMinutes(minutes);
+  return formatElapsedMinutes((now - new Date(iso).getTime()) / 60_000);
 }
 
 function contactName(contact: ContactView | undefined): string {
@@ -173,15 +171,14 @@ function QueueRow({ item, onOpen }: { item: QueueItem; onOpen: (id: string) => v
         </p>
       </div>
       <span className="today-queue-time">{item.age}</span>
-      <button
-        className="ui-button today-queue-action"
-        data-variant="soft"
-        type="button"
+      <Button
+        className="today-queue-action"
+        variant={item.kind === 'payment' ? 'primary' : 'soft'}
         aria-label={`${item.action} · ${item.contact}`}
         onClick={() => onOpen(item.conversationId)}
       >
         {item.action}
-      </button>
+      </Button>
     </li>
   );
 }
@@ -215,12 +212,12 @@ export function PendencyList({
   return (
     <>
       {error && actionCenter ? (
-        <p className="today-inline-error" role="alert">
-          {error}
+        <div className="today-inline-error" role="alert">
+          <span>Não foi possível carregar as pendências</span>
           <Button size="sm" onClick={onRetry}>
             Tentar de novo
           </Button>
-        </p>
+        </div>
       ) : null}
       {loading && !actionCenter ? (
         <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
@@ -304,7 +301,7 @@ export function PendenciesView({
             onOpenConversation={onOpenConversation}
             emptyState={
               <EmptyState
-                symbol={noConversations ? '…' : '✓'}
+                icon={noConversations ? 'chat' : 'check'}
                 title={noConversations ? 'Ainda sem conversas' : 'Nada esperando por você agora'}
                 description={
                   noConversations

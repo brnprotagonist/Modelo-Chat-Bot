@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { formatDateTime } from './format-date.js';
 
 export type FieldValue = string | number | boolean;
 export type FieldType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE';
@@ -81,15 +82,7 @@ export const errorText = (e: unknown) =>
             : 'Falha na operação. Tente novamente.';
 export const money = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-export const activity = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : 'Sem atividade';
+export const activity = (iso: string | null) => (iso ? formatDateTime(iso) : 'Sem atividade');
 export const temperatureText = (temperature: Temperature) =>
   temperature ? { FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[temperature] : null;
 export const controlStateText = (state: BoardCard['controlState']) =>
