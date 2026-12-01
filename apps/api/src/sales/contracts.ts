@@ -1,4 +1,4 @@
-import type { AiUsageMeasurement } from '@pulso/database';
+import type { AiUsageMeasurement, PendingSubject } from '@pulso/database';
 import { z } from 'zod';
 import type { CompanyConfiguration } from '../assistant-company.js';
 
@@ -117,6 +117,13 @@ export const salesTurnDecisionSchema = z
     missing_required_fields: z.array(z.string().max(160)).max(20),
     next_best_action: z.string().min(1).max(1_000),
     proposed_action: z.enum(['REPLY_ONLY', 'REQUEST_QUOTE', 'HANDOFF', 'NONE']),
+    /**
+     * O cliente está apenas cobrando o assunto em espera ("e aí?", "alguém
+     * pode me responder?", o valor do orçamento pendente). Com Pendência
+     * aberta, o backend troca a resposta pela mensagem fixa de espera (#459).
+     * Opcional para decisões antigas continuarem válidas.
+     */
+    chasing_pending_subject: z.boolean().optional(),
     handoff: z
       .object({
         requested: z.boolean(),
@@ -255,6 +262,12 @@ export type ContextPack = {
   }>;
   missing_required_fields: string[];
   quote_state: QuoteContextState | null;
+  /**
+   * Assuntos em espera com o dono: a IA nunca decide nem promete nada sobre
+   * eles, mas continua atendendo todo o resto (#459). Vazio quando não há
+   * Pendência aberta.
+   */
+  open_pendencies?: Array<{ subject: PendingSubject; since: string }>;
   /**
    * Agenda do Google. Só existe quando a empresa tem Google conectado, serviços
    * de agenda e preço fixo no catálogo publicado; os horários são sempre

@@ -7,7 +7,7 @@ import { Button } from './ui/button.js';
 import { Popup } from './ui/popup.js';
 import './human-attention-notice.css';
 
-/** Pendência que silencia a IA até uma pessoa atender o cliente. */
+/** Pendência que pede uma pessoa no assunto em espera (a IA segue o resto). */
 type WaitingItem = {
   id: string;
   kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
@@ -49,10 +49,10 @@ function readSeen(tenantId: string): Set<string> {
 }
 
 /**
- * Aviso de cliente esperando: a IA parou de responder numa conversa e só volta
- * quando alguém atender. A faixa fica no topo de todas as telas enquanto houver
- * conversa em silêncio. O pop-up abre a cada acesso ao painel e sempre que
- * surgir uma conversa nova em silêncio.
+ * Aviso de cliente esperando: uma pessoa precisa responder ao assunto que ficou
+ * com o dono. A IA continua atendendo o resto da conversa; o aviso destaca o
+ * que depende de gente. O pop-up abre a cada acesso ao painel e sempre que
+ * surgir uma conversa nova.
  */
 export function HumanAttentionNotice({
   tenantId,
@@ -158,8 +158,8 @@ export function HumanAttentionNotice({
   const first = items[0]!;
   const headline =
     items.length === 1
-      ? `${waitingName(first)} está esperando você. A IA parou de responder nessa conversa.`
-      : `${items.length} clientes estão esperando você. A IA parou de responder nessas conversas.`;
+      ? `${waitingName(first)} está esperando você. A equipe foi avisada.`
+      : `${items.length} clientes estão esperando você. A equipe foi avisada.`;
 
   return (
     <>
@@ -178,7 +178,7 @@ export function HumanAttentionNotice({
         onClose={closePopup}
         icon="alert"
         title={items.length === 1 ? 'Cliente esperando você' : 'Clientes esperando você'}
-        description="A IA avisou o cliente que a equipe vai atender e parou de responder."
+        description="A IA avisou o cliente que a equipe vai atender. O assunto fica com você; a IA continua o resto do atendimento."
         className="human-attention-popup"
         footer={
           <Button variant="ghost" onClick={closePopup}>

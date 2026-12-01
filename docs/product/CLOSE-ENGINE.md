@@ -12,7 +12,7 @@ A aprovação do orçamento não encerra o trabalho da IA. O bot continua a vend
 
 A Etapa do contato acompanha esse trabalho: *Orçamento enviado* → *Aguardando pagamento* → *Comprovante enviado* → *Comprou*.
 
-Nenhuma Etapa silencia a IA. O silêncio da IA vem de uma pendência de Handoff aberta, nunca da Etapa.
+Nenhuma Etapa silencia a IA. O silêncio da IA vem de uma pessoa no controle da conversa (janela de 15 minutos após ação humana ou Assumir conversa explícito), nunca da Etapa nem de uma pendência aberta.
 
 ## Fluxo Pix — DECIDIDO PARA O MVP
 
@@ -144,7 +144,7 @@ Cartão de crédito, boleto ou qualquer meio que não esteja explicitamente auto
 
 `HANDOFF_PAYMENT`
 
-O ADM conduz a cobrança, e a IA fica em silêncio enquanto a pendência está aberta. O primeiro MVP não cria gateway próprio nem coleta dados de cartão pelo WhatsApp.
+O ADM conduz a cobrança e a IA nunca decide nem promete valor, pagamento ou condição com pendência aberta, mas continua atendendo o resto da conversa. O primeiro MVP não cria gateway próprio nem coleta dados de cartão pelo WhatsApp.
 
 ## Idempotência
 

@@ -534,7 +534,7 @@ Os horários vêm de uma única consulta de eventos ocupados por turno, comparti
 
 A decisão do turno aceita `agendaAction` opcional: `reserve`, `cancel` ou `reschedule`, sempre com `slotStart` copiado de um horário oferecido. Ação sem campo continua válida.
 
-O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pela mensagem fixa do motivo (a mesma de pessoa) e abre uma Pendência de humano com o motivo `Cliente quer remarcar ou cancelar depois do pagamento`; a IA fica em silêncio. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
+O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pela mensagem fixa do motivo (a mesma de pessoa) e abre uma Pendência de humano com o motivo `Cliente quer remarcar ou cancelar depois do pagamento`; a IA nunca confirma a remarcação ou o cancelamento, mas continua atendendo os outros assuntos. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
 
 ### 14.3 Texto ao cliente
 
@@ -578,6 +578,6 @@ A IA só leva um assunto ao dono por sete motivos, informados em `handoff.reason
 | Comprovante para conferir | `PAYMENT_RECEIPT` | texto do fluxo do Pix, sem confirmar pagamento | `PAYMENT_VERIFICATION` |
 | Pergunta sem resposta | `UNANSWERED_QUESTION` | Essa eu vou confirmar e já te falo. | `UNANSWERED_QUESTION` (leve) |
 
-O texto do modelo nunca chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. `UNANSWERED_QUESTION` é leve e não silencia a IA; as demais mantêm o silêncio até a ação humana. `KNOWLEDGE_CONFLICT` continua bloqueante.
+O texto do modelo nunca chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. `UNANSWERED_QUESTION` é leve; todas as Pendências abertas deixam o assunto com o dono e a IA continua o resto (`open_pendencies`). `KNOWLEDGE_CONFLICT` continua bloqueante.
 
 Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.

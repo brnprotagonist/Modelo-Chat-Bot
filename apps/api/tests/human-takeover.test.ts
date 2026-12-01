@@ -195,7 +195,6 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       requiredPermission: 'ASSUMIR_CHAT',
       reasonCode: 'Resposta automática bloqueada por regra comercial.',
     });
-    await database.syncHandoffFromOpenPendencies(tenantId, conversationId);
   }
 
   async function controlState(conversationId: string) {
@@ -468,7 +467,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
     }
   });
 
-  it('keeps the AI silent when the conversation still waits for a quote value', async () => {
+  it('keeps answering with an open quote Pendência and leaves the value with the owner', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -494,15 +493,12 @@ describeWithDatabase('human handoff control without panel takeover', () => {
         requiredPermission: 'ASSUMIR_CHAT',
         reasonCode: null,
       });
-      await database.syncHandoffFromOpenPendencies(tenantId, conversationId);
-      const response = await app.inject({
-        method: 'POST',
-        url: `/api/conversations/${conversationId}/return-to-ai`,
-        headers: { cookie: fakeNeonSessionCookie('auth-daniel') },
+      // A Pendência aberta não cala a IA nem muda o controle sozinha.
+      await expect(database.conversationSilence(tenantId, conversationId)).resolves.toEqual({
+        silent: false,
       });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error).toBe('conversation_pending_action');
-      expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+      expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+      expect(await openPendencies(conversationId)).toBe(1);
     } finally {
       await database.close();
       await app.close();

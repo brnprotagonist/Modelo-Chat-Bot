@@ -26,6 +26,7 @@ import {
   AgendaTimeRejectedError,
   contactStageForDecision,
   handoffCustomerMessage,
+  isWaitingMessageReply,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
@@ -181,15 +182,6 @@ export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOut
   const outcome = await runSalesJob(input);
   input.onSettling?.();
   await settleSalesJob(input.database, input.job, outcome);
-  // A resposta que originou a Pendência sai primeiro; só depois a conversa
-  // entra em Handoff. `retry` e `send_settled` ainda podem continuar a mesma
-  // resposta, então não silenciam: a próxima mensagem do cliente sincroniza.
-  if (outcome.outcome !== 'retry' && outcome.outcome !== 'send_settled') {
-    await input.database.syncHandoffFromOpenPendencies(
-      input.job.tenantId,
-      input.job.conversationId,
-    );
-  }
   return outcome;
 }
 
@@ -292,12 +284,14 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
-  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) ou uma Pendência de
-  // Handoff aberta silencia a fala da IA: o modelo não é chamado, nenhuma ação
-  // de agenda é aplicada e nenhuma resposta sai. O registro do que o cliente
-  // enviou continua: a mídia é processada e um comprovante ainda abre a
-  // verificação para o dono conferir. A mensagem já está registrada; a rodada
-  // volta quando o controle voltar para a IA.
+  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) silencia a fala da IA:
+  // a janela de 15 minutos depois de uma ação humana ou um Assumir conversa
+  // explícito. Pendência aberta não cala mais a IA (#459): o assunto em espera
+  // fica com o dono e a IA continua atendendo o resto. O modelo não é chamado,
+  // nenhuma ação de agenda é aplicada e nenhuma resposta sai. O registro do que
+  // o cliente enviou continua: a mídia é processada e um comprovante ainda abre
+  // a verificação para o dono conferir. A rodada volta quando o controle voltar
+  // para a IA.
   let silence: Awaited<ReturnType<Database['conversationSilence']>>;
   try {
     silence = await database.conversationSilence(job.tenantId, job.conversationId);
@@ -361,6 +355,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             ),
         }
       : {}),
+    loadOpenPendencies: () => database.openPendencies(job.tenantId, job.conversationId),
   });
 
   // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
@@ -619,6 +614,30 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             },
             'sales agenda action applied',
           );
+        }
+      }
+      if (isWaitingMessageReply(decision.reply_parts)) {
+        // Uma mensagem fixa de espera por conversa a cada 30 minutos. Dentro da
+        // janela o turno não envia nem cria nada; a cobrança fica registrada
+        // apenas no histórico do cliente.
+        let claimed: boolean;
+        try {
+          claimed = await database.claimWaitingMessage(job.tenantId, job.conversationId);
+        } catch (error) {
+          return {
+            outcome: 'retry',
+            reason: error instanceof Error ? error.message : 'Waiting message throttle failed',
+          };
+        }
+        if (!claimed) {
+          logger?.info(
+            {
+              event: 'sales_waiting_message_throttled',
+              ...salesLogBase(job),
+            },
+            'waiting message suppressed inside the 30 minute window',
+          );
+          return { outcome: 'without_send', reason: 'Waiting message already sent recently' };
         }
       }
       if (!(await database.saveSalesDecision(job, decision, crmEnabled))) {
