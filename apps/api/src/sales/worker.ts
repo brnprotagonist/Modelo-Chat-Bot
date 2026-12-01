@@ -16,6 +16,7 @@ import {
 } from './contracts.js';
 import {
   applyAgendaAction,
+  agendaTemplateReplyParts,
   agendaTimeFallbackDecision,
   loadSalesAgenda,
   type SalesAgendaDeps,
@@ -29,6 +30,7 @@ import {
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 import { rejectedDecisionFallback } from './fallback.js';
+import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
 import { deliverReservationExpiryNotice } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
@@ -524,8 +526,38 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             handoff: { requested: true, reason: agendaResult.reason },
             agendaAction: undefined,
           };
-        } else if (agendaResult.kind !== 'none') {
+        } else if (agendaResult.kind === 'cancelled') {
+          // Sem reserva nem pagamento em jogo: o resumo, a próxima ação e a
+          // Etapa acompanham o cancelamento no mesmo turno (A6). O template é
+          // a única fonte de horário; a IA só pode abrir com uma fala curta (A11).
+          decision = {
+            ...decision,
+            reply_parts: agendaTemplateReplyParts({
+              template: agendaResult.replyParts,
+              aiParts: decision.reply_parts,
+            }),
+            ...releasedReservationOwnerState({
+              contactStage: decision.contact_stage ?? context.contact.stage,
+            }),
+          };
+        } else if (agendaResult.kind === 'reserved') {
+          // A reserva (ou o reagendamento) que existe agora é a única citada no
+          // resumo do dono; o horário anterior não fica como se fosse ativo.
+          decision = {
+            ...decision,
+            reply_parts: agendaTemplateReplyParts({
+              template: agendaResult.replyParts,
+              aiParts: decision.reply_parts,
+            }),
+            ...heldReservationOwnerState({
+              serviceName: agendaResult.serviceName,
+              label: agendaResult.label,
+            }),
+          };
+        } else if (agendaResult.kind === 'refused') {
           decision = { ...decision, reply_parts: agendaResult.replyParts };
+        }
+        if (agendaResult.kind !== 'none' && agendaResult.kind !== 'handoff') {
           logger?.info(
             {
               event: 'sales_agenda_action',
@@ -659,7 +691,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context);
+        decision = rejectedDecisionFallback(context, error);
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };
         }

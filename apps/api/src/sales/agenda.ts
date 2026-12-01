@@ -353,6 +353,54 @@ function availableSlotsReply(
   return [AGENDA_SLOT_UNAVAILABLE, offer!];
 }
 
+/** Fala de abertura curta que não trata de horário, reserva ou pagamento. */
+const leadInBlockedPattern =
+  /\b(?:horari\w*|agend\w*|reserv\w*|disponi\w*|livre|vagas?|pix|pagament\w*|pag(?:ar|o|a)|sinal|prazo|valor|prec\w*|descont\w*)\b|\d{1,2}\/\d{1,2}|\bas\s+\d/;
+
+function normalizedWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+function agendaLeadInPart(parts: readonly string[], template: readonly string[]): string | null {
+  // Uma abertura que repete a palavra principal do template ("Cancelei." antes
+  // de "Cancelei sua reserva...") é redundância, não abertura.
+  const templateWords = new Set(
+    normalizedWords(template.join(' ')).filter((word) => word.length >= 4),
+  );
+  for (const part of parts) {
+    const text = part.trim();
+    if (!text || text.length > 60 || text.includes('?')) continue;
+    if (!/\p{L}/u.test(text)) continue;
+    const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    if (mentionedTimes(text).length > 0 || leadInBlockedPattern.test(normalized)) continue;
+    const words = normalizedWords(text).filter((word) => word.length >= 4);
+    if (words.some((word) => templateWords.has(word))) continue;
+    return text;
+  }
+  return null;
+}
+
+/**
+ * Texto final de uma ação de agenda (A11). O template do backend é a única
+ * fonte de horário e de oferta: as demais bolhas da IA são descartadas. No
+ * máximo uma fala curta da IA sobrevive como abertura, e nunca uma que repita
+ * horário, reserva ou pagamento.
+ */
+export function agendaTemplateReplyParts(input: {
+  template: readonly string[];
+  aiParts: readonly string[];
+}): string[] {
+  const leadIn = agendaLeadInPart(input.aiParts, input.template);
+  return leadIn ? [leadIn, ...input.template] : [...input.template];
+}
+
 /** Fallback determinístico quando a IA citou um horário que não recebeu. */
 export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecision {
   const labels = context.agenda ? offeredLabels(context.agenda) : [];
@@ -385,8 +433,20 @@ export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecis
 
 export type AgendaActionResult =
   | { kind: 'none' }
-  | { kind: 'reserved'; replyParts: string[] }
-  | { kind: 'cancelled'; replyParts: string[] }
+  | {
+      kind: 'reserved';
+      replyParts: string[];
+      serviceName: string;
+      label: string;
+      /** Horário anterior quando o turno foi um reagendamento. */
+      replacedLabel: string | null;
+    }
+  | {
+      kind: 'cancelled';
+      replyParts: string[];
+      serviceName: string;
+      label: string;
+    }
   | { kind: 'handoff'; reason: string }
   | {
       kind: 'refused';
@@ -509,6 +569,8 @@ export async function applyAgendaAction(
         catalogItemId: open.catalogItemId,
         label: open.label,
       }),
+      serviceName: agendaServiceName(agenda, open.catalogItemId),
+      label: open.label,
     };
   }
 
@@ -534,6 +596,9 @@ export async function applyAgendaAction(
         catalogItemId: action.catalogItemId,
         label: open.label,
       }),
+      serviceName: agendaServiceName(agenda, open.catalogItemId),
+      label: open.label,
+      replacedLabel: null,
     };
   }
   if (!slot) {
@@ -603,6 +668,9 @@ export async function applyAgendaAction(
           catalogItemId: action.catalogItemId,
           label: toLabel,
         }),
+    serviceName: agendaServiceName(agenda, action.catalogItemId),
+    label: toLabel,
+    replacedLabel: replacing ? replacing.label : null,
   };
 }
 
