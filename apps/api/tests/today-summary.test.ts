@@ -11,12 +11,15 @@ const tenantB = 'c3840000-0000-4000-8000-000000000002';
 const ownerA = 'auth-metrics-owner';
 const ownerB = 'auth-metrics-other';
 
+/** Um único instante para todas as fixtures: dois `Date.now()` criam 1 ms de deriva. */
+const now = Date.now();
+
 function seconds(value: number) {
-  return new Date(Date.now() - value * 1_000);
+  return new Date(now - value * 1_000);
 }
 
 function days(value: number) {
-  return new Date(Date.now() - value * 86_400_000);
+  return new Date(now - value * 86_400_000);
 }
 
 withDatabase('today summary', () => {
@@ -78,7 +81,7 @@ withDatabase('today summary', () => {
 
     const messages = [
       ['a1-in', tenantA, tenantConversations[0][0], 'INBOUND', seconds(0)],
-      ['a1-out', tenantA, tenantConversations[0][0], 'OUTBOUND', new Date(Date.now() + 1_000)],
+      ['a1-out', tenantA, tenantConversations[0][0], 'OUTBOUND', new Date(now + 1_000)],
       ['a2-in', tenantA, tenantConversations[1][0], 'INBOUND', days(2)],
       [
         'a2-out',
@@ -221,8 +224,8 @@ withDatabase('today summary', () => {
          id, tenant_id, kind, dedupe_key, target_type, target_id,
          conversation_id, required_permission, status, opened_at, closed_at
        ) VALUES (
-         'c3846000-0000-4000-8000-000000000002', $1, 'QUOTE_REQUEST',
-         'today-resolved', 'QUOTE_REQUEST', $2, $3, 'APROVAR_REJEITAR_ORCAMENTOS',
+         'c3846000-0000-4000-8000-000000000002', $1, 'HUMAN_REQUEST',
+         'today-resolved', 'CONVERSATION', $2, $3, 'ASSUMIR_CHAT',
          'RESOLVED', $4, $5
        )`,
       [
