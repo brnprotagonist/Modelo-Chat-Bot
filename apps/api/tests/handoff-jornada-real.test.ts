@@ -9,7 +9,7 @@ import {
 } from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { HANDOFF_CUSTOMER_MESSAGES, RejectedDecisionError } from '../src/sales/decision.js';
-import { GENERIC_REJECTION_REASON } from '../src/sales/fallback.js';
+import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { MetaSendError } from '../src/sales/meta.js';
 import { processSalesJob } from '../src/sales/worker.js';
 
@@ -241,20 +241,10 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.PERSON }]);
-    const pendencies = await openPendency(conversationId);
-    expect(pendencies).toHaveLength(1);
-    expect(pendencies[0]).toMatchObject({
-      kind: 'HUMAN_REQUEST',
-      rejection_rule: 'style:period_heavy_bubble',
-      rejected_text: rejectedReply.join('\n'),
-    });
-    // O motivo do dono é frase de produto, não código interno.
-    expect(pendencies[0]!.reason_code).toBe(
-      'A IA escreveu uma resposta longa demais para uma mensagem só',
-    );
-    expect(pendencies[0]!.reason_code).not.toBe(GENERIC_REJECTION_REASON);
-    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    expect(sends).toEqual([{ body: SALES_FALLBACK_REPLY }]);
+    // Estilo nunca vira Handoff: a resposta reparada sai e nenhuma Pendência nasce.
+    expect(await openPendency(conversationId)).toEqual([]);
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
   });
 
   it('avisa o cliente uma única vez antes de silenciar a conversa no Handoff', async () => {
@@ -275,7 +265,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     expect(await openPendency(conversationId)).toEqual([
       {
         kind: 'HUMAN_REQUEST',
-        reason_code: 'Cliente pediu uma pessoa da equipe',
+        reason_code: 'Cliente pediu para falar com uma pessoa',
         rejection_rule: null,
         rejected_text: null,
       },

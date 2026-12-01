@@ -259,7 +259,7 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Vou chamar uma pessoa da equipe para continuar com você por aqui.'],
       } satisfies SalesTurnDecision,
       pendencyKind: 'HUMAN_REQUEST',
-      reasonCode: 'Cliente pediu atendimento humano.',
+      reasonCode: 'Cliente pediu para falar com uma pessoa',
     },
     {
       label: 'KNOWLEDGE_GAP',

@@ -1,4 +1,5 @@
 import { agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
+import { closedHandoffReasonText } from './handoff.js';
 import {
   AI_CONTACT_STAGES,
   type ContextPack,
@@ -290,7 +291,15 @@ function validatedFallbackReply(
 /** Texto antigo, mantido quando o motivo real da rejeição não é conhecido. */
 export const GENERIC_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
 
-const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;/**
+const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;
+
+/** Condição comercial que só a política do Playbook pode responder. */
+const commercialConditionPattern =
+  /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*|juros|entrada|sinal|mensal\w*|cupo\w*|promo\w*|condic\w*|pagamento|cartao|credito|debito|boleto|pix|vezes|vista)\b/;
+
+/** Resposta de venda determinística quando o motivo do Handoff não é fechado. */
+export const SALES_FALLBACK_REPLY =
+  'Me conta um pouco mais do que você precisa, que eu te ajudo a seguir';/**
  * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
  * produto em português: códigos e mensagens internas nunca chegam ao painel.
  */
@@ -378,10 +387,40 @@ function closedReasonForCustomer(
     };
   }
 
-  if (discountRequestPattern.test(lastInbound)) {
+  // Comprovante sem orçamento nem reserva abertos continua sendo conferência
+  // humana, com o mesmo texto do fluxo do Pix.
+  if (/\bcomprovante\b/.test(lastInbound)) {
+    return {
+      reasonCode: 'PAYMENT_RECEIPT',
+      message: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
+    };
+  }
+
+  // Status de pagamento não se confirma sem autorização: a IA vai conferir.
+  if (
+    /\bpaguei\b|\bcaiu\b|\brecebi\b|(?:\bpagamento\b|\bpix\b)[^.!?\n]{0,30}\b(?:caiu|confirmad\w*|recebid\w*|aprovad\w*)\b/.test(
+      lastInbound,
+    )
+  ) {
+    return {
+      reasonCode: 'UNANSWERED_QUESTION',
+      message: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+    };
+  }
+
+  if (commercialConditionPattern.test(lastInbound)) {
     return {
       reasonCode: 'COMMERCIAL_POLICY_EXCEPTION',
       message: HANDOFF_CUSTOMER_MESSAGES.CONDITION,
+    };
+  }
+
+  // Um horário sem agenda no Context Pack não pode ser confirmado: vira a
+  // pergunta leve, e a IA continua a venda depois.
+  if (!context.agenda && scheduleRequestPattern.test(lastInbound)) {
+    return {
+      reasonCode: 'UNANSWERED_QUESTION',
+      message: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
     };
   }
 
@@ -425,7 +464,7 @@ function closedReasonDecision(
       proposed_action: 'HANDOFF',
       handoff: {
         requested: true,
-        reason: reasonCode,
+        reason: closedHandoffReasonText(reasonCode) ?? reasonCode,
         reason_code: reasonCode,
       },
       memory_updates: [],
@@ -443,7 +482,7 @@ function closedReasonDecision(
 function salesReplyDecision(context: ContextPack): SalesTurnDecision {
   return validateSalesDecision(
     {
-      reply_parts: ['Me conta um pouco mais do que você precisa, que eu te ajudo a seguir'],
+      reply_parts: [SALES_FALLBACK_REPLY],
       intent: 'DISCOVERY',
       commercial_stage: 'Em atendimento',
       contact_stage: priceFallbackStage(context.contact.stage),

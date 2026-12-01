@@ -88,7 +88,7 @@ describe('assistant simulation price fallback', () => {
 
   it('shows the handoff fallback when the customer asks about a discount', async () => {
     await expect(simulate('tem desconto no treinamento?')).resolves.toEqual([
-      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      HANDOFF_CUSTOMER_MESSAGES.CONDITION,
     ]);
   });
 });

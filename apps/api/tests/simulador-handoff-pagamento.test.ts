@@ -90,6 +90,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
         proposed_action: 'HANDOFF',
         handoff: {
           requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
           reason: 'Cliente pediu atendimento humano sobre um caso especial.',
         },
       }),
@@ -100,7 +101,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     expect(result.notices).toEqual([
       {
         kind: 'HANDOFF',
-        text: 'Aqui a IA pararia e avisaria a equipe: Cliente pediu atendimento humano sobre um caso especial.',
+        text: 'Aqui a IA passa o assunto para você: Cliente pediu atendimento humano sobre um caso especial.',
       },
     ]);
     expect(await count('actionable_pendencies')).toBe(before);

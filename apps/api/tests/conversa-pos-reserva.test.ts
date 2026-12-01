@@ -26,8 +26,9 @@ import { encryptSecret } from '../src/kapso/crypto.js';
 import { agendaTemplateReplyParts, mentionedTimes } from '../src/sales/agenda.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { RejectedDecisionError } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import {
-  GENERIC_REJECTION_REASON,
+  SALES_FALLBACK_REPLY,
   ownerReasonForRejection,
   rejectedDecisionFallback,
 } from '../src/sales/fallback.js';
@@ -83,7 +84,7 @@ function context(overrides: Partial<ContextPack> = {}): ContextPack {
 }
 
 describe('A7 motivo acionável da Pendência de Handoff', () => {
-  it('nomeia o preço fora do catálogo quando o guard barra a resposta', () => {
+  it('manda o orçamento para o dono quando o guard barra a resposta', () => {
     const decision = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Quanto custa o curso de inglês?')] }),
       new RejectedDecisionError('AI reply attempted to state an unapproved price or discount'),
@@ -91,7 +92,8 @@ describe('A7 motivo acionável da Pendência de Handoff', () => {
 
     expect(decision.proposed_action).toBe('HANDOFF');
     expect(decision.handoff.requested).toBe(true);
-    expect(decision.handoff.reason).toBe('A IA citou um preço fora do catálogo');
+    expect(decision.handoff.reason).toBe('Orçamento de algo fora do catálogo');
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
   });
 
   it('nomeia o pedido de desconto ou parcelamento do cliente', () => {
@@ -107,20 +109,20 @@ describe('A7 motivo acionável da Pendência de Handoff', () => {
     );
 
     expect(discount.proposed_action).toBe('HANDOFF');
-    expect(discount.handoff.reason).toBe('O cliente pediu desconto ou parcelamento');
+    expect(discount.handoff.reason).toBe('Condição fora da política comercial');
     // O motivo vem do que o cliente pediu, não do erro do guard.
-    expect(installments.handoff.reason).toBe('O cliente pediu desconto ou parcelamento');
+    expect(installments.handoff.reason).toBe('Condição fora da política comercial');
   });
 
-  it('mantém o texto genérico quando o motivo da rejeição é desconhecido', () => {
+  it('continua a venda quando o motivo da rejeição é desconhecido', () => {
     const decision = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Meu nome é Bryan')] }),
       new Error('unexpected failure'),
     );
 
-    expect(decision.proposed_action).toBe('HANDOFF');
-    expect(decision.handoff.reason).toBe(GENERIC_REJECTION_REASON);
-    expect(decision.handoff.reason).toBe('Resposta automática bloqueada por regra comercial.');
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.handoff.requested).toBe(false);
+    expect(decision.reply_parts).toEqual([SALES_FALLBACK_REPLY]);
   });
 
   it('traduz o prazo ou condição sem fonte sem expor código interno', () => {

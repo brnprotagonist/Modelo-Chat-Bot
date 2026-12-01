@@ -72,7 +72,23 @@ const closedHandoffPendencies: Readonly<
 
 function closedHandoffReason(decision: SalesTurnDecision): HandoffReasonCode | null {
   const code = decision.handoff.reason_code;
-  return code && code in closedHandoffPendencies ? (code as HandoffReasonCode) : null;
+  return code && code in closedHandoffReasonTexts ? (code as HandoffReasonCode) : null;
+}
+
+/** Motivo legível do dono; os dois últimos são abertos pelo fluxo próprio. */
+const closedHandoffReasonTexts: Readonly<Record<HandoffReasonCode, string>> = {
+  CUSTOMER_ASKED_PERSON: 'Cliente pediu para falar com uma pessoa',
+  COMPLAINT_OR_REFUND: 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
+  PAID_RESCHEDULE_OR_CANCEL: 'Cliente quer remarcar ou cancelar depois do pagamento',
+  COMMERCIAL_POLICY_EXCEPTION: 'Condição fora da política comercial',
+  PAYMENT_RECEIPT: 'Cliente enviou comprovante para conferir',
+  UNCATALOGUED_QUOTE: 'Orçamento de algo fora do catálogo',
+  UNANSWERED_QUESTION: 'Pergunta sem resposta',
+};
+
+/** Texto legível do motivo fechado, para a decisão e para o painel do dono. */
+export function closedHandoffReasonText(reasonCode: HandoffReasonCode): string | null {
+  return closedHandoffReasonTexts[reasonCode] ?? null;
 }
 
 /** A Pendência que este motivo fechado abre, ou `null` quando outro fluxo já abre. */
@@ -163,16 +179,8 @@ export function handoffPendencyForDecision(
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
-  const closedReason = closedHandoffReason(decision);
-  if (closedReason) {
-    const closed = handoffPendencyForReason(closedReason, job.conversationId);
-    if (!closed) return null;
-    return {
-      ...closed,
-      rejectionRule: detail?.rule ?? null,
-      rejectedText: detail?.rejectedText ?? null,
-    };
-  }
+  // Conhecimento bloqueante vence o motivo fechado: é o silêncio que impede a
+  // IA de usar uma fonte conflitante.
   const knownProblem = decision.knowledge_status !== 'SUFFICIENT';
   if (knownProblem) {
     return {
@@ -182,6 +190,16 @@ export function handoffPendencyForDecision(
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
       requiredPermission: 'ASSUMIR_CHAT',
+    };
+  }
+  const closedReason = closedHandoffReason(decision);
+  if (closedReason) {
+    const closed = handoffPendencyForReason(closedReason, job.conversationId);
+    if (!closed) return null;
+    return {
+      ...closed,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
     };
   }
   return {

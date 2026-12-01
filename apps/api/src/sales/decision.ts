@@ -246,6 +246,10 @@ function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDec
   if (softened.proposed_action === 'HANDOFF' && closedMessage) {
     return { ...softened, reply_parts: [closedMessage] };
   }
+  // Conhecimento bloqueante é a pergunta que a IA não sabe responder.
+  if (softened.proposed_action === 'HANDOFF' && decision.knowledge_status !== 'SUFFICIENT') {
+    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUESTION] };
+  }
   return rebalanceReplyParts(softened);
 }
 
@@ -373,8 +377,17 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
   // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por
-  // uma resposta de venda determinística, sem Pendência (#458).
-  if (handoffAction && !handoffCustomerMessage(decision.handoff.reason_code)) {
+  // uma resposta de venda determinística, sem Pendência (#458). O conflito de
+  // conhecimento bloqueante é a exceção: não é motivo comercial e já tem o
+  // próprio caminho crítico.
+  if (
+    handoffAction &&
+    decision.knowledge_status === 'SUFFICIENT' &&
+    !handoffCustomerMessage(decision.handoff.reason_code) &&
+    // A ação de agenda é validada contra a oferta do backend; quando ela exige
+    // uma pessoa, o motivo é remarcar ou cancelar depois de pago.
+    !decision.agendaAction
+  ) {
     throw new UnrecognizedHandoffReasonError(
       'AI proposed a handoff reason outside the closed list',
     );
