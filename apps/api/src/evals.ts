@@ -106,7 +106,9 @@ export function conversationStyleWarnings(
   // O dois-pontos de um horário ("15:00") não é pontuação de pergunta.
   if (replyParts.some((part) => /(?<!\d):(?!\d)/.test(part) && part.includes('?')))
     warnings.add('question_colon');
-  if (replyParts.some((part) => (part.match(/\.(?=\s|$)/g) ?? []).length >= 2))
+  // Duas frases curtas na mesma bolha são conversa normal. "Bolha pesada de
+  // pontos" é o parágrafo: três ou mais frases seguidas na mesma mensagem.
+  if (replyParts.some((part) => (part.match(/\.(?=\s|$)/g) ?? []).length >= 3))
     warnings.add('period_heavy_bubble');
   if (
     /\b(?:lead|handoff|context pack|pr[oó]xima a[cç][aã]o|oportunidade|qualifica[cç][aã]o)\b/i.test(
