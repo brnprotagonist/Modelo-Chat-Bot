@@ -78,7 +78,7 @@ No mesmo instante o aviso do topo diz "Seu teste grátis acabou e a IA está pau
 
 **Solução.** Em `apps/web/src/alert-banners.tsx:121`, trocar o texto do CTA quando `billingEnabled` for falso. Em `apps/web/src/subscription-panel.tsx:145`, usar o estilo secundário no botão desabilitado e mostrar "cobrança indisponível" junto do "Pagamento em breve", como já foi decidido em 19/11.
 
-### 4. BAIXA — "Primeiros passos 5 de 6" contradiz o rodapé "Conectado · verificado há 9 min"
+### 4. BAIXA — "Primeiros passos 5 de 6" contradiz o rodapé "Conectado · verificado há 7 min"
 
 **O que aconteceu.** A lista de primeiros passos mantém "Conectar o WhatsApp" desmarcado. O rodapé da mesma tela diz "Conectado · verificado há 7 min" e o `/api/me` devolve `operationalStatus: ACTIVE`. A mensagem do cliente chegou pelo webhook, então o canal está funcionando.
 
