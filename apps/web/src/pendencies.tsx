@@ -126,8 +126,11 @@ function buildQueue(
         title: humanLabel(item),
         badge: 'Pendência',
         contact: nameFor(item.conversationId),
+        // Código interno (KNOWLEDGE_GAP) vira texto; motivo já escrito para o dono fica como está.
         detail: item.reasonCode
-          ? item.reasonCode.replaceAll('_', ' ').toLocaleLowerCase('pt-BR')
+          ? /^[A-Z_]+$/.test(item.reasonCode)
+            ? item.reasonCode.replaceAll('_', ' ').toLocaleLowerCase('pt-BR')
+            : item.reasonCode
           : 'A IA está em silêncio até você resolver.',
         age: formatAge(item.openedAt, now),
         action: 'Responder pelo WhatsApp',
