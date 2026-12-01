@@ -73,7 +73,7 @@ type ActionCenterCounts = {
 };
 
 async function actionCenterCount(page: Page): Promise<number> {
-  const response = await page.request.get('/api/action-center');
+  const response = await page.request.get('http://localhost:3001/api/action-center');
   expect(response.ok()).toBe(true);
   const body = (await response.json()) as ActionCenterCounts;
   return (
@@ -91,7 +91,7 @@ test('Hoje abre no dia e o número de conversas é o da API do mesmo período', 
     page.getByLabel('Período').getByRole('button', { name: 'Hoje', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
 
-  const response = await page.request.get('/api/today?period=hoje');
+  const response = await page.request.get('http://localhost:3001/api/today?period=hoje');
   expect(response.ok()).toBe(true);
   const body = (await response.json()) as { conversations: number };
   await expect(metric(page, 'conversas')).toHaveText(String(body.conversations));
@@ -134,14 +134,20 @@ test('pendência mostra motivo em português e todos os contadores batem', async
     expect(count).toBeGreaterThan(0);
     const label = `${count} ${count === 1 ? 'pendência' : 'pendências'}`;
 
-    // Hoje e menu lateral.
+    // Hoje e menu lateral (o selo do menu é desenhado pelo CSS, fora do texto).
     await expect(metric(page, 'pendencias')).toHaveText(String(count));
-    await expect(page.getByTestId('nav-pendency-count')).toHaveText(String(count));
+    const menuBadge = page.getByTestId('nav-pendency-count');
+    await expect(menuBadge).toHaveAttribute('data-badge', String(count));
+    expect(
+      await menuBadge.evaluate((element) => getComputedStyle(element, '::after').content),
+    ).toBe(`"${count}"`);
 
     // Atendimento: subtítulo e aba Pendências.
     await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
-    await expect(page.getByText(`${count} pendências abertas`)).toBeVisible();
+    await expect(
+      page.getByText(`${count} ${count === 1 ? 'pendência aberta' : 'pendências abertas'}`),
+    ).toBeVisible();
     await expect(page.getByTestId('pendencies-tab-count')).toHaveText(String(count));
 
     await page.getByRole('button', { name: 'Pendências', exact: true }).click();

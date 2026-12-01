@@ -1155,6 +1155,7 @@ export function App() {
       whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
+      pendencyCount={openPendencyCount}
       headerActions={
         session.platformAdminAccess ? (
           <button

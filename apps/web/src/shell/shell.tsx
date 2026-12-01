@@ -157,17 +157,17 @@ export function SideMenu({
               href={`#${item.page}`}
               aria-current={active ? 'page' : undefined}
               title={item.label}
+              // O contador é o mesmo da Hoje e da aba Pendências. Ele sai do
+              // CSS (::after) para não entrar no texto nem no nome acessível
+              // do item: o link continua se chamando "Atendimento".
+              data-badge={
+                item.page === 'conversas' && pendencyCount > 0 ? String(pendencyCount) : undefined
+              }
+              data-testid={item.page === 'conversas' ? 'nav-pendency-count' : undefined}
               onClick={(event) => navTo(event, item.page, onNavigate)}
             >
               <NavIcon page={item.page} />
               <span className="app-nav-label">{item.label}</span>
-              {/* O contador é o mesmo da Hoje e da aba Pendências; fica
-                  decorativo para o nome acessível continuar "Atendimento". */}
-              {item.page === 'conversas' && pendencyCount > 0 ? (
-                <span className="app-nav-badge" aria-hidden="true" data-testid="nav-pendency-count">
-                  {pendencyCount}
-                </span>
-              ) : null}
             </a>
           );
         })}
@@ -318,15 +318,13 @@ export function MobileNavigation({
             className={isPageActive(page, item.page) ? 'mobile-nav-item active' : 'mobile-nav-item'}
             href={`#${item.page}`}
             aria-current={isPageActive(page, item.page) ? 'page' : undefined}
+            data-badge={
+              item.page === 'conversas' && pendencyCount > 0 ? String(pendencyCount) : undefined
+            }
             onClick={(event) => navTo(event, item.page, onNavigate)}
           >
             <NavIcon page={item.page} />
             <span>{item.label}</span>
-            {item.page === 'conversas' && pendencyCount > 0 ? (
-              <span className="mobile-nav-badge" aria-hidden="true">
-                {pendencyCount}
-              </span>
-            ) : null}
           </a>
         ))}
         <button
