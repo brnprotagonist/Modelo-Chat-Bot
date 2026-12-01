@@ -185,7 +185,6 @@ import {
   closeActionablePendencies,
   createNotificationStore,
   ensureActionablePendency,
-  resolveHumanReplyPendencies,
 } from './notifications.js';
 import {
   createSalesStore,
@@ -2033,7 +2032,6 @@ export function createDatabase(
         if (sending.rowCount) return { status: 'conflict' as const };
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        await resolveHumanReplyPendencies(client, { tenantId, conversationId });
         // Devolver para a IA é explícito (#16): fecha o pedido de humano e os
         // bloqueios que a própria IA abriu no turno — conhecimento, decisão
         // rejeitada e retry bloqueado. A lista é explícita: o envio incerto de
