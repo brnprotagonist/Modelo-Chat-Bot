@@ -11,7 +11,8 @@
 O cliente enviou "Oi, boa tarde!" às 10:10. Dezesseis minutos depois a conversa tinha só essa mensagem.
 O painel mostra o aviso "Seu teste grátis acabou e a IA está pausada." (`/api/billing/subscription` devolve `trial.expired: true`, `subscription: null`, `billingEnabled: false`).
 O worker devolve `without_send` no portão de assinatura (`apps/api/src/sales/worker.ts:244`) e não cria nada para o dono ver.
-Não há caminho de reativação no painel: o botão "Assinar" está habilitado e logo abaixo diz "Pagamento em breve".
+A pausa é o desenho aprovado em 16/11: o teste grátis dura 7 dias e, sem pagamento, a IA pausa no WhatsApp. O registro de 01/12 confirmou o início do teste em 23/11/2026 15:49Z, então ele venceu em 30/11/2026 15:49Z, quase um dia antes desta rodada.
+A cobrança está desligada de propósito (`BILLING_ENABLED` desligada desde a release de 16/11), então não existe caminho dentro do produto para religar a IA. O botão "Assinar" está desabilitado e a tela diz "Pagamento em breve".
 Continuar a jornada seria encenar um teste que não existe. Paro aqui e registro as evidências.
 
 ## Etapas
@@ -45,7 +46,7 @@ A conversa termina em `controlState: AI_ACTIVE`.
 - Alertas: `/api/alerts` devolve `{"alerts":[]}`.
 - Hoje: "Pendências abertas 0 — Esperando você agora" e "Nada esperando por você agora".
 
-**Esperado.** Se o portão de assinatura silencia a IA, o dono precisa saber na hora e o cliente não pode ficar sem nenhuma palavra. Hoje o `without_send` é invisível.
+**Esperado.** A pausa é decisão registrada em 16/11; o que falta é o sinal para o dono e alguma palavra para o cliente. Se o portão de assinatura silencia a IA, o dono precisa saber na hora e o cliente não pode ficar sem nenhuma resposta. Hoje o `without_send` é invisível em três telas.
 
 **Evidência.** `evidence/jornada-real-20261201/01-whatsapp-sem-resposta.png`, `02-painel-conversa-sem-resposta.png`, `04-hoje.png`, `07-pendencias-vazio.png`.
 
@@ -67,15 +68,15 @@ No mesmo instante o aviso do topo diz "Seu teste grátis acabou e a IA está pau
 
 **Solução.** O rótulo em `apps/web/src/conversations.tsx:309` sai só de `controlState`. Combinar com o estado de cobrança (`/api/billing/subscription` ou um campo `aiPaused` no payload da conversa e do board) e renderizar "IA pausada" quando o portão estiver fechado.
 
-### 3. MÉDIA — Reativação sem saída: "Assinar" habilitado com "Pagamento em breve"
+### 3. BAIXA — O aviso "Ver assinatura" leva a um botão desabilitado com cara de ativo
 
-**O que aconteceu.** O aviso manda "Ver assinatura". A tela mostra "PLANO MENSAL — Seu teste grátis acabou. A IA está pausada.", um botão "Assinar" com aparência ativa e a legenda "Pagamento em breve". A API confirma `billingEnabled: false` e `cardCheckoutAvailable: false`. Não existe caminho para o dono religar a IA.
+**O que aconteceu.** O aviso do topo manda "Ver assinatura". A tela mostra "PLANO MENSAL — Seu teste grátis acabou. A IA está pausada." e um botão "Assinar" roxo, que parece clicável, mas está `disabled: true`. Abaixo, "Pagamento em breve". A cobrança está desligada de propósito (`billingEnabled: false`, `cardCheckoutAvailable: false`), então não há nada para o dono fazer ali.
 
-**Esperado.** Ou o botão cobra, ou fica desabilitado com instrução clara (falar com o suporte). Um botão ativo que não leva a nada quebra a confiança justamente no momento de pagar.
+**Esperado.** Como a cobrança está desligada por decisão do produto, a faixa deveria dizer isso e dar o próximo passo real ("fale com o suporte"), em vez de abrir uma tela sem ação. O botão desabilitado não deveria ter a cor de ação principal.
 
 **Evidência.** `03-ver-assinatura.png`.
 
-**Solução.** Em `apps/web/src/subscription-panel.tsx:145`, quando `billingEnabled` for falso, desabilitar o CTA e trocar o texto por "Fale com o suporte para reativar". Quando a cobrança estiver ligada, o botão deve abrir o checkout, não um beco sem saída.
+**Solução.** Em `apps/web/src/alert-banners.tsx:121`, trocar o texto do CTA quando `billingEnabled` for falso. Em `apps/web/src/subscription-panel.tsx:145`, usar o estilo secundário no botão desabilitado e mostrar "cobrança indisponível" junto do "Pagamento em breve", como já foi decidido em 19/11.
 
 ### 4. BAIXA — "Primeiros passos 5 de 6" contradiz o rodapé "Conectado · verificado há 9 min"
 
