@@ -292,7 +292,9 @@ withDatabase('today summary', () => {
       sales: 1,
       conversionRate: 0.5,
       aiResponseSeconds: 15.5,
-      humanResponseSeconds: 86_400,
+      // A Pendência de humano foi fechada sem uma mensagem de pessoa ao
+      // cliente: sem resposta humana, a média fica sem dado.
+      humanResponseSeconds: null,
       openPendencies: 3,
     });
 
@@ -300,7 +302,7 @@ withDatabase('today summary', () => {
     expect(month.body).toMatchObject({
       conversations: 3,
       sales: 2,
-      humanResponseSeconds: 86_400,
+      humanResponseSeconds: null,
       openPendencies: 3,
     });
     expect(month.body.conversionRate).toBeCloseTo(2 / 3);

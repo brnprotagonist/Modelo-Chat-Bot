@@ -62,7 +62,7 @@ import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
 import { TodayPage } from './today.js';
-import { PendenciesView } from './pendencies.js';
+import { PendenciesView, pendencyCount } from './pendencies.js';
 import { Tour } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -492,6 +492,24 @@ export function App() {
       (item) => item.conversationId && ids.add(item.conversationId),
     );
     return ids;
+  }, [actionCenter]);
+
+  // Um número só para todo o painel: menu, Hoje, aba Pendências e Atendimento
+  // leem a mesma lista acionável, não consultas paralelas que ficam defasadas.
+  const openPendencyCount = useMemo(() => pendencyCount(actionCenter), [actionCenter]);
+
+  // O aviso "Cliente esperando você" nomeia o que de fato trava a devolução para
+  // a IA naquela conversa (o orçamento ou o pagamento aberto), em vez de repetir
+  // uma frase fixa sobre as duas coisas ao mesmo tempo.
+  const pendingBlockerFor = useMemo(() => {
+    const blockers = new Map<string, string>();
+    actionCenter?.quotesAwaitingValue.items.forEach((item) =>
+      blockers.set(item.conversationId, 'o orçamento aguardando valor'),
+    );
+    actionCenter?.paymentsAwaitingVerification.items.forEach((item) =>
+      blockers.set(item.conversationId, 'o pagamento para conferir'),
+    );
+    return (conversationId: string) => blockers.get(conversationId) ?? null;
   }, [actionCenter]);
 
   useEffect(() => {
@@ -1116,6 +1134,7 @@ export function App() {
       whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
+      pendencyCount={openPendencyCount}
     >
       {children}
     </AppShell>
@@ -1150,6 +1169,7 @@ export function App() {
       whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
+      pendencyCount={openPendencyCount}
       headerActions={
         session.platformAdminAccess ? (
           <button
@@ -1174,6 +1194,7 @@ export function App() {
               key={`human-attention:${session.tenant.id}`}
               tenantId={session.tenant.id}
               onOpenConversation={openPendingConversation}
+              pendingBlocker={pendingBlockerFor}
             />
           ) : null}
           {session.scope === 'PLATFORM_SUPPORT' && !session.platformAdminAccess ? (
@@ -1228,6 +1249,15 @@ export function App() {
             onClick={() => setPage('pendencias')}
           >
             Pendências
+            {openPendencyCount > 0 ? (
+              <span
+                className="attendance-tab-count"
+                aria-hidden="true"
+                data-testid="pendencies-tab-count"
+              >
+                {openPendencyCount}
+              </span>
+            ) : null}
           </button>
         </div>
       ) : null}
@@ -1276,6 +1306,7 @@ export function App() {
                   initialMobileView={conversationEntry.view}
                   openChatRequest={conversationEntry.token}
                   pendingConversationIds={pendingConversationIds}
+                  pendingCount={openPendencyCount}
                   loading={panelLoading}
                   error={conversationError}
                   panelError={panelError}

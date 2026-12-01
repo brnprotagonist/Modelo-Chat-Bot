@@ -188,6 +188,39 @@
   transition: opacity var(--ui-duration-fast) var(--ui-ease);
 }
 
+/* Contador de pendências: o mesmo número no menu, na Hoje e no Atendimento.
+   O número sai do atributo para o texto do link e o nome acessível seguirem
+   sendo só "Atendimento", como os testes de navegação exigem. */
+.app-nav-badge,
+.mobile-nav-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.app-nav-badge::before,
+.mobile-nav-badge::before {
+  content: attr(data-badge);
+}
+
+.app-nav-badge {
+  margin-left: auto;
+}
+
+.app-shell[data-menu='collapsed'] .app-nav-badge {
+  display: none;
+}
+
 .app-sidebar-steps {
   display: block;
   min-width: 0;
@@ -470,6 +503,13 @@
 
   .mobile-nav-item svg {
     color: var(--ui-muted);
+  }
+
+  .mobile-nav-badge {
+    position: absolute;
+    top: 6px;
+    right: calc(50% - 24px);
+    margin-left: 0;
   }
 
   .mobile-nav-item.active,
