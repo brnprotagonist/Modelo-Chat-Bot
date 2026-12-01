@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { createDatabase } from '@pulso/database';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
 import {
-  simulateAssistant,
+  simulateAssistantTurn,
   simulationSchema,
   type SimulationDecider,
 } from './assistant-simulation.js';
@@ -212,7 +212,7 @@ export function registerAssistantSettingsRoutes(
             tenantSettings.paymentMethods.find((method) => method.isDefault) ??
             tenantSettings.paymentMethods[0] ??
             null;
-          const replyParts = await simulateAssistant({
+          const simulation = await simulateAssistantTurn({
             onTimeout: () => simulationAbort.abort(),
             tenant: actor.tenant,
             draft: {
@@ -263,7 +263,9 @@ export function registerAssistantSettingsRoutes(
           }
           outcome = 'SUCCESS';
           return {
-            replyParts,
+            replyParts: simulation.replyParts,
+            // Avisos do que o WhatsApp faria e não aparece na conversa de teste.
+            notices: simulation.notices,
             revision: body.revision,
             remaining: reservation.remaining,
             model: simulationDecider.model ?? 'current-sales-model',

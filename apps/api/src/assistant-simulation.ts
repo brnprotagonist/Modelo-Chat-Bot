@@ -1,6 +1,6 @@
 import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
-import type { ContextPack, SalesExternalAdapters } from './sales/contracts.js';
+import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './sales/contracts.js';
 import { acceptSalesDecision, RejectedDecisionError } from './sales/decision.js';
 import { rejectedDecisionFallback } from './sales/fallback.js';
 import { buildSalesRoundContext } from './sales/round.js';
@@ -11,6 +11,52 @@ import {
 } from './sales/simulation-agenda.js';
 
 export type SimulationDecider = Pick<SalesExternalAdapters, 'decide' | 'model'>;
+
+/**
+ * O que o WhatsApp faria neste turno e o dono não vê na conversa de teste:
+ * a IA pararia por Handoff, ou o comprovante entraria na conferência humana.
+ * Fala com o dono, nunca com o cliente, e não é enviada a ninguém.
+ */
+export type SimulationNotice = { kind: 'HANDOFF' | 'PAYMENT'; text: string };
+
+export type SimulationTurnResult = {
+  replyParts: string[];
+  notices: SimulationNotice[];
+};
+
+export const SIMULATION_PAYMENT_NOTICE =
+  'Aqui o comprovante ficaria esperando você em Confirmar pagamento';
+
+/** Motivo exibido ao dono quando a decisão de Handoff não trouxe um. */
+const HANDOFF_NOTICE_DEFAULT_REASON = 'a conversa precisa de uma pessoa';
+
+/**
+ * Mesmo padrão de evidência de pagamento de `paymentEvidencePattern`
+ * (`packages/database/src/sales.ts:23`), que não é exportado. O simulador só
+ * recebe texto, então mídia nunca chega aqui (F8 em
+ * `docs/engineering/jornada-cliente-simulador-20261127.md`).
+ */
+const paymentEvidencePattern =
+  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
+
+function simulationNotices(
+  decision: SalesTurnDecision,
+  messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+): SimulationNotice[] {
+  const notices: SimulationNotice[] = [];
+  // O worker abre a Pendência com `proposed_action === 'HANDOFF'` ou
+  // `handoff.requested`; a validação mantém os dois em sincronia.
+  if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
+    const reason = decision.handoff.reason?.trim() || HANDOFF_NOTICE_DEFAULT_REASON;
+    notices.push({ kind: 'HANDOFF', text: `Aqui a IA pararia e avisaria a equipe: ${reason}` });
+  }
+  const lastInbound = [...messages].reverse().find((message) => message.role === 'user');
+  if (lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
+    notices.push({ kind: 'PAYMENT', text: SIMULATION_PAYMENT_NOTICE });
+  }
+  return notices;
+}
+
 export const simulationSchema = z
   .object({
     revision: z.number().int().min(1).max(2_147_483_646),
@@ -35,7 +81,7 @@ export const simulationSchema = z
     { message: 'Envie uma conversa alternada terminando com a mensagem do cliente.' },
   );
 
-export async function simulateAssistant(input: {
+export type SimulationTurnInput = {
   tenant: { id: string; name: string };
   draft: {
     assistantName: string;
@@ -59,7 +105,15 @@ export async function simulateAssistant(input: {
   /** Agenda do simulador: mesmas regras, reserva só em memória e sem Google. */
   agenda?: SimulationAgendaInput | undefined;
   onTimeout?: () => void;
-}): Promise<string[]> {
+};
+
+/**
+ * Um turno do teste do Meu Assistente: as bolhas que o cliente veria e os
+ * avisos do que o WhatsApp faria além delas. Nada é gravado nem enviado.
+ */
+export async function simulateAssistantTurn(
+  input: SimulationTurnInput,
+): Promise<SimulationTurnResult> {
   const simulationAgenda = input.agenda
     ? createSimulationAgenda(input.agenda, simulationAgendaKey(input.tenant.id, input.messages))
     : null;
@@ -155,8 +209,13 @@ export async function simulateAssistant(input: {
     ) {
       throw new Error('simulation_external_action_rejected');
     }
-    return decision.reply_parts;
+    return { replyParts: decision.reply_parts, notices: simulationNotices(decision, input.messages) };
   } finally {
     if (timeout) clearTimeout(timeout);
   }
+}
+
+/** O mesmo turno simulado, só com as bolhas que o cliente veria. */
+export async function simulateAssistant(input: SimulationTurnInput): Promise<string[]> {
+  return (await simulateAssistantTurn(input)).replyParts;
 }
