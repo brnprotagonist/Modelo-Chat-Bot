@@ -158,6 +158,16 @@ const fakeUsers: FakeUser[] = [
     email: 'metrics-other@example.test',
     name: 'Owner Outro Métricas',
   },
+  {
+    subject: 'auth-hoje-jornada',
+    email: 'hoje-jornada@example.test',
+    name: 'Owner Jornada',
+  },
+  {
+    subject: 'auth-hoje-jornada-ontem',
+    email: 'hoje-jornada-ontem@example.test',
+    name: 'Owner Jornada Ontem',
+  },
 ];
 
 function sessionToken(subject: string) {
