@@ -834,6 +834,38 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(sends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
   });
 
+  it('não promete reembolso com reclamação em espera e responde a espera fixa (#459)', async () => {
+    const from = '5513997700023';
+    await ingest(from, 'wamid.worker-espera.12', 'Quero meu dinheiro de volta.');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT',
+                 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar')`,
+      [tenantId, conversationId, conversationId],
+    );
+
+    const job = await claimJobFor(conversationId);
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ reply_parts: ['Pode deixar que vou aprovar seu reembolso.'] }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'sent-waiting-refund-guard' };
+        },
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Ainda estou cuidando do seu pedido, já te retorno!']);
+  });
+
   it('processa a mídia e abre a verificação do comprovante com Pendência aberta, sem calar a IA', async () => {
     const from = '5513997700013';
     const externalMessageId = 'wamid.worker-humano.13';

@@ -486,6 +486,15 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
+  // Aprovar, reembolsar, remarcar ou cancelar é decisão do dono. Com um assunto
+  // em espera, o modelo nunca promete isso: o cliente recebe a espera fixa
+  // (#459). O guard não julga o pedido nem muda a Pendência do turno.
+  const pendingSubjectDecision =
+    /\b(?:aprov(?:ad[oa]|o|ei|ar)|autoriz(?:ad[oa]|o)|liber(?:ad[oa]|o)|reembols\w+|estorn\w+|remarc\w+|reagend\w+|cancel(?:ad[oa]|o|ei|ar|amento))\b/i;
+  if (openPendencyWaiting && pendingSubjectDecision.test(normalizedReply)) {
+    return withWaitingReply(decision, openPendencyWaiting);
+  }
+
   // Um horário na resposta precisa existir na oferta do backend; com ação de
   // agenda o texto é substituído pelo template, então o guard só vale sem ação.
   if (!decision.agendaAction && mentionsUnavailableTime(replyText, context)) {
