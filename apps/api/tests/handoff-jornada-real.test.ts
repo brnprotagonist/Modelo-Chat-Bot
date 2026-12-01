@@ -251,7 +251,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     expect(await controlState(conversationId)).toBe('AI_ACTIVE');
   });
 
-  it('avisa o cliente uma única vez antes de silenciar a conversa no Handoff', async () => {
+  it('avisa o cliente uma única vez e mantém a IA atendendo depois do Handoff', async () => {
     const sends: Send[] = [];
     const { job, conversationId } = await seedTurn({
       body: 'Preciso remarcar, surgiu um imprevisto',
@@ -274,7 +274,8 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
         rejected_text: null,
       },
     ]);
-    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    // O assunto fica com o dono, mas a Pendência aberta não cala a IA (#459).
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
   });
 
   it('registra a falha do aviso e não abre Pendência de Handoff quando o envio falha', async () => {

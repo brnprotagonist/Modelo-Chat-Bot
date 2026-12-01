@@ -103,7 +103,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
     return result.rows[0]?.id ?? '';
   }
 
-  it('automatically returns an inactive human-controlled conversation to AI and queues the latest waiting message', async () => {
+  it('keeps an explicit takeover until Devolver para a IA and then queues the latest waiting message', async () => {
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -139,6 +139,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
         [tenantId, conversationId],
       );
 
+      // Assumir conversa não volta sozinho, nem depois da janela de 15 minutos.
       await database.resumeResolvedHandoffs();
 
       const state = await pool.query<{
@@ -150,9 +151,15 @@ describeWithDatabase('human handoff control without panel takeover', () => {
         [tenantId, conversationId],
       );
       expect(state.rows[0]).toEqual({
-        control_state: 'AI_ACTIVE',
-        human_owner_auth_subject: null,
+        control_state: 'HUMAN_ACTIVE',
+        human_owner_auth_subject: 'auth-daniel',
       });
+
+      // Devolver para a IA devolve na hora e mantém a mensagem em fila.
+      await expect(
+        database.returnConversationToAi('auth-daniel', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
+
       const job = await pool.query<{
         latest_external_message_id: string;
         generation: string;
@@ -169,11 +176,11 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       const audit = await pool.query<{ action: string; actor_auth_subject: string | null }>(
         `SELECT action, actor_auth_subject FROM audit_events
          WHERE tenant_id = $1 AND target_id = $2
-           AND action = 'CONVERSATION_AUTO_RETURNED_TO_AI'`,
+           AND action = 'CONVERSATION_RETURNED_TO_AI'`,
         [tenantId, conversationId],
       );
       expect(audit.rows).toEqual([
-        { action: 'CONVERSATION_AUTO_RETURNED_TO_AI', actor_auth_subject: null },
+        { action: 'CONVERSATION_RETURNED_TO_AI', actor_auth_subject: 'auth-daniel' },
       ]);
     } finally {
       await database.close();
@@ -195,6 +202,17 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       requiredPermission: 'ASSUMIR_CHAT',
       reasonCode: 'Resposta automática bloqueada por regra comercial.',
     });
+  }
+
+  /** Uma ação humana coloca a conversa na janela de 15 minutos. */
+  async function markHumanActivity(conversationId: string) {
+    await pool.query(
+      `UPDATE conversations
+       SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_ACTIVITY',
+           human_owner_auth_subject = NULL, control_updated_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
   }
 
   async function controlState(conversationId: string) {
@@ -231,16 +249,19 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       ).toBe(200);
       const conversationId = await conversationFor('5513995000301');
       await openHumanRequest(database, conversationId);
+      // Pendência aberta não cala a IA; só uma ação humana inicia a janela.
+      expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+      await markHumanActivity(conversationId);
       expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
 
-      // Sem resposta humana, a Pendência aberta mantém a IA em silêncio.
+      // Janela vencida: a IA volta mesmo com a Pendência aberta.
       await pool.query(
         `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
          WHERE tenant_id = $1 AND id = $2`,
         [tenantId, conversationId],
       );
       await database.resumeResolvedHandoffs();
-      expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+      expect(await controlState(conversationId)).toBe('AI_ACTIVE');
 
       // `opened_at` vem do relógio do PostgreSQL (microssegundos) e o eco
       // carrega um Date do Node (milissegundos, com outro relógio). O +1 ms
@@ -293,6 +314,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       ).toBe(200);
       const conversationId = await conversationFor('5513995000304');
       await openHumanRequest(database, conversationId);
+      await markHumanActivity(conversationId);
       await database.ingestWhatsAppAppEchoes(phoneNumberId, [
         {
           externalMessageId: 'wamid.ticket-late.owner',
@@ -327,6 +349,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
       ).toBe(200);
       const conversationId = await conversationFor('5513995000302');
       await openHumanRequest(database, conversationId);
+      await markHumanActivity(conversationId);
       expect(
         (await postWebhook(app, payload('wamid.ticket-return.waiting', '5513995000302', 'oie')))
           .statusCode,
@@ -416,6 +439,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
         },
       ]);
       await openHumanRequest(database, conversationId);
+      await markHumanActivity(conversationId);
 
       // O lembrete de 10 dias da integração é outro relógio: não pode ser zerado.
       const reminder = new Date('2026-01-02T03:04:05.000Z');
