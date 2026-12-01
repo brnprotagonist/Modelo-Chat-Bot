@@ -1,7 +1,7 @@
 import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './sales/contracts.js';
-import { acceptSalesDecision, RejectedDecisionError } from './sales/decision.js';
+import { acceptSalesDecision, handoffCustomerMessage, RejectedDecisionError } from './sales/decision.js';
 import { rejectedDecisionFallback } from './sales/fallback.js';
 import { buildSalesRoundContext } from './sales/round.js';
 import {
@@ -14,8 +14,9 @@ export type SimulationDecider = Pick<SalesExternalAdapters, 'decide' | 'model'>;
 
 /**
  * O que o WhatsApp faria neste turno e o dono não vê na conversa de teste:
- * a IA pararia por Handoff, ou o comprovante entraria na conferência humana.
- * Fala com o dono, nunca com o cliente, e não é enviada a ninguém.
+ * a IA passa o assunto para o dono por um motivo fechado, ou o comprovante
+ * entraria na conferência humana. Fala com o dono, nunca com o cliente, e não
+ * é enviada a ninguém.
  */
 export type SimulationNotice = { kind: 'HANDOFF' | 'PAYMENT'; text: string };
 
@@ -48,7 +49,7 @@ function simulationNotices(
   // `handoff.requested`; a validação mantém os dois em sincronia.
   if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
     const reason = decision.handoff.reason?.trim() || HANDOFF_NOTICE_DEFAULT_REASON;
-    notices.push({ kind: 'HANDOFF', text: `Aqui a IA pararia e avisaria a equipe: ${reason}` });
+    notices.push({ kind: 'HANDOFF', text: `Aqui a IA passa o assunto para você: ${reason}` });
   }
   const lastInbound = [...messages].reverse().find((message) => message.role === 'user');
   if (lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
@@ -189,11 +190,17 @@ export async function simulateAssistantTurn(
         customerName: null,
       });
       if (applied.kind === 'handoff') {
+        // Cancelar ou remarcar depois de pago usa a mesma mensagem fixa do
+        // WhatsApp; o simulador nunca mostra o aviso genérico de Handoff.
         decision = {
           ...decision,
-          reply_parts: ['Avisei a equipe, alguém vai te responder por aqui.'],
+          reply_parts: [handoffCustomerMessage('PAID_RESCHEDULE_OR_CANCEL')!],
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: applied.reason },
+          handoff: {
+            requested: true,
+            reason: applied.reason,
+            reason_code: 'PAID_RESCHEDULE_OR_CANCEL',
+          },
           agendaAction: undefined,
         };
       } else if (applied.kind !== 'none') {

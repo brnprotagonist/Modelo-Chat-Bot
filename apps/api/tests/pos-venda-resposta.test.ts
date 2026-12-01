@@ -8,7 +8,7 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import type { ContextPack } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { postSaleFallbackDecision } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 
@@ -78,7 +78,7 @@ describe('fallback determinístico pós-venda', () => {
     expect(decision).not.toBeNull();
     expect(decision!.proposed_action).toBe('HANDOFF');
     expect(decision!.handoff.requested).toBe(true);
-    expect(decision!.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision!.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     // Sem preço, prazo ou condição: só o aviso e a Pendência de conhecimento.
     expect(decision!.reply_parts.join(' ')).not.toMatch(/R\$|\d+\s*(?:dias|horas)|grátis/i);
     expect(decision!.knowledge_status).toBe('GAP');
@@ -91,7 +91,7 @@ describe('fallback determinístico pós-venda', () => {
         agenda: confirmedAgenda(),
       }),
     );
-    expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
   });
 
   it('não interfere numa conversa que não é pós-venda', () => {
@@ -180,7 +180,7 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     const pendency = await pool.query<{ kind: string; reason_code: string }>(
       `SELECT kind, reason_code FROM actionable_pendencies
        WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,

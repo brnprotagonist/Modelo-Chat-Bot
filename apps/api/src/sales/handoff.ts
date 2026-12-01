@@ -1,5 +1,5 @@
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
-import type { SalesTurnDecision } from './contracts.js';
+import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
 
 /**
@@ -19,15 +19,94 @@ import { salesTurnDecisionSchema } from './contracts.js';
 type Database = ReturnType<typeof createDatabase>;
 
 export type HandoffPendency = {
-  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
+  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'UNANSWERED_QUESTION';
   dedupeKey: string;
   reasonCode: string;
   rejectionRule: string | null;
   rejectedText: string | null;
+  /** Permissão exigida para resolver a Pendência no painel. */
+  requiredPermission: 'ASSUMIR_CHAT';
 };
 
 /** Motivo legível usado quando o Handoff vem de uma rejeição sem detalhe conhecido. */
 const UNKNOWN_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
+
+/**
+ * Motivo fechado → Pendência que o dono vê, em texto legível (a coluna
+ * `reason_code` é frase de produto, não código interno).
+ *
+ * `PAYMENT_RECEIPT` e `UNCATALOGUED_QUOTE` não aparecem aqui: o comprovante já
+ * abre `PAYMENT_VERIFICATION` no registro da mensagem e o orçamento fora do
+ * catálogo já abre `QUOTE_REQUEST` no fluxo do orçamento. Criar outra Pendência
+ * aqui duplicaria o alerta do mesmo turno.
+ */
+const closedHandoffPendencies: Readonly<
+  Partial<
+    Record<
+      HandoffReasonCode,
+      { kind: HandoffPendency['kind']; reason: string }
+    >
+  >
+> = {
+  CUSTOMER_ASKED_PERSON: {
+    kind: 'HUMAN_REQUEST',
+    reason: 'Cliente pediu para falar com uma pessoa',
+  },
+  COMPLAINT_OR_REFUND: {
+    kind: 'HUMAN_REQUEST',
+    reason: 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
+  },
+  PAID_RESCHEDULE_OR_CANCEL: {
+    kind: 'HUMAN_REQUEST',
+    reason: 'Cliente quer remarcar ou cancelar depois do pagamento',
+  },
+  COMMERCIAL_POLICY_EXCEPTION: {
+    kind: 'HUMAN_REQUEST',
+    reason: 'Condição fora da política comercial',
+  },
+  UNANSWERED_QUESTION: {
+    kind: 'UNANSWERED_QUESTION',
+    reason: 'Pergunta sem resposta',
+  },
+};
+
+function closedHandoffReason(decision: SalesTurnDecision): HandoffReasonCode | null {
+  const code = decision.handoff.reason_code;
+  return code && code in closedHandoffReasonTexts ? (code as HandoffReasonCode) : null;
+}
+
+/** Motivo legível do dono; os dois últimos são abertos pelo fluxo próprio. */
+const closedHandoffReasonTexts: Readonly<Record<HandoffReasonCode, string>> = {
+  CUSTOMER_ASKED_PERSON: 'Cliente pediu para falar com uma pessoa',
+  COMPLAINT_OR_REFUND: 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
+  PAID_RESCHEDULE_OR_CANCEL: 'Cliente quer remarcar ou cancelar depois do pagamento',
+  COMMERCIAL_POLICY_EXCEPTION: 'Condição fora da política comercial',
+  PAYMENT_RECEIPT: 'Cliente enviou comprovante para conferir',
+  UNCATALOGUED_QUOTE: 'Orçamento de algo fora do catálogo',
+  UNANSWERED_QUESTION: 'Pergunta sem resposta',
+};
+
+/** Texto legível do motivo fechado, para a decisão e para o painel do dono. */
+export function closedHandoffReasonText(reasonCode: HandoffReasonCode): string | null {
+  return closedHandoffReasonTexts[reasonCode] ?? null;
+}
+
+/** A Pendência que este motivo fechado abre, ou `null` quando outro fluxo já abre. */
+export function handoffPendencyForReason(
+  reasonCode: HandoffReasonCode,
+  conversationId: string,
+): HandoffPendency | null {
+  const closed = closedHandoffPendencies[reasonCode];
+  if (!closed) return null;
+  return {
+    kind: closed.kind,
+    dedupeKey: conversationId,
+    reasonCode: closed.reason,
+    rejectionRule: null,
+    rejectedText: null,
+    requiredPermission: 'ASSUMIR_CHAT',
+  };
+}
 
 /**
  * Regras internas do guard, em texto estável. O painel não mostra este campo: a
@@ -90,8 +169,7 @@ export function rejectionDetailFrom(error: unknown): RejectionDetail {
 
 /**
  * A Pendência que um Handoff abre neste turno, ou `null` quando a decisão não é
- * Handoff. Conhecimento bloqueante abre a Pendência de conhecimento; qualquer
- * outro pedido de pessoa abre `HUMAN_REQUEST`.
+ * Handoff ou quando o fluxo do motivo (comprovante, orçamento) já abre a sua.
  */
 export function handoffPendencyForDecision(
   decision: SalesTurnDecision,
@@ -101,12 +179,25 @@ export function handoffPendencyForDecision(
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
+  // Conhecimento bloqueante vence o motivo fechado: é o silêncio que impede a
+  // IA de usar uma fonte conflitante.
   const knownProblem = decision.knowledge_status !== 'SUFFICIENT';
   if (knownProblem) {
     return {
       kind: 'CRITICAL_BLOCK',
       dedupeKey: `knowledge:${job.conversationId}`,
       reasonCode: decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+      requiredPermission: 'ASSUMIR_CHAT',
+    };
+  }
+  const closedReason = closedHandoffReason(decision);
+  if (closedReason) {
+    const closed = handoffPendencyForReason(closedReason, job.conversationId);
+    if (!closed) return null;
+    return {
+      ...closed,
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
     };
@@ -119,6 +210,7 @@ export function handoffPendencyForDecision(
       (decision.proposed_action === 'HANDOFF' ? UNKNOWN_REJECTION_REASON : 'HUMAN_REQUESTED'),
     rejectionRule: detail?.rule ?? null,
     rejectedText: detail?.rejectedText ?? null,
+    requiredPermission: 'ASSUMIR_CHAT',
   };
 }
 
@@ -148,7 +240,7 @@ export async function openHandoffPendency(
     targetType: 'CONVERSATION',
     targetId: job.conversationId,
     conversationId: job.conversationId,
-    requiredPermission: 'ASSUMIR_CHAT' as const,
+    requiredPermission: pendency.requiredPermission ?? 'ASSUMIR_CHAT',
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,

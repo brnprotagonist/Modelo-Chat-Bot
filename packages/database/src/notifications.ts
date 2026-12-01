@@ -3,7 +3,12 @@ import { HANDOFF_REMINDER_INTERVAL_MS, recordHumanHandoffAction } from './handof
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export type ActionablePendencyKind =
-  'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION' | 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
+  | 'QUOTE_REQUEST'
+  | 'PAYMENT_VERIFICATION'
+  | 'HUMAN_REQUEST'
+  | 'CRITICAL_BLOCK'
+  /** Pergunta que a IA não soube responder: avisa o dono sem calar a IA. */
+  | 'UNANSWERED_QUESTION';
 
 export type ActionablePendencyPermission =
   'APROVAR_REJEITAR_ORCAMENTOS' | 'APROVAR_PAGAMENTOS' | 'ASSUMIR_CHAT';
@@ -171,6 +176,14 @@ export async function resolveHumanReplyPendencies(
     kind: 'CRITICAL_BLOCK',
     conversationId: input.conversationId,
     reasonCodes: ['KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'],
+    ...openedAtOrBefore,
+  });
+  // A resposta do dono também resolve a pergunta leve sem calar a IA.
+  await closeActionablePendencies(client, {
+    tenantId: input.tenantId,
+    status: 'RESOLVED',
+    kind: 'UNANSWERED_QUESTION',
+    conversationId: input.conversationId,
     ...openedAtOrBefore,
   });
 }

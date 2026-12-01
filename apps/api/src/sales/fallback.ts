@@ -1,8 +1,14 @@
 import { agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
-import { AI_CONTACT_STAGES, type ContextPack, type SalesTurnDecision } from './contracts.js';
+import { closedHandoffReasonText } from './handoff.js';
+import {
+  AI_CONTACT_STAGES,
+  type ContextPack,
+  type HandoffReasonCode,
+  type SalesTurnDecision,
+} from './contracts.js';
 import {
   customerRecentlyRequestedPix,
-  HANDOFF_CUSTOMER_NOTICE,
+  HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from './decision.js';
 
@@ -285,11 +291,15 @@ function validatedFallbackReply(
 /** Texto antigo, mantido quando o motivo real da rejeição não é conhecido. */
 export const GENERIC_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
 
-const DISCOUNT_REQUEST_REASON = 'O cliente pediu desconto ou parcelamento';
-
 const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;
 
-/**
+/** Condição comercial que só a política do Playbook pode responder. */
+const commercialConditionPattern =
+  /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*|juros|entrada|sinal|mensal\w*|cupo\w*|promo\w*|condic\w*|pagamento|cartao|credito|debito|boleto|pix|vezes|vista)\b/;
+
+/** Resposta de venda determinística quando o motivo do Handoff não é fechado. */
+export const SALES_FALLBACK_REPLY =
+  'Me conta um pouco mais do que você precisa, que eu te ajudo a seguir';/**
  * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
  * produto em português: códigos e mensagens internas nunca chegam ao painel.
  */
@@ -332,27 +342,177 @@ export function ownerReasonForRejection(rejection: unknown): string | null {
   return null;
 }
 
-/** O cliente pediu condição comercial que o Playbook não autoriza. */
-function customerAskedForDiscount(context: ContextPack): boolean {
-  const lastInbound = [...context.recent_messages]
+/**
+ * Motivo fechado que a última mensagem do cliente pede, depois de o guard ter
+ * barrado a resposta da IA. Só o que a mensagem pede explicitamente entra; em
+ * qualquer dúvida o turno vira resposta de venda, sem Pendência (#458).
+ */
+function closedReasonForCustomer(
+  context: ContextPack,
+): { reasonCode: HandoffReasonCode; message: string } | null {
+  const lastInboundMessage = [...context.recent_messages]
     .reverse()
     .find((message) => message.direction === 'INBOUND');
-  return discountRequestPattern.test(normalize(lastInbound?.body ?? ''));
+  const lastInbound = normalize(lastInboundMessage?.body ?? '');
+  if (!lastInbound) return null;
+  const paid =
+    awaitsPayment(context) ||
+    context.contact.stage === 'Comprou' ||
+    context.agenda?.openReservation?.status === 'CONFIRMADA';
+
+  const wantsPerson =
+    /\b(?:falar|conversar|atendimento|atendente)\b[^.!?\n]{0,30}\b(?:pessoa|humano|responsavel|atendente|gerente|dono)\b|\b(?:pessoa|humano)\b[^.!?\n]{0,20}\b(?:falar|conversar|atender)\b/;
+  if (wantsPerson.test(lastInbound)) {
+    return {
+      reasonCode: 'CUSTOMER_ASKED_PERSON',
+      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    };
+  }
+
+  const wantsPaidReschedule =
+    /\b(?:remarc\w*|reagend\w*|cancel\w*|trocar|mudar)\b[^.!?\n]{0,20}\b(?:dia|data|horario|reserva|agendamento)\b|\b(?:remarc\w*|reagend\w*|cancel\w*)\b/;
+  if (paid && wantsPaidReschedule.test(lastInbound)) {
+    return {
+      reasonCode: 'PAID_RESCHEDULE_OR_CANCEL',
+      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    };
+  }
+
+  const complaint =
+    /\b(?:reclama\w*|reembols\w*|devolu\w*|procon|advogad\w*|processo|pessim\w*|horrivel|errado|defeito|quebrad\w*|nao funciona|nao chegou)\b/;
+  if (complaint.test(lastInbound)) {
+    return {
+      reasonCode: 'COMPLAINT_OR_REFUND',
+      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    };
+  }
+
+  // Comprovante sem orçamento nem reserva abertos continua sendo conferência
+  // humana, com o mesmo texto do fluxo do Pix.
+  if (/\bcomprovante\b/.test(lastInbound)) {
+    return {
+      reasonCode: 'PAYMENT_RECEIPT',
+      message: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
+    };
+  }
+
+  // Status de pagamento não se confirma sem autorização: a IA vai conferir.
+  if (
+    /\bpaguei\b|\bcaiu\b|\brecebi\b|(?:\bpagamento\b|\bpix\b)[^.!?\n]{0,30}\b(?:caiu|confirmad\w*|recebid\w*|aprovad\w*)\b/.test(
+      lastInbound,
+    )
+  ) {
+    return {
+      reasonCode: 'UNANSWERED_QUESTION',
+      message: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+    };
+  }
+
+  if (commercialConditionPattern.test(lastInbound)) {
+    return {
+      reasonCode: 'COMMERCIAL_POLICY_EXCEPTION',
+      message: HANDOFF_CUSTOMER_MESSAGES.CONDITION,
+    };
+  }
+
+  // Um horário sem agenda no Context Pack não pode ser confirmado: vira a
+  // pergunta leve, e a IA continua a venda depois.
+  if (!context.agenda && scheduleRequestPattern.test(lastInbound)) {
+    return {
+      reasonCode: 'UNANSWERED_QUESTION',
+      message: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+    };
+  }
+
+  if (
+    priceRequestPattern.test(lastInbound) &&
+    catalogItemsNamedIn(catalogFor(context), lastInbound).length === 0
+  ) {
+    return {
+      reasonCode: 'UNCATALOGUED_QUOTE',
+      message: HANDOFF_CUSTOMER_MESSAGES.QUOTE,
+    };
+  }
+
+  return null;
 }
 
-function handoffReason(context: ContextPack, rejection: unknown): string {
-  if (customerAskedForDiscount(context)) return DISCOUNT_REQUEST_REASON;
-  return ownerReasonForRejection(rejection) ?? GENERIC_REJECTION_REASON;
+/**
+ * Decisão de Handoff com a mensagem fixa do motivo fechado. O texto do modelo
+ * nunca chega ao cliente; o motivo legível fica com o dono na Pendência.
+ */
+function closedReasonDecision(
+  context: ContextPack,
+  reasonCode: HandoffReasonCode,
+  message: string,
+): SalesTurnDecision {
+  return validateSalesDecision(
+    {
+      reply_parts: [message],
+      intent: 'HUMAN_REVIEW',
+      commercial_stage: 'HANDOFF',
+      temperature: 'MORNO',
+      signals: ['motivo fechado de Handoff reconhecido no backend'],
+      classification_reason: 'Fallback determinístico pelo motivo fechado do Handoff.',
+      objection: null,
+      facts_learned: [],
+      media_observations: [],
+      knowledge_sources_used: [`playbook:${context.playbook.version}`],
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      next_best_action: 'Responsável humano deve continuar a conversa.',
+      proposed_action: 'HANDOFF',
+      handoff: {
+        requested: true,
+        reason: closedHandoffReasonText(reasonCode) ?? reasonCode,
+        reason_code: reasonCode,
+      },
+      memory_updates: [],
+      opportunity_updates: [],
+    },
+    context,
+  );
+}
+
+/**
+ * Resposta de venda determinística quando a IA pediu Handoff fora da lista
+ * fechada: a conversa continua com a IA, sem Pendência (#458). Nenhum preço,
+ * prazo ou condição é inventado aqui.
+ */
+function salesReplyDecision(context: ContextPack): SalesTurnDecision {
+  return validateSalesDecision(
+    {
+      reply_parts: [SALES_FALLBACK_REPLY],
+      intent: 'DISCOVERY',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      temperature: 'MORNO',
+      signals: ['a IA pediu Handoff fora dos motivos fechados'],
+      classification_reason: 'Fallback determinístico de venda no lugar de um Handoff sem motivo.',
+      objection: null,
+      facts_learned: [],
+      media_observations: [],
+      knowledge_sources_used: [`playbook:${context.playbook.version}`],
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      next_best_action: 'Aguardar o cliente contar o que precisa para seguir a venda.',
+      proposed_action: 'REPLY_ONLY',
+      handoff: { requested: false, reason: null, reason_code: null },
+      memory_updates: [],
+      opportunity_updates: [],
+    },
+    context,
+  );
 }
 
 /**
  * Resposta determinística quando a decisão da IA foi rejeitada: dados Pix
- * aprovados, o preço publicado pedido ou o aviso de Handoff. Nunca chama o
- * modelo de novo (PM-20261110-970251c2). O simulador usa a mesma função para
- * mostrar ao dono o que o WhatsApp vai responder.
+ * aprovados, o preço publicado pedido, a mensagem fixa de um motivo fechado ou
+ * uma resposta de venda. Nunca chama o modelo de novo (PM-20261110-970251c2) e
+ * nunca manda o aviso genérico de Handoff (issues #457 e #458). O simulador usa
+ * a mesma função para mostrar ao dono o que o WhatsApp vai responder.
  *
- * `rejection` é o erro do guard que o worker capturou; o Handoff passa a citar
- * o motivo real em texto de produto (A7).
+ * `rejection` é o erro do guard que o worker capturou.
  */
 export function rejectedDecisionFallback(
   context: ContextPack,
@@ -518,29 +678,23 @@ export function rejectedDecisionFallback(
     if (greeting) return greeting;
   }
 
-  const reason = handoffReason(context, rejection);
-  return validateSalesDecision(
-    {
-      reply_parts: [HANDOFF_CUSTOMER_NOTICE],
-      intent: 'HUMAN_REVIEW',
-      commercial_stage: 'HANDOFF',
-      temperature: 'MORNO',
-      signals: ['resposta automática bloqueada por regra comercial'],
-      classification_reason: 'Fallback determinístico após rejeição de guardrail.',
-      objection: null,
-      facts_learned: [],
-      media_observations: [],
-      knowledge_sources_used: [source],
-      knowledge_status: 'SUFFICIENT',
-      missing_required_fields: [],
-      next_best_action: 'Responsável humano deve continuar a conversa.',
-      proposed_action: 'HANDOFF',
-      handoff: { requested: true, reason },
-      memory_updates: [],
-      opportunity_updates: [],
-    },
-    context,
-  );
+  // O cliente pediu os dados Pix e a empresa não tem chave: a IA não pode
+  // confirmar o que não existe. Vira a pendência leve de pergunta sem resposta.
+  if (customerRecentlyRequestedPix(context) && !context.payment.pix) {
+    return closedReasonDecision(
+      context,
+      'UNANSWERED_QUESTION',
+      HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+    );
+  }
+
+  // Motivos fechados reconhecidos na mensagem do cliente: a mensagem fixa
+  // substitui qualquer aviso genérico. Fora deles, o turno continua a venda.
+  const closedReason = closedReasonForCustomer(context);
+  if (closedReason) {
+    return closedReasonDecision(context, closedReason.reasonCode, closedReason.message);
+  }
+  return salesReplyDecision(context);
 }
 
 /**
@@ -548,9 +702,9 @@ export function rejectedDecisionFallback(
  *
  * Depois da venda o cliente continua falando com a empresa (CONTEXT.md: nenhuma
  * Etapa silencia a IA). Sem uma decisão do modelo, o turno não pode ficar em
- * silêncio (jornada real de 01/12/2026, #13): o cliente recebe o aviso de
- * Handoff e a equipe recebe a Pendência. Nenhum preço, prazo ou condição é
- * inventado aqui.
+ * silêncio (jornada real de 01/12/2026, #13): o cliente ouve a confirmação da
+ * pergunta sem resposta e o dono recebe a Pendência leve, que não cala a IA.
+ * Nenhum preço, prazo ou condição é inventado aqui.
  */
 export function postSaleFallbackDecision(context: ContextPack): SalesTurnDecision | null {
   const postSale =
@@ -559,13 +713,13 @@ export function postSaleFallbackDecision(context: ContextPack): SalesTurnDecisio
   try {
     return validateSalesDecision(
       {
-        reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+        reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUESTION],
         intent: 'POST_SALE',
-        commercial_stage: 'HANDOFF',
+        commercial_stage: 'Em atendimento',
         temperature: 'MORNO',
         signals: ['cliente já comprou e o turno não teve resposta automática'],
         classification_reason:
-          'Fallback determinístico pós-venda: o cliente é avisado e a equipe continua.',
+          'Fallback determinístico pós-venda: a pergunta fica com o dono e a IA segue.',
         objection: null,
         facts_learned: [],
         media_observations: [],
@@ -577,6 +731,7 @@ export function postSaleFallbackDecision(context: ContextPack): SalesTurnDecisio
         handoff: {
           requested: true,
           reason: 'Cliente já comprou e perguntou algo que o Playbook não responde',
+          reason_code: 'UNANSWERED_QUESTION',
         },
         memory_updates: [],
         opportunity_updates: [],

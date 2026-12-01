@@ -24,10 +24,12 @@ export type HandoffTarget = {
  * Bloqueios operacionais da própria IA — limite de uso, falha de envio,
  * decisão rejeitada — alertam o dono mas não transferem o controle da
  * conversa: a IA continua atendendo. Só conhecimento bloqueante é Handoff,
- * porque depende de uma resposta humana ao cliente. O lembrete de todos eles
- * segue a cadência normal.
+ * porque depende de uma resposta humana ao cliente. `UNANSWERED_QUESTION` é a
+ * Pendência leve "Pergunta sem resposta": avisa o dono e a IA continua a venda.
+ * O lembrete de todos eles segue a cadência normal.
  */
 export const OPEN_HANDOFF_PENDENCY_SQL = `status = 'OPEN'
+  AND kind <> 'UNANSWERED_QUESTION'
   AND (
     kind <> 'CRITICAL_BLOCK'
     OR reason_code IN ('KNOWLEDGE_CONFLICT', 'KNOWLEDGE_GAP')

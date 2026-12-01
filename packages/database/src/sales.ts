@@ -1149,7 +1149,11 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
+    async ensureQuoteRequest(
+      job: ClaimedSalesJob,
+      opportunityId: string,
+      reasonCode?: string,
+    ): Promise<string | null> {
       return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const opportunity = await client.query<{
@@ -1229,6 +1233,7 @@ export function createSalesStore(pool: Pool) {
             targetId: existing.rows[0].id,
             conversationId: job.conversationId,
             requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+            reasonCode: reasonCode ?? null,
           });
           return existing.rows[0].id;
         }
@@ -1270,6 +1275,7 @@ export function createSalesStore(pool: Pool) {
           targetId: requestId,
           conversationId: job.conversationId,
           requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+          reasonCode: reasonCode ?? null,
         });
         return requestId;
       });
