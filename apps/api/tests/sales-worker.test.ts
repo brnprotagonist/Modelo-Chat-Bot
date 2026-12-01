@@ -250,7 +250,7 @@ describe('sales decision guardrails', () => {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
           reply_parts: [
-            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto?',
+            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto do assento. Aí eu já vejo pra você.',
           ],
         },
         guardrailContext,
@@ -2400,8 +2400,10 @@ describeWithDatabase('contact stage worker', () => {
       ).statusCode,
     ).toBe(200);
     await waitFor(() => sends.length === 2);
+    // A IA atende de novo, mas a venda não é desfeita: `Comprou` só sai por ação
+    // humana autorizada (jornada real de 01/12/2026, #14).
     await expect(contactStageFor(from)).resolves.toMatchObject({
-      stage: 'Em atendimento',
+      stage: 'Comprou',
       control_state: 'AI_ACTIVE',
     });
 

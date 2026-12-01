@@ -224,6 +224,7 @@ export function createSimulationAgenda(
               recipient_name: input.paymentPix.recipientName,
             }
           : null,
+        recentMessages: context.recent_messages,
       });
       return loaded.agenda;
     },

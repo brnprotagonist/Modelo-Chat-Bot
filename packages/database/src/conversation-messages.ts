@@ -54,7 +54,7 @@ type Row = {
   media_kind: MediaContextItem['kind'] | null;
   media_mime_type: string | null;
   media_filename: string | null;
-  media_storage_status: 'PENDING' | 'STORED' | 'DELETED' | null;
+  media_storage_status: 'PENDING' | 'STORED' | 'DELETED' | 'FAILED' | null;
   media_processing_status: 'PENDING' | 'PROCESSED' | null;
   media_transcript: string | null;
   media_observation: MediaContextItem['observation'];

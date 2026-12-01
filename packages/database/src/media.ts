@@ -20,7 +20,14 @@ export type MediaWorkItem = {
   filename: string | null;
   caption: string | null;
   storageKey: string;
+  /** Tentativas de download já registradas para esta mídia. */
+  downloadAttempts: number;
 };
+
+/** Tentativas de download antes de deixar a mídia em estado de falha definitivo. */
+export const MEDIA_DOWNLOAD_MAX_ATTEMPTS = 3;
+/** Espera entre uma falha de download e a próxima tentativa. */
+export const MEDIA_DOWNLOAD_RETRY_DELAY_MS = 60_000;
 
 export type MediaContextItem = {
   kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
@@ -45,9 +52,11 @@ export function createMediaStore(pool: Pool) {
           filename: string | null;
           caption: string | null;
           storage_key: string;
+          download_attempts: number;
         }>(
           `SELECT media.id, media.message_id, media.external_media_id, media.kind,
-                  media.mime_type, media.filename, media.caption, media.storage_key
+                  media.mime_type, media.filename, media.caption, media.storage_key,
+                  media.download_attempts
            FROM message_media AS media
            JOIN messages
              ON messages.tenant_id = media.tenant_id
@@ -55,6 +64,14 @@ export function createMediaStore(pool: Pool) {
            WHERE media.tenant_id = $1
              AND messages.conversation_id = $2
              AND media.processing_status = 'PENDING'
+             AND media.storage_status <> 'DELETED'
+             AND (
+               media.download_failed_at IS NULL
+               OR (
+                 media.download_attempts < $5
+                 AND media.download_failed_at <= now() - ($6 * interval '1 millisecond')
+               )
+             )
              AND (
                media.processing_attempted_at IS NULL
                OR messages.received_at >= (
@@ -73,7 +90,14 @@ export function createMediaStore(pool: Pool) {
                  AND target.external_message_id = $3
              )
            ORDER BY messages.sent_at, messages.received_at`,
-          [job.tenantId, job.conversationId, job.latestExternalMessageId, BURST_WINDOW_MS],
+          [
+            job.tenantId,
+            job.conversationId,
+            job.latestExternalMessageId,
+            BURST_WINDOW_MS,
+            MEDIA_DOWNLOAD_MAX_ATTEMPTS,
+            MEDIA_DOWNLOAD_RETRY_DELAY_MS,
+          ],
         );
         return result.rows.map((row) => ({
           id: row.id,
@@ -85,6 +109,7 @@ export function createMediaStore(pool: Pool) {
           filename: row.filename,
           caption: row.caption,
           storageKey: row.storage_key,
+          downloadAttempts: row.download_attempts,
         }));
       });
     },
@@ -97,11 +122,37 @@ export function createMediaStore(pool: Pool) {
         await client.query(
           `UPDATE message_media
            SET processing_attempted_at = now(),
+               download_attempts = download_attempts + 1,
                updated_at = now()
            WHERE tenant_id = $1
              AND id = $2
              AND processing_status = 'PENDING'`,
           [input.tenantId, input.mediaId],
+        );
+      });
+    },
+
+    /**
+     * Registra a falha de download do provedor. A mídia sai do limbo: fica
+     * `FAILED`, com o motivo legível e a contagem de tentativas que o retry usa.
+     */
+    async markMediaDownloadFailed(input: {
+      tenantId: string;
+      mediaId: string;
+      reason: string;
+    }): Promise<void> {
+      await transactions.asWorker('sales', input.tenantId, async (client) => {
+        await client.query(
+          `UPDATE message_media
+           SET storage_status = 'FAILED',
+               download_failed_at = now(),
+               download_error = $3,
+               processing_attempted_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1
+             AND id = $2
+             AND processing_status = 'PENDING'`,
+          [input.tenantId, input.mediaId, input.reason.slice(0, 500)],
         );
       });
     },

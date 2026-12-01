@@ -1,5 +1,18 @@
+const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
+
+/**
+ * Tempo de resposta do painel: abaixo de um minuto aparece em segundos
+ * ("44 s"), porque é o que aconteceu numa resposta rápida da IA. Daí em diante
+ * usa minutos inteiros ("2 min") e horas com uma casa ("1,5 h").
+ */
+export function formatResponseTime(seconds: number): string {
+  const rounded = Math.round(seconds);
+  if (rounded < SECONDS_PER_MINUTE) return `${rounded} s`;
+  if (rounded < 3_600) return `${Math.round(rounded / SECONDS_PER_MINUTE)} min`;
+  return `${(rounded / 3_600).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
+}
 
 /**
  * Tempo decorrido em minutos para o texto do dono: "agora", "45 min",

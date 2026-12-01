@@ -17,6 +17,12 @@ export type ActionablePendencyInput = {
   conversationId: string | null;
   requiredPermission: ActionablePendencyPermission;
   reasonCode?: string | null;
+  /**
+   * Detalhe interno de um Handoff aberto por decisão rejeitada: a regra que
+   * barrou a resposta e o texto recusado. Nunca chega ao cliente.
+   */
+  rejectionRule?: string | null;
+  rejectedText?: string | null;
 };
 
 export type NotificationDispatch = {
@@ -45,10 +51,12 @@ export async function ensureActionablePendency(
   const result = await client.query<{ id: string }>(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-       required_permission, reason_code
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       required_permission, reason_code, rejection_rule, rejected_text
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (tenant_id, kind, dedupe_key) WHERE status = 'OPEN'
-     DO UPDATE SET updated_at = now()
+     DO UPDATE SET updated_at = now(),
+       rejection_rule = COALESCE(EXCLUDED.rejection_rule, actionable_pendencies.rejection_rule),
+       rejected_text = COALESCE(EXCLUDED.rejected_text, actionable_pendencies.rejected_text)
      RETURNING id`,
     [
       input.tenantId,
@@ -59,6 +67,8 @@ export async function ensureActionablePendency(
       input.conversationId,
       input.requiredPermission,
       input.reasonCode ?? null,
+      input.rejectionRule ?? null,
+      input.rejectedText ?? null,
     ],
   );
   return result.rows[0]!.id;

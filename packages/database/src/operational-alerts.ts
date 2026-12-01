@@ -10,9 +10,16 @@ export const OPERATIONAL_ALERT_KINDS = [
   'account_message_limit_reached',
   'reserve_low',
   'reserve_empty',
+  'ai_paused',
 ] as const;
 
 export type OperationalAlertKind = (typeof OPERATIONAL_ALERT_KINDS)[number];
+
+/**
+ * Aviso ao dono quando o portão de cobrança para a IA (jornada real de
+ * 01/12/2026, achado #1). É o mesmo texto no painel e no e-mail.
+ */
+export const AI_PAUSED_BILLING_MESSAGE = 'IA pausada: a assinatura ou o teste grátis venceu';
 
 export type OperationalAlert = {
   id: string;
@@ -553,6 +560,64 @@ export function createOperationalAlertStore(pool: Pool) {
           [tenantId, period],
         );
         return result.rowCount === 1;
+      });
+    },
+
+    /**
+     * Espelha o portão da IA de cobrança para o dono (#1).
+     *
+     * Com o portão fechado existe exatamente um alerta `ai_paused` aberto da
+     * empresa — não um por mensagem recebida e não um por mês: uma pausa que
+     * atravessa a virada do mês continua sendo a mesma pausa, com um alerta e
+     * um e-mail. Quando o portão volta a permitir, os alertas abertos são
+     * resolvidos. Não abre Pendência e não fala com o cliente: a pausa segue
+     * silenciosa para quem está esperando (decisão de 16/11/2026).
+     */
+    async syncAiPausedAlert(
+      tenantId: string,
+      paused: boolean,
+      now: Date = new Date(),
+    ): Promise<void> {
+      await transactions.asWorker('alerts', tenantId, async (client) => {
+        if (!paused) {
+          await client.query(
+            `UPDATE operational_alerts SET resolved_at = $2
+             WHERE tenant_id = $1 AND kind = 'ai_paused' AND resolved_at IS NULL`,
+            [tenantId, now],
+          );
+          return;
+        }
+        // O lock serializa dois workers da mesma empresa olhando o mês virado.
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('ai-paused-alert'), hashtext($1))`,
+          [tenantId],
+        );
+        const open = await client.query(
+          `SELECT 1 FROM operational_alerts
+           WHERE tenant_id = $1 AND kind = 'ai_paused' AND resolved_at IS NULL
+           LIMIT 1`,
+          [tenantId],
+        );
+        if ((open.rowCount ?? 0) > 0) return;
+        await client.query(
+          `INSERT INTO operational_alerts (
+             kind, scope, tenant_id, kapso_account_id, period, occurrence,
+             message, action_url, created_at
+           ) VALUES (
+             'ai_paused', $1, $2, NULL,
+             to_char($3::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM'),
+             'ai_paused', $4, NULL, $3
+           )
+           ON CONFLICT (kind, scope, period, occurrence) DO UPDATE
+             SET resolved_at = NULL, message = EXCLUDED.message
+             WHERE operational_alerts.resolved_at IS NOT NULL`,
+          [
+            alertScope({ tenantId, kapsoAccountId: null }),
+            tenantId,
+            now,
+            AI_PAUSED_BILLING_MESSAGE,
+          ],
+        );
       });
     },
 

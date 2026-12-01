@@ -62,6 +62,32 @@ export async function recordHumanHandoffAction(
   );
 }
 
+/**
+ * Silencia a conversa quando a Pendência de Handoff não pôde ser aberta.
+ *
+ * O aviso ao cliente já saiu: continuar `AI_ACTIVE` faria a IA falar depois de
+ * prometer uma pessoa. Sem Pendência não há alerta para o dono, então o erro
+ * fica em `conversation_jobs.last_error`, que o worker e o painel já leem.
+ */
+export async function holdConversationForHuman(
+  client: PoolClient,
+  input: HandoffTarget & { error: string },
+): Promise<void> {
+  await client.query(
+    `UPDATE conversations
+     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
+         control_updated_at = now(), updated_at = now()
+     WHERE tenant_id = $1 AND id = $2`,
+    [input.tenantId, input.conversationId],
+  );
+  await client.query(
+    `UPDATE conversation_jobs
+     SET last_error = $3, updated_at = now()
+     WHERE tenant_id = $1 AND conversation_id = $2`,
+    [input.tenantId, input.conversationId, input.error.slice(0, 2_000)],
+  );
+}
+
 /** A IA volta a controlar a conversa. */
 export async function markConversationAiActive(
   client: PoolClient,

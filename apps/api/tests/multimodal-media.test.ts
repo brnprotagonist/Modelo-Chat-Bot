@@ -744,7 +744,7 @@ describeWithDatabase('multimodal media tracer', () => {
       ).statusCode,
     ).toBe(200);
 
-    await waitFor(() => contexts.length > 0 || downloadAttempts > 1);
+    await waitFor(() => JSON.stringify(contexts).includes('Quero continuar pelo texto.'));
     expect(downloadAttempts).toBe(1);
     expect(JSON.stringify(contexts)).toContain('Quero continuar pelo texto.');
     await app.close();

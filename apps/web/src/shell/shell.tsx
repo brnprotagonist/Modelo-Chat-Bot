@@ -78,6 +78,7 @@ export function SideMenu({
   onNavigate,
   companyName,
   whatsappStatus,
+  pendencyCount,
 }: {
   page: PanelPage;
   crmEnabled: boolean;
@@ -86,6 +87,7 @@ export function SideMenu({
   onNavigate: (page: PanelPage) => void;
   companyName: string;
   whatsappStatus: WhatsAppFooterStatus | null;
+  pendencyCount: number;
 }) {
   const items = navItemsFor(crmEnabled);
   const initials = companyName.trim().slice(0, 2).toUpperCase();
@@ -159,6 +161,18 @@ export function SideMenu({
             >
               <NavIcon page={item.page} />
               <span className="app-nav-label">{item.label}</span>
+              {/* O contador é o mesmo da Hoje e da aba Pendências. O número é
+                  desenhado do atributo no CSS, dentro de um `aria-hidden`,
+                  para não entrar no texto nem no nome acessível do link: ele
+                  continua se chamando "Atendimento". */}
+              {item.page === 'conversas' && pendencyCount > 0 ? (
+                <span
+                  className="app-nav-badge"
+                  aria-hidden="true"
+                  data-badge={pendencyCount}
+                  data-testid="nav-pendency-count"
+                />
+              ) : null}
             </a>
           );
         })}
@@ -239,10 +253,12 @@ export function MobileNavigation({
   page,
   crmEnabled,
   onNavigate,
+  pendencyCount,
 }: {
   page: PanelPage;
   crmEnabled: boolean;
   onNavigate: (page: PanelPage) => void;
+  pendencyCount: number;
 }) {
   const sheetLabelId = useId();
   const sheetRef = useRef<HTMLElement>(null);
@@ -311,6 +327,9 @@ export function MobileNavigation({
           >
             <NavIcon page={item.page} />
             <span>{item.label}</span>
+            {item.page === 'conversas' && pendencyCount > 0 ? (
+              <span className="mobile-nav-badge" aria-hidden="true" data-badge={pendencyCount} />
+            ) : null}
           </a>
         ))}
         <button
@@ -385,6 +404,7 @@ export function AppShell({
   banners,
   user,
   onSignOut,
+  pendencyCount = 0,
   children,
 }: {
   page: PanelPage;
@@ -396,6 +416,8 @@ export function AppShell({
   banners?: ReactNode;
   user: { name: string | null; email: string };
   onSignOut: () => Promise<void>;
+  /** Pendências abertas na lista acionável; alimenta o selo do Atendimento. */
+  pendencyCount?: number;
   children: ReactNode;
 }) {
   const [menuState, setMenuState] = useState<MenuState>(readMenuState);
@@ -416,6 +438,7 @@ export function AppShell({
         onNavigate={onNavigate}
         companyName={companyName}
         whatsappStatus={whatsappStatus}
+        pendencyCount={pendencyCount}
       />
       <main className="app-main" id={page} tabIndex={-1}>
         <div className="app-main-inner">
@@ -431,7 +454,12 @@ export function AppShell({
           {children}
         </div>
       </main>
-      <MobileNavigation page={page} crmEnabled={crmEnabled} onNavigate={onNavigate} />
+      <MobileNavigation
+        page={page}
+        crmEnabled={crmEnabled}
+        onNavigate={onNavigate}
+        pendencyCount={pendencyCount}
+      />
     </div>
   );
 }

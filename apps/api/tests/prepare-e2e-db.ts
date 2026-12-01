@@ -54,6 +54,13 @@ await configureWhatsAppIntegration(databaseUrl, {
   tenantId: tenantId,
   phoneNumberId: 'phone-robinson-e2e',
 });
+// As empresas semeadas já têm conversas em `AI_ACTIVE`: o fixture conta a
+// verdade do banco, com a IA ligada, como no piloto.
+await pool.query(
+  `UPDATE tenants SET ai_enabled = true, ai_enabled_at = COALESCE(ai_enabled_at, now())
+   WHERE id = ANY($1::uuid[])`,
+  [[tenantId, otherTenantId, platformOwnedTenantId]],
+);
 await pool.query(`INSERT INTO admin_identities (auth_subject, email, display_name)
   VALUES ('auth-other', 'other@example.test', 'Outro Usuário') ON CONFLICT (auth_subject) DO NOTHING`);
 await pool.query(

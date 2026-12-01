@@ -54,6 +54,7 @@ export type {
   OperationalAlertKind,
   PlatformOperationalAlert,
 } from './operational-alerts.js';
+export { AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
   APP_REPLY_PAUSE_REASON,
@@ -153,6 +154,7 @@ export type {
 } from './kapso-accounts.js';
 import {
   HANDOFF_RESUME_DELAY_MS,
+  holdConversationForHuman,
   markConversationAiActive,
   OPEN_HANDOFF_PENDENCY_SQL,
   readConversationSilence,
@@ -183,7 +185,6 @@ import {
   closeActionablePendencies,
   createNotificationStore,
   ensureActionablePendency,
-  resolveHumanReplyPendencies,
 } from './notifications.js';
 import {
   createSalesStore,
@@ -355,6 +356,20 @@ export type HumanAttentionItem = {
   /** Quem está esperando: o painel avisa pelo nome, ou pelo número sem nome. */
   contact: { name: string | null; whatsappUserId: string } | null;
 };
+
+/**
+ * Bloqueios de `CRITICAL_BLOCK` que "Devolver para a IA" encerra: a IA parou o
+ * próprio turno e uma resposta humana o resolve. A lista é explícita para que
+ * um bloqueio novo não suma por engano. Envio incerto de orçamento
+ * (`QUOTE_SEND_UNCERTAIN`) e falha de entrega do WhatsApp ficam de fora: são
+ * fatos sobre uma mensagem que já saiu, e devolver não pode apagar o sinal.
+ */
+const RETURN_TO_AI_REASON_CODES = [
+  'KNOWLEDGE_GAP',
+  'KNOWLEDGE_CONFLICT',
+  'SALES_DECISION_REJECTED',
+  'SALES_RETRY_BLOCKED',
+];
 
 export function createDatabase(
   connectionString: string,
@@ -1939,10 +1954,12 @@ export function createDatabase(
       });
     },
     /**
-     * O dono devolve a conversa para a IA pelo painel: resolve o pedido de
-     * humano e a lacuna de conhecimento e a IA volta na hora, respondendo a
-     * última mensagem do cliente que ficou sem resposta. Orçamento e pagamento
-     * abertos continuam com as próprias ações e bloqueiam a devolução.
+     * O dono devolve a conversa para a IA pelo painel: fecha o pedido de humano
+     * e os bloqueios da própria IA naquela conversa — lacuna ou conflito de
+     * conhecimento, decisão rejeitada, retry bloqueado — e a IA volta na hora,
+     * respondendo a última mensagem do cliente que ficou sem resposta.
+     * Orçamento e pagamento abertos continuam com as próprias ações, e o envio
+     * incerto de um orçamento também bloqueia a devolução.
      */
     async returnConversationToAi(
       authSubject: string,
@@ -1984,17 +2001,22 @@ export function createDatabase(
         }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        const otherAction = await client.query(
+        // Orçamento e pagamento abertos continuam com as próprias ações: devolver
+        // a conversa não resolve valor nem confirma dinheiro. O envio incerto de
+        // um orçamento conta aqui: a versão fica `UNCERTAIN` e só uma pessoa
+        // confere se a mensagem chegou ao cliente.
+        const financialAction = await client.query(
           `SELECT 1 FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2
-             AND ${OPEN_HANDOFF_PENDENCY_SQL}
-             AND kind <> 'HUMAN_REQUEST'
-             AND NOT (kind = 'CRITICAL_BLOCK'
-                      AND reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
+             AND status = 'OPEN'
+             AND (
+               kind IN ('QUOTE_REQUEST', 'PAYMENT_VERIFICATION')
+               OR (kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN')
+             )
            LIMIT 1`,
           [tenantId, conversationId],
         );
-        if (otherAction.rowCount) return { status: 'pending_action' as const };
+        if (financialAction.rowCount) return { status: 'pending_action' as const };
 
         await client.query(`SELECT set_config('app.worker', 'sales', true)`);
         const sending = await client.query(
@@ -2010,7 +2032,23 @@ export function createDatabase(
         if (sending.rowCount) return { status: 'conflict' as const };
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        await resolveHumanReplyPendencies(client, { tenantId, conversationId });
+        // Devolver para a IA é explícito (#16): fecha o pedido de humano e os
+        // bloqueios que a própria IA abriu no turno — conhecimento, decisão
+        // rejeitada e retry bloqueado. A lista é explícita: o envio incerto de
+        // orçamento e a falha de entrega do WhatsApp não somem por engano.
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'RESOLVED',
+          kind: 'HUMAN_REQUEST',
+          conversationId,
+        });
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'RESOLVED',
+          kind: 'CRITICAL_BLOCK',
+          conversationId,
+          reasonCodes: [...RETURN_TO_AI_REASON_CODES],
+        });
         await markConversationAiActive(client, { tenantId, conversationId });
         // Devolver é explícito: a pausa de 15 minutos de uma resposta recente
         // pelo app não pode descartar o job que a IA vai responder agora.
@@ -2060,6 +2098,17 @@ export function createDatabase(
     async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
         synchronizeHandoff(client, { tenantId, conversationId }),
+      );
+    },
+    /**
+     * Mantém a conversa com uma pessoa quando a Pendência de Handoff não pôde
+     * ser aberta depois do aviso ao cliente. O erro fica em
+     * `conversation_jobs.last_error` porque não existe Pendência para alertar o
+     * dono (revisão da W2a sobre a jornada real de 01/12/2026).
+     */
+    async holdConversationForHuman(tenantId: string, conversationId: string, error: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        holdConversationForHuman(client, { tenantId, conversationId, error }),
       );
     },
     /**
