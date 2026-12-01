@@ -475,7 +475,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const showProblem = view.state === 'attention' || view.state === 'disconnected';
   const canSwap = canSwapWhatsappNumber(profile, whatsapp);
   return (
-    <Section title="Conexão do WhatsApp" meta={label}>
+    <Section title="Conexão do WhatsApp">
       <dl className="profile-facts">
         <div>
           <dt>Número</dt>
@@ -666,7 +666,7 @@ export function IntegrationsTab() {
 
   return (
     <>
-      <Section title="Google Agenda" meta={google.connected ? 'Conectado' : undefined}>
+      <Section title="Google Agenda" meta={google.connected ? 'Conectado' : 'Desconectado'}>
         <p className="profile-hint">
           A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as
           notificações no celular pelo app do Google Agenda.

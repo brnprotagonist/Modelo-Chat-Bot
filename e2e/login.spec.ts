@@ -352,7 +352,7 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Versão publicada' })).toContainText(
-    /Versão publicada em \d{2}\/\d{2}\/\d{4}/,
+    /Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/,
   );
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Privacidade', exact: true }).click();

@@ -48,7 +48,7 @@
 }
 
 .profile-hint {
-  margin: var(--ui-space-1) 0 0;
+  margin: var(--ui-space-1) 0 var(--ui-space-3);
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
   line-height: 1.5;
@@ -106,6 +106,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--ui-space-3);
+}
+
+/* Ação dentro do formulário fica do tamanho do conteúdo, como "Salvar dados". */
+.profile-form > .ui-button {
+  justify-self: start;
 }
 
 .profile-fieldset {
@@ -398,10 +403,11 @@
   gap: var(--ui-space-1);
 }
 
-/* Privacidade: blocos de leitura em fundo suave. */
+/* Privacidade: blocos de leitura em fundo suave. Três colunas em tela larga
+ * fecham a grade em 3 + 2, sem a quinta célula órfã. */
 .retention-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--ui-space-2);
   margin: var(--ui-space-3) 0 0;
 }
@@ -506,6 +512,20 @@
   min-width: 0;
   padding: var(--ui-space-3) 0;
   border-bottom: 1px solid var(--ui-line-soft);
+}
+
+/* Horário de funcionamento usa a mesma densidade da lista de Dados: o dia
+ * fechado ocupa a mesma altura nos dois lugares. */
+.agenda-weekday {
+  gap: var(--ui-space-1);
+  min-height: 44px;
+  padding: var(--ui-space-1) 0;
+}
+
+.agenda-weekday-day {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
 }
 
 .agenda-service-head,
@@ -618,8 +638,10 @@
     max-width: none;
   }
 
+  /* O toque ganha altura, mas o botão continua do tamanho do texto e à
+   * esquerda, como os demais do Perfil. */
   .profile-form-actions .ui-button {
-    flex: 1 1 100%;
+    flex: 0 0 auto;
     min-height: 44px;
   }
 

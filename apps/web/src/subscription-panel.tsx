@@ -360,7 +360,7 @@ export function SubscriptionPanel(props: {
     <section className="settings-card subscription-panel" aria-labelledby="subscription-title">
       <div className="settings-section-heading">
         <div>
-          <span className="eyebrow">Assinatura</span>
+          <span className="eyebrow">Plano mensal</span>
           <h2 id="subscription-title">Assinatura</h2>
           <p>Plano mensal que mantém a IA e o WhatsApp funcionando.</p>
         </div>
