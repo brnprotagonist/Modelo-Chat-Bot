@@ -15,7 +15,7 @@ import {
 import { nonOverlappingSlots, type FreeSlot } from '../integrations/calendar-slots.js';
 import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
 import {
-  agendaDayRequest,
+  agendaTurnRequest,
   compareLocalDates,
   localSlotKey,
   sameLocalDate,
@@ -133,10 +133,12 @@ export type LoadSalesAgendaInput = {
   catalog: NonNullable<ContextPack['approved_catalog']>;
   paymentPix: ContextPack['payment']['pix'];
   /**
-   * Texto da mensagem atual do cliente. Quando ele pede outro dia ou período
-   * ("amanhã de manhã", "sexta", "dia 3"), a oferta vem daquela janela.
+   * Mensagens recentes da conversa, da mais antiga para a mais nova. O dia e o
+   * período pedidos saem delas: a mensagem atual manda e, quando ela não nomeia
+   * nenhum dos dois ("pode ser a segunda opção"), vale a janela que a última
+   * oferta usou, para a escolha do cliente continuar válida.
    */
-  requestText?: string | null;
+  recentMessages?: ContextPack['recent_messages'];
 };
 
 export type LoadSalesAgendaResult =
@@ -149,9 +151,11 @@ export type LoadSalesAgendaResult =
  * segue como antes. A vaga que acabou de expirar vai para o fim quando existe
  * outra opção (A13) e continua oferecida se for a única.
  *
- * Quando o cliente pediu um dia ou período, a oferta vem só daquela janela. Se
- * ela estiver cheia, a oferta segue do fim da janela para os próximos dias
- * abertos, que é a resposta que o turno precisa em vez de um Handoff.
+ * Quando o cliente pediu um dia ou período, a oferta vem só daquela janela. A
+ * janela vale também nas mensagens seguintes que não nomeiam dia ("pode ser a
+ * segunda opção"). Se ela estiver cheia, a oferta segue do fim da janela para os
+ * próximos dias abertos, que é a resposta que o turno precisa em vez de um
+ * Handoff.
  */
 function offerSlots(input: {
   slots: readonly FreeSlot[];
@@ -274,10 +278,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
   if (!input.paymentPix) return omit('no_pix_key');
 
   const now = deps.now ? deps.now() : new Date();
-  const request =
-    input.requestText && input.requestText.trim().length
-      ? agendaDayRequest(input.requestText, now, settings.timeZone)
-      : null;
+  const request = agendaTurnRequest(input.recentMessages ?? [], now, settings.timeZone);
   const openReservation = await deps.database.getOpenReservationForConversation(
     input.tenantId,
     input.conversationId,

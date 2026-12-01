@@ -235,11 +235,29 @@ export function agendaDayRequest(
   };
 }
 
-/** Texto da última mensagem do cliente, de onde sai o dia pedido. */
-export function lastInboundText(context: Pick<ContextPack, 'recent_messages'>): string | null {
-  for (let index = context.recent_messages.length - 1; index >= 0; index -= 1) {
-    const message = context.recent_messages[index];
-    if (message?.direction === 'INBOUND' && message.body) return message.body;
+/**
+ * Dia e período pedidos neste turno. A mensagem mais nova manda: quando ela
+ * pede outro dia ("amanhã de manhã", "sexta", "dia 3"), a oferta vem dessa
+ * janela. Quando ela não nomeia dia nem período ("pode ser a segunda opção"),
+ * vale a janela da última mensagem do cliente que nomeou, lida no horário em
+ * que ela chegou — é a mesma janela da última oferta, então a escolha do
+ * cliente continua valendo contra os horários que ele recebeu.
+ */
+export function agendaTurnRequest(
+  messages: ContextPack['recent_messages'],
+  now: Date,
+  timeZone: string,
+): AgendaDayRequest | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || message.direction !== 'INBOUND' || !message.body) continue;
+    const sentAt = new Date(message.sent_at);
+    const request = agendaDayRequest(
+      message.body,
+      Number.isNaN(sentAt.getTime()) ? now : sentAt,
+      timeZone,
+    );
+    if (request) return request;
   }
   return null;
 }

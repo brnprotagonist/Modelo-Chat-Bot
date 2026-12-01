@@ -9,15 +9,17 @@ import {
 } from '../src/integrations/calendar-slots.js';
 import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
 import type { ReserveSlotInput } from '../src/integrations/calendar-reservations.js';
-import { agendaDayRequest, localSlotKey } from '../src/sales/agenda-request.js';
+import { agendaDayRequest, agendaTurnRequest, localSlotKey } from '../src/sales/agenda-request.js';
 import {
+  agendaOfferReplyParts,
   agendaSlotLabel,
   applyAgendaAction,
   formatAgendaPrice,
   loadSalesAgenda,
   type SalesAgendaDeps,
 } from '../src/sales/agenda.js';
-import type { SalesAgendaContext } from '../src/sales/contracts.js';
+import type { ContextPack, SalesAgendaContext } from '../src/sales/contracts.js';
+import { buildSalesRoundContext } from '../src/sales/round.js';
 
 /**
  * #8 da jornada real de 01/12/2026: o cliente tinha reserva para terça e pediu
@@ -126,6 +128,7 @@ function loadDeps(
 
 async function loadAgenda(input: {
   requestText?: string | null;
+  messages?: ContextPack['recent_messages'];
   deps?: SalesAgendaDeps;
   settings?: AgendaSettings;
   busy?: CalendarInterval[];
@@ -138,10 +141,79 @@ async function loadAgenda(input: {
     conversationId,
     catalog,
     paymentPix,
-    requestText: input.requestText ?? null,
+    recentMessages: input.messages ?? (input.requestText ? [inbound(input.requestText)] : []),
   });
   if (!loaded.agenda) throw new Error(`agenda omitida: ${loaded.omission}`);
   return loaded.agenda;
+}
+
+type RecentMessage = ContextPack['recent_messages'][number];
+
+function inbound(body: string, sentAt: Date = now): RecentMessage {
+  return {
+    direction: 'INBOUND',
+    body,
+    sent_at: sentAt.toISOString(),
+    interaction: null,
+    media: null,
+  };
+}
+
+function outbound(body: string, sentAt: Date): RecentMessage {
+  return {
+    direction: 'OUTBOUND',
+    body,
+    sent_at: sentAt.toISOString(),
+    interaction: null,
+    media: null,
+  };
+}
+
+/**
+ * Um turno do worker: o Context Pack sai da rodada com as mensagens da conversa,
+ * a agenda é calculada e a escolha da IA é validada contra ela. Duas chamadas
+ * seguidas são dois turnos do WhatsApp.
+ */
+async function workerTurn(input: {
+  messages: RecentMessage[];
+  openReservation?: CalendarReservation | null;
+}): Promise<SalesAgendaContext> {
+  const context = await buildSalesRoundContext(
+    {
+      tenant: { id: tenantId, name: 'Empresa Teste', slug: 'agenda-outro-dia' },
+      contact: { name: 'Cliente', relationship: 'FIRST_CONTACT' },
+      playbook: { version: '0.1', contentMarkdown: '', sourceRefs: [] },
+      approvedCatalog: catalog,
+      paymentPix: {
+        label: paymentPix.label,
+        keyType: paymentPix.key_type,
+        key: paymentPix.key,
+        recipientName: paymentPix.recipient_name,
+      },
+      opportunitySummary: null,
+      recentMessages: input.messages.map((message) => ({
+        direction: message.direction,
+        body: message.body,
+        sentAt: new Date(message.sent_at),
+      })),
+    },
+    {
+      catalog: { kind: 'unrestricted' },
+      loadAgenda: async (turn) =>
+        (
+          await loadSalesAgenda({
+            deps: loadDeps({ openReservation: input.openReservation ?? null }),
+            tenantId,
+            conversationId,
+            catalog: turn.approved_catalog ?? [],
+            paymentPix: turn.payment.pix,
+            recentMessages: turn.recent_messages,
+          })
+        ).agenda,
+    },
+  );
+  if (!context.agenda) throw new Error('agenda omitida no turno');
+  return context.agenda;
 }
 
 function labels(agenda: SalesAgendaContext): string[] {
@@ -261,6 +333,35 @@ describe('leitura do dia pedido no texto', () => {
     expect(agendaDayRequest('Pode ser o segundo, às 12:00', now, timeZone)).toBeNull();
     expect(agendaDayRequest('Pode ser a segunda opção', now, timeZone)).toBeNull();
     expect(agendaDayRequest('Quanto custa o treinamento?', now, timeZone)).toBeNull();
+  });
+
+  it('mantém a janela da última mensagem que pediu dia quando a atual não pede', () => {
+    const askedTomorrow = inbound(
+      'Na verdade preciso trocar para outro dia, tem horário amanhã de manhã?',
+      at('2026-12-01', '10:00'),
+    );
+    const messages = [
+      askedTomorrow,
+      outbound(
+        'Posso reservar um destes horários: quarta, 02/12 às 08:00.',
+        at('2026-12-01', '10:05'),
+      ),
+      inbound('Pode ser a segunda opção', at('2026-12-01', '10:10')),
+    ];
+
+    expect(agendaTurnRequest(messages, now, timeZone)).toEqual({
+      dates: [{ year: 2026, month: 12, day: 2 }],
+      fromMinutes: 0,
+      toMinutes: 12 * 60,
+    });
+    // O dia nomeado na mensagem atual manda sobre a janela anterior.
+    expect(
+      agendaTurnRequest(
+        [...messages, inbound('Pode ser sexta?', at('2026-12-01', '10:12'))],
+        now,
+        timeZone,
+      )?.dates,
+    ).toEqual([{ year: 2026, month: 12, day: 4 }]);
   });
 });
 
@@ -382,6 +483,69 @@ describe('reagendamento para outro dia', () => {
     expect(calls.reserves[0]!.start.toISOString()).toBe(at('2026-12-02', '09:00').toISOString());
     expect(openHolds()).toHaveLength(1);
     expect(openHolds()[0]!.startsAt.toISOString()).toBe(at('2026-12-02', '09:00').toISOString());
+  });
+});
+
+describe('escolha de horário oferecido numa mensagem anterior', () => {
+  it('um turno pede "amanhã de manhã" e o seguinte escolhe a segunda opção', async () => {
+    const firstTurn = [
+      inbound('Na verdade preciso trocar para outro dia, tem horário amanhã de manhã?'),
+    ];
+    const offered = await workerTurn({ messages: firstTurn });
+    expect(labels(offered)).toEqual([
+      'quarta, 02/12 às 08:00',
+      'quarta, 02/12 às 09:00',
+      'quarta, 02/12 às 10:00',
+    ]);
+
+    // O cliente respondeu à oferta sem repetir o dia: a janela é a mesma.
+    const secondTurn = [
+      ...firstTurn,
+      outbound(agendaOfferReplyParts(offered).join(' '), at('2026-12-01', '10:05')),
+      inbound('Pode ser a segunda opção', at('2026-12-01', '10:10')),
+    ];
+    const choice = await workerTurn({ messages: secondTurn });
+    expect(labels(choice)).toEqual(labels(offered));
+
+    const second = choice.services[0]!.offeredSlots[1]!;
+    const { deps, calls, openHolds } = actionDeps();
+    const result = await applyAgendaAction({
+      deps,
+      tenantId,
+      conversationId,
+      customerName: 'Cliente',
+      roundId: 'round-segunda-opcao',
+      agenda: choice,
+      action: { type: 'reserve', catalogItemId: trainingId, slotStart: second.start },
+    });
+
+    expect(result.kind === 'refused' ? `recusado:${result.code}` : result.kind).toBe('reserved');
+    if (result.kind !== 'reserved') return;
+    expect(result.label).toBe('quarta, 02/12 às 09:00');
+    expect(calls.reserves).toHaveLength(1);
+    expect(calls.reserves[0]!.start.toISOString()).toBe(at('2026-12-02', '09:00').toISOString());
+    expect(openHolds()).toHaveLength(1);
+    expect(openHolds()[0]!.startsAt.toISOString()).toBe(at('2026-12-02', '09:00').toISOString());
+  });
+
+  it('um turno que nomeia outro dia usa o dia novo, não a janela anterior', async () => {
+    const firstTurn = [
+      inbound('Na verdade preciso trocar para outro dia, tem horário amanhã de manhã?'),
+    ];
+    const offered = await workerTurn({ messages: firstTurn });
+
+    const secondTurn = [
+      ...firstTurn,
+      outbound(agendaOfferReplyParts(offered).join(' '), at('2026-12-01', '10:05')),
+      inbound('Pode ser sexta?', at('2026-12-01', '10:10')),
+    ];
+    const choice = await workerTurn({ messages: secondTurn });
+
+    expect(labels(choice)).toEqual([
+      'sexta, 04/12 às 08:00',
+      'sexta, 04/12 às 09:00',
+      'sexta, 04/12 às 10:00',
+    ]);
   });
 });
 

@@ -7,7 +7,6 @@ import {
   type AgendaActionResult,
   type SalesAgendaDeps,
 } from './agenda.js';
-import { lastInboundText } from './agenda-request.js';
 import type { AgendaAction, ContextPack, SalesAgendaContext } from './contracts.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -225,7 +224,7 @@ export function createSimulationAgenda(
               recipient_name: input.paymentPix.recipientName,
             }
           : null,
-        requestText: lastInboundText(context),
+        recentMessages: context.recent_messages,
       });
       return loaded.agenda;
     },

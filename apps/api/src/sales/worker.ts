@@ -21,7 +21,6 @@ import {
   loadSalesAgenda,
   type SalesAgendaDeps,
 } from './agenda.js';
-import { lastInboundText } from './agenda-request.js';
 import {
   acceptSalesDecision,
   AgendaTimeRejectedError,
@@ -338,7 +337,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
                 conversationId: job.conversationId,
                 catalog: context.approved_catalog ?? [],
                 paymentPix: context.payment.pix,
-                requestText: lastInboundText(context),
+                recentMessages: context.recent_messages,
               })
             ).agenda,
           onAgendaUnavailable: (error: unknown) =>
