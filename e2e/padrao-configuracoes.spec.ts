@@ -113,8 +113,11 @@ test('o integrante atual aparece em Equipe, não como convite pendente', async (
 
   const invites = panel.locator('.profile-subsection', { hasText: 'Convites pendentes' });
   await expect(invites).toHaveCount(1);
-  await expect(invites).toContainText('Nenhum convite pendente.');
-  await expect(invites).not.toContainText('daniel-e2e@example.test');
+  // Outras specs do mesmo banco deixam convites pendentes; o critério aqui é
+  // só que o integrante atual não apareça entre os convites.
+  await expect(
+    invites.locator('.pending-invite').filter({ hasText: 'daniel-e2e@example.test' }),
+  ).toHaveCount(0);
 });
 
 test('as linhas de horário têm a mesma altura em Dados e em Integrações', async ({ page }) => {

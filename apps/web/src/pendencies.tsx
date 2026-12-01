@@ -213,7 +213,9 @@ export function PendencyList({
     <>
       {error && actionCenter ? (
         <div className="today-inline-error" role="alert">
-          <span>Não foi possível carregar as pendências</span>
+          {/* Com dado antigo na tela a faixa fala de atualização, não de carga:
+              repete a mensagem do último refresh que falhou. */}
+          <span>{error}</span>
           <Button size="sm" onClick={onRetry}>
             Tentar de novo
           </Button>
