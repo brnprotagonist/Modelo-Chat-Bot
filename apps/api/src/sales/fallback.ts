@@ -79,6 +79,65 @@ function normalize(text: string) {
     .trim();
 }
 
+/** Catálogo desta rodada: o publicado e, no simulador isolado, o rascunho. */
+function catalogFor(context: ContextPack) {
+  return [
+    ...(context.approved_catalog ?? []),
+    ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
+  ];
+}
+
+/** Conectivos que não identificam um item ("Curso de Espanhol"). */
+const catalogNameStopwords = new Set([
+  'a',
+  'o',
+  'as',
+  'os',
+  'de',
+  'da',
+  'das',
+  'do',
+  'dos',
+  'em',
+  'na',
+  'nas',
+  'no',
+  'nos',
+  'para',
+  'por',
+  'com',
+  'e',
+  'ou',
+  'ao',
+]);
+
+/**
+ * Palavras que identificam o item. Um qualificador curto como "NR-17" não
+ * entra: "treinamento" continua casando com "Treinamento NR-17".
+ */
+function distinctiveNameWords(name: string): string[] {
+  return normalize(name)
+    .split(' ')
+    .filter((word) => word.length >= 3 && !catalogNameStopwords.has(word));
+}
+
+/** Itens do catálogo citados no texto; o nome exato vence a correspondência parcial. */
+function catalogItemsNamedIn(
+  catalog: ReturnType<typeof catalogFor>,
+  text: string,
+): ReturnType<typeof catalogFor> {
+  const full = ` ${normalize(text)} `;
+  const exact = catalog.filter((item) => full.includes(` ${normalize(item.name)} `));
+  if (exact.length > 0) return exact;
+  // Correspondência parcial: o texto precisa conter todas as palavras que
+  // identificam o item. "curso de inglês" nunca casa com "Curso de Espanhol",
+  // porque falta "espanhol".
+  return catalog.filter((item) => {
+    const words = distinctiveNameWords(item.name);
+    return words.length > 0 && words.every((word) => full.includes(` ${word} `));
+  });
+}
+
 /**
  * O preço publicado que o fallback pode repetir quando a resposta da IA foi
  * bloqueada. Vale só quando todas as condições abaixo valem:
@@ -109,68 +168,66 @@ export function catalogPriceForRequest(
     return null;
   if (inbound.slice(1).some((text) => humanPricingWordsPattern.test(text))) return null;
 
-  const catalog = [
-    ...(context.approved_catalog ?? []),
-    ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
-  ];
-  /** Conectivos que não identificam um item ("Curso de Espanhol"). */
-  const nameStopwords = new Set([
-    'a',
-    'o',
-    'as',
-    'os',
-    'de',
-    'da',
-    'das',
-    'do',
-    'dos',
-    'em',
-    'na',
-    'nas',
-    'no',
-    'nos',
-    'para',
-    'por',
-    'com',
-    'e',
-    'ou',
-    'ao',
-  ]);
-  /**
-   * Palavras que identificam o item. Um qualificador curto como "NR-17" não
-   * entra: "treinamento" continua casando com "Treinamento NR-17".
-   */
-  const distinctiveNameWords = (name: string) =>
-    normalize(name)
-      .split(' ')
-      .filter((word) => word.length >= 3 && !nameStopwords.has(word));
-  const namedIn = (text: string) => {
-    const full = ` ${normalize(text)} `;
-    const exact = catalog.filter((item) => full.includes(` ${normalize(item.name)} `));
-    if (exact.length > 0) return exact;
-    // Correspondência parcial: o texto precisa conter todas as palavras que
-    // identificam o item. "curso de inglês" nunca casa com "Curso de Espanhol",
-    // porque falta "espanhol".
-    return catalog.filter((item) => {
-      const words = distinctiveNameWords(item.name);
-      return words.length > 0 && words.every((word) => full.includes(` ${word} `));
-    });
-  };
-  const namedNow = namedIn(lastInbound);
+  const catalog = catalogFor(context);
+  const namedNow = catalogItemsNamedIn(catalog, lastInbound);
   let item = namedNow.length === 1 ? namedNow[0] : null;
   if (namedNow.length === 0) {
     const bare = lastInbound.split(' ').every((word) => bareQuestionWord.test(word));
-    const namedBefore = namedIn(inbound.slice(1).join(' '));
+    const namedBefore = catalogItemsNamedIn(catalog, inbound.slice(1).join(' '));
     if (bare && namedBefore.length === 1) item = namedBefore[0];
   }
   if (!item || item.priceCents === null) return null;
   return {
     name: item.name,
-    price: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-      item.priceCents / 100,
-    ),
+    price: formatPrice(item.priceCents),
     unit: unitLabels[item.unit],
   };
+}
+
+/**
+ * Pergunta de aderência: "Vocês fazem o treinamento?", "A empresa atende isso?".
+ * A resposta existe no catálogo publicado quando o item citado é único.
+ */
+const fitQuestionPattern =
+  /\b(?:voces|vcs|voce|empresa)\b[^?]{0,80}\b(?:fazem|faz|fazer|atendem|atende|atender|trabalham|trabalha|realizam|realiza|oferecem|oferece|teriam|ministram|ministra|d[aã]o|d[aá])\b/;
+
+/**
+ * Item do catálogo que responde a uma pergunta de aderência, com o preço
+ * publicado. Devolve `null` em qualquer dúvida: outra pergunta (preço, agenda,
+ * desconto) ou item ambíguo continua no fallback normal e pode virar Handoff.
+ */
+export function catalogFitForRequest(
+  context: ContextPack,
+): { name: string; price: string | null; unit: string } | null {
+  const inbound = [...context.recent_messages]
+    .reverse()
+    .filter((message) => message.direction === 'INBOUND')
+    .slice(0, 3)
+    .map((message) => normalize(message.body ?? ''));
+  const lastInbound = inbound[0] ?? '';
+  if (!fitQuestionPattern.test(lastInbound)) return null;
+  // Preço, agenda e condição comercial têm o próprio caminho; não são aderência.
+  if (
+    priceRequestPattern.test(lastInbound) ||
+    scheduleRequestPattern.test(lastInbound) ||
+    humanPricingWordsPattern.test(lastInbound)
+  ) {
+    return null;
+  }
+  const named = catalogItemsNamedIn(catalogFor(context), lastInbound);
+  if (named.length !== 1) return null;
+  const item = named[0]!;
+  return {
+    name: item.name,
+    price: item.priceCents === null ? null : formatPrice(item.priceCents),
+    unit: unitLabels[item.unit],
+  };
+}
+
+function formatPrice(priceCents: number): string {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    priceCents / 100,
+  );
 }
 
 /** Novo, Comprou e Sem interesse voltam a Em atendimento; as outras Etapas ficam. */
@@ -257,6 +314,12 @@ const rejectionOwnerReasons: ReadonlyArray<readonly [RegExp, string]> = [
     'O cliente pediu a chave Pix, mas a empresa ainda não cadastrou uma',
   ],
   [/expose an internal decision field/i, 'A IA escreveu um termo interno na resposta'],
+  [
+    /period_heavy_bubble|long_bubble|long_total_reply|long_single_bubble/i,
+    'A IA escreveu uma resposta longa demais para uma mensagem só',
+  ],
+  [/failed style guardrails/i, 'A IA escreveu uma resposta fora do padrão da conversa'],
+  [/failed schema validation/i, 'A IA não conseguiu montar uma resposta válida'],
   [/conversation style guardrails/i, 'A IA escreveu uma resposta fora do padrão da conversa'],
 ];
 
@@ -396,6 +459,47 @@ export function rejectedDecisionFallback(
     }
   }
 
+  // Pergunta de aderência a um serviço que existe no catálogo publicado recebe
+  // o nome e o preço do catálogo e uma pergunta de próximo passo, em vez de
+  // Handoff (jornada real de 01/12/2026, #7).
+  const fit = catalogFitForRequest(context);
+  if (fit) {
+    const catalogSource = context.approved_sources.includes('catalog:owner-draft-preview')
+      ? 'catalog:owner-draft-preview'
+      : 'catalog:owner-approved';
+    const replyParts =
+      fit.price === null
+        ? [`Sim, fazemos ${fit.name}!`, 'Quer que eu te conte como funciona?']
+        : [`Sim, fazemos! ${fit.name} custa ${fit.price}${fit.unit}`, 'Quer que eu te conte como funciona?'];
+    try {
+      return validateSalesDecision(
+        {
+          reply_parts: replyParts,
+          intent: 'FIT',
+          commercial_stage: 'Em atendimento',
+          contact_stage: priceFallbackStage(context.contact.stage),
+          temperature: 'MORNO',
+          signals: ['cliente perguntou se a empresa faz um item do catálogo publicado'],
+          classification_reason: 'Fallback determinístico de aderência com o catálogo publicado.',
+          objection: null,
+          facts_learned: [],
+          media_observations: [],
+          knowledge_sources_used: [catalogSource],
+          knowledge_status: 'SUFFICIENT',
+          missing_required_fields: [],
+          next_best_action: 'Aguardar a resposta do cliente sobre o serviço citado.',
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: false, reason: null },
+          memory_updates: [],
+          opportunity_updates: [],
+        },
+        context,
+      );
+    } catch {
+      // Se a resposta de aderência não passar na validação, o Handoff continua.
+    }
+  }
+
   // Saudação isolada recebe uma saudação curta; nenhuma Etapa silencia a IA.
   if (isGreetingOnly(lastInbound)) {
     const greeting = validatedFallbackReply(context, {
@@ -434,4 +538,50 @@ export function rejectedDecisionFallback(
     },
     context,
   );
+}
+
+/**
+ * Resposta pós-venda quando o modelo falha antes de decidir.
+ *
+ * Depois da venda o cliente continua falando com a empresa (CONTEXT.md: nenhuma
+ * Etapa silencia a IA). Sem uma decisão do modelo, o turno não pode ficar em
+ * silêncio (jornada real de 01/12/2026, #13): o cliente recebe o aviso de
+ * Handoff e a equipe recebe a Pendência. Nenhum preço, prazo ou condição é
+ * inventado aqui.
+ */
+export function postSaleFallbackDecision(context: ContextPack): SalesTurnDecision | null {
+  const postSale =
+    context.contact.stage === 'Comprou' ||
+    context.agenda?.openReservation?.status === 'CONFIRMADA';
+  if (!postSale) return null;
+  try {
+    return validateSalesDecision(
+      {
+        reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+        intent: 'POST_SALE',
+        commercial_stage: 'HANDOFF',
+        temperature: 'MORNO',
+        signals: ['cliente já comprou e o turno não teve resposta automática'],
+        classification_reason:
+          'Fallback determinístico pós-venda: o cliente é avisado e a equipe continua.',
+        objection: null,
+        facts_learned: [],
+        media_observations: [],
+        knowledge_sources_used: [`playbook:${context.playbook.version}`],
+        knowledge_status: 'GAP',
+        missing_required_fields: [],
+        next_best_action: 'Responsável humano deve responder a pergunta pós-venda.',
+        proposed_action: 'HANDOFF',
+        handoff: {
+          requested: true,
+          reason: 'Cliente já comprou e perguntou algo que o Playbook não responde',
+        },
+        memory_updates: [],
+        opportunity_updates: [],
+      },
+      context,
+    );
+  } catch {
+    return null;
+  }
 }

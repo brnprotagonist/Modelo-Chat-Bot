@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
+import type { ContextPack } from '../src/sales/contracts.js';
+import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { postSaleFallbackDecision } from '../src/sales/fallback.js';
+import { processSalesJob } from '../src/sales/worker.js';
+
+/**
+ * Achado #13 da jornada real de 01/12/2026: depois da venda, "Obrigado! Preciso
+ * levar alguma coisa no dia?" ficou em silêncio porque o turno do modelo falhou
+ * e o worker só tentou de novo. Nenhuma Etapa silencia a IA: o turno pós-venda
+ * sem resposta automática entrega o aviso de Handoff e abre a Pendência.
+ */
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+const tenantId = 'a6300000-0000-4000-8000-000000000002';
+const phoneNumberId = 'w2a-pos-venda';
+
+/** Texto exato do cliente depois da venda (achado #13). */
+const POST_SALE_QUESTION = 'Obrigado! Preciso levar alguma coisa no dia?';
+
+function context(overrides: Partial<ContextPack> = {}): ContextPack {
+  return {
+    tenant: { id: 'tenant-w2a-pos-venda', name: 'Empresa Teste' },
+    contact: { name: 'Cliente', relationship: 'CLIENT', stage: 'Comprou' },
+    motor_rules: [],
+    playbook: { version: '1.0', runtime_content: '' },
+    contact_memory: [],
+    approved_sources: [],
+    approved_catalog: [],
+    opportunity_summary: null,
+    session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },
+    entry_route: null,
+    recent_messages: [
+      {
+        direction: 'INBOUND',
+        body: POST_SALE_QUESTION,
+        sent_at: new Date(0).toISOString(),
+        interaction: null,
+        media: null,
+      },
+    ],
+    missing_required_fields: [],
+    quote_state: null,
+    payment: { pix: null },
+    handoff_state: 'AI_ACTIVE',
+    ...overrides,
+  };
+}
+
+function confirmedAgenda(): NonNullable<ContextPack['agenda']> {
+  return {
+    services: [],
+    pixHoldMinutes: 30,
+    pixKey: 'pix@empresa.test',
+    openReservation: {
+      id: 'reserva-paga',
+      catalogItemId: 'svc-treinamento',
+      start: '2026-12-02T12:00:00.000Z',
+      label: 'quarta, 02/12 às 09:00',
+      status: 'CONFIRMADA',
+      holdExpiresAt: '2026-12-02T12:30:00.000Z',
+    },
+  };
+}
+
+describe('fallback determinístico pós-venda', () => {
+  it('responde com o aviso de Handoff e nada inventado com o contato em Comprou', () => {
+    const decision = postSaleFallbackDecision(context());
+    expect(decision).not.toBeNull();
+    expect(decision!.proposed_action).toBe('HANDOFF');
+    expect(decision!.handoff.requested).toBe(true);
+    expect(decision!.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    // Sem preço, prazo ou condição: só o aviso e a Pendência de conhecimento.
+    expect(decision!.reply_parts.join(' ')).not.toMatch(/R\$|\d+\s*(?:dias|horas)|grátis/i);
+    expect(decision!.knowledge_status).toBe('GAP');
+  });
+
+  it('também vale com uma reserva confirmada, mesmo fora de Comprou', () => {
+    const decision = postSaleFallbackDecision(
+      context({ contact: { name: 'Cliente', relationship: 'CLIENT', stage: 'Aguardando pagamento' }, agenda: confirmedAgenda() }),
+    );
+    expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+  });
+
+  it('não interfere numa conversa que não é pós-venda', () => {
+    expect(
+      postSaleFallbackDecision(
+        context({ contact: { name: 'Cliente', relationship: 'FIRST_CONTACT', stage: 'Em atendimento' } }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describeWithDatabase('worker responde depois da venda em vez de ficar em silêncio', () => {
+  let pool: Pool;
+  let database: ReturnType<typeof createDatabase>;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    database = createDatabase(databaseUrl);
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name, ai_enabled) VALUES ($1, 'w2a-pos-venda', 'W2A Pós-venda', true)
+       ON CONFLICT (id) DO UPDATE SET ai_enabled = true`,
+      [tenantId],
+    );
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '1.0',
+      contentMarkdown: 'Pós-venda: responder o que o Playbook autoriza ou chamar a equipe.',
+      sourceRefs: [],
+      publishedBy: 'w2a-pos-venda-owner',
+    });
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await pool.end();
+    await database.close();
+  });
+
+  it('entrega o aviso de Handoff quando o modelo falha no turno pós-venda', async () => {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    const externalMessageId = `wamid.${conversationId}`;
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+       VALUES ($1, $2, $3, 'Cliente Pós-venda', 'Comprou')`,
+      [contactId, tenantId, '5511988887777'],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id) VALUES ($1, $2, $3, $4)`,
+      [conversationId, tenantId, contactId, phoneNumberId],
+    );
+    await pool.query(
+      `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction)
+       VALUES ($1, $2, $3, 'text', $4, now(), 'INBOUND')`,
+      [tenantId, conversationId, externalMessageId, POST_SALE_QUESTION],
+    );
+    await pool.query(
+      `INSERT INTO conversation_jobs (id, tenant_id, conversation_id, phone_number_id, latest_external_message_id, generation)
+       VALUES ($1, $2, $3, $4, $5, 1)`,
+      [randomUUID(), tenantId, conversationId, phoneNumberId, externalMessageId],
+    );
+    const job = await database.claimSalesJob();
+    if (!job) throw new Error('expected a claimable job');
+
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        // O turno do modelo falhou sem decisão, como nas gerações 11 e 12 de
+        // 01/12/2026 (nenhuma decisão aceita, nenhuma rejeição registrada).
+        decide: async () => {
+          throw new Error('Eve sales turn failed without a structured decision');
+        },
+        sendWhatsAppText: async ({ body }: { body: string }) => {
+          sends.push(body);
+          return { messageId: `wamid.w2a.${sends.length}` };
+        },
+      },
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    const pendency = await pool.query<{ kind: string; reason_code: string }>(
+      `SELECT kind, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(pendency.rows).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'KNOWLEDGE_GAP' },
+    ]);
+  });
+});

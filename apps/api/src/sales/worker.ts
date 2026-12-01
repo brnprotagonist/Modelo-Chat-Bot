@@ -30,7 +30,8 @@ import {
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
-import { rejectedDecisionFallback } from './fallback.js';
+import { postSaleFallbackDecision, rejectedDecisionFallback } from './fallback.js';
+import { handoffPendencyForDecision, openHandoffPendency } from './handoff.js';
 import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
 import { deliverReservationExpiryNotice } from './reservation-notice.js';
 
@@ -436,6 +437,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
   let context: ContextPack | null = null;
+  /** Rejeição que originou o Handoff deste turno, para gravar a regra e o texto. */
+  let handoffRejection: unknown;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -462,17 +465,38 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         'sales context built',
       );
       const decisionStartedAt = performance.now();
-      const accepted = await acceptSalesDecision(
-        (prepared) =>
-          runMeteredAiCall({
-            database,
-            tenantId: job.tenantId,
-            source: 'SALES',
-            model: adapters.model ?? 'unreported:sales',
-            run: (reportUsage) => adapters.decide(prepared, { onUsage: reportUsage }),
-          }),
-        context,
-      );
+      let accepted: Awaited<ReturnType<typeof acceptSalesDecision>>;
+      try {
+        accepted = await acceptSalesDecision(
+          (prepared) =>
+            runMeteredAiCall({
+              database,
+              tenantId: job.tenantId,
+              source: 'SALES',
+              model: adapters.model ?? 'unreported:sales',
+              run: (reportUsage) => adapters.decide(prepared, { onUsage: reportUsage }),
+            }),
+          context,
+        );
+      } catch (error) {
+        // Rejeição do guard e limite de uso têm o próprio caminho e não podem
+        // ser mascarados. Uma falha do modelo num turno pós-venda, porém, não
+        // pode terminar em silêncio: o cliente recebe o aviso de Handoff (#13).
+        const postSale =
+          error instanceof AiUsageLimitError || error instanceof RejectedDecisionError
+            ? null
+            : postSaleFallbackDecision(context);
+        if (!postSale) throw error;
+        logger?.warn(
+          {
+            event: 'sales_post_sale_fallback',
+            ...salesLogBase(job),
+            reason: error instanceof Error ? error.message : 'unknown error',
+          },
+          'post-sale turn answered with the deterministic handoff fallback',
+        );
+        accepted = { decision: postSale, styleWarnings: null };
+      }
       const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
       if (accepted.styleWarnings) {
@@ -631,33 +655,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         );
       }
     }
-    const blockingKnowledgeIssue =
-      decision.knowledge_status !== 'SUFFICIENT' &&
-      (decision.proposed_action === 'HANDOFF' || decision.handoff.requested);
-    if (blockingKnowledgeIssue) {
-      await database.ensureActionablePendency({
-        tenantId: job.tenantId,
-        kind: 'CRITICAL_BLOCK',
-        dedupeKey: `knowledge:${job.conversationId}`,
-        targetType: 'CONVERSATION',
-        targetId: job.conversationId,
-        conversationId: job.conversationId,
-        requiredPermission: 'ASSUMIR_CHAT',
-        reasonCode:
-          decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
-      });
-    } else if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
-      await database.ensureActionablePendency({
-        tenantId: job.tenantId,
-        kind: 'HUMAN_REQUEST',
-        dedupeKey: job.conversationId,
-        targetType: 'CONVERSATION',
-        targetId: job.conversationId,
-        conversationId: job.conversationId,
-        requiredPermission: 'ASSUMIR_CHAT',
-        reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
-      });
-    }
+    // A Pendência de Handoff é aberta depois do aviso entregue, no fim deste
+    // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
+    // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     if (shouldCreateQuoteRequest(decision)) {
       await database.ensureQuoteRequest(job, opportunityId);
     }
@@ -694,20 +694,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
         decision = rejectedDecisionFallback(context, error);
+        handoffRejection = error;
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };
-        }
-        if (decision.proposed_action === 'HANDOFF') {
-          await database.ensureActionablePendency({
-            tenantId: job.tenantId,
-            kind: 'HUMAN_REQUEST',
-            dedupeKey: job.conversationId,
-            targetType: 'CONVERSATION',
-            targetId: job.conversationId,
-            conversationId: job.conversationId,
-            requiredPermission: 'ASSUMIR_CHAT',
-            reasonCode: decision.handoff.reason ?? 'HUMAN_REQUESTED',
-          });
         }
         logger?.info(
           {
@@ -732,6 +721,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     }
   }
 
+  // O Handoff só silencia depois que o aviso ao cliente saiu. Se o envio falhar
+  // ou for recusado, a liquidação já gravou o erro (retry, incerteza ou
+  // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
+  const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection);
   const deliveryData = await round.data();
   const delivered = await deliverSalesMessages({
     database,
@@ -741,7 +734,19 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     sentReplyParts,
     to: deliveryData.contact.whatsappUserId,
   });
-  if (delivered !== 'delivered') return { outcome: 'send_settled' };
+  if (delivered !== 'delivered') {
+    logger?.warn(
+      {
+        event: 'sales_handoff_notice_failed',
+        ...salesLogBase(job),
+        handoffPending: handoffPendency !== null,
+        proposedAction: decision.proposed_action,
+      },
+      'sales reply was not delivered; handoff pendency was not opened',
+    );
+    return { outcome: 'send_settled' };
+  }
+  if (handoffPendency) await openHandoffPendency(database, job, handoffPendency);
   logger?.info(
     {
       event: 'sales_message_sent',
