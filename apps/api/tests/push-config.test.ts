@@ -79,6 +79,7 @@ describe('push payload', () => {
     expect(pushSubjectFor('QUOTE_REQUEST', null)).toBe('um orçamento');
     expect(pushSubjectFor('PAYMENT_VERIFICATION', null)).toBe('um comprovante');
     expect(pushSubjectFor('HUMAN_REQUEST', null)).toBe('um atendimento');
+    expect(pushSubjectFor('UNANSWERED_QUESTION', null)).toBe('uma resposta');
     expect(pushSubjectFor('CRITICAL_BLOCK', 'KNOWLEDGE_GAP')).toBe('uma resposta');
     expect(pushSubjectFor('CRITICAL_BLOCK', 'SALES_DECISION_REJECTED')).toBe('uma condição');
 

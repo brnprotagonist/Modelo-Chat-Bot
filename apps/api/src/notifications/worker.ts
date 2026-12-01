@@ -38,6 +38,8 @@ export function pushSubjectFor(kind: ActionablePendencyKind, reasonCode: string 
       return 'um comprovante';
     case 'HUMAN_REQUEST':
       return 'um atendimento';
+    case 'UNANSWERED_QUESTION':
+      return 'uma resposta';
     case 'CRITICAL_BLOCK':
       return reasonCode === 'KNOWLEDGE_GAP' || reasonCode === 'KNOWLEDGE_CONFLICT'
         ? 'uma resposta'
