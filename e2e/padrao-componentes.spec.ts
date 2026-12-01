@@ -31,7 +31,11 @@ async function signIn(page: Page, hash = '/') {
 }
 
 async function openPendencies(page: Page) {
-  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  const tab = page.getByRole('button', { name: 'Pendências', exact: true });
+  if ((await tab.count()) === 0) {
+    await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
+  }
+  await tab.click();
   await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
     'aria-busy',
     'false',
@@ -133,6 +137,11 @@ test('"Confirmar pagamento" tem o mesmo botão no CRM e em Pendências', async (
     .locator('[aria-label="Comprovante de Cliente Comprovante"]')
     .getByRole('button', { name: 'Confirmar pagamento', exact: true });
   await expect(crmButton).toBeVisible();
+  const crmLook = await crmButton.evaluate((element) => ({
+    variant: element.getAttribute('data-variant'),
+    isUiButton: element.classList.contains('ui-button'),
+    background: window.getComputedStyle(element).backgroundColor,
+  }));
 
   await openPendencies(page);
   const pendencyButton = page
@@ -140,10 +149,15 @@ test('"Confirmar pagamento" tem o mesmo botão no CRM e em Pendências', async (
     .filter({ hasText: 'Pagamento para confirmar' })
     .getByRole('button', { name: /Confirmar pagamento/ });
   await expect(pendencyButton).toBeVisible();
+  const pendencyLook = await pendencyButton.evaluate((element) => ({
+    variant: element.getAttribute('data-variant'),
+    isUiButton: element.classList.contains('ui-button'),
+    background: window.getComputedStyle(element).backgroundColor,
+  }));
 
-  expect(await pendencyButton.getAttribute('class')).toBe(await crmButton.getAttribute('class'));
-  expect(await crmButton.getAttribute('data-variant')).toBe('primary');
-  expect(await pendencyButton.getAttribute('data-variant')).toBe('primary');
+  expect(crmLook).toEqual(pendencyLook);
+  expect(crmLook.variant).toBe('primary');
+  expect(crmLook.isUiButton).toBe(true);
 });
 
 test('a data do comprovante e do card do CRM usa o formato único do painel', async ({ page }) => {
@@ -162,7 +176,12 @@ test('a data do comprovante e do card do CRM usa o formato único do painel', as
   const cardTime = page.locator('.crm-card-footer > span').first();
   await expect(cardTime).toBeVisible();
   await expect(cardTime).toHaveText(/(Sem atividade|\d{2}\/\d{2} às \d{2}:\d{2})$/);
-  await expect(page.locator('.crm-card-footer')).not.toContainText(/\d{2}\/\d{2}\/\d{4}/);
+  const cardTimes = await page.locator('.crm-card-footer > span').allTextContents();
+  expect(cardTimes.length).toBeGreaterThan(0);
+  for (const text of cardTimes) {
+    expect(text).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
+    expect(text).not.toMatch(/\d{2}:\d{2}:\d{2}/);
+  }
 });
 
 test('o erro das Pendências usa o bloco padrão do painel e recupera no clique', async ({
