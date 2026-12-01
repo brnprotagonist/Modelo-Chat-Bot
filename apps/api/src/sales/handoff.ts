@@ -174,20 +174,39 @@ export function handoffPendencyForDecision(
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
-  // Conhecimento bloqueante vence o motivo fechado: é o silêncio que impede a
-  // IA de usar uma fonte conflitante.
-  const knownProblem = decision.knowledge_status !== 'SUFFICIENT';
-  if (knownProblem) {
+  // Conflito entre fontes aprovadas é o único Handoff de conhecimento que cala a
+  // IA: enquanto o dono não disser qual informação vale, falar é arriscado.
+  if (decision.knowledge_status === 'CONFLICT') {
     return {
       kind: 'CRITICAL_BLOCK',
       dedupeKey: `knowledge:${job.conversationId}`,
-      reasonCode: decision.knowledge_status === 'CONFLICT' ? 'KNOWLEDGE_CONFLICT' : 'KNOWLEDGE_GAP',
+      reasonCode: 'KNOWLEDGE_CONFLICT',
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
       requiredPermission: 'ASSUMIR_CHAT',
     };
   }
   const closedReason = closedHandoffReason(decision);
+  // Pergunta sem resposta é o motivo 7: Pendência leve, que avisa o dono e deixa
+  // a IA continuar a venda, mesmo quando o modelo marcou knowledge_status GAP.
+  if (closedReason === 'UNANSWERED_QUESTION') {
+    const closed = handoffPendencyForReason(closedReason, job.conversationId)!;
+    return {
+      ...closed,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+    };
+  }
+  if (decision.knowledge_status === 'GAP') {
+    return {
+      kind: 'CRITICAL_BLOCK',
+      dedupeKey: `knowledge:${job.conversationId}`,
+      reasonCode: 'KNOWLEDGE_GAP',
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+      requiredPermission: 'ASSUMIR_CHAT',
+    };
+  }
   if (closedReason) {
     const closed = handoffPendencyForReason(closedReason, job.conversationId);
     if (!closed) return null;

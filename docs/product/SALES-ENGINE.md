@@ -534,7 +534,7 @@ Os horários vêm de uma única consulta de eventos ocupados por turno, comparti
 
 A decisão do turno aceita `agendaAction` opcional: `reserve`, `cancel` ou `reschedule`, sempre com `slotStart` copiado de um horário oferecido. Ação sem campo continua válida.
 
-O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pelo aviso de Handoff e abre uma Pendência de humano com o motivo `Cliente pediu para cancelar/reagendar uma reserva já paga`; a IA fica em silêncio. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
+O backend valida o horário contra a oferta daquele turno. Horário não oferecido é recusado sem criar reserva. Cancelar e reagendar valem só para reserva `AGUARDANDO_PIX`. Com reserva `CONFIRMADA`, o backend não altera nada: troca a resposta pela mensagem fixa do motivo (a mesma de pessoa) e abre uma Pendência de humano com o motivo `Cliente quer remarcar ou cancelar depois do pagamento`; a IA fica em silêncio. Reagendar cancela a provisória e cria outra. A chave de idempotência é o id da rodada, então repetir o turno nunca cria uma segunda reserva.
 
 ### 14.3 Texto ao cliente
 
@@ -563,3 +563,21 @@ O aviso só sai dentro da janela de 24 horas aberta pela última mensagem do cli
 O simulador do Meu Assistente recebe a mesma seção `agenda`, construída pelas mesmas funções puras, com os eventos ocupados do Google vazios (`busy = []`), as reservas reais ativas do tenant e os mesmos horários oferecidos. `reserve`, `cancel` e `reschedule` passam pela mesma validação e pelos mesmos templates determinísticos do WhatsApp, mas vivem só em memória: nenhuma linha de reserva é criada, nenhum evento é enviado ao Google e nenhum dado comercial muda. A reserva em memória permite cancelar no turno seguinte.
 
 As evals de agendamento cobrem: pedido de horário só cita até 3 labels oferecidos; escolha de um deles cria `reserve` com o `slotStart` exato; horário não oferecido não cria reserva; comprovante de Pix não confirma pagamento e abre a Pendência; e cancelamento antes do pagamento usa `cancel`.
+
+## 15. Handoff por motivos fechados — DECIDIDA em 01/12/2026
+
+A IA só leva um assunto ao dono por sete motivos, informados em `handoff.reason_code`:
+
+| Motivo | Código | Mensagem fixa ao cliente | Pendência |
+| --- | --- | --- | --- |
+| Pessoa | `CUSTOMER_ASKED_PERSON` | Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve. | `HUMAN_REQUEST` |
+| Reclamação, reembolso ou ameaça de cancelar | `COMPLAINT_OR_REFUND` | mesma mensagem de pessoa | `HUMAN_REQUEST` |
+| Remarcar ou cancelar depois de pago | `PAID_RESCHEDULE_OR_CANCEL` | mesma mensagem de pessoa | `HUMAN_REQUEST` |
+| Condição fora da política comercial | `COMMERCIAL_POLICY_EXCEPTION` | Vou avaliar essa condição e já te retorno. | `HUMAN_REQUEST` |
+| Orçamento fora do catálogo | `UNCATALOGUED_QUOTE` | Um momento, vou avaliar com a equipe e já te retorno com o valor. | `QUOTE_REQUEST` |
+| Comprovante para conferir | `PAYMENT_RECEIPT` | texto do fluxo do Pix, sem confirmar pagamento | `PAYMENT_VERIFICATION` |
+| Pergunta sem resposta | `UNANSWERED_QUESTION` | Essa eu vou confirmar e já te falo. | `UNANSWERED_QUESTION` (leve) |
+
+O texto do modelo nunca chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. `UNANSWERED_QUESTION` é leve e não silencia a IA; as demais mantêm o silêncio até a ação humana. `KNOWLEDGE_CONFLICT` continua bloqueante.
+
+Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.

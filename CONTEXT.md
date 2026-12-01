@@ -212,7 +212,13 @@ Estado em que uma pessoa controla a conversa porque uma Pendência acionável es
 
 ## Handoff
 
-Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de _Sem interesse_. Em `HUMAN_REQUEST` e nas Pendências de conhecimento (`KNOWLEDGE_GAP` e `KNOWLEDGE_CONFLICT`), o cliente é avisado de que a equipe foi notificada e a Pendência é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento e pagamento abertos continuam com as próprias ações.
+Transferência explícita do controle da conversa da IA para uma pessoa. A IA fica em silêncio enquanto a Pendência que motivou o Handoff está aberta. A IA volta 15 minutos depois da última ação humana que resolveu a pendência. Cada nova ação humana reinicia os 15 minutos. Sem ação humana, o dono recebe um lembrete a cada 30 minutos. Handoff não é sinônimo de _Sem interesse_.
+
+A IA só leva um assunto ao dono por sete motivos fechados: pedido para falar com uma pessoa; condição fora da política comercial; reclamação, reembolso ou ameaça de cancelar; remarcar ou cancelar depois de pago; comprovante para conferir; orçamento de algo que o catálogo não cobre; e pergunta que a IA não sabe responder. Cada motivo tem uma mensagem fixa ao cliente e a Pendência própria. Handoff proposto por qualquer outro motivo vira uma resposta de venda, sem Pendência.
+
+A Pendência **Pergunta sem resposta** é leve: avisa o dono e não silencia a IA, que continua a venda na próxima mensagem do cliente. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
+
+A Pendência de conhecimento `KNOWLEDGE_CONFLICT` continua bloqueante. Ela é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento e pagamento abertos continuam com as próprias ações.
 
 ## Pendência acionável
 

@@ -217,6 +217,12 @@ Encerrar a sessão por inatividade não muda a Etapa, não apaga memória válid
 
 O esqueleto sabe parar e entregar a conversa quando houver regra para isso.
 
+A IA só leva um assunto ao dono por motivos fechados, e cada motivo tem uma mensagem fixa ao cliente: pedido para falar com uma pessoa, condição fora da política comercial, reclamação/reembolso/ameaça de cancelar, remarcar ou cancelar depois de pago, comprovante para conferir, orçamento fora do catálogo e pergunta que a IA não sabe responder.
+
+A resposta do turno tem um `reason_code` com o motivo. Motivo ausente ou fora da lista é trocado por uma resposta de venda determinística, sem Pendência. Estilo nunca vira Handoff: a resposta reparada é enviada e o código de estilo fica no log.
+
+A Pendência **Pergunta sem resposta** é leve: avisa o dono sem silenciar a IA. As demais Pendências de Handoff mantêm o silêncio até uma pessoa resolver.
+
 Enquanto humano estiver atendendo, a IA não responde simultaneamente.
 
 ---

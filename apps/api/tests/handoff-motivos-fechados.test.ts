@@ -212,6 +212,28 @@ describe('Handoff só por motivos fechados (#458)', () => {
     expect(handoffPendencyForDecision(quote, job)).toBeNull();
   });
 
+  it('pergunta sem resposta continua leve mesmo com knowledge_status GAP', () => {
+    const unanswered = validateSalesDecision(
+      decision({
+        proposed_action: 'HANDOFF',
+        reply_parts: ['texto livre'],
+        knowledge_status: 'GAP',
+        handoff: {
+          requested: true,
+          reason: 'pergunta sem resposta',
+          reason_code: 'UNANSWERED_QUESTION',
+        },
+      }),
+      context(),
+    );
+
+    expect(unanswered.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
+    expect(handoffPendencyForDecision(unanswered, job)).toMatchObject({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: 'Pergunta sem resposta',
+    });
+  });
+
   it('Handoff fora da lista vira resposta de venda, sem Pendência', () => {
     const fallback = rejectedDecisionFallback(
       context({

@@ -186,6 +186,10 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
        WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
       [tenantId, conversationId],
     );
-    expect(pendency.rows).toEqual([{ kind: 'CRITICAL_BLOCK', reason_code: 'KNOWLEDGE_GAP' }]);
+    // A pergunta sem resposta é Pendência leve: o cliente ouve a confirmação e
+    // a IA continua a venda na próxima mensagem (#458).
+    expect(pendency.rows).toEqual([
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
+    ]);
   });
 });

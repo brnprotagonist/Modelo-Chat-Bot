@@ -87,7 +87,6 @@ describe('A7 motivo acionável da Pendência de Handoff', () => {
   it('manda o orçamento para o dono quando o guard barra a resposta', () => {
     const decision = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Quanto custa o curso de inglês?')] }),
-      new RejectedDecisionError('AI reply attempted to state an unapproved price or discount'),
     );
 
     expect(decision.proposed_action).toBe('HANDOFF');
@@ -99,13 +98,9 @@ describe('A7 motivo acionável da Pendência de Handoff', () => {
   it('nomeia o pedido de desconto ou parcelamento do cliente', () => {
     const discount = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Tem desconto no treinamento?')] }),
-      new RejectedDecisionError('AI reply attempted to state an unapproved price or discount'),
     );
     const installments = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Dá pra parcelar?')] }),
-      new RejectedDecisionError(
-        'AI reply attempted an unapproved warranty, deadline or availability commitment',
-      ),
     );
 
     expect(discount.proposed_action).toBe('HANDOFF');
@@ -117,7 +112,6 @@ describe('A7 motivo acionável da Pendência de Handoff', () => {
   it('continua a venda quando o motivo da rejeição é desconhecido', () => {
     const decision = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Meu nome é Bryan')] }),
-      new Error('unexpected failure'),
     );
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
