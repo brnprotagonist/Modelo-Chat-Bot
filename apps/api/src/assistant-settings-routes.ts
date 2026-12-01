@@ -74,9 +74,13 @@ export function registerAssistantSettingsRoutes(
         if (result.status === 'forbidden')
           throw new TenantRouteError(403, { error: 'missing_permission' });
         const profilePublishingEnabled = input.catalogEnabled;
-        const published = profilePublishingEnabled
-          ? await input.database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id)
-          : null;
+        // Perfil publicado e sugestões não dependem do rascunho: carregam juntos.
+        const [published, suggestions] = await Promise.all([
+          profilePublishingEnabled
+            ? input.database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id)
+            : Promise.resolve(null),
+          input.database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
+        ]);
         return {
           enabled: true,
           canEdit: result.canEdit,
@@ -84,10 +88,7 @@ export function registerAssistantSettingsRoutes(
           publishedProfile: published?.status === 'ok' ? published.profile : null,
           publishedVersion: published?.status === 'ok' ? published.version : 0,
           publishedHistory: published?.status === 'ok' ? published.history : [],
-          suggestions: await input.database.listAssistantSuggestions(
-            actor.authSubject,
-            actor.tenant.id,
-          ),
+          suggestions,
           capabilities: {
             ...(input.configuratorEnabled ? { configurator: result.canEdit } : {}),
             simulation:

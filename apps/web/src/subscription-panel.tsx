@@ -63,6 +63,132 @@ export type TrialSummary = {
   expired: boolean;
 };
 
+/**
+ * Portão real da IA, do mesmo backend que silencia o worker: cobrança
+ * (`subscriptionAllowsAi`, calculado com o teste grátis) e `ai_enabled`.
+ */
+export type AiPauseReason = 'trial_expired' | 'subscription_paused' | 'ai_disabled';
+
+export type AiGate = { paused: false } | { paused: true; reason: AiPauseReason };
+
+export const aiGateActive: AiGate = { paused: false };
+
+/** Rótulo único do estado da IA quando a cobrança ou `ai_enabled` a silencia. */
+export function aiGateText(gate: AiGate | null | undefined): string | null {
+  if (gate?.paused !== true) return null;
+  if (gate.reason === 'ai_disabled') return 'IA desligada';
+  return gate.reason === 'trial_expired'
+    ? 'IA pausada · teste grátis vencido'
+    : 'IA pausada · assinatura pausada';
+}
+
+/** Frase curta que explica como a IA volta a responder. */
+export function aiGateHint(gate: AiGate | null | undefined): string | null {
+  if (gate?.paused !== true) return null;
+  if (gate.reason === 'ai_disabled') {
+    return 'Ligue a IA em Meu Assistente para ela voltar a responder o WhatsApp.';
+  }
+  return 'A IA volta a responder quando a assinatura estiver em dia. O WhatsApp continua conectado.';
+}
+
+type AiGateProgress = {
+  facts?: {
+    aiEnabled?: boolean;
+    subscriptionAllowsAi?: boolean;
+    trial?: { expired?: boolean };
+  };
+};
+
+/**
+ * Lê o progresso do assistente (rota só do proprietário). Sem essa leitura o
+ * painel não afirma nada novo: devolve `null` e as telas seguem o estado da
+ * conversa, como antes.
+ */
+export function readAiGate(progress: AiGateProgress | null | undefined): AiGate | null {
+  const facts = progress?.facts;
+  if (!facts || typeof facts.subscriptionAllowsAi !== 'boolean') return null;
+  if (facts.aiEnabled === false) return { paused: true, reason: 'ai_disabled' };
+  if (facts.subscriptionAllowsAi) return aiGateActive;
+  return {
+    paused: true,
+    reason: facts.trial?.expired === true ? 'trial_expired' : 'subscription_paused',
+  };
+}
+
+async function fetchAiGate(): Promise<AiGate | null> {
+  try {
+    const response = await apiFetch('/api/setup-assistant');
+    if (!response.ok) return null;
+    return readAiGate((await response.json()) as AiGateProgress);
+  } catch {
+    return null;
+  }
+}
+
+let aiGateCache: { generation: number; value: Promise<AiGate | null> } | null = null;
+let aiGateInFlight: Promise<AiGate | null> | null = null;
+
+/** Leitura guardada por sessão: Conversas e CRM compartilham a mesma resposta. */
+export function loadAiGate(): Promise<AiGate | null> {
+  const generation = getSessionGeneration();
+  if (aiGateCache?.generation === generation) return aiGateCache.value;
+  const value = fetchAiGate();
+  aiGateCache = { generation, value };
+  return value;
+}
+
+/** Busca de novo, mesmo com a leitura anterior guardada (foco e ação de cobrança). */
+export function refreshAiGate(): Promise<AiGate | null> {
+  if (aiGateInFlight) return aiGateInFlight;
+  const value = fetchAiGate();
+  aiGateInFlight = value;
+  aiGateCache = { generation: getSessionGeneration(), value };
+  void value.then(
+    () => {
+      if (aiGateInFlight === value) aiGateInFlight = null;
+    },
+    () => {
+      if (aiGateInFlight === value) aiGateInFlight = null;
+    },
+  );
+  return value;
+}
+
+/**
+ * Estado da IA para as telas do painel. Revalida no foco da aba e depois de
+ * qualquer ação de cobrança, sem laço de polling (achado 6).
+ */
+export function useAiGate(): AiGate | null {
+  const [gate, setGate] = useState<AiGate | null>(null);
+
+  useEffect(() => {
+    const generation = getSessionGeneration();
+    let active = true;
+    const apply = (next: AiGate | null) => {
+      if (!active || generation !== getSessionGeneration()) return;
+      setGate(next);
+    };
+    const revalidate = () => {
+      void refreshAiGate().then(apply);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+    void loadAiGate().then(apply);
+    window.addEventListener('focus', revalidate);
+    window.addEventListener(subscriptionUpdatedEvent, revalidate);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', revalidate);
+      window.removeEventListener(subscriptionUpdatedEvent, revalidate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  return gate;
+}
+
 const emptyTrial: TrialSummary = { startedAt: null, endsAt: null, active: false, expired: false };
 
 type SubscriptionSnapshot = {
@@ -146,6 +272,13 @@ function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | n
     return { text: 'Seu teste grátis acabou. A IA está pausada.', ended: true };
   }
   return { text: 'Seu teste grátis de 7 dias começa quando você ligar a IA.', ended: false };
+}
+
+/** O botão do teste vencido nunca parece a ação principal: a cobrança está desligada. */
+export function trialCtaCopy(billingEnabled: boolean) {
+  return billingEnabled
+    ? { label: 'Assinar', hint: 'Pagamento em breve.' }
+    : { label: 'Assinar', hint: 'Pagamento em breve · cobrança indisponível.' };
 }
 
 function customerError(customer: BillingCustomer) {
@@ -352,6 +485,7 @@ export function SubscriptionPanel(props: {
   // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
   const trialMode = !billingEnabled && selfService;
   const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
+  const trialCta = trialCtaCopy(billingEnabled);
   const showCheckout =
     billingEnabled && !trialMode && (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
@@ -402,10 +536,10 @@ export function SubscriptionPanel(props: {
               <p>{trialNotice.text}</p>
               {trialNotice.ended ? (
                 <div className="subscription-actions">
-                  <button type="button" disabled>
-                    Assinar
+                  <button className="secondary" type="button" disabled>
+                    {trialCta.label}
                   </button>
-                  <small>Pagamento em breve</small>
+                  <small>{trialCta.hint}</small>
                 </div>
               ) : null}
             </div>

@@ -197,13 +197,16 @@ type StepView = {
   href: string;
 };
 
-function stepsFromProgress(
+export function stepsFromProgress(
   progress: Progress,
   connectionState: WhatsAppConnectionState | null = null,
 ): StepView[] {
   const facts = progress.facts;
   const questions = Math.min(facts.questionsTested, testedQuestionsRequired);
-  const connectDone = facts.whatsappConnected && facts.subscriptionAllowsAi;
+  // O passo do WhatsApp vem do mesmo fato do rodapé "Conectado". A assinatura
+  // só entra aqui quando a cobrança está ligada e o passo vira "Assinar e conectar".
+  const connectDone =
+    facts.whatsappConnected && (!progress.billingEnabled || facts.subscriptionAllowsAi);
   return [
     {
       key: 'explain',

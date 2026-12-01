@@ -27,6 +27,7 @@ import {
   type Temperature,
 } from './crm-api.js';
 import { usePanelResource } from './panel-resource.js';
+import { useAiGate } from './subscription-panel.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './crm.css';
 
@@ -86,6 +87,8 @@ function BoardSkeleton() {
 
 export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: string) => void }) {
   const [meta, setMeta] = useState<Meta | null>(null);
+  /** Portão da IA: com a cobrança bloqueando, o card não diz "IA ativa". */
+  const gate = useAiGate();
   const [config, setConfig] = useState<Config | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selected, setSelected] = useState<Contact | null>(null);
@@ -390,7 +393,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   function renderCard(card: BoardCard) {
     const name = card.name || card.phone;
     const quote = meta?.canApproveQuotes ? quotes[card.contactId] : undefined;
-    const status = controlStateText(card.controlState);
+    const status = controlStateText(card.controlState, gate);
     return (
       <article
         className="card crm-card"

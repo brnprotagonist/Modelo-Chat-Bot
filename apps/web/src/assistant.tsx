@@ -120,6 +120,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
+  /** O esqueleto não pode girar para sempre: depois de alguns segundos vira erro com retry. */
+  const [slowLoad, setSlowLoad] = useState(false);
   const [error, setError] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState('');
@@ -393,6 +395,17 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     void load(request.signal);
     return () => request.abort();
   }, [load]);
+
+  // Carga lenta nunca vira esqueleto indefinido (achado 5): a pessoa recebe o
+  // erro com "Tentar novamente" e o formulário aparece assim que o rascunho chega.
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoad(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoad(true), 8_000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const valid =
     assistantName.trim().length >= 1 &&
@@ -723,13 +736,22 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               if (controller.current) void load(controller.current.signal);
             }}
           />
-        ) : loading ? (
+        ) : loading && !slowLoad ? (
           <div className="assistant-loading" role="status" aria-label="Carregando Meu Assistente">
             <Skeleton width="240px" height="26px" label="Carregando título" />
             <Skeleton width="100%" height="16px" label="Carregando descrição" />
             <Skeleton width="70%" height="16px" label="Carregando descrição" />
             <Skeleton width="100%" height="180px" radius="14px" label="Carregando configuração" />
           </div>
+        ) : loading ? (
+          <ErrorState
+            title="O Meu Assistente está demorando para carregar"
+            description="A conexão com o servidor não respondeu. Você pode tentar de novo sem perder nada."
+            retryLabel="Tentar novamente"
+            onRetry={() => {
+              if (controller.current) void load(controller.current.signal);
+            }}
+          />
         ) : (
           <EmptyState
             icon="alert"
