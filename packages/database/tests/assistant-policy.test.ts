@@ -94,7 +94,7 @@ describe('mandatory Meu Assistente questions', () => {
         ...completeFacts,
         configuration: { ...completeConfiguration, pricingPolicy: 'FIXED' },
       }),
-    ).toEqual([]);
+    ).toEqual(['pricing']);
     expect(
       missingMandatoryAssistantQuestions({
         ...completeFacts,
