@@ -25,7 +25,7 @@ import {
   acceptSalesDecision,
   AgendaTimeRejectedError,
   contactStageForDecision,
-  HANDOFF_CUSTOMER_NOTICE,
+  handoffCustomerMessage,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
@@ -564,11 +564,17 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           action: decision.agendaAction,
         });
         if (agendaResult.kind === 'handoff') {
+          // Cancelar ou remarcar depois de pago é motivo fechado: o cliente
+          // recebe a mensagem fixa e o dono, a Pendência.
           decision = {
             ...decision,
-            reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+            reply_parts: [handoffCustomerMessage('PAID_RESCHEDULE_OR_CANCEL')!],
             proposed_action: 'HANDOFF',
-            handoff: { requested: true, reason: agendaResult.reason },
+            handoff: {
+              requested: true,
+              reason: agendaResult.reason,
+              reason_code: 'PAID_RESCHEDULE_OR_CANCEL',
+            },
             agendaAction: undefined,
           };
         } else if (agendaResult.kind === 'cancelled') {
@@ -679,6 +685,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     if (shouldCreateQuoteRequest(decision)) {
       await database.ensureQuoteRequest(job, opportunityId);
+    } else if (decision.handoff.reason_code === 'UNCATALOGUED_QUOTE') {
+      // Orçamento fora do catálogo é motivo fechado: o pedido entra na fila de
+      // orçamentos com `QUOTE_REQUEST`, e não como pedido de pessoa.
+      await database.ensureQuoteRequest(job, opportunityId, 'UNCATALOGUED_QUOTE');
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
@@ -712,7 +722,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context, error);
+        decision = rejectedDecisionFallback(context);
         handoffRejection = error;
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };

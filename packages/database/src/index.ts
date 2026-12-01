@@ -162,6 +162,7 @@ import {
   syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
 } from './handoff.js';
+export { OPEN_HANDOFF_PENDENCY_SQL } from './handoff.js';
 export {
   CONTACT_STAGES,
   ContactStageNotFoundError,

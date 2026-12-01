@@ -71,16 +71,6 @@ export function customerRecentlyRequestedPix(context: ContextPack): boolean {
 
 class SchemaRejectedDecisionError extends RejectedDecisionError {}
 
-class StyleRejectedDecisionError extends RejectedDecisionError {
-  constructor(
-    message: string,
-    readonly warnings: readonly string[],
-    readonly decision: SalesTurnDecision,
-  ) {
-    super(message);
-  }
-}
-
 const runtimeBlockingStyleWarnings = new Set([
   'internal_jargon',
   'corporate_language',
@@ -125,14 +115,46 @@ export function sanitizeOwnerSummary(input: unknown): string | undefined {
 }
 
 /**
- * Única mensagem ao cliente quando a IA abre uma Pendência de Handoff.
- *
- * A decisão do Brian em 2026-11-12 vale para HUMAN_REQUEST, KNOWLEDGE_GAP e
- * KNOWLEDGE_CONFLICT: o cliente é avisado de que a equipe foi notificada, a IA
- * fica silenciosa e a Pendência só é resolvida pela resposta do dono no app
- * depois da coexistência. O texto não promete prazo, preço ou condição.
+ * Mensagens fixas ao cliente dos motivos fechados (decisão do Brian em
+ * 01/12/2026). O texto do modelo é substituído por estas mensagens: o cliente
+ * nunca recebe "avisei a equipe" fora destes casos e o dono sempre vê o mesmo
+ * encaminhamento para o mesmo motivo.
  */
-export const HANDOFF_CUSTOMER_NOTICE = 'Avisei a equipe, alguém vai te responder por aqui.';
+export const HANDOFF_CUSTOMER_MESSAGES = {
+  /** Pessoa, reclamação ou reembolso. */
+  PERSON: 'Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve.',
+  /** Condição fora da política comercial. */
+  CONDITION: 'Vou avaliar essa condição e já te retorno.',
+  /** Orçamento de algo que o catálogo não cobre. */
+  QUOTE: 'Um momento, vou avaliar com a equipe e já te retorno com o valor.',
+  /** Pergunta que a IA não sabe responder. */
+  QUESTION: 'Essa eu vou confirmar e já te falo.',
+  /** Comprovante para conferir: mantém o fluxo do Pix já existente. */
+  RECEIPT: 'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+} as const;
+
+/** Fala fixa por motivo fechado; `null` para motivo ausente ou desconhecido. */
+export function handoffCustomerMessage(reasonCode: string | null | undefined): string | null {
+  switch (reasonCode) {
+    case 'CUSTOMER_ASKED_PERSON':
+    case 'COMPLAINT_OR_REFUND':
+    case 'PAID_RESCHEDULE_OR_CANCEL':
+      return HANDOFF_CUSTOMER_MESSAGES.PERSON;
+    case 'COMMERCIAL_POLICY_EXCEPTION':
+      return HANDOFF_CUSTOMER_MESSAGES.CONDITION;
+    case 'UNCATALOGUED_QUOTE':
+      return HANDOFF_CUSTOMER_MESSAGES.QUOTE;
+    case 'UNANSWERED_QUESTION':
+      return HANDOFF_CUSTOMER_MESSAGES.QUESTION;
+    case 'PAYMENT_RECEIPT':
+      return HANDOFF_CUSTOMER_MESSAGES.RECEIPT;
+    default:
+      return null;
+  }
+}
+
+/** O modelo pediu Handoff por um motivo fora da lista fechada (vira venda). */
+export class UnrecognizedHandoffReasonError extends RejectedDecisionError {}
 
 function softenColdTechnicalLanguage(value: string): string {
   return value
@@ -218,11 +240,15 @@ function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDec
     ...decision,
     reply_parts: decision.reply_parts.map(softenColdTechnicalLanguage),
   };
-  if (softened.proposed_action === 'HANDOFF') {
-    // Qualquer Handoff abre uma Pendência que silencia a conversa. O cliente
-    // recebe uma única mensagem curta avisando que a equipe foi notificada; a
-    // mensagem do modelo é substituída para o aviso ser sempre o mesmo.
-    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_NOTICE] };
+  // Um Handoff fechado usa a mensagem fixa do motivo; os estilos são reparados
+  // e enviados, nunca viram aviso genérico.
+  const closedMessage = handoffCustomerMessage(decision.handoff.reason_code);
+  if (softened.proposed_action === 'HANDOFF' && closedMessage) {
+    return { ...softened, reply_parts: [closedMessage] };
+  }
+  // Conhecimento bloqueante é a pergunta que a IA não sabe responder.
+  if (softened.proposed_action === 'HANDOFF' && decision.knowledge_status !== 'SUFFICIENT') {
+    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUESTION] };
   }
   return rebalanceReplyParts(softened);
 }
@@ -350,6 +376,22 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (handoffAction !== decision.handoff.requested) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
+  // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por
+  // uma resposta de venda determinística, sem Pendência (#458). O conflito de
+  // conhecimento bloqueante é a exceção: não é motivo comercial e já tem o
+  // próprio caminho crítico.
+  if (
+    handoffAction &&
+    decision.knowledge_status === 'SUFFICIENT' &&
+    !handoffCustomerMessage(decision.handoff.reason_code) &&
+    // A ação de agenda é validada contra a oferta do backend; quando ela exige
+    // uma pessoa, o motivo é remarcar ou cancelar depois de pago.
+    !decision.agendaAction
+  ) {
+    throw new UnrecognizedHandoffReasonError(
+      'AI proposed a handoff reason outside the closed list',
+    );
+  }
 
   // Com agenda no Context Pack, uma agendaAction é validada contra a oferta do
   // backend, e o texto do turno vira o template determinístico (preço do
@@ -430,6 +472,25 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const lastCustomerMessage =
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
+  // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
+  // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
+  styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
+
+  return {
+    ...decision,
+    memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
+  };
+}
+
+/**
+ * Códigos de estilo que o turno apresentou depois do reparo determinístico.
+ * São registrados no log e nunca recusam a resposta (issue #457).
+ */
+export function styleWarningsFor(
+  decision: SalesTurnDecision,
+  lastCustomerMessage: string,
+  hasValidatedCatalogPrice: boolean,
+): string[] {
   const styleWarnings: string[] = [
     ...conversationStyleWarnings(decision.reply_parts, lastCustomerMessage).filter(
       (warning) =>
@@ -441,32 +502,18 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (decision.reply_parts.length > 2) {
     styleWarnings.push('too_many_reply_parts');
   }
-  if (handoffAction && decision.reply_parts.length !== 1) {
+  if (decision.proposed_action === 'HANDOFF' && decision.reply_parts.length !== 1) {
     styleWarnings.push('handoff_must_be_one_short_message');
   }
   if (
-    handoffAction &&
+    decision.proposed_action === 'HANDOFF' &&
     /\b(?:pode|consegue)\s+(?:assumir|atender|organizar|responder|trabalhar|entender|manter)\b/i.test(
-      replyText,
+      decision.reply_parts.join('\n'),
     )
   ) {
     styleWarnings.push('handoff_repeated_product_pitch');
   }
-  if (styleWarnings.length > 0) {
-    throw new StyleRejectedDecisionError(
-      `AI reply failed conversation style guardrails: ${styleWarnings.join(', ')}`,
-      styleWarnings,
-      {
-        ...decision,
-        memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
-      },
-    );
-  }
-
-  return {
-    ...decision,
-    memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
-  };
+  return styleWarnings;
 }
 
 export async function acceptSalesDecision(
@@ -474,17 +521,17 @@ export async function acceptSalesDecision(
   context: ContextPack,
 ): Promise<{ decision: SalesTurnDecision; styleWarnings: readonly string[] | null }> {
   const rawDecision = await decide(context);
-  try {
-    return {
-      decision: validateSalesDecision(rawDecision, context),
-      styleWarnings: null,
-    };
-  } catch (error) {
-    if (!(error instanceof StyleRejectedDecisionError)) throw error;
-    throw new StyleRejectedDecisionError(
-      `AI reply still failed style guardrails after deterministic repair: ${error.warnings.join(', ')}`,
-      error.warnings,
-      error.decision,
-    );
-  }
+  const decision = validateSalesDecision(rawDecision, context);
+  const lastCustomerMessage =
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '';
+  const hasValidatedCatalogPrice =
+    commercialValuePattern.test(
+      decision.reply_parts.join('\n').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+    ) && usesOnlyOwnerApprovedCatalogPrices(decision.reply_parts.join('\n'), context);
+  const warnings = styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
+  return {
+    decision,
+    styleWarnings: warnings.length > 0 ? warnings : null,
+  };
 }

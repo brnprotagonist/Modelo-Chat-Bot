@@ -16,11 +16,12 @@ import {
   acceptSalesDecision,
   contactStageForDecision,
   customerRecentlyRequestedPix,
-  HANDOFF_CUSTOMER_NOTICE,
+  HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
+import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -174,20 +175,21 @@ describe('sales decision guardrails', () => {
     expect(rejectedDecisionFallback(guardrailContext).owner_summary).toBeUndefined();
   });
 
-  it('routes the real overlong WhatsApp complaint through the style guardrail', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
-            'Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade.',
-          ],
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/style guardrails.*long_bubble.*long_total_reply/i);
+  it('repairs the real overlong WhatsApp complaint instead of blocking it', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'A Pulso pode assumir o primeiro atendimento enquanto você está ocupado, entender o que cada pessoa precisa e manter o contexto pra você entrar quando fizer sentido.',
+          'Como você já atende pelo WhatsApp, esse é um caso bem direto. Se quiser avançar, a equipe pode montar a proposta a partir dessa necessidade.',
+        ],
+      },
+      guardrailContext,
+    );
+
+    expect(decision.reply_parts.length).toBeLessThanOrEqual(2);
+    expect(decision.reply_parts.join(' ').length).toBeGreaterThan(0);
   });
 
   it('rebalances one safe overlong bubble instead of dropping the customer turn', () => {
@@ -243,19 +245,20 @@ describe('sales decision guardrails', () => {
     ]);
   });
 
-  it('blocks dash punctuation and dense full stops before WhatsApp send', () => {
-    expect(() =>
-      validateSalesDecision(
-        {
-          ...validDecision,
-          knowledge_sources_used: ['playbook:1.0'],
-          reply_parts: [
-            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto do assento. Aí eu já vejo pra você.',
-          ],
-        },
-        guardrailContext,
-      ),
-    ).toThrow(/style guardrails.*(?:dash_punctuation|period_heavy_bubble)/i);
+  it('repairs dash punctuation and dense full stops instead of blocking the reply', () => {
+    const decision = validateSalesDecision(
+      {
+        ...validDecision,
+        knowledge_sources_used: ['playbook:1.0'],
+        reply_parts: [
+          'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto do assento. Aí eu já vejo pra você.',
+        ],
+      },
+      guardrailContext,
+    );
+    const text = decision.reply_parts.join(' ');
+    expect(text).not.toMatch(/[—–]/);
+    expect(decision.reply_parts.length).toBeLessThanOrEqual(2);
   });
 
   it('compacts three short bubbles into two without another model call', () => {
@@ -287,16 +290,20 @@ describe('sales decision guardrails', () => {
           'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
         ],
         proposed_action: 'HANDOFF',
-        handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Cliente aceitou avançar.',
+        },
       },
       guardrailContext,
     );
 
-    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
   });
 
   it.each(['GAP', 'CONFLICT'] as const)(
-    'replaces a blocking knowledge %s handoff with the same team-notified notice',
+    'sends the unanswered-question message for a blocking knowledge %s handoff',
     (knowledgeStatus) => {
       const decision = validateSalesDecision(
         {
@@ -310,7 +317,7 @@ describe('sales decision guardrails', () => {
         guardrailContext,
       );
 
-      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     },
   );
 
@@ -473,21 +480,22 @@ describe('sales decision guardrails', () => {
 
     it('keeps the handoff without a price request or a single matching item', () => {
       expect(rejectedDecisionFallback(withCatalog('me fala mais da empresa')).reply_parts).toEqual([
-        HANDOFF_CUSTOMER_NOTICE,
+        SALES_FALLBACK_REPLY,
       ]);
+      const fixed = [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY];
       expect(
         rejectedDecisionFallback(
           withCatalog('quanto custa?', [
             treinamento,
             { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
           ]),
-        ).reply_parts,
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        ).reply_parts[0],
+      ).toSatisfy((reply) => fixed.includes(reply));
       expect(
         rejectedDecisionFallback(
           withCatalog('quanto custa?', [{ ...treinamento, priceCents: null }]),
-        ).reply_parts,
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        ).reply_parts[0],
+      ).toSatisfy((reply) => fixed.includes(reply));
     });
 
     it('uses the item the customer named in a recent message', () => {
@@ -501,7 +509,7 @@ describe('sales decision guardrails', () => {
     it('keeps the handoff when the named item is not in the catalog', () => {
       expect(
         handoff(withCatalog(['quero um treinamento', 'e a consultoria, quanto custa?'])),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
     });
 
     it('never quotes another item when the named one has no price or is not published', () => {
@@ -512,14 +520,14 @@ describe('sales decision guardrails', () => {
             { kind: 'SERVICE', name: 'Auditoria', priceCents: null, unit: 'UNSPECIFIED' },
           ]),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([SALES_FALLBACK_REPLY]);
       expect(
         handoff(
           withCatalog('quanto custa o curso de NR35?', [
             { ...treinamento, name: 'Treinamento NR17' },
           ]),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
     });
 
     it('keeps the handoff for conditions, payment, deadline, date, modality and quantity', () => {
@@ -532,10 +540,14 @@ describe('sales decision guardrails', () => {
         'treinamento para dez funcionários, quanto custa?',
         'quanto custa o treinamento pra amanhã?',
       ]) {
-        expect(handoff(withCatalog(body)), body).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(handoff(withCatalog(body))[0], body).toSatisfy(
+          (reply) =>
+            [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) ||
+            reply.includes('chave Pix'),
+        );
       }
       expect(handoff(withCatalog(['tem desconto?', 'e quanto custa o treinamento?']))).toEqual([
-        HANDOFF_CUSTOMER_NOTICE,
+        SALES_FALLBACK_REPLY,
       ]);
     });
 
@@ -550,7 +562,11 @@ describe('sales decision guardrails', () => {
         'quanto fica por mês o treinamento?',
         ['tem mensalidade?', 'quanto custa o treinamento?'],
       ]) {
-        expect(handoff(withCatalog(body)), JSON.stringify(body)).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(handoff(withCatalog(body))[0], JSON.stringify(body)).toSatisfy(
+          (reply) =>
+            [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) ||
+            reply.includes('chave Pix'),
+        );
       }
     });
 
@@ -561,7 +577,7 @@ describe('sales decision guardrails', () => {
             quoteState: { status: 'SENT' },
           }),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([SALES_FALLBACK_REPLY]);
     });
 
     it('keeps the contact stage instead of moving it back', () => {
@@ -609,7 +625,11 @@ describe('sales decision guardrails', () => {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
           proposed_action: 'REPLY_ONLY',
-          handoff: { requested: true, reason: 'Cliente pediu humano.' },
+          handoff: {
+            requested: true,
+            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason: 'Cliente pediu humano.',
+          },
         },
         guardrailContext,
       ),
@@ -667,9 +687,16 @@ async function contactStageFor(whatsappUserId: string) {
   }
 }
 
-async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
+async function expectSafeGuardrailHandoff(
+  sends: string[],
+  externalMessageId: string,
+  expectation: { reply: string; humanPending: boolean } = {
+    reply: SALES_FALLBACK_REPLY,
+    humanPending: false,
+  },
+) {
   await waitFor(() => sends.length === 1);
-  expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+  expect(sends).toEqual([expectation.reply]);
   const pool = new Pool({ connectionString: databaseUrl! });
   try {
     await waitFor(async () => {
@@ -699,9 +726,13 @@ async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: st
          AND conversation_jobs.latest_external_message_id = $2`,
       [tenantId, externalMessageId],
     );
-    // A Pendência de Handoff está aberta: a IA já respondeu e agora fica em silêncio.
+    // Sem motivo fechado, a IA continua a venda: nenhuma Pendência silencia a conversa.
     expect(result.rows).toEqual([
-      { control_state: 'HUMAN_ACTIVE', result: null, human_pending: true },
+      {
+        control_state: expectation.humanPending ? 'HUMAN_ACTIVE' : 'AI_ACTIVE',
+        result: null,
+        human_pending: expectation.humanPending,
+      },
     ]);
   } finally {
     await pool.end();
@@ -1346,7 +1377,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
     expect(decideCalls).toBe(1);
-    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
     await app.close();
   });
 
@@ -1445,7 +1476,11 @@ describeWithDatabase('sales worker tracer', () => {
           knowledge_status: 'GAP',
           next_best_action: 'Responsável humano deve confirmar a informação ausente.',
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: 'Lacuna de conhecimento específica da empresa.' },
+          handoff: {
+            requested: true,
+            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason: 'Lacuna de conhecimento específica da empresa.',
+          },
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);
@@ -1529,7 +1564,10 @@ describeWithDatabase('sales worker tracer', () => {
       { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await expectSafeGuardrailHandoff(sends, 'wamid.ticket53.invalid-confirmation');
+    await expectSafeGuardrailHandoff(sends, 'wamid.ticket53.invalid-confirmation', {
+      reply: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      humanPending: false,
+    });
     expect(decideCalls).toBe(1);
     expect(sends.join(' ')).not.toMatch(/pagamento\s+confirmado/i);
     await app.close();

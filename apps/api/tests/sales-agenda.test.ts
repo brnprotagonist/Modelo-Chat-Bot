@@ -458,6 +458,9 @@ describe('sales agenda decision guardrail', () => {
     const noAgenda: ContextPack = { ...asking };
     delete noAgenda.agenda;
     expect(rejectedDecisionFallback(noAgenda).proposed_action).toBe('HANDOFF');
+    expect(rejectedDecisionFallback(noAgenda).reply_parts).toEqual([
+      'Essa eu vou confirmar e já te falo.',
+    ]);
     const otherSubject = {
       ...asking,
       recent_messages: [{ ...asking.recent_messages[0]!, body: 'Vocês fazem desconto?' }],
@@ -1467,14 +1470,16 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual(['Avisei a equipe, alguém vai te responder por aqui.']);
+    expect(sends).toEqual([
+      'Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve.',
+    ]);
     const pendency = await admin.query<{ reason_code: string; status: string }>(
       `SELECT reason_code, status FROM actionable_pendencies
        WHERE tenant_id = $1 AND conversation_id = $2`,
       [tenantId, job!.conversationId],
     );
     expect(pendency.rows[0]).toMatchObject({ status: 'OPEN' });
-    expect(pendency.rows[0]?.reason_code).toContain('Cliente pediu para cancelar');
+    expect(pendency.rows[0]?.reason_code).toContain('remarcar ou cancelar depois do pagamento');
     const reservation = await admin.query<{ status: string }>(
       `SELECT status FROM calendar_reservations
        WHERE tenant_id = $1 AND idempotency_key = 'paid-reservation-cancel'`,
