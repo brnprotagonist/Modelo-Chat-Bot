@@ -244,11 +244,17 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   }
 
   if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
+    // O dono precisa saber que a cobrança pausou a IA (#1). O alerta é da
+    // empresa, não de cada mensagem, e some quando o portão libera de novo.
+    // Nenhuma Pendência e nenhuma mensagem ao cliente: a pausa continua
+    // silenciosa para quem está esperando (decisão de 16/11/2026).
+    await database.syncAiPausedAlert(job.tenantId, true).catch(() => null);
     return {
       outcome: 'without_send',
       reason: 'Subscription does not allow AI replies',
     };
   }
+  await database.syncAiPausedAlert(job.tenantId, false).catch(() => null);
 
   if (
     !(await database.conversationHasMessageSinceAiEnabled(

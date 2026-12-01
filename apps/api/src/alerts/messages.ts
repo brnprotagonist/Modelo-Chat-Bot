@@ -88,6 +88,19 @@ export function buildAlertEmail(
     };
   }
 
+  if (alert.kind === 'ai_paused') {
+    if (!context.tenantName) return null;
+    return {
+      to: context.ownerEmail!,
+      subject: `A IA da ${context.tenantName} está pausada`,
+      text: [
+        `A IA da ${context.tenantName} está pausada: a assinatura ou o teste grátis venceu.`,
+        'O WhatsApp continua conectado e as mensagens ficam registradas para você responder.',
+        'Regularize a assinatura no painel para a IA voltar a atender sozinha.',
+      ].join('\n'),
+    };
+  }
+
   if (alert.kind === 'account_message_limit_reached') {
     if (!context.tenantName) return null;
     return {
