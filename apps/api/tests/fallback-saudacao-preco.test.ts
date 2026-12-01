@@ -179,8 +179,8 @@ describe('fallback determinístico do comprovante', () => {
     expect(decision.contact_stage).toBe('Comprovante enviado');
     expect(decision.reply_parts).toHaveLength(1);
     const reply = decision.reply_parts[0]!;
-    expect(reply).toContain('Recebi o comprovante');
-    expect(reply).toContain('equipe');
+    expect(reply).toContain('Recebi seu comprovante');
+    expect(reply).not.toContain('equipe');
     expect(reply).not.toMatch(
       /pagamento\s+(?:confirmado|recebido|aprovado|compensado)|recebemos\s+o\s+pagamento|pix\s+caiu|já\s+está\s+pago/i,
     );
