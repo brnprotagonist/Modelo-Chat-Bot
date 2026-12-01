@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { conversationStyleWarnings } from '../src/evals.js';
 import type { ContextPack } from '../src/sales/contracts.js';
 import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
-import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
 
 type InboundMessage = ContextPack['recent_messages'][number];

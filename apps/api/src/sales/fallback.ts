@@ -291,15 +291,15 @@ function validatedFallbackReply(
 /** Texto antigo, mantido quando o motivo real da rejeição não é conhecido. */
 export const GENERIC_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
 
-const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;
-
 /** Condição comercial que só a política do Playbook pode responder. */
 const commercialConditionPattern =
   /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*|juros|entrada|sinal|mensal\w*|cupo\w*|promo\w*|condic\w*|pagamento|cartao|credito|debito|boleto|pix|vezes|vista)\b/;
 
 /** Resposta de venda determinística quando o motivo do Handoff não é fechado. */
 export const SALES_FALLBACK_REPLY =
-  'Me conta um pouco mais do que você precisa, que eu te ajudo a seguir';/**
+  'Me conta um pouco mais do que você precisa, que eu te ajudo a seguir';
+
+/**
  * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
  * produto em português: códigos e mensagens internas nunca chegam ao painel.
  */
@@ -511,13 +511,8 @@ function salesReplyDecision(context: ContextPack): SalesTurnDecision {
  * uma resposta de venda. Nunca chama o modelo de novo (PM-20261110-970251c2) e
  * nunca manda o aviso genérico de Handoff (issues #457 e #458). O simulador usa
  * a mesma função para mostrar ao dono o que o WhatsApp vai responder.
- *
- * `rejection` é o erro do guard que o worker capturou.
  */
-export function rejectedDecisionFallback(
-  context: ContextPack,
-  rejection?: unknown,
-): SalesTurnDecision {
+export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
   const source = `playbook:${context.playbook.version}`;
 
   if (customerRecentlyRequestedPix(context) && context.payment.pix) {
@@ -681,11 +676,7 @@ export function rejectedDecisionFallback(
   // O cliente pediu os dados Pix e a empresa não tem chave: a IA não pode
   // confirmar o que não existe. Vira a pendência leve de pergunta sem resposta.
   if (customerRecentlyRequestedPix(context) && !context.payment.pix) {
-    return closedReasonDecision(
-      context,
-      'UNANSWERED_QUESTION',
-      HANDOFF_CUSTOMER_MESSAGES.QUESTION,
-    );
+    return closedReasonDecision(context, 'UNANSWERED_QUESTION', HANDOFF_CUSTOMER_MESSAGES.QUESTION);
   }
 
   // Motivos fechados reconhecidos na mensagem do cliente: a mensagem fixa

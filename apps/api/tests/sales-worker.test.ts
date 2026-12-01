@@ -290,7 +290,11 @@ describe('sales decision guardrails', () => {
           'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
         ],
         proposed_action: 'HANDOFF',
-        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente aceitou avançar.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Cliente aceitou avançar.',
+        },
       },
       guardrailContext,
     );
@@ -536,7 +540,11 @@ describe('sales decision guardrails', () => {
         'treinamento para dez funcionários, quanto custa?',
         'quanto custa o treinamento pra amanhã?',
       ]) {
-        expect(handoff(withCatalog(body))[0], body).toSatisfy((reply) => [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) || reply.includes('chave Pix'));
+        expect(handoff(withCatalog(body))[0], body).toSatisfy(
+          (reply) =>
+            [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) ||
+            reply.includes('chave Pix'),
+        );
       }
       expect(handoff(withCatalog(['tem desconto?', 'e quanto custa o treinamento?']))).toEqual([
         SALES_FALLBACK_REPLY,
@@ -554,7 +562,11 @@ describe('sales decision guardrails', () => {
         'quanto fica por mês o treinamento?',
         ['tem mensalidade?', 'quanto custa o treinamento?'],
       ]) {
-        expect(handoff(withCatalog(body))[0], JSON.stringify(body)).toSatisfy((reply) => [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) || reply.includes('chave Pix'));
+        expect(handoff(withCatalog(body))[0], JSON.stringify(body)).toSatisfy(
+          (reply) =>
+            [...Object.values(HANDOFF_CUSTOMER_MESSAGES), SALES_FALLBACK_REPLY].includes(reply) ||
+            reply.includes('chave Pix'),
+        );
       }
     });
 
@@ -613,7 +625,11 @@ describe('sales decision guardrails', () => {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
           proposed_action: 'REPLY_ONLY',
-          handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu humano.' },
+          handoff: {
+            requested: true,
+            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason: 'Cliente pediu humano.',
+          },
         },
         guardrailContext,
       ),
@@ -674,7 +690,10 @@ async function contactStageFor(whatsappUserId: string) {
 async function expectSafeGuardrailHandoff(
   sends: string[],
   externalMessageId: string,
-  expectation: { reply: string; humanPending: boolean } = { reply: SALES_FALLBACK_REPLY, humanPending: false },
+  expectation: { reply: string; humanPending: boolean } = {
+    reply: SALES_FALLBACK_REPLY,
+    humanPending: false,
+  },
 ) {
   await waitFor(() => sends.length === 1);
   expect(sends).toEqual([expectation.reply]);
@@ -1457,7 +1476,11 @@ describeWithDatabase('sales worker tracer', () => {
           knowledge_status: 'GAP',
           next_best_action: 'Responsável humano deve confirmar a informação ausente.',
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Lacuna de conhecimento específica da empresa.' },
+          handoff: {
+            requested: true,
+            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason: 'Lacuna de conhecimento específica da empresa.',
+          },
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);
@@ -1541,7 +1564,10 @@ describeWithDatabase('sales worker tracer', () => {
       { id: 'wamid.ticket53.invalid-confirmation', body: 'O pagamento já caiu?' },
     ]);
     expect((await postWebhook(app, body)).statusCode).toBe(200);
-    await expectSafeGuardrailHandoff(sends, 'wamid.ticket53.invalid-confirmation', { reply: HANDOFF_CUSTOMER_MESSAGES.QUESTION, humanPending: false });
+    await expectSafeGuardrailHandoff(sends, 'wamid.ticket53.invalid-confirmation', {
+      reply: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      humanPending: false,
+    });
     expect(decideCalls).toBe(1);
     expect(sends.join(' ')).not.toMatch(/pagamento\s+confirmado/i);
     await app.close();

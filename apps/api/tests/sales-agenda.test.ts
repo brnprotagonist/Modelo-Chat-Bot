@@ -1470,7 +1470,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual(['Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve.']);
+    expect(sends).toEqual([
+      'Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve.',
+    ]);
     const pendency = await admin.query<{ reason_code: string; status: string }>(
       `SELECT reason_code, status FROM actionable_pendencies
        WHERE tenant_id = $1 AND conversation_id = $2`,

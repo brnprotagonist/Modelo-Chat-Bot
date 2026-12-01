@@ -39,7 +39,13 @@ function context(overrides: Partial<ContextPack> = {}): ContextPack {
     session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },
     entry_route: null,
     recent_messages: [
-      { direction: 'INBOUND', body: 'Oi', sent_at: new Date().toISOString(), interaction: null, media: null },
+      {
+        direction: 'INBOUND',
+        body: 'Oi',
+        sent_at: new Date().toISOString(),
+        interaction: null,
+        media: null,
+      },
     ],
     missing_required_fields: [],
     quote_state: null,
@@ -156,26 +162,29 @@ describe('Handoff só por motivos fechados (#458)', () => {
       'UNANSWERED_QUESTION',
       'Pergunta sem resposta',
     ],
-  ] as const)('motivo %s usa a mensagem e a Pendência fixas', (reasonCode, message, kind, reason) => {
-    const accepted = validateSalesDecision(
-      decision({
-        proposed_action: 'HANDOFF',
-        reply_parts: ['texto livre do modelo'],
-        handoff: {
-          requested: true,
-          reason: 'motivo do dono',
-          reason_code: reasonCode,
-        },
-      }),
-      context(),
-    );
+  ] as const)(
+    'motivo %s usa a mensagem e a Pendência fixas',
+    (reasonCode, message, kind, reason) => {
+      const accepted = validateSalesDecision(
+        decision({
+          proposed_action: 'HANDOFF',
+          reply_parts: ['texto livre do modelo'],
+          handoff: {
+            requested: true,
+            reason: 'motivo do dono',
+            reason_code: reasonCode,
+          },
+        }),
+        context(),
+      );
 
-    expect(accepted.reply_parts).toEqual([message]);
-    expect(handoffPendencyForDecision(accepted, job)).toMatchObject({
-      kind,
-      reasonCode: reason,
-    });
-  });
+      expect(accepted.reply_parts).toEqual([message]);
+      expect(handoffPendencyForDecision(accepted, job)).toMatchObject({
+        kind,
+        reasonCode: reason,
+      });
+    },
+  );
 
   it('comprovante usa o texto do fluxo do Pix e o orçamento fora do catálogo a fila de orçamento', () => {
     const receipt = validateSalesDecision(
@@ -216,7 +225,6 @@ describe('Handoff só por motivos fechados (#458)', () => {
           },
         ],
       }),
-      new RejectedDecisionError('AI proposed a handoff reason outside the closed list'),
     );
 
     expect(fallback.proposed_action).toBe('REPLY_ONLY');
@@ -270,7 +278,7 @@ describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
       `INSERT INTO actionable_pendencies (
          tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
          required_permission, reason_code
-       ) VALUES ($1, 'UNANSWERED_QUESTION', $2, 'CONVERSATION', $2, $2, 'ASSUMIR_CHAT', 'Pergunta sem resposta')`,
+       ) VALUES ($1, 'UNANSWERED_QUESTION', $2::text, 'CONVERSATION', $2::uuid, $2::uuid, 'ASSUMIR_CHAT', 'Pergunta sem resposta')`,
       [tenantId, conversationId],
     );
 

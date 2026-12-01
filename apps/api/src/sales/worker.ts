@@ -722,7 +722,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context, error);
+        decision = rejectedDecisionFallback(context);
         handoffRejection = error;
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };

@@ -41,12 +41,7 @@ const UNKNOWN_REJECTION_REASON = 'Resposta automática bloqueada por regra comer
  * aqui duplicaria o alerta do mesmo turno.
  */
 const closedHandoffPendencies: Readonly<
-  Partial<
-    Record<
-      HandoffReasonCode,
-      { kind: HandoffPendency['kind']; reason: string }
-    >
-  >
+  Partial<Record<HandoffReasonCode, { kind: HandoffPendency['kind']; reason: string }>>
 > = {
   CUSTOMER_ASKED_PERSON: {
     kind: 'HUMAN_REQUEST',

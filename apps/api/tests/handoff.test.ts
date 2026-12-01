@@ -38,7 +38,11 @@ const handoffDecision: SalesTurnDecision = {
   missing_required_fields: [],
   next_best_action: 'Equipe deve assumir a conversa.',
   proposed_action: 'HANDOFF',
-  handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu atendimento humano.' },
+  handoff: {
+    requested: true,
+    reason_code: 'CUSTOMER_ASKED_PERSON',
+    reason: 'Cliente pediu atendimento humano.',
+  },
   memory_updates: [],
   opportunity_updates: [],
 };
@@ -269,7 +273,11 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Essa informação eu preciso confirmar antes de te orientar.'],
         knowledge_status: 'GAP',
         next_best_action: 'Responsável humano deve confirmar a informação ausente.',
-        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Lacuna de conhecimento.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Lacuna de conhecimento.',
+        },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_GAP',
@@ -282,7 +290,11 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Preciso confirmar com o responsável qual informação vale.'],
         knowledge_status: 'CONFLICT',
         next_best_action: 'Responsável humano deve resolver o conflito de fontes.',
-        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Conflito de conhecimento.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Conflito de conhecimento.',
+        },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_CONFLICT',

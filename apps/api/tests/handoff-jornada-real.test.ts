@@ -58,7 +58,11 @@ function handoffDecision(overrides: Partial<SalesTurnDecision> = {}): SalesTurnD
     missing_required_fields: [],
     next_best_action: 'Responsável humano deve continuar a conversa.',
     proposed_action: 'HANDOFF',
-    handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu uma pessoa da equipe' },
+    handoff: {
+      requested: true,
+      reason_code: 'CUSTOMER_ASKED_PERSON',
+      reason: 'Cliente pediu uma pessoa da equipe',
+    },
     memory_updates: [],
     opportunity_updates: [],
     ...overrides,

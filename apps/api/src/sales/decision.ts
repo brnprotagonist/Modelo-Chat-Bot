@@ -529,11 +529,7 @@ export async function acceptSalesDecision(
     commercialValuePattern.test(
       decision.reply_parts.join('\n').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
     ) && usesOnlyOwnerApprovedCatalogPrices(decision.reply_parts.join('\n'), context);
-  const warnings = styleWarningsFor(
-    decision,
-    lastCustomerMessage,
-    hasValidatedCatalogPrice,
-  );
+  const warnings = styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
   return {
     decision,
     styleWarnings: warnings.length > 0 ? warnings : null,
