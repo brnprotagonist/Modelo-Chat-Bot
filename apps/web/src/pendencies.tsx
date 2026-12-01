@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatElapsedMinutes } from './duration.js';
+import { pendencyDetail, pendencyTitle } from './pendency-labels.js';
 import { useNow } from './relative-time.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
 import './today.css';
@@ -65,10 +66,11 @@ function quoteDetail(quote: QuoteItem): string {
 }
 
 function humanLabel(item: HumanItem): string {
-  if (item.kind === 'HUMAN_REQUEST') return 'Pedido de atendimento humano';
-  if (item.reasonCode === 'KNOWLEDGE_GAP') return 'Dúvida que precisa de você';
-  if (item.reasonCode === 'KNOWLEDGE_CONFLICT') return 'Informação conflitante';
-  return 'Atendimento humano';
+  return pendencyTitle(item.reasonCode, item.kind);
+}
+
+function humanDetail(item: HumanItem): string {
+  return pendencyDetail(item.reasonCode, item.kind);
 }
 
 type QueueItem = {
@@ -126,12 +128,8 @@ function buildQueue(
         title: humanLabel(item),
         badge: 'Pendência',
         contact: nameFor(item.conversationId),
-        // Código interno (KNOWLEDGE_GAP) vira texto; motivo já escrito para o dono fica como está.
-        detail: item.reasonCode
-          ? /^[A-Z_]+$/.test(item.reasonCode)
-            ? item.reasonCode.replaceAll('_', ' ').toLocaleLowerCase('pt-BR')
-            : item.reasonCode
-          : 'A IA está em silêncio até você resolver.',
+        // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
+        detail: humanDetail(item),
         age: formatAge(item.openedAt, now),
         action: 'Responder pelo WhatsApp',
         conversationId: item.conversationId,

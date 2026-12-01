@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiFetch } from './api.js';
+import { formatResponseTime } from './duration.js';
 import { FirstSteps } from './first-steps.js';
 import { usePanelResource } from './panel-resource.js';
 import {
@@ -38,12 +39,6 @@ type TodayViewProps = {
   onOpenConversation: (conversationId: string) => void;
   onOpenConversations: () => void;
 };
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)} s`;
-  if (seconds < 3_600) return `${Math.round(seconds / 60)} min`;
-  return `${(seconds / 3_600).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
-}
 
 function PeriodFilter({
   period,
@@ -198,7 +193,7 @@ export function TodayView({
                 value={
                   summary.aiResponseSeconds === null
                     ? null
-                    : formatDuration(summary.aiResponseSeconds)
+                    : formatResponseTime(summary.aiResponseSeconds)
                 }
                 note="Média entre a mensagem e a resposta"
               />
@@ -208,14 +203,16 @@ export function TodayView({
                 value={
                   summary.humanResponseSeconds === null
                     ? null
-                    : formatDuration(summary.humanResponseSeconds)
+                    : formatResponseTime(summary.humanResponseSeconds)
                 }
                 note="Média das pendências resolvidas"
               />
               <Metric
                 metric="pendencias"
                 label="Pendências abertas"
-                value={String(summary.openPendencies)}
+                // O mesmo número da aba Pendências e do menu: sai da lista
+                // acionável já carregada, não de uma segunda consulta.
+                value={actionCenter === null ? null : String(totalPendencies)}
                 note="Esperando você agora"
                 tone="alert"
               />
@@ -297,7 +294,9 @@ export function TodayPage({
   onRefresh: () => Promise<void>;
   onOpenConversations: () => void;
 }) {
-  const [period, setPeriod] = useState<TodayPeriod>('7');
+  // A página se chama Hoje: abre no dia corrente. As janelas de 7 e 30 dias
+  // continuam a um toque, mas não podem ser o número que o dono lê como "hoje".
+  const [period, setPeriod] = useState<TodayPeriod>('hoje');
   const [summary, setSummary] = useState<TodaySummary | null>(null);
   const [summaryError, setSummaryError] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(true);

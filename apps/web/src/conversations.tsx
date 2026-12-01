@@ -962,6 +962,7 @@ export function ConversationsPage({
   detail,
   tenantId,
   pendingConversationIds,
+  pendingCount,
   loading,
   error,
   panelError,
@@ -977,6 +978,8 @@ export function ConversationsPage({
   detail: ConversationDetail | null;
   tenantId: string;
   pendingConversationIds: Set<string>;
+  /** Pendências abertas (itens, não conversas) para o subtítulo do Atendimento. */
+  pendingCount: number;
   loading: boolean;
   error: string;
   panelError: string;
@@ -1169,7 +1172,6 @@ export function ConversationsPage({
     return () => window.removeEventListener('keydown', onEscape);
   }, [mobileView]);
 
-  const pendingCount = pendingConversationIds.size;
   const description = `${conversations.length} ${
     conversations.length === 1 ? 'conversa' : 'conversas'
   } · ${pendingCount} ${pendingCount === 1 ? 'pendência aberta' : 'pendências abertas'}`;

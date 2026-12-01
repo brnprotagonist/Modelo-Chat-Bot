@@ -62,7 +62,7 @@ import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
 import { TodayPage } from './today.js';
-import { PendenciesView } from './pendencies.js';
+import { PendenciesView, pendencyCount } from './pendencies.js';
 import { Tour } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -493,6 +493,10 @@ export function App() {
     );
     return ids;
   }, [actionCenter]);
+
+  // Um número só para todo o painel: menu, Hoje, aba Pendências e Atendimento
+  // leem a mesma lista acionável, não consultas paralelas que ficam defasadas.
+  const openPendencyCount = useMemo(() => pendencyCount(actionCenter), [actionCenter]);
 
   useEffect(() => {
     const expireSession = (event: Event) => {
@@ -1116,6 +1120,7 @@ export function App() {
       whatsappStatus={whatsappFooter}
       user={session.user}
       onSignOut={signOut}
+      pendencyCount={openPendencyCount}
     >
       {children}
     </AppShell>
@@ -1228,6 +1233,15 @@ export function App() {
             onClick={() => setPage('pendencias')}
           >
             Pendências
+            {openPendencyCount > 0 ? (
+              <span
+                className="attendance-tab-count"
+                aria-hidden="true"
+                data-testid="pendencies-tab-count"
+              >
+                {openPendencyCount}
+              </span>
+            ) : null}
           </button>
         </div>
       ) : null}
@@ -1276,6 +1290,7 @@ export function App() {
                   initialMobileView={conversationEntry.view}
                   openChatRequest={conversationEntry.token}
                   pendingConversationIds={pendingConversationIds}
+                  pendingCount={openPendencyCount}
                   loading={panelLoading}
                   error={conversationError}
                   panelError={panelError}

@@ -33,10 +33,12 @@ function optionalNumber(value: string | null): number | null {
  *   de ontem não é tempo de resposta do dia. A resposta precisa ter saído com
  *   a IA no controle: trecho entre um takeover e a devolução para a IA conta
  *   como resposta humana, e resposta do dono pelo app pausa a IA por 15 min.
- * - `humanResponseSeconds`: média do tempo entre a abertura e o fechamento de
- *   uma Pendência de Handoff (`HUMAN_REQUEST` ou conhecimento faltando/
- *   conflitante), aberta e fechada no período. É o tempo até a pessoa responder
- *   ao cliente, não o tempo de vida de orçamento ou pagamento.
+ * - `humanResponseSeconds`: média do tempo entre a abertura de uma Pendência de
+ *   Handoff (`HUMAN_REQUEST` ou conhecimento faltando/conflitante) e a primeira
+ *   mensagem que uma pessoa enviou ao cliente enquanto ela estava aberta. Sem
+ *   mensagem humana não há resposta: fechar a Pendência pelo painel (assumir)
+ *   não inventa um tempo. É o tempo até a pessoa responder ao cliente, não o
+ *   tempo de vida de orçamento ou pagamento.
  * - `openPendencies`: Pendências abertas agora, independentes do período.
  *
  * Sem fato no período a métrica volta `null` para a tela mostrar "Sem dado".
@@ -66,6 +68,7 @@ export function createTodayStore(transactions: TenantTransaction) {
         }>(
           `WITH ordered_messages AS (
              SELECT
+               messages.id AS message_id,
                messages.conversation_id,
                messages.direction,
                messages.sent_at,
@@ -95,6 +98,33 @@ export function createTodayStore(transactions: TenantTransaction) {
                  'CONVERSATION_AUTO_RETURNED_TO_AI'
                )
            ),
+           -- Mensagem que uma pessoa enviou ao cliente: o último evento de
+           -- controle da conversa era o takeover (painel) ou o texto saiu do
+           -- app do dono, que pausa a IA por 15 min (APP_REPLY_AI_PAUSE_MS).
+           human_outbound AS (
+             SELECT ordered_messages.message_id, ordered_messages.conversation_id, ordered_messages.sent_at
+             FROM ordered_messages
+             JOIN conversations
+               ON conversations.tenant_id = $1
+              AND conversations.id = ordered_messages.conversation_id
+             WHERE ordered_messages.direction = 'OUTBOUND'
+               AND (
+                 COALESCE((
+                   SELECT control_events.action
+                   FROM control_events
+                   WHERE control_events.conversation_id = ordered_messages.conversation_id
+                     AND control_events.created_at <= ordered_messages.sent_at
+                   ORDER BY control_events.created_at DESC
+                   LIMIT 1
+                 ), 'CONVERSATION_RETURNED_TO_AI') = 'CONVERSATION_TAKEOVER'
+                 OR (
+                   conversations.last_app_echo_at IS NOT NULL
+                   AND ordered_messages.sent_at >= conversations.last_app_echo_at
+                   AND ordered_messages.sent_at <
+                     conversations.last_app_echo_at + ($4::double precision * interval '1 millisecond')
+                 )
+               )
+           ),
            response_times AS (
              SELECT EXTRACT(EPOCH FROM (ordered_messages.sent_at - ordered_messages.previous_sent_at)) AS seconds
              FROM ordered_messages
@@ -107,26 +137,41 @@ export function createTodayStore(transactions: TenantTransaction) {
                -- mensagem de ontem não é tempo de resposta do dia.
                AND ordered_messages.previous_sent_at >= $2
                AND ordered_messages.sent_at < $3
-               -- Quem respondeu: o último evento de controle da conversa decide.
-               -- Um takeover (painel) entrega a conversa à pessoa até o evento
-               -- que a devolve à IA, então a resposta desse trecho é humana.
-               AND COALESCE((
-                 SELECT control_events.action
-                 FROM control_events
-                 WHERE control_events.conversation_id = ordered_messages.conversation_id
-                   AND control_events.created_at <= ordered_messages.sent_at
-                 ORDER BY control_events.created_at DESC
-                 LIMIT 1
-               ), 'CONVERSATION_RETURNED_TO_AI') <> 'CONVERSATION_TAKEOVER'
-               -- O eco do app do dono pausa a IA por 15 min
-               -- (APP_REPLY_AI_PAUSE_MS): resposta dentro da janela saiu do app,
-               -- não da IA.
-               AND NOT (
-                 conversations.last_app_echo_at IS NOT NULL
-                 AND ordered_messages.sent_at >= conversations.last_app_echo_at
-                 AND ordered_messages.sent_at <
-                   conversations.last_app_echo_at + ($4::double precision * interval '1 millisecond')
+               -- Só a resposta da IA: resposta de pessoa não entra na média.
+               AND NOT EXISTS (
+                 SELECT 1 FROM human_outbound
+                 WHERE human_outbound.message_id = ordered_messages.message_id
                )
+           ),
+           human_response_times AS (
+             SELECT EXTRACT(EPOCH FROM (reply.sent_at - pendency.opened_at)) AS seconds
+             FROM actionable_pendencies AS pendency
+             -- A primeira mensagem que uma pessoa enviou enquanto a Pendência
+             -- estava aberta. Fechar a Pendência pelo painel, sem responder ao
+             -- cliente, não gera amostra: a métrica volta "Sem dado".
+             JOIN LATERAL (
+               SELECT human_outbound.sent_at
+               FROM human_outbound
+               WHERE human_outbound.conversation_id = pendency.conversation_id
+                 AND human_outbound.sent_at >= pendency.opened_at
+                 AND (pendency.closed_at IS NULL OR human_outbound.sent_at <= pendency.closed_at)
+               ORDER BY human_outbound.sent_at
+               LIMIT 1
+             ) AS reply ON true
+             WHERE pendency.tenant_id = $1
+               -- Só a Pendência que pede resposta da pessoa ao cliente:
+               -- pedido de humano e conhecimento faltando/conflitante.
+               -- Orçamento e pagamento têm latência própria e ficam fora.
+               AND (
+                 pendency.kind = 'HUMAN_REQUEST'
+                 OR (pendency.kind = 'CRITICAL_BLOCK'
+                     AND pendency.reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
+               )
+               AND pendency.status IN ('RESOLVED', 'ASSUMED')
+               -- Aberta e fechada no período: uma Pendência de ontem não
+               -- despeja a idade inteira na média de hoje.
+               AND pendency.opened_at >= $2
+               AND pendency.closed_at >= $2 AND pendency.closed_at < $3
            )
            SELECT
              (
@@ -140,24 +185,7 @@ export function createTodayStore(transactions: TenantTransaction) {
                  AND won_at >= $2 AND won_at < $3
              ) AS sales,
              (SELECT avg(seconds)::text FROM response_times) AS ai_response_seconds,
-             (
-               SELECT avg(EXTRACT(EPOCH FROM (closed_at - opened_at)))::text
-               FROM actionable_pendencies
-               WHERE tenant_id = $1
-                 -- Só a Pendência que pede resposta da pessoa ao cliente:
-                 -- pedido de humano e conhecimento faltando/conflitante.
-                 -- Orçamento e pagamento têm latência própria e ficam fora.
-                 AND (
-                   kind = 'HUMAN_REQUEST'
-                   OR (kind = 'CRITICAL_BLOCK'
-                       AND reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
-                 )
-                 AND status IN ('RESOLVED', 'ASSUMED')
-                 -- Aberta e fechada no período: uma Pendência de ontem não
-                 -- despeja a idade inteira na média de hoje.
-                 AND opened_at >= $2
-                 AND closed_at >= $2 AND closed_at < $3
-             ) AS human_response_seconds,
+             (SELECT avg(seconds)::text FROM human_response_times) AS human_response_seconds,
              (
                (SELECT count(*) FROM quote_requests
                 WHERE tenant_id = $1 AND status = 'PENDING')
