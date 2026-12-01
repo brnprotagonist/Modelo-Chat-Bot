@@ -3,7 +3,11 @@ import { zodTextFormat } from 'openai/helpers/zod';
 import { catalogInterpretSchema } from './assistant-catalog-interpret.js';
 import { z } from 'zod';
 import { assistantObjectiveIssue } from './assistant.js';
-import { companyCatalogEntrySchema } from './assistant-company.js';
+import {
+  commercialPolicySchema,
+  companyCatalogEntrySchema,
+  type CommercialPolicy,
+} from './assistant-company.js';
 import { buildSiteDataBlock, type ReadSiteResult } from './site-reader/index.js';
 import type { ConfiguratorAgendaContext } from './assistant-configurator-agenda.js';
 
@@ -16,6 +20,9 @@ export const requirementKeys = [
   'pricing',
   'customerData',
   'handoff',
+  'discount',
+  'installments',
+  'deposit',
 ] as const;
 const requirement = z.enum(requirementKeys);
 const companyFields = ['business', 'objective', 'pricing', 'customerData', 'handoff'] as const;
@@ -29,7 +36,13 @@ const updateFields = [
   'proposedCatalogEntries',
   'requiredCustomerData',
   'handoffRules',
+  'commercialPolicy',
 ] as const;
+const emptyCommercialPolicy = (): CommercialPolicy => ({
+  discount: null,
+  installments: null,
+  deposit: null,
+});
 const safeIntent = z
   .string()
   .trim()
@@ -54,7 +67,8 @@ export const configurationSchema = z
     proposedCatalogEntries: z.array(companyCatalogEntrySchema).max(20),
     requiredCustomerData: z.string().trim().max(1000),
     handoffRules: safeIntent,
-    pendingFields: z.array(requirement).max(7),
+    commercialPolicy: commercialPolicySchema.default(emptyCommercialPolicy()),
+    pendingFields: z.array(requirement).max(requirementKeys.length),
     companyFieldsReviewed: z.array(z.enum(companyFields)).max(5).default([]),
   })
   .strict()
@@ -110,11 +124,20 @@ const questions: Record<(typeof requirementKeys)[number], string> = {
   customerData:
     'O que o cliente precisa informar antes do orçamento ou encaminhamento? Pode ser nada obrigatório.',
   handoff: 'Quando devemos chamar uma pessoa da equipe e o que o assistente não pode prometer?',
+  discount: 'Você dá desconto?',
+  installments: 'Parcela?',
+  deposit: 'Pede sinal ou entrada?',
 };
 // Example answers are display text for the owner: they only reach the Playbook/draft when the owner
 // uses and saves them. Decision requirements (price and handoff) are labeled as examples so no value
 // looks like an authorized company fact.
-const decisionRequirements = new Set<(typeof requirementKeys)[number]>(['pricing', 'handoff']);
+const decisionRequirements = new Set<(typeof requirementKeys)[number]>([
+  'pricing',
+  'handoff',
+  'discount',
+  'installments',
+  'deposit',
+]);
 export const requirementExamples: Record<(typeof requirementKeys)[number], string> = {
   identity: 'Lia',
   business:
@@ -126,6 +149,9 @@ export const requirementExamples: Record<(typeof requirementKeys)[number], strin
   customerData: 'Nome, tipo de móvel e bairro, para verificar a visita.',
   handoff:
     'Exemplo: chamar uma pessoa quando o cliente pedir desconto, prazo fechado ou garantia; o assistente não promete data de entrega.',
+  discount: 'Exemplo: não dou desconto.',
+  installments: 'Exemplo: não parcelo.',
+  deposit: 'Exemplo: não peço sinal.',
 };
 
 export function configuratorExample(
@@ -205,6 +231,16 @@ export function normalizeConfiguration(configuration: Configuration, companyName
         return !c.requiredCustomerData;
       case 'handoff':
         return !c.handoffRules;
+      case 'discount':
+        return !c.commercialPolicy?.discount;
+      case 'installments':
+        return (
+          !c.commercialPolicy?.installments ||
+          (c.commercialPolicy.installments.offered &&
+            c.commercialPolicy.installments.maxInstallments === null)
+        );
+      case 'deposit':
+        return !c.commercialPolicy?.deposit;
     }
   });
   return {
@@ -226,6 +262,7 @@ export function initialConfiguratorState(companyName: string) {
     proposedCatalogEntries: [],
     requiredCustomerData: '',
     handoffRules: '',
+    commercialPolicy: emptyCommercialPolicy(),
     pendingFields: [...requirementKeys],
     companyFieldsReviewed: [],
   };
@@ -237,7 +274,7 @@ export function initialConfiguratorState(companyName: string) {
         id: 'welcome',
         role: 'assistant' as 'user' | 'assistant',
         content:
-          'Vamos configurar sua empresa. Antes de personalizar o assistente, envie por texto ou áudio: empresa e atividade; produtos, serviços e público; objetivo do atendimento; preços fixos ou sob orçamento; dados que pedir ao cliente; encaminhamento humano e limites. Se não souber algo, diga “não sei”.',
+          'Vamos configurar sua empresa. Antes de personalizar o assistente, envie por texto ou áudio: empresa e atividade; produtos, serviços e público; objetivo do atendimento; preços fixos ou sob orçamento; dados que pedir ao cliente; encaminhamento humano e limites; desconto, parcelamento e sinal. Se não souber algo, diga “não sei”.',
         createdAt: new Date().toISOString(),
       },
     ],
@@ -527,7 +564,8 @@ export function createConfiguratorProvider(input: {
 updatedFields lista só campos de dados alterados pela mensagem atual, inclusive remoções explícitas. Não liste campos inalterados.
 Atualize a configuração acumulada com a mensagem e preserve respostas anteriores/correções. Faça uma pergunta principal SOMENTE sobre o que falta. nextRequirement identifica o requisito de nextQuestion; ambos null quando não houver pergunta. reply: uma confirmação curta, sem pergunta, resumo completo ou confirmação genérica repetida.
 nextExample é uma resposta de exemplo para a pergunta atual, em português, no tom do proprietário, com fatos e serviços que ele já informou; até 300 caracteres. Em requisitos de decisão (pricing e handoff: preço, quando chamar uma pessoa, o que o assistente pode prometer) comece com "Exemplo: " e nunca apresente valores, prazos ou promessas como se fossem da empresa. nextExample é só texto de apoio: nunca grave esse valor em um campo da configuração, no Playbook ou no catálogo. Use null quando nextQuestion for null.
-Primeiro conclua business (atividade/produtos/serviços/público), objective (função inicial), pricing (pergunte expressamente se há preços fixos), customerData (dados obrigatórios ou nenhum), handoff (quando chamar humano E limites). Aceite respostas agrupadas. Depois personalize identity (nome do assistente) e personality (tom/concisão). Nome da empresa selecionada já é conhecido. Preserve nome/tom adiantados; não pergunte novamente.
+Primeiro conclua business (atividade/produtos/serviços/público), objective (função inicial), pricing (pergunte expressamente se há preços fixos), customerData (dados obrigatórios ou nenhum), handoff (quando chamar humano E limites). Depois pergunte a política comercial, uma pergunta por vez: discount ("Você dá desconto?"), installments ("Parcela?") e deposit ("Pede sinal ou entrada?"). Por fim personalize identity (nome do assistente) e personality (tom/concisão). Nome da empresa selecionada já é conhecido. Preserve nome/tom adiantados; não pergunte novamente.
+Política comercial: responda em commercialPolicy. "Não" → discount {offered:false,maxPercentPix:null}, installments {offered:false,maxInstallments:null,withInterest:null} ou deposit {required:false,percent:null}. "Sim" → offered/required true com o número dito: desconto e sinal são percentuais inteiros de 1 a 100; parcelas são inteiro de 2 a 24; withInterest é true/false quando o dono disser com/sem juros e null quando não disser. "dou 5% no Pix e parcelo em 3x" → discount {offered:true,maxPercentPix:5} e installments {offered:true,maxInstallments:3,withInterest:null}. Nunca invente desconto, parcela ou sinal; preserve respostas anteriores. Pergunta sem resposta fica null e continua em pendingFields.
 Resposta parcial NÃO fecha requisito: preserve o trecho informado e peça SOMENTE o detalhe restante. Em handoff, limites já informados → pergunte apenas quando chamar humano; encaminhamento já informado → pergunte apenas os limites. Não repita a pergunta composta inteira. A personalidade padrão não é escolha do proprietário.
 pendingFields inclui requisitos incompletos ou explicitamente pendentes. companyFieldsReviewed marca grupos empresariais totalmente respondidos OU cujo restante o proprietário declarou não saber. “Não sei” é válido: mantenha pendente, marque revisado e siga, sem insistir. Não invente revisão nem remova pendências sem resposta explícita.
 Preço fixo: cada item exige nome, centavos inteiros, BRL e unidade SESSION (sessão), UNIT (unidade) ou COURSE (curso completo). Preserve o escopo em scope e duração em durationDays quando informados, sem transformar preço de curso em preço por pessoa ou por dia. Moeda/unidade desconhecida: pergunte e mantenha pricing pendente, sem preço incompleto. Sem preço fixo use QUOTE_REQUIRED; proponha somente itens explicitamente citados, priceCents null, BRL, UNSPECIFIED. Valores são propostas de rascunho para revisão e teste; nunca invente preço/desconto/prazo/disponibilidade. Nunca diga cadastrado, publicado ou já ativo: você apenas prepara a proposta, que ainda será salva e publicada pelo proprietário.

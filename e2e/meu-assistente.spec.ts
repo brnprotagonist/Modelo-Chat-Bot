@@ -703,3 +703,65 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await page.setViewportSize({ width: 320, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
+
+test('panel lists every open mandatory question with a link to Meu Assistente', async ({
+  page,
+}) => {
+  await signIn(page);
+  const current = await (await page.request.get(endpoint)).json();
+  const complete = {
+    businessSummary: 'Tapeçaria residencial em São Paulo.',
+    pricingPolicy: 'QUOTE_REQUIRED',
+    requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+    handoffRules: 'Chamar uma pessoa para condições fora da política comercial.',
+    catalogEntries: [],
+    commercialPolicy: {
+      discount: { offered: false, maxPercentPix: null },
+      installments: { offered: false, maxInstallments: null, withInterest: null },
+      deposit: { required: false, percent: null },
+    },
+  };
+  const open = {
+    ...complete,
+    commercialPolicy: { discount: null, installments: null, deposit: null },
+  };
+  const draftBody = {
+    assistantName: 'Lia Perguntas',
+    personality: 'FRIENDLY_CLOSE',
+    objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
+    instructionsText: '',
+    companyConfiguration: open,
+    revision: current.draft?.revision ?? 0,
+  };
+  const saved = await page.request.put(endpoint, { data: draftBody });
+  expect(saved.status()).toBe(200);
+  await page.goto('/#assistente');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  await expect(
+    publication.getByText('Faltam 3 perguntas obrigatórias no Meu Assistente:'),
+  ).toBeVisible();
+  for (const label of ['Você dá desconto?', 'Parcela?', 'Pede sinal ou entrada?']) {
+    await expect(publication.getByRole('link', { name: label })).toBeVisible();
+  }
+  await expect(
+    publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await publication.getByRole('link', { name: 'Você dá desconto?' }).click();
+  await expect(page).toHaveURL(/pergunta=discount/);
+  await expect(
+    page.getByRole('note').filter({ hasText: 'Pergunta obrigatória em aberto' }),
+  ).toContainText('Você dá desconto?');
+  // Devolve o rascunho completo para os outros cenários do arquivo.
+  const after = await (await page.request.get(endpoint)).json();
+  const restored = await page.request.put(endpoint, {
+    data: {
+      ...draftBody,
+      companyConfiguration: complete,
+      revision: after.draft?.revision ?? 0,
+    },
+  });
+  expect(restored.status()).toBe(200);
+});

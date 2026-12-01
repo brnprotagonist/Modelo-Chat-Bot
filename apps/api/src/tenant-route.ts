@@ -16,18 +16,18 @@ export type TenantActor = {
 
 export type TenantRouteFailure = {
   status: number;
-  body: { error: string; message?: string };
+  body: { error: string; message?: string; [key: string]: unknown };
   headers?: Record<string, string>;
 };
 
 export class TenantRouteError extends Error {
   readonly status: number;
-  readonly body: { error: string; message?: string };
+  readonly body: { error: string; message?: string; [key: string]: unknown };
   readonly headers: Record<string, string> | undefined;
 
   constructor(
     status: number,
-    body: { error: string; message?: string },
+    body: { error: string; message?: string; [key: string]: unknown },
     headers?: Record<string, string>,
   ) {
     super(body.error);
