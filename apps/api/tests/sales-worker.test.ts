@@ -16,7 +16,7 @@ import {
   acceptSalesDecision,
   contactStageForDecision,
   customerRecentlyRequestedPix,
-  HANDOFF_CUSTOMER_NOTICE,
+  HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
@@ -287,12 +287,12 @@ describe('sales decision guardrails', () => {
           'Fechado. A Pulso pode assumir o primeiro atendimento enquanto você estiver ocupado.',
         ],
         proposed_action: 'HANDOFF',
-        handoff: { requested: true, reason: 'Cliente aceitou avançar.' },
+        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente aceitou avançar.' },
       },
       guardrailContext,
     );
 
-    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
   });
 
   it.each(['GAP', 'CONFLICT'] as const)(
@@ -305,12 +305,12 @@ describe('sales decision guardrails', () => {
           reply_parts: ['Preciso confirmar essa informação com o responsável.'],
           knowledge_status: knowledgeStatus,
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: 'Conhecimento bloqueante.' },
+          handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Conhecimento bloqueante.' },
         },
         guardrailContext,
       );
 
-      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     },
   );
 
@@ -473,7 +473,7 @@ describe('sales decision guardrails', () => {
 
     it('keeps the handoff without a price request or a single matching item', () => {
       expect(rejectedDecisionFallback(withCatalog('me fala mais da empresa')).reply_parts).toEqual([
-        HANDOFF_CUSTOMER_NOTICE,
+        HANDOFF_CUSTOMER_MESSAGES.PERSON,
       ]);
       expect(
         rejectedDecisionFallback(
@@ -482,12 +482,12 @@ describe('sales decision guardrails', () => {
             { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
           ]),
         ).reply_parts,
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
       expect(
         rejectedDecisionFallback(
           withCatalog('quanto custa?', [{ ...treinamento, priceCents: null }]),
         ).reply_parts,
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     });
 
     it('uses the item the customer named in a recent message', () => {
@@ -501,7 +501,7 @@ describe('sales decision guardrails', () => {
     it('keeps the handoff when the named item is not in the catalog', () => {
       expect(
         handoff(withCatalog(['quero um treinamento', 'e a consultoria, quanto custa?'])),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     });
 
     it('never quotes another item when the named one has no price or is not published', () => {
@@ -512,14 +512,14 @@ describe('sales decision guardrails', () => {
             { kind: 'SERVICE', name: 'Auditoria', priceCents: null, unit: 'UNSPECIFIED' },
           ]),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
       expect(
         handoff(
           withCatalog('quanto custa o curso de NR35?', [
             { ...treinamento, name: 'Treinamento NR17' },
           ]),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     });
 
     it('keeps the handoff for conditions, payment, deadline, date, modality and quantity', () => {
@@ -532,10 +532,10 @@ describe('sales decision guardrails', () => {
         'treinamento para dez funcionários, quanto custa?',
         'quanto custa o treinamento pra amanhã?',
       ]) {
-        expect(handoff(withCatalog(body)), body).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(handoff(withCatalog(body)), body).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
       }
       expect(handoff(withCatalog(['tem desconto?', 'e quanto custa o treinamento?']))).toEqual([
-        HANDOFF_CUSTOMER_NOTICE,
+        HANDOFF_CUSTOMER_MESSAGES.PERSON,
       ]);
     });
 
@@ -550,7 +550,7 @@ describe('sales decision guardrails', () => {
         'quanto fica por mês o treinamento?',
         ['tem mensalidade?', 'quanto custa o treinamento?'],
       ]) {
-        expect(handoff(withCatalog(body)), JSON.stringify(body)).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(handoff(withCatalog(body)), JSON.stringify(body)).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
       }
     });
 
@@ -561,7 +561,7 @@ describe('sales decision guardrails', () => {
             quoteState: { status: 'SENT' },
           }),
         ),
-      ).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      ).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     });
 
     it('keeps the contact stage instead of moving it back', () => {
@@ -609,7 +609,7 @@ describe('sales decision guardrails', () => {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
           proposed_action: 'REPLY_ONLY',
-          handoff: { requested: true, reason: 'Cliente pediu humano.' },
+          handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu humano.' },
         },
         guardrailContext,
       ),
@@ -669,7 +669,7 @@ async function contactStageFor(whatsappUserId: string) {
 
 async function expectSafeGuardrailHandoff(sends: string[], externalMessageId: string) {
   await waitFor(() => sends.length === 1);
-  expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+  expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
   const pool = new Pool({ connectionString: databaseUrl! });
   try {
     await waitFor(async () => {
@@ -1346,7 +1346,7 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
     expect(decideCalls).toBe(1);
-    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     await app.close();
   });
 
@@ -1445,7 +1445,7 @@ describeWithDatabase('sales worker tracer', () => {
           knowledge_status: 'GAP',
           next_best_action: 'Responsável humano deve confirmar a informação ausente.',
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: 'Lacuna de conhecimento específica da empresa.' },
+          handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Lacuna de conhecimento específica da empresa.' },
         }),
         sendWhatsAppText: async ({ body: reply }) => {
           sends.push(reply);

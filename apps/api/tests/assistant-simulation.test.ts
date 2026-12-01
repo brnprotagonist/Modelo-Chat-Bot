@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { ASSISTANT_BASE_PLAYBOOK, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import { simulateAssistant } from '../src/assistant-simulation.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 
@@ -88,7 +88,7 @@ describe('assistant simulation price fallback', () => {
 
   it('shows the handoff fallback when the customer asks about a discount', async () => {
     await expect(simulate('tem desconto no treinamento?')).resolves.toEqual([
-      HANDOFF_CUSTOMER_NOTICE,
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
     ]);
   });
 });

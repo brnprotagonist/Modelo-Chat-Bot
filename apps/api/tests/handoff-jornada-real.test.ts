@@ -8,7 +8,7 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE, RejectedDecisionError } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES, RejectedDecisionError } from '../src/sales/decision.js';
 import { GENERIC_REJECTION_REASON } from '../src/sales/fallback.js';
 import { MetaSendError } from '../src/sales/meta.js';
 import { processSalesJob } from '../src/sales/worker.js';
@@ -58,7 +58,7 @@ function handoffDecision(overrides: Partial<SalesTurnDecision> = {}): SalesTurnD
     missing_required_fields: [],
     next_best_action: 'Responsável humano deve continuar a conversa.',
     proposed_action: 'HANDOFF',
-    handoff: { requested: true, reason: 'Cliente pediu uma pessoa da equipe' },
+    handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu uma pessoa da equipe' },
     memory_updates: [],
     opportunity_updates: [],
     ...overrides,
@@ -219,7 +219,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     expect(reply).toContain('150,00');
     expect(reply).toContain('por curso completo');
     expect(reply).toContain('Quer que eu te conte como funciona?');
-    expect(reply).not.toContain(HANDOFF_CUSTOMER_NOTICE);
+    expect(reply).not.toContain(HANDOFF_CUSTOMER_MESSAGES.PERSON);
     expect(await openPendency(conversationId)).toEqual([]);
     expect(await controlState(conversationId)).toBe('AI_ACTIVE');
   });
@@ -241,7 +241,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_NOTICE }]);
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.PERSON }]);
     const pendencies = await openPendency(conversationId);
     expect(pendencies).toHaveLength(1);
     expect(pendencies[0]).toMatchObject({
@@ -271,7 +271,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_NOTICE }]);
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.PERSON }]);
     expect(await openPendency(conversationId)).toEqual([
       {
         kind: 'HUMAN_REQUEST',
@@ -358,7 +358,7 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     }
 
     expect(outcome?.outcome).toBe('delivered');
-    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_NOTICE }]);
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.PERSON }]);
     // O cliente ouviu que uma pessoa vai responder: a IA não pode continuar
     // falando. Sem Pendência, o silêncio e o erro ficam registrados no job.
     expect(await openPendency(conversationId)).toEqual([]);

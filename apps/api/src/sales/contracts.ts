@@ -70,6 +70,30 @@ export const AI_CONTACT_STAGES = [
   'Sem interesse',
 ] as const;
 
+/**
+ * Motivos fechados de Handoff (decisão do Brian em 01/12/2026). O modelo só
+ * leva um assunto ao dono por um destes motivos; qualquer outro pedido de
+ * Handoff vira resposta de venda determinística, sem Pendência.
+ */
+export const HANDOFF_REASON_CODES = [
+  /** Cliente pede para falar com uma pessoa. */
+  'CUSTOMER_ASKED_PERSON',
+  /** Condição fora da política comercial: desconto, parcelamento, sinal. */
+  'COMMERCIAL_POLICY_EXCEPTION',
+  /** Reclamação, reembolso ou ameaça de cancelar. */
+  'COMPLAINT_OR_REFUND',
+  /** Remarcar ou cancelar depois do pagamento. */
+  'PAID_RESCHEDULE_OR_CANCEL',
+  /** Comprovante para conferir. */
+  'PAYMENT_RECEIPT',
+  /** Orçamento de algo que o catálogo não cobre. */
+  'UNCATALOGUED_QUOTE',
+  /** Pergunta que a IA não sabe responder: Pendência leve, não cala a IA. */
+  'UNANSWERED_QUESTION',
+] as const;
+
+export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
+
 export const salesTurnDecisionSchema = z
   .object({
     reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
@@ -96,7 +120,14 @@ export const salesTurnDecisionSchema = z
     handoff: z
       .object({
         requested: z.boolean(),
+        /** Motivo legível para o dono; nunca é enviado ao cliente. */
         reason: z.string().max(1_000).nullable(),
+        /**
+         * Motivo fechado deste Handoff. Ausente em decisões antigas e quando o
+         * modelo propõe um motivo fora da lista: o backend troca a resposta por
+         * uma resposta de venda, sem Pendência.
+         */
+        reason_code: z.string().trim().max(120).nullable().optional(),
       })
       .strict(),
     /**

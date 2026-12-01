@@ -10,7 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -38,7 +38,7 @@ const handoffDecision: SalesTurnDecision = {
   missing_required_fields: [],
   next_best_action: 'Equipe deve assumir a conversa.',
   proposed_action: 'HANDOFF',
-  handoff: { requested: true, reason: 'Cliente pediu atendimento humano.' },
+  handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Cliente pediu atendimento humano.' },
   memory_updates: [],
   opportunity_updates: [],
 };
@@ -170,7 +170,7 @@ describeWithDatabase('handoff silencioso', () => {
           .statusCode,
       ).toBe(200);
       await waitFor(() => sends.length === 1);
-      expect(sends[0]).toBe(HANDOFF_CUSTOMER_NOTICE);
+      expect(sends[0]).toBe(HANDOFF_CUSTOMER_MESSAGES.PERSON);
 
       // O aviso sai antes de a conversa entrar em Handoff: espere o silêncio.
       const readConversation = () =>
@@ -269,7 +269,7 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Essa informação eu preciso confirmar antes de te orientar.'],
         knowledge_status: 'GAP',
         next_best_action: 'Responsável humano deve confirmar a informação ausente.',
-        handoff: { requested: true, reason: 'Lacuna de conhecimento.' },
+        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Lacuna de conhecimento.' },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_GAP',
@@ -282,7 +282,7 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Preciso confirmar com o responsável qual informação vale.'],
         knowledge_status: 'CONFLICT',
         next_best_action: 'Responsável humano deve resolver o conflito de fontes.',
-        handoff: { requested: true, reason: 'Conflito de conhecimento.' },
+        handoff: { requested: true, reason_code: 'CUSTOMER_ASKED_PERSON', reason: 'Conflito de conhecimento.' },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_CONFLICT',
@@ -326,7 +326,7 @@ describeWithDatabase('handoff silencioso', () => {
           ).statusCode,
         ).toBe(200);
         await waitFor(() => sends.length === 1);
-        expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
         expect(decideCalls).toBe(1);
 
         // O aviso sai antes de a conversa entrar em Handoff (worker.ts,

@@ -6,7 +6,7 @@ import {
   simulateAssistant,
   simulateAssistantTurn,
 } from '../src/assistant-simulation.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -96,7 +96,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     );
 
     // O cliente vê o mesmo aviso único do WhatsApp; o dono vê o que aconteceria.
-    expect(result.replyParts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(result.replyParts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     expect(result.notices).toEqual([
       {
         kind: 'HANDOFF',
