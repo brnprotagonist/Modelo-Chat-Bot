@@ -732,7 +732,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
           </div>
         ) : (
           <EmptyState
-            symbol="?"
+            icon="alert"
             title="Assistente indisponível"
             description="O assistente ainda não está disponível para esta empresa. Fale com o suporte se precisar usar agora."
             action={

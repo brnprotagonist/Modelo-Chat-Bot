@@ -13,9 +13,16 @@ export function Button({
   variant = 'default',
   size = 'md',
   type = 'button',
+  className,
   ...rest
 }: ButtonProps) {
   return (
-    <button {...rest} type={type} data-variant={variant} data-size={size} className="ui-button" />
+    <button
+      {...rest}
+      type={type}
+      data-variant={variant}
+      data-size={size}
+      className={className ? `ui-button ${className}` : 'ui-button'}
+    />
   );
 }

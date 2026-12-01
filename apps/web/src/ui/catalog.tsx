@@ -131,7 +131,7 @@ export function UiCatalog() {
             <div className="ui-catalog-group">
               <h2>EmptyState</h2>
               <EmptyState
-                symbol="+"
+                icon="plus"
                 title="Nenhuma pendência aberta"
                 description="Quando um cliente pedir um orçamento que depende de você, a pendência aparece aqui."
                 action={<Button variant="soft">Ver conversas</Button>}

@@ -112,7 +112,7 @@ test('mostra a espera longa em duração de relógio no aviso', async ({ page })
     const popup = page.getByRole('dialog', { name: 'Cliente esperando você' });
     await expect(popup).toBeVisible();
     await expect(popup).toContainText(waiting.name);
-    await expect(popup).toContainText('Esperando há 2h30');
+    await expect(popup).toContainText('Esperando há 2 h 30 min');
   } finally {
     await cleanup(pool, waiting);
     await pool.end();

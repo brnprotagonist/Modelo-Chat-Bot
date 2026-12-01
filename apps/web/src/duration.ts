@@ -2,17 +2,22 @@ const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 
 /**
- * Duração decorrida em minutos para o painel: "45 min", "2h30", "1 dia e 3h00".
- * Minutos fracionários descem para o inteiro anterior e valores negativos viram zero.
+ * Tempo decorrido em minutos para o texto do dono: "agora", "45 min",
+ * "2 h 30 min" e "43 dias e 7 h". A mesma unidade espaço-hora aparece em todo
+ * o painel, sem formato compacto. Minutos fracionários descem para o inteiro
+ * anterior e valores negativos contam como agora.
  */
 export function formatElapsedMinutes(minutes: number): string {
   const total = Number.isFinite(minutes) ? Math.max(0, Math.floor(minutes)) : 0;
-  if (total < 1) return '0 min';
+  if (total < 1) return 'agora';
   if (total < MINUTES_PER_HOUR) return `${total} min`;
   const hours = Math.floor(total / MINUTES_PER_HOUR);
-  const restMinutes = String(total % MINUTES_PER_HOUR).padStart(2, '0');
-  if (total < MINUTES_PER_DAY) return `${hours}h${restMinutes}`;
+  const restMinutes = total % MINUTES_PER_HOUR;
+  if (total < MINUTES_PER_DAY) {
+    return restMinutes ? `${hours} h ${restMinutes} min` : `${hours} h`;
+  }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return `${days} ${days === 1 ? 'dia' : 'dias'} e ${restHours}h${restMinutes}`;
+  const dayText = `${days} ${days === 1 ? 'dia' : 'dias'}`;
+  return restHours ? `${dayText} e ${restHours} h` : dayText;
 }
