@@ -194,6 +194,20 @@ export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOut
   return outcome;
 }
 
+/**
+ * Espelha o portão da cobrança no alerta do dono (#1). Uma falha aqui nunca
+ * muda o silêncio: o turno continua sem resposta e o cliente não vê erro.
+ */
+async function syncAiPausedAlert(
+  database: SalesJobInput['database'],
+  tenantId: string,
+  paused: boolean,
+): Promise<void> {
+  // Dublês parciais de teste não expõem o alerta; a ausência não bloqueia.
+  if (typeof database.syncAiPausedAlert !== 'function') return;
+  await database.syncAiPausedAlert(tenantId, paused).catch(() => null);
+}
+
 async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const {
     database,
@@ -244,11 +258,17 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   }
 
   if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
+    // O dono precisa saber que a cobrança pausou a IA (#1). O alerta é da
+    // empresa, não de cada mensagem, e some quando o portão libera de novo.
+    // Nenhuma Pendência e nenhuma mensagem ao cliente: a pausa continua
+    // silenciosa para quem está esperando (decisão de 16/11/2026).
+    await syncAiPausedAlert(database, job.tenantId, true);
     return {
       outcome: 'without_send',
       reason: 'Subscription does not allow AI replies',
     };
   }
+  await syncAiPausedAlert(database, job.tenantId, false);
 
   if (
     !(await database.conversationHasMessageSinceAiEnabled(

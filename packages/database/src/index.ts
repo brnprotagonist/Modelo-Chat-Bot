@@ -54,6 +54,7 @@ export type {
   OperationalAlertKind,
   PlatformOperationalAlert,
 } from './operational-alerts.js';
+export { AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
   APP_REPLY_PAUSE_REASON,
@@ -1939,10 +1940,12 @@ export function createDatabase(
       });
     },
     /**
-     * O dono devolve a conversa para a IA pelo painel: resolve o pedido de
-     * humano e a lacuna de conhecimento e a IA volta na hora, respondendo a
-     * última mensagem do cliente que ficou sem resposta. Orçamento e pagamento
-     * abertos continuam com as próprias ações e bloqueiam a devolução.
+     * O dono devolve a conversa para a IA pelo painel: fecha todos os Handoffs
+     * e bloqueios humanos daquela conversa — pedido de humano, lacuna de
+     * conhecimento, decisão rejeitada, retry bloqueado — e a IA volta na hora,
+     * respondendo a última mensagem do cliente que ficou sem resposta.
+     * Orçamento e pagamento abertos continuam com as próprias ações e bloqueiam
+     * a devolução.
      */
     async returnConversationToAi(
       authSubject: string,
@@ -1984,17 +1987,17 @@ export function createDatabase(
         }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        const otherAction = await client.query(
+        // Orçamento e pagamento abertos continuam com as próprias ações: devolver
+        // a conversa não resolve valor nem confirma dinheiro.
+        const financialAction = await client.query(
           `SELECT 1 FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2
-             AND ${OPEN_HANDOFF_PENDENCY_SQL}
-             AND kind <> 'HUMAN_REQUEST'
-             AND NOT (kind = 'CRITICAL_BLOCK'
-                      AND reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
+             AND status = 'OPEN'
+             AND kind IN ('QUOTE_REQUEST', 'PAYMENT_VERIFICATION')
            LIMIT 1`,
           [tenantId, conversationId],
         );
-        if (otherAction.rowCount) return { status: 'pending_action' as const };
+        if (financialAction.rowCount) return { status: 'pending_action' as const };
 
         await client.query(`SELECT set_config('app.worker', 'sales', true)`);
         const sending = await client.query(
@@ -2011,6 +2014,16 @@ export function createDatabase(
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await resolveHumanReplyPendencies(client, { tenantId, conversationId });
+        // Devolver para a IA é explícito (#16): fecha também os Handoffs e os
+        // bloqueios da própria IA (pedido de humano, conhecimento, decisão
+        // rejeitada, retry bloqueado, envio incerto). `AI_ACTIVE` nunca convive
+        // com uma Pendência humana aberta, e o contador do painel muda junto.
+        await closeActionablePendencies(client, {
+          tenantId,
+          status: 'RESOLVED',
+          kind: 'CRITICAL_BLOCK',
+          conversationId,
+        });
         await markConversationAiActive(client, { tenantId, conversationId });
         // Devolver é explícito: a pausa de 15 minutos de uma resposta recente
         // pelo app não pode descartar o job que a IA vai responder agora.

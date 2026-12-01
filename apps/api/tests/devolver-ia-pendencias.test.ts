@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createDatabase, migrate } from '@pulso/database';
+
+/**
+ * Achado #16 da jornada real de 01/12/2026: "Devolver para a IA" deixou a
+ * conversa `AI_ACTIVE` com uma `SALES_RETRY_BLOCKED` aberta. Devolver é
+ * explícito: fecha todos os Handoffs e bloqueios humanos da conversa na mesma
+ * transação. Orçamento e pagamento abertos continuam bloqueando a devolução.
+ */
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+const tenantId = 'b2b00000-0000-4000-8000-000000000016';
+const owner = 'auth-w2b-return-owner';
+
+describeWithDatabase('devolver para a IA encerra as pendências humanas', () => {
+  let pool: Pool;
+  let database: ReturnType<typeof createDatabase>;
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    database = createDatabase(databaseUrl);
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ($1, 'w2b-return-owner@example.test', 'Dono Devolver')
+       ON CONFLICT (auth_subject) DO NOTHING`,
+      [owner],
+    );
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'w2b-devolver', 'W2B Devolver', true)
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantId],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+       VALUES ($1, $2, 'OWNER')
+       ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+      [tenantId, owner],
+    );
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await database.close();
+    await pool.end();
+  });
+
+  beforeEach(async () => {
+    if (!databaseUrl) return;
+    await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
+  });
+
+  async function openConversation(controlState: 'HUMAN_ACTIVE' | 'AI_ACTIVE') {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+       VALUES ($1, $2, $3, 'Cliente Devolver', 'Em atendimento')`,
+      [contactId, tenantId, `5511${conversationId.slice(0, 8).replaceAll('-', '')}`],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, control_state)
+       VALUES ($1, $2, $3, $4)`,
+      [conversationId, tenantId, contactId, controlState],
+    );
+    return conversationId;
+  }
+
+  async function openPendency(
+    conversationId: string,
+    kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'QUOTE_REQUEST',
+    reasonCode: string | null,
+  ) {
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, $2, $3, 'CONVERSATION', $4, $4, 'ASSUMIR_CHAT', $5)`,
+      [
+        tenantId,
+        kind,
+        `${kind}:${reasonCode ?? 'none'}:${conversationId}`,
+        conversationId,
+        reasonCode,
+      ],
+    );
+  }
+
+  async function pendencies(conversationId: string) {
+    const result = await pool.query<{ kind: string; reason_code: string | null; status: string }>(
+      `SELECT kind, reason_code, status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2
+       ORDER BY kind, reason_code`,
+      [tenantId, conversationId],
+    );
+    return result.rows;
+  }
+
+  async function controlState(conversationId: string) {
+    const result = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    return result.rows[0]?.control_state;
+  }
+
+  it('fecha pedido de humano, retry bloqueado e decisão rejeitada na mesma transação', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_DECISION_REJECTED');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_DECISION_REJECTED', status: 'RESOLVED' },
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'RESOLVED' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
+    ]);
+    const audit = await pool.query(
+      `SELECT 1 FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2 AND action = 'CONVERSATION_RETURNED_TO_AI'`,
+      [tenantId, conversationId],
+    );
+    expect(audit.rowCount).toBe(1);
+  });
+
+  it('uma falha forçada no fim da transação não fecha nem muda nada', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION w2b_refuse_return_audit() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'forced failure for the W2B return test';
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+      CREATE TRIGGER w2b_refuse_return_audit
+      BEFORE INSERT ON audit_events
+      FOR EACH ROW WHEN (
+        NEW.tenant_id = '${tenantId}'::uuid
+        AND NEW.action = 'CONVERSATION_RETURNED_TO_AI'
+      )
+      EXECUTE FUNCTION w2b_refuse_return_audit()
+    `);
+
+    try {
+      await expect(
+        database.returnConversationToAi(owner, tenantId, conversationId),
+      ).rejects.toThrow(/forced failure/);
+    } finally {
+      await pool.query(`DROP TRIGGER IF EXISTS w2b_refuse_return_audit ON audit_events`);
+      await pool.query(`DROP FUNCTION IF EXISTS w2b_refuse_return_audit()`);
+    }
+
+    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'OPEN' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
+    ]);
+  });
+
+  it('continua recusando enquanto o orçamento está aberto', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'QUOTE_REQUEST', null);
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'pending_action' });
+    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
+      { kind: 'QUOTE_REQUEST', reason_code: null, status: 'OPEN' },
+    ]);
+  });
+});

@@ -49,6 +49,32 @@ export function createContactStageStore(transactions: TenantTransaction) {
     return result.rows[0]?.stage ?? null;
   }
 
+  /**
+   * Movimento automático da IA. `Comprou` só sai do contato por ação humana
+   * autorizada (ou por um novo pagamento confirmado): um reagendamento
+   * depois da venda não desfaz a venda (jornada real de 01/12/2026, #14).
+   */
+  async function updateForAi(
+    c: PoolClient,
+    tenantId: string,
+    contactId: string,
+    stage: ContactStage,
+  ): Promise<ContactStage | null> {
+    const result = await c.query<{ stage: ContactStage }>(
+      `UPDATE contacts SET stage = $3, updated_at = now()
+       WHERE tenant_id = $1 AND id = $2 AND stage <> 'Comprou'
+       RETURNING stage`,
+      [tenantId, contactId, stage],
+    );
+    const moved = result.rows[0]?.stage;
+    if (moved) return moved;
+    const current = await c.query<{ stage: ContactStage }>(
+      'SELECT stage FROM contacts WHERE tenant_id = $1 AND id = $2',
+      [tenantId, contactId],
+    );
+    return current.rows[0]?.stage ?? null;
+  }
+
   async function audit(
     c: PoolClient,
     tenantId: string,
@@ -112,7 +138,7 @@ export function createContactStageStore(transactions: TenantTransaction) {
       });
     },
 
-    /** A IA move a Etapa sozinha, nunca para Comprou. */
+    /** A IA move a Etapa sozinha, nunca para Comprou nem para fora dela. */
     async moveContactStageForAI(
       tenantId: string,
       contactId: string,
@@ -120,7 +146,9 @@ export function createContactStageStore(transactions: TenantTransaction) {
     ): Promise<ContactStage | null> {
       validate(stage);
       if (stage === 'Comprou') throw new ContactStageValidationError('ai_cannot_confirm_purchase');
-      return transactions.asWorker('sales', tenantId, (c) => update(c, tenantId, contactId, stage));
+      return transactions.asWorker('sales', tenantId, (c) =>
+        updateForAi(c, tenantId, contactId, stage),
+      );
     },
 
     /** Único caminho para Comprou: botão Confirmar pagamento, com autorização. */
