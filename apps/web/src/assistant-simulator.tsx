@@ -1,9 +1,16 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
+import './assistant-simulator-notice.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; at?: string };
-type Simulation = { replyParts: string[]; revision: number; remaining: number };
+type SimulationNotice = { kind: 'HANDOFF' | 'PAYMENT'; text: string };
+type Simulation = {
+  replyParts: string[];
+  notices?: SimulationNotice[] | null;
+  revision: number;
+  remaining: number;
+};
 
 export function AssistantSimulator(props: {
   revision: number;
@@ -21,6 +28,7 @@ export function AssistantSimulator(props: {
   onTested?: (revision: number) => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [notices, setNotices] = useState<SimulationNotice[]>([]);
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -58,6 +66,7 @@ export function AssistantSimulator(props: {
       pendingHistory.current = null;
       if (changedRevision) {
         setMessages([]);
+        setNotices([]);
         setInvalidated(false);
         setError('');
       } else {
@@ -92,6 +101,7 @@ export function AssistantSimulator(props: {
     pendingHistory.current = null;
     setPending(false);
     setMessages([]);
+    setNotices([]);
     setText('');
     if (!invalidated) setError('');
   }
@@ -114,6 +124,7 @@ export function AssistantSimulator(props: {
     setError('');
     setText('');
     setMessages(next);
+    setNotices([]);
     const current = () =>
       !abort.signal.aborted &&
       id === sequence.current &&
@@ -166,6 +177,11 @@ export function AssistantSimulator(props: {
           at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
+      setNotices(
+        (Array.isArray(result.notices) ? result.notices : []).filter((notice) =>
+          Boolean(notice?.text?.trim()),
+        ),
+      );
       setRemaining(result.remaining);
       props.onTested?.(requestRevision);
     } catch (cause) {
@@ -258,6 +274,11 @@ export function AssistantSimulator(props: {
               </div>
             ))
           )}
+          {notices.map((notice, index) => (
+            <p key={index} className={'assistant-simulator-notice ' + notice.kind.toLowerCase()}>
+              {notice.text}
+            </p>
+          ))}
           {pending ? (
             <p className="assistant-phone-pending" role="status">
               <i aria-hidden="true" />
