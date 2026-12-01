@@ -113,21 +113,47 @@ export function catalogPriceForRequest(
     ...(context.approved_catalog ?? []),
     ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
   ];
-  /** Palavras do texto que identificam um item; pergunta e conectivos ficam de fora. */
-  const topicWords = (text: string) =>
-    normalize(text)
+  /** Conectivos que não identificam um item ("Curso de Espanhol"). */
+  const nameStopwords = new Set([
+    'a',
+    'o',
+    'as',
+    'os',
+    'de',
+    'da',
+    'das',
+    'do',
+    'dos',
+    'em',
+    'na',
+    'nas',
+    'no',
+    'nos',
+    'para',
+    'por',
+    'com',
+    'e',
+    'ou',
+    'ao',
+  ]);
+  /**
+   * Palavras que identificam o item. Um qualificador curto como "NR-17" não
+   * entra: "treinamento" continua casando com "Treinamento NR-17".
+   */
+  const distinctiveNameWords = (name: string) =>
+    normalize(name)
       .split(' ')
-      .filter((word) => word.length >= 3 && !bareQuestionWord.test(word));
+      .filter((word) => word.length >= 3 && !nameStopwords.has(word));
   const namedIn = (text: string) => {
     const full = ` ${normalize(text)} `;
     const exact = catalog.filter((item) => full.includes(` ${normalize(item.name)} `));
     if (exact.length > 0) return exact;
-    // Correspondência parcial: "treinamento" casa com "Treinamento NR-17"
-    // quando só um item do catálogo traz essas palavras no nome.
-    const words = topicWords(text);
+    // Correspondência parcial: o texto precisa conter todas as palavras que
+    // identificam o item. "curso de inglês" nunca casa com "Curso de Espanhol",
+    // porque falta "espanhol".
     return catalog.filter((item) => {
-      const name = ` ${normalize(item.name)} `;
-      return words.some((word) => name.includes(` ${word} `));
+      const words = distinctiveNameWords(item.name);
+      return words.length > 0 && words.every((word) => full.includes(` ${word} `));
     });
   };
   const namedNow = namedIn(lastInbound);
@@ -199,13 +225,76 @@ function validatedFallbackReply(
   }
 }
 
+/** Texto antigo, mantido quando o motivo real da rejeição não é conhecido. */
+export const GENERIC_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
+
+const DISCOUNT_REQUEST_REASON = 'O cliente pediu desconto ou parcelamento';
+
+const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;
+
+/**
+ * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
+ * produto em português: códigos e mensagens internas nunca chegam ao painel.
+ */
+const rejectionOwnerReasons: ReadonlyArray<readonly [RegExp, string]> = [
+  [/unapproved price or discount/i, 'A IA citou um preço fora do catálogo'],
+  [
+    /unapproved warranty, deadline or availability commitment/i,
+    'A IA prometeu prazo ou condição sem fonte',
+  ],
+  [/confirm payment without authorization/i, 'A IA confirmou um pagamento sem autorização'],
+  [
+    /knowledge source outside the Context Pack/i,
+    'A IA usou uma informação fora do que está aprovado',
+  ],
+  [
+    /Pix data without an approved key|Pix data different from the approved key/i,
+    'A IA tentou enviar uma chave Pix sem autorização',
+  ],
+  [/omitted the approved Pix key/i, 'A IA não enviou a chave Pix que o cliente pediu'],
+  [
+    /requested Pix data is not configured/i,
+    'O cliente pediu a chave Pix, mas a empresa ainda não cadastrou uma',
+  ],
+  [/expose an internal decision field/i, 'A IA escreveu um termo interno na resposta'],
+  [/conversation style guardrails/i, 'A IA escreveu uma resposta fora do padrão da conversa'],
+];
+
+/** Motivo legível da rejeição do guard; `null` quando a mensagem é desconhecida. */
+export function ownerReasonForRejection(rejection: unknown): string | null {
+  const message = rejection instanceof Error ? rejection.message : '';
+  for (const [pattern, reason] of rejectionOwnerReasons) {
+    if (pattern.test(message)) return reason;
+  }
+  return null;
+}
+
+/** O cliente pediu condição comercial que o Playbook não autoriza. */
+function customerAskedForDiscount(context: ContextPack): boolean {
+  const lastInbound = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND');
+  return discountRequestPattern.test(normalize(lastInbound?.body ?? ''));
+}
+
+function handoffReason(context: ContextPack, rejection: unknown): string {
+  if (customerAskedForDiscount(context)) return DISCOUNT_REQUEST_REASON;
+  return ownerReasonForRejection(rejection) ?? GENERIC_REJECTION_REASON;
+}
+
 /**
  * Resposta determinística quando a decisão da IA foi rejeitada: dados Pix
  * aprovados, o preço publicado pedido ou o aviso de Handoff. Nunca chama o
  * modelo de novo (PM-20261110-970251c2). O simulador usa a mesma função para
  * mostrar ao dono o que o WhatsApp vai responder.
+ *
+ * `rejection` é o erro do guard que o worker capturou; o Handoff passa a citar
+ * o motivo real em texto de produto (A7).
  */
-export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
+export function rejectedDecisionFallback(
+  context: ContextPack,
+  rejection?: unknown,
+): SalesTurnDecision {
   const source = `playbook:${context.playbook.version}`;
 
   if (customerRecentlyRequestedPix(context) && context.payment.pix) {
@@ -322,6 +411,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     if (greeting) return greeting;
   }
 
+  const reason = handoffReason(context, rejection);
   return validateSalesDecision(
     {
       reply_parts: [HANDOFF_CUSTOMER_NOTICE],
@@ -338,7 +428,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       missing_required_fields: [],
       next_best_action: 'Responsável humano deve continuar a conversa.',
       proposed_action: 'HANDOFF',
-      handoff: { requested: true, reason: 'Resposta automática bloqueada por regra comercial.' },
+      handoff: { requested: true, reason },
       memory_updates: [],
       opportunity_updates: [],
     },

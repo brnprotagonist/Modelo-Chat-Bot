@@ -839,10 +839,11 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
       },
     });
 
-    expect(outcome).toEqual({ outcome: 'delivered', replyPartCount: 2 });
+    expect(outcome).toEqual({ outcome: 'delivered', replyPartCount: 3 });
     expect(decideCalls).toBe(1);
     expect(agenda.calls.reserve).toHaveLength(1);
-    expect(sends).toHaveLength(2);
-    expect(sends[0]).toContain('Reservei Corte de cabelo');
+    expect(sends).toHaveLength(3);
+    expect(sends[0]).toBe('Fechado.');
+    expect(sends[1]).toContain('Reservei Corte de cabelo');
   });
 });
