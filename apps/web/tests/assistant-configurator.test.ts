@@ -34,6 +34,6 @@ describe('perguntas obrigatórias do Meu Assistente no painel', () => {
     expect(assistantQuestionLabels.discount).toBe('Você dá desconto?');
     expect(assistantQuestionLabels.installments).toBe('Parcela?');
     expect(assistantQuestionLabels.deposit).toBe('Pede sinal ou entrada?');
-    expect(assistantQuestionHref('installments')).toBe('/?pergunta=installments#perfil/assistente');
+    expect(assistantQuestionHref('installments')).toBe('/?pergunta=installments#assistente');
   });
 });
