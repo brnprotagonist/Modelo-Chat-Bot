@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const evidenceDir = 'docs/engineering/evidence';
+
+async function signIn(page: Page, email: string, password = 'segredo-teste') {
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+/**
+ * O Chromium de teste não tem serviço de push real. A permissão e a inscrição
+ * do navegador são simuladas; a chamada ao backend é a rota de verdade (issue #464).
+ */
+async function mockPushBrowser(page: Page) {
+  await page.addInitScript(() => {
+    class FakeNotification {
+      static permission = 'granted';
+      static requestPermission = async () => 'granted';
+    }
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      value: FakeNotification,
+    });
+    const fake = {
+      endpoint: 'https://push.test/e2e-notificacoes',
+      expirationTime: null,
+      options: { userVisibleOnly: true },
+      getKey: () => null,
+      toJSON() {
+        return {
+          endpoint: this.endpoint,
+          expirationTime: null,
+          keys: { p256dh: 'p256dh-e2e', auth: 'auth-e2e' },
+        };
+      },
+      unsubscribe: async () => true,
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).PushManager.prototype.subscribe = async () => fake;
+  });
+}
+
+test('ativa as notificações no celular e mostra o passo a passo do iPhone', async ({ page }) => {
+  await mockPushBrowser(page);
+  await page.route('**/api/push/public-key', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ enabled: true, publicKey: 'chave-publica-de-teste' }),
+    }),
+  );
+
+  await signIn(page, 'daniel-e2e@example.test');
+  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+
+  await page.getByRole('button', { name: /^Conta de / }).click();
+  await page.getByRole('menuitem', { name: 'Ativar notificações' }).click();
+  await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
+  await expect(page.getByText('No iPhone')).toBeVisible();
+  await expect(page.getByText('Abra o painel no Safari do iPhone.')).toBeVisible();
+  await expect(page.getByText('Adicionar à Tela de Início', { exact: false })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+  await page.screenshot({
+    path: `${evidenceDir}/notificacoes-celular-390.png`,
+    fullPage: true,
+    animations: 'disabled',
+  });
+
+  const subscribed = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/push/subscriptions') && response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  expect((await subscribed).status()).toBe(200);
+  await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Desativar neste aparelho' })).toBeVisible();
+});
