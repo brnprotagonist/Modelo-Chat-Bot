@@ -14,6 +14,13 @@ import {
 } from '../integrations/google-calendar.js';
 import { nonOverlappingSlots, type FreeSlot } from '../integrations/calendar-slots.js';
 import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
+import {
+  agendaDayRequest,
+  compareLocalDates,
+  localSlotKey,
+  sameLocalDate,
+  type AgendaDayRequest,
+} from './agenda-request.js';
 import type {
   AgendaAction,
   ContextPack,
@@ -63,19 +70,15 @@ export type SalesAgendaOmissionCode =
   | 'google_invalid_response';
 
 const SLOTS_PER_SERVICE = 3;
-/** Passo padrão de `findFreeSlots`, que `loadSalesAgenda` não sobrescreve. */
-const SCAN_STEP_MINUTES = 30;
-/**
- * Candidatos pedidos à varredura quando a capacidade é 1: a oferta descarta os
- * horários sobrepostos depois, então precisa de mais candidatos para ainda dar
- * 3 horários. Cada horário aceito consome no máximo `duração / passo` candidatos.
- */
-function slotCandidateLimit(durationMinutes: number): number {
-  const stride = Math.max(1, Math.ceil(durationMinutes / SCAN_STEP_MINUTES));
-  return SLOTS_PER_SERVICE * stride;
-}
 const MAX_AGENDA_SERVICES = 5;
 const HORIZON_DAYS = 14;
+/**
+ * Candidatos pedidos à varredura. O turno precisa ver as horas de abertura dos
+ * próximos dias para oferecer o dia pedido pelo cliente; a oferta em si
+ * continua com no máximo 3 horários. O limite é folgado para cobrir todas as
+ * vagas de 30 em 30 minutos do horizonte (14 dias × ~20 vagas por dia).
+ */
+const SLOT_POOL_LIMIT = HORIZON_DAYS * 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const priceFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -129,6 +132,11 @@ export type LoadSalesAgendaInput = {
   conversationId: string;
   catalog: NonNullable<ContextPack['approved_catalog']>;
   paymentPix: ContextPack['payment']['pix'];
+  /**
+   * Texto da mensagem atual do cliente. Quando ele pede outro dia ou período
+   * ("amanhã de manhã", "sexta", "dia 3"), a oferta vem daquela janela.
+   */
+  requestText?: string | null;
 };
 
 export type LoadSalesAgendaResult =
@@ -140,16 +148,26 @@ export type LoadSalesAgendaResult =
  * escolher um bloquearia os outros oferecidos; com mais capacidade a oferta
  * segue como antes. A vaga que acabou de expirar vai para o fim quando existe
  * outra opção (A13) e continua oferecida se for a única.
+ *
+ * Quando o cliente pediu um dia ou período, a oferta vem só daquela janela. Se
+ * ela estiver cheia, a oferta segue do fim da janela para os próximos dias
+ * abertos, que é a resposta que o turno precisa em vez de um Handoff.
  */
 function offerSlots(input: {
   slots: readonly FreeSlot[];
   capacity: number;
   justExpiredStart: string | null;
+  request: AgendaDayRequest | null;
+  timeZone: string;
 }): SalesAgendaSlot[] {
+  const pool =
+    input.request === null
+      ? input.slots
+      : slotsForRequest(input.slots, input.request, input.timeZone);
   const candidates =
     input.capacity === 1
-      ? nonOverlappingSlots(input.slots, SLOTS_PER_SERVICE)
-      : input.slots.slice(0, SLOTS_PER_SERVICE);
+      ? nonOverlappingSlots(pool, SLOTS_PER_SERVICE)
+      : pool.slice(0, SLOTS_PER_SERVICE);
   const expiredStart = input.justExpiredStart;
   const ordered = expiredStart
     ? [
@@ -161,6 +179,32 @@ function offerSlots(input: {
     start: slot.start.toISOString(),
     label: agendaSlotLabel(slot.start),
   }));
+}
+
+/** Horários do dia e período pedidos; sem vaga neles, os do próximo dia aberto. */
+function slotsForRequest(
+  slots: readonly FreeSlot[],
+  request: AgendaDayRequest,
+  timeZone: string,
+): FreeSlot[] {
+  const keyed = slots.map((slot) => ({ slot, key: localSlotKey(slot.start, timeZone) }));
+  for (const date of request.dates) {
+    const inWindow = keyed.filter(
+      (item) =>
+        sameLocalDate(item.key.date, date) &&
+        item.key.minutes >= request.fromMinutes &&
+        item.key.minutes < request.toMinutes,
+    );
+    if (inWindow.length) return inWindow.map((item) => item.slot);
+  }
+  const first = request.dates[0];
+  if (!first) return [];
+  return keyed
+    .filter((item) => {
+      const byDay = compareLocalDates(item.key.date, first);
+      return byDay > 0 || (byDay === 0 && item.key.minutes >= request.toMinutes);
+    })
+    .map((item) => item.slot);
 }
 
 /** Início da vaga cancelada por Pix vencido que ainda pode ser oferecida. */
@@ -230,6 +274,10 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
   if (!input.paymentPix) return omit('no_pix_key');
 
   const now = deps.now ? deps.now() : new Date();
+  const request =
+    input.requestText && input.requestText.trim().length
+      ? agendaDayRequest(input.requestText, now, settings.timeZone)
+      : null;
   const openReservation = await deps.database.getOpenReservationForConversation(
     input.tenantId,
     input.conversationId,
@@ -257,10 +305,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
         weeklyHours: settings.weeklyHours,
         durationMinutes: item.service.durationMinutes,
         capacity: item.service.capacity,
-        limit:
-          item.service.capacity === 1
-            ? slotCandidateLimit(item.service.durationMinutes)
-            : SLOTS_PER_SERVICE,
+        limit: SLOT_POOL_LIMIT,
         horizonDays: HORIZON_DAYS,
       },
       reservations: item.reservations.map((reservation) => ({
@@ -282,6 +327,8 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
         slots: availability.slots[item.service.catalogItemId] ?? [],
         capacity: item.service.capacity,
         justExpiredStart,
+        request,
+        timeZone: settings.timeZone,
       }),
     }))
     .filter((service) => service.offeredSlots.length > 0);
@@ -311,6 +358,7 @@ function openReservationForContext(reservation: CalendarReservation): SalesAgend
 
 export const SALES_AGENDA_MOTOR_RULES = [
   'agenda contém horários livres calculados pelo backend. Ofereça somente os labels de agenda.services[].offeredSlots, no máximo 3, e nunca invente horário, disponibilidade ou preço.',
+  'Quando o cliente pedir outro dia ou período ("amanhã de manhã", "sexta", "dia 3"), offeredSlots já foi calculado para esse dia ou período. Ofereça esses labels e nunca diga que a agenda só tem horário hoje.',
   'O preço do agendamento é agenda.services[].price, o valor integral do catálogo publicado. Não aplique desconto nem condição fora do catálogo.',
   'Quando o cliente aceitar um horário oferecido, preencha agendaAction com type reserve, o catalogItemId do serviço e slotStart copiado exatamente de offeredSlots[].start. Antes do pagamento você pode usar type cancel ou type reschedule para a reserva aberta em agenda.openReservation.',
   'Se a reserva aberta estiver CONFIRMADA, não cancele nem reagende: chame uma pessoa. O comprovante sozinho nunca confirma pagamento.',
