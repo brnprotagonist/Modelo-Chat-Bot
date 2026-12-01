@@ -257,6 +257,11 @@ describeWithDatabase('handoff silencioso', () => {
         [conversationId],
       );
       expect(resumed.rows[0]?.control_state).toBe('AI_ACTIVE');
+
+      // Devolver para a IA responde a mensagem que ficou sem resposta durante o
+      // silêncio. O turno termina aqui para a próxima conversa começar limpa.
+      await waitFor(() => sends.length === 3);
+      expect(sends[2]).toBe(replyDecision.reply_parts[0]);
     } finally {
       await database.close();
       await app.close();
@@ -375,7 +380,8 @@ describeWithDatabase('handoff silencioso', () => {
             [tenantId, conversationId],
           );
           return open.rowCount === 1;
-        });        const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
+        });
+        const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
           `SELECT id, kind, reason_code FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
           [tenantId, conversationId],
