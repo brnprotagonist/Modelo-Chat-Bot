@@ -367,7 +367,15 @@ export function registerAssistantSettingsRoutes(
             message:
               'O rascunho mudou em outra sessão. Recarregue a versão salva antes de tentar novamente.',
           });
-        return { draft: result.draft };
+        return {
+          draft: result.draft,
+          missingAssistantQuestions: missingMandatoryAssistantQuestions({
+            companyName: actor.tenant.name,
+            assistantName: result.draft.assistantName,
+            objectiveText: result.draft.objectiveText,
+            configuration: result.draft.companyConfiguration,
+          }),
+        };
       },
     }),
   );

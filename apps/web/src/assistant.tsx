@@ -476,7 +476,10 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         }
         return;
       }
-      const result = (await response.json()) as { draft: AssistantDraft };
+      const result = (await response.json()) as {
+        draft: AssistantDraft;
+        missingAssistantQuestions?: string[];
+      };
       if (!current()) return;
       setRevision(result.draft.revision);
       manualTouched.current = false;
@@ -485,7 +488,15 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       setObjectiveText(result.draft.objectiveText);
       setInstructionsText(result.draft.instructionsText ?? '');
       setCompanyConfiguration(result.draft.companyConfiguration ?? null);
-      setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
+      setSettings((previous) =>
+        previous
+          ? {
+              ...previous,
+              draft: result.draft,
+              missingAssistantQuestions: result.missingAssistantQuestions ?? [],
+            }
+          : previous,
+      );
       setReviewed(null);
       setPublishApproved(false);
       setSaveFailed(false);
@@ -493,9 +504,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       setNotice(
         'Rascunho salvo. A configuração completa já pode ser testada. O WhatsApp usa a versão publicada até você autorizar a atualização.',
       );
-      // O portão de ativação é calculado no servidor: recarrega a lista do que
-      // falta para o botão de publicar refletir a resposta que acabou de salvar.
-      void load(controller.current!.signal);
     } catch {
       if (current()) {
         setSaveFailed(true);
