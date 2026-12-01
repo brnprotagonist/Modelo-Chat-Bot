@@ -196,6 +196,60 @@ describeWithDatabase('Calendar provisional reservations', () => {
     ).resolves.toEqual([{ start: overlappingStartsAt, end: overlappingEndsAt }]);
   });
 
+  it('keeps a paused hold blocked and confirms it as a protected slot', async () => {
+    const created = await store.createProvisionalReservation(createInput('paused-hold'));
+    if (!created.ok) throw new Error('expected a reservation');
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET hold_paused_at = now(), hold_expires_at = now() - interval '1 minute'
+       WHERE id = $1`,
+      [created.reservation.id],
+    );
+
+    // O prazo original passou, mas o comprovante pausou a reserva: a
+    // varredura não expira e a vaga continua presa (#462).
+    await expect(store.claimExpiredReservations(10)).resolves.toEqual([]);
+    await expect(
+      store.listActiveReservations(tenantA, service.catalogItemId, startsAt, endsAt),
+    ).resolves.toEqual([{ start: startsAt, end: endsAt }]);
+
+    // O pagamento confirmado pelo dono aceita a reserva pausada e limpa a pausa.
+    await expect(store.confirmReservationForPayment(tenantA, conversationA)).resolves.toMatchObject(
+      {
+        outcome: 'confirmed',
+        reservation: { status: 'CONFIRMADA', paymentConfirmedAt: expect.any(Date) },
+      },
+    );
+    const row = await admin.query<{ hold_paused_at: Date | null }>(
+      `SELECT hold_paused_at FROM calendar_reservations WHERE id = $1`,
+      [created.reservation.id],
+    );
+    expect(row.rows[0]!.hold_paused_at).toBeNull();
+  });
+
+  it('expires a paused reservation again after the owner resumes the hold', async () => {
+    const created = await store.createProvisionalReservation(createInput('resumed-hold'));
+    if (!created.ok) throw new Error('expected a reservation');
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET hold_paused_at = now(), hold_expires_at = now() + interval '30 minutes'
+       WHERE id = $1`,
+      [created.reservation.id],
+    );
+    await expect(store.claimExpiredReservations(10)).resolves.toEqual([]);
+
+    // "Pagamento não identificado" devolve o prazo e limpa a pausa.
+    await admin.query(
+      `UPDATE calendar_reservations
+       SET hold_paused_at = NULL, hold_expires_at = now() - interval '1 minute'
+       WHERE id = $1`,
+      [created.reservation.id],
+    );
+    await expect(store.claimExpiredReservations(10)).resolves.toMatchObject([
+      { id: created.reservation.id, status: 'EXPIRADA' },
+    ]);
+  });
+
   it('marks payment confirmation before the Google work and never expires the paid slot', async () => {
     const created = await store.createProvisionalReservation(createInput('paid-hold'));
     if (!created.ok) throw new Error('expected a reservation');
