@@ -32,10 +32,19 @@ const settings = {
   services: [service],
 };
 
-const startsAt = new Date('2026-12-01T13:00:00.000Z');
-const endsAt = new Date('2026-12-01T13:30:00.000Z');
-const overlappingStartsAt = new Date('2026-12-01T13:15:00.000Z');
-const overlappingEndsAt = new Date('2026-12-01T13:45:00.000Z');
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+// A vaga nasce do relógio real: `confirmReservationForPayment` recusa reserva
+// com `starts_at` no passado, então uma data fixa no arquivo vence e o teste
+// passa a falhar sem nenhuma mudança no produto. As quatro bordas saem do mesmo
+// instante, dois dias à frente, e a ordem entre elas é a única coisa que os
+// testes observam.
+const slotStartAt = new Date(Math.floor(Date.now() / MINUTE) * MINUTE + 2 * DAY);
+const startsAt = slotStartAt;
+const endsAt = new Date(slotStartAt.getTime() + 30 * MINUTE);
+const overlappingStartsAt = new Date(slotStartAt.getTime() + 15 * MINUTE);
+const overlappingEndsAt = new Date(slotStartAt.getTime() + 45 * MINUTE);
 
 describeWithDatabase('Calendar provisional reservations', () => {
   let admin: Pool;
@@ -190,6 +199,13 @@ describeWithDatabase('Calendar provisional reservations', () => {
   it('marks payment confirmation before the Google work and never expires the paid slot', async () => {
     const created = await store.createProvisionalReservation(createInput('paid-hold'));
     if (!created.ok) throw new Error('expected a reservation');
+    // O prazo do Pix segue aberto no instante do pagamento. O prazo padrão vem
+    // do `now()` do banco e a vaga do relógio do Node; prendê-lo à vaga deixa o
+    // teste indiferente a qualquer diferença entre os dois relógios.
+    await admin.query(`UPDATE calendar_reservations SET hold_expires_at = $2 WHERE id = $1`, [
+      created.reservation.id,
+      startsAt,
+    ]);
 
     const confirmed = await store.confirmReservationForPayment(tenantA, conversationA);
     expect(confirmed).toMatchObject({
