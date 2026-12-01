@@ -155,6 +155,7 @@ import {
   HANDOFF_RESUME_DELAY_MS,
   markConversationAiActive,
   OPEN_HANDOFF_PENDENCY_SQL,
+  readConversationSilence,
   recordHumanHandoffAction,
   syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
@@ -175,6 +176,7 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
+export type { ConversationSilence } from './handoff.js';
 export type { HandoffTarget } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
@@ -610,12 +612,14 @@ export function createDatabase(
           const insertedMessageId = insertedMessage.rows[0]?.id;
           if (insertedMessageId && message.media) {
             const storageKey = `${tenantId}/${message.externalMessageId}/${message.media.externalMediaId}`;
+            // Sem ON CONFLICT: a idempotência já vem do INSERT da mensagem acima
+            // (reentrega não devolve id e não chega aqui) e o ON CONFLICT exigiria
+            // uma política de SELECT que o worker `ingest` não tem na message_media.
             await client.query(
               `INSERT INTO message_media (
                  tenant_id, message_id, external_media_id, kind, mime_type,
                  filename, caption, source_sha256, storage_key
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-               ON CONFLICT (tenant_id, message_id) DO NOTHING`,
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
               [
                 tenantId,
                 insertedMessageId,
@@ -1045,11 +1049,11 @@ export function createDatabase(
             status: PaymentVerificationView['status'];
             conversation_id: string;
             opportunity_id: string;
-            quote_request_id: string;
-            quote_version: number;
+            quote_request_id: string | null;
+            quote_version: number | null;
             display_name: string | null;
             whatsapp_user_id: string;
-            quote_amount_cents: string;
+            quote_amount_cents: string | null;
             quote_conditions: string | null;
             expected_amount_cents: string | null;
             confirmed_amount_cents: string | null;
@@ -1078,7 +1082,7 @@ export function createDatabase(
              JOIN contacts
                ON contacts.tenant_id = payment_verifications.tenant_id
               AND contacts.id = payment_verifications.contact_id
-             JOIN quote_versions
+             LEFT JOIN quote_versions
                ON quote_versions.tenant_id = payment_verifications.tenant_id
               AND quote_versions.quote_request_id = payment_verifications.quote_request_id
               AND quote_versions.version = payment_verifications.quote_version
@@ -1092,10 +1096,10 @@ export function createDatabase(
             status: row.status,
             conversationId: row.conversation_id,
             opportunityId: row.opportunity_id,
-            quoteRequestId: row.quote_request_id,
-            quoteVersion: row.quote_version,
+            quoteRequestId: row.quote_request_id ?? '',
+            quoteVersion: row.quote_version ?? 0,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteAmountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
             quoteConditions: row.quote_conditions,
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
@@ -1492,11 +1496,11 @@ export function createDatabase(
           status: PaymentVerificationView['status'];
           conversation_id: string;
           opportunity_id: string;
-          quote_request_id: string;
-          quote_version: number;
+          quote_request_id: string | null;
+          quote_version: number | null;
           display_name: string | null;
           whatsapp_user_id: string;
-          quote_amount_cents: string;
+          quote_amount_cents: string | null;
           quote_conditions: string | null;
           expected_amount_cents: string | null;
           confirmed_amount_cents: string | null;
@@ -1525,7 +1529,7 @@ export function createDatabase(
            JOIN contacts
              ON contacts.tenant_id = payment_verifications.tenant_id
             AND contacts.id = payment_verifications.contact_id
-           JOIN quote_versions
+           LEFT JOIN quote_versions
              ON quote_versions.tenant_id = payment_verifications.tenant_id
             AND quote_versions.quote_request_id = payment_verifications.quote_request_id
             AND quote_versions.version = payment_verifications.quote_version
@@ -1541,10 +1545,10 @@ export function createDatabase(
             status: row.status,
             conversationId: row.conversation_id,
             opportunityId: row.opportunity_id,
-            quoteRequestId: row.quote_request_id,
-            quoteVersion: row.quote_version,
+            quoteRequestId: row.quote_request_id ?? '',
+            quoteVersion: row.quote_version ?? 0,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            quoteAmountCents: Number(row.quote_amount_cents),
+            quoteAmountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
             quoteConditions: row.quote_conditions,
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
@@ -2056,6 +2060,17 @@ export function createDatabase(
     async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
         synchronizeHandoff(client, { tenantId, conversationId }),
+      );
+    },
+    /**
+     * Leitura do controle da conversa antes de a IA falar.
+     *
+     * O worker comercial não infere nem age enquanto uma pessoa controla a
+     * conversa (`HUMAN_ACTIVE`) ou existe Pendência de Handoff aberta.
+     */
+    async conversationSilence(tenantId: string, conversationId: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        readConversationSilence(client, { tenantId, conversationId }),
       );
     },
 

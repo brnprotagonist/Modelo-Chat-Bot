@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
 import { Button } from './ui/button.js';
 import { Popup } from './ui/popup.js';
@@ -88,10 +89,13 @@ export function HumanAttentionNotice({
     refresh();
     const timer = window.setInterval(refresh, REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
+    // Uma ação na tela Conversas muda quem está esperando: recarrega na hora.
+    const stopListening = onConversationChanged(() => refresh());
     return () => {
       controller.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
+      stopListening();
     };
   }, [load]);
 
@@ -123,7 +127,7 @@ export function HumanAttentionNotice({
         setError(body?.message ?? 'Não foi possível devolver a conversa para a IA. Tente de novo.');
         return;
       }
-      await load();
+      notifyConversationChanged(conversationId);
     } catch {
       setError('Não foi possível devolver a conversa para a IA. Tente de novo.');
     } finally {

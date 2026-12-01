@@ -305,6 +305,7 @@ export function AssistantCatalog({
         highlightName={flashing}
         canEdit={canEdit && !busy}
         label="Serviços do catálogo"
+        emptyAction={false}
         onAdd={() => openService('new')}
         onEdit={(index) => openService(index)}
         onRemove={(index) => void removeService(index)}

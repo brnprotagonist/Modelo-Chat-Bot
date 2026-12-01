@@ -12,6 +12,7 @@ import {
   createGoogleCalendarOAuth,
   type GoogleCalendarFetch,
 } from '../integrations/google-calendar.js';
+import { nonOverlappingSlots, type FreeSlot } from '../integrations/calendar-slots.js';
 import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
 import type {
   AgendaAction,
@@ -38,7 +39,13 @@ export type SalesAgendaDeps = {
   database: Pick<
     Database,
     'getAgendaSettings' | 'listActiveReservations' | 'getOpenReservationForConversation'
-  >;
+  > & {
+    /**
+     * Opcional para os dublês antigos. Quando existe, a oferta coloca no fim a
+     * vaga que acabou de expirar (A13).
+     */
+    getLatestReservationForConversation?: Database['getLatestReservationForConversation'];
+  };
   availability: Pick<ReturnType<typeof createCalendarAvailability>, 'getFreeSlotsBatch'>;
   reservations: Pick<CalendarReservations, 'reserveSlot' | 'cancelProvisionalReservation'>;
   now?: () => Date;
@@ -56,6 +63,17 @@ export type SalesAgendaOmissionCode =
   | 'google_invalid_response';
 
 const SLOTS_PER_SERVICE = 3;
+/** Passo padrão de `findFreeSlots`, que `loadSalesAgenda` não sobrescreve. */
+const SCAN_STEP_MINUTES = 30;
+/**
+ * Candidatos pedidos à varredura quando a capacidade é 1: a oferta descarta os
+ * horários sobrepostos depois, então precisa de mais candidatos para ainda dar
+ * 3 horários. Cada horário aceito consome no máximo `duração / passo` candidatos.
+ */
+function slotCandidateLimit(durationMinutes: number): number {
+  const stride = Math.max(1, Math.ceil(durationMinutes / SCAN_STEP_MINUTES));
+  return SLOTS_PER_SERVICE * stride;
+}
 const MAX_AGENDA_SERVICES = 5;
 const HORIZON_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -118,6 +136,67 @@ export type LoadSalesAgendaResult =
   | { agenda: null; omission: SalesAgendaOmissionCode };
 
 /**
+ * Oferta de um serviço. Com capacidade 1 os horários não se sobrepõem, porque
+ * escolher um bloquearia os outros oferecidos; com mais capacidade a oferta
+ * segue como antes. A vaga que acabou de expirar vai para o fim quando existe
+ * outra opção (A13) e continua oferecida se for a única.
+ */
+function offerSlots(input: {
+  slots: readonly FreeSlot[];
+  capacity: number;
+  justExpiredStart: string | null;
+}): SalesAgendaSlot[] {
+  const candidates =
+    input.capacity === 1
+      ? nonOverlappingSlots(input.slots, SLOTS_PER_SERVICE)
+      : input.slots.slice(0, SLOTS_PER_SERVICE);
+  const expiredStart = input.justExpiredStart;
+  const ordered = expiredStart
+    ? [
+        ...candidates.filter((slot) => slot.start.toISOString() !== expiredStart),
+        ...candidates.filter((slot) => slot.start.toISOString() === expiredStart),
+      ]
+    : candidates;
+  return ordered.map((slot) => ({
+    start: slot.start.toISOString(),
+    label: agendaSlotLabel(slot.start),
+  }));
+}
+
+/** Início da vaga cancelada por Pix vencido que ainda pode ser oferecida. */
+async function justExpiredSlotStart(
+  input: LoadSalesAgendaInput,
+  now: Date,
+): Promise<string | null> {
+  const readLatest = input.deps.database.getLatestReservationForConversation;
+  if (!readLatest) return null;
+  try {
+    const latest = await readLatest(input.tenantId, input.conversationId);
+    if (
+      !latest ||
+      latest.status !== 'EXPIRADA' ||
+      latest.cancelReason !== 'reservation_expired' ||
+      latest.paymentConfirmedAt !== null ||
+      latest.startsAt.getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+    return latest.startsAt.toISOString();
+  } catch (error) {
+    input.deps.logger?.warn(
+      {
+        event: 'sales_agenda_expired_slot_failed',
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+        reason: error instanceof Error ? error.message : 'unknown error',
+      },
+      'sales agenda ignored the expired slot while ordering the offer',
+    );
+    return null;
+  }
+}
+
+/**
  * Monta a seção `agenda` do Context Pack. Uma única consulta de eventos
  * ocupados serve todos os serviços; qualquer dúvida omite a seção inteira e o
  * turno segue respondendo normalmente.
@@ -178,7 +257,10 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
         weeklyHours: settings.weeklyHours,
         durationMinutes: item.service.durationMinutes,
         capacity: item.service.capacity,
-        limit: SLOTS_PER_SERVICE,
+        limit:
+          item.service.capacity === 1
+            ? slotCandidateLimit(item.service.durationMinutes)
+            : SLOTS_PER_SERVICE,
         horizonDays: HORIZON_DAYS,
       },
       reservations: item.reservations.map((reservation) => ({
@@ -189,18 +271,18 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
   });
   if (availability.failure) return omit(availability.failure.code);
 
+  const justExpiredStart = await justExpiredSlotStart(input, now);
   const services = servicesWithReservations
     .map((item) => ({
       catalogItemId: item.service.catalogItemId,
       name: item.name,
       durationMinutes: item.service.durationMinutes,
       price: formatAgendaPrice(item.priceCents),
-      offeredSlots: (availability.slots[item.service.catalogItemId] ?? [])
-        .slice(0, SLOTS_PER_SERVICE)
-        .map<SalesAgendaSlot>((slot) => ({
-          start: slot.start.toISOString(),
-          label: agendaSlotLabel(slot.start),
-        })),
+      offeredSlots: offerSlots({
+        slots: availability.slots[item.service.catalogItemId] ?? [],
+        capacity: item.service.capacity,
+        justExpiredStart,
+      }),
     }))
     .filter((service) => service.offeredSlots.length > 0);
   if (!services.length) return omit('no_free_slots');
@@ -271,6 +353,54 @@ function availableSlotsReply(
   return [AGENDA_SLOT_UNAVAILABLE, offer!];
 }
 
+/** Fala de abertura curta que não trata de horário, reserva ou pagamento. */
+const leadInBlockedPattern =
+  /\b(?:horari\w*|agend\w*|reserv\w*|disponi\w*|livre|vagas?|pix|pagament\w*|pag(?:ar|o|a)|sinal|prazo|valor|prec\w*|descont\w*)\b|\d{1,2}\/\d{1,2}|\bas\s+\d/;
+
+function normalizedWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+function agendaLeadInPart(parts: readonly string[], template: readonly string[]): string | null {
+  // Uma abertura que repete a palavra principal do template ("Cancelei." antes
+  // de "Cancelei sua reserva...") é redundância, não abertura.
+  const templateWords = new Set(
+    normalizedWords(template.join(' ')).filter((word) => word.length >= 4),
+  );
+  for (const part of parts) {
+    const text = part.trim();
+    if (!text || text.length > 60 || text.includes('?')) continue;
+    if (!/\p{L}/u.test(text)) continue;
+    const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    if (mentionedTimes(text).length > 0 || leadInBlockedPattern.test(normalized)) continue;
+    const words = normalizedWords(text).filter((word) => word.length >= 4);
+    if (words.some((word) => templateWords.has(word))) continue;
+    return text;
+  }
+  return null;
+}
+
+/**
+ * Texto final de uma ação de agenda (A11). O template do backend é a única
+ * fonte de horário e de oferta: as demais bolhas da IA são descartadas. No
+ * máximo uma fala curta da IA sobrevive como abertura, e nunca uma que repita
+ * horário, reserva ou pagamento.
+ */
+export function agendaTemplateReplyParts(input: {
+  template: readonly string[];
+  aiParts: readonly string[];
+}): string[] {
+  const leadIn = agendaLeadInPart(input.aiParts, input.template);
+  return leadIn ? [leadIn, ...input.template] : [...input.template];
+}
+
 /** Fallback determinístico quando a IA citou um horário que não recebeu. */
 export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecision {
   const labels = context.agenda ? offeredLabels(context.agenda) : [];
@@ -303,8 +433,20 @@ export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecis
 
 export type AgendaActionResult =
   | { kind: 'none' }
-  | { kind: 'reserved'; replyParts: string[] }
-  | { kind: 'cancelled'; replyParts: string[] }
+  | {
+      kind: 'reserved';
+      replyParts: string[];
+      serviceName: string;
+      label: string;
+      /** Horário anterior quando o turno foi um reagendamento. */
+      replacedLabel: string | null;
+    }
+  | {
+      kind: 'cancelled';
+      replyParts: string[];
+      serviceName: string;
+      label: string;
+    }
   | { kind: 'handoff'; reason: string }
   | {
       kind: 'refused';
@@ -369,6 +511,22 @@ export function agendaCancelReplyParts(input: {
 }
 
 /**
+ * Template único do reagendamento: nomeia a troca e repete a instrução de Pix
+ * da reserva. A instrução vai em uma frase só para não juntar dois pontos
+ * finais na mesma bolha, o que o estilo do Motor recusa.
+ */
+export function agendaRescheduleReplyParts(input: {
+  agenda: SalesAgendaContext;
+  fromLabel: string;
+  toLabel: string;
+}): string[] {
+  return [
+    `Troquei sua reserva de ${input.fromLabel} para ${input.toLabel}.`,
+    `Para confirmar, faça o Pix para a chave ${input.agenda.pixKey} em até ${input.agenda.pixHoldMinutes} minutos, senão a reserva é cancelada.`,
+  ];
+}
+
+/**
  * Valida a ação contra a oferta do turno e executa no backend. Recusa é texto
  * determinístico; nenhuma recusa chama o modelo de novo.
  */
@@ -411,6 +569,8 @@ export async function applyAgendaAction(
         catalogItemId: open.catalogItemId,
         label: open.label,
       }),
+      serviceName: agendaServiceName(agenda, open.catalogItemId),
+      label: open.label,
     };
   }
 
@@ -436,6 +596,9 @@ export async function applyAgendaAction(
         catalogItemId: action.catalogItemId,
         label: open.label,
       }),
+      serviceName: agendaServiceName(agenda, open.catalogItemId),
+      label: open.label,
+      replacedLabel: null,
     };
   }
   if (!slot) {
@@ -446,6 +609,10 @@ export async function applyAgendaAction(
     };
   }
 
+  // `reserve` com reserva provisória aberta é reagendamento: uma conversa
+  // nunca fica com duas reservas AGUARDANDO_PIX (F7).
+  const replacing = open?.status === 'AGUARDANDO_PIX' ? open : null;
+
   if (action.type === 'reschedule') {
     if (open?.status === 'CONFIRMADA') {
       return {
@@ -453,16 +620,19 @@ export async function applyAgendaAction(
         reason: 'Cliente pediu para reagendar uma reserva já paga',
       };
     }
-    if (!open || open.status !== 'AGUARDANDO_PIX') {
+    if (!replacing) {
       return {
         kind: 'refused',
         code: 'no_open_reservation',
         replyParts: availableSlotsReply(agenda),
       };
     }
+  }
+
+  if (replacing) {
     const cancelled = await deps.reservations.cancelProvisionalReservation({
       tenantId: input.tenantId,
-      reservationId: open.id,
+      reservationId: replacing.id,
       reason: 'customer_rescheduled',
     });
     if (cancelled.status !== 'cancelled' && cancelled.status !== 'already_cancelled') {
@@ -488,13 +658,19 @@ export async function applyAgendaAction(
       }),
     };
   }
+  const toLabel = agendaSlotLabel(reserved.reservation.startsAt);
   return {
     kind: 'reserved',
-    replyParts: agendaReserveReplyParts({
-      agenda,
-      catalogItemId: action.catalogItemId,
-      label: agendaSlotLabel(reserved.reservation.startsAt),
-    }),
+    replyParts: replacing
+      ? agendaRescheduleReplyParts({ agenda, fromLabel: replacing.label, toLabel })
+      : agendaReserveReplyParts({
+          agenda,
+          catalogItemId: action.catalogItemId,
+          label: toLabel,
+        }),
+    serviceName: agendaServiceName(agenda, action.catalogItemId),
+    label: toLabel,
+    replacedLabel: replacing ? replacing.label : null,
   };
 }
 

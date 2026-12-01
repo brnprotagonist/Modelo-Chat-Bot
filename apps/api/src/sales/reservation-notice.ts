@@ -1,4 +1,9 @@
-import type { CalendarReservation, ClaimedSalesJob, createDatabase } from '@pulso/database';
+import type {
+  CalendarReservation,
+  ClaimedSalesJob,
+  SalesContextData,
+  createDatabase,
+} from '@pulso/database';
 import {
   AGENDA_NO_FREE_SLOTS,
   agendaOfferReplyParts,
@@ -8,8 +13,8 @@ import {
   type SalesAgendaLogger,
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { AI_CONTACT_STAGES } from './contracts.js';
 import { deliverSalesMessages } from './delivery.js';
+import { releasedReservationOwnerState } from './post-reservation.js';
 import type { SalesRound } from './round.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -56,35 +61,66 @@ export function reservationExpiryNoticeReplyParts(input: {
   return [first, ...offer];
 }
 
-function expiryNoticeDecision(
-  playbookVersion: string,
-  contactStage: string | undefined,
-  replyParts: string[],
-): SalesTurnDecision {
-  const stage = AI_CONTACT_STAGES.find(
-    (candidate) => candidate === contactStage && candidate !== 'Novo',
-  );
+function expiryNoticeDecision(input: {
+  playbookVersion: string;
+  state: ReturnType<typeof releasedReservationOwnerState>;
+  replyParts: string[];
+}): SalesTurnDecision {
+  // A reserva não existe mais: resumo, próxima ação e Etapa são derivados
+  // desse estado, não do turno em que a reserva nasceu (A6).
+  const { state } = input;
   return {
-    reply_parts: replyParts,
+    reply_parts: input.replyParts,
     intent: 'AGENDA',
     commercial_stage: 'AGENDAMENTO',
-    ...(stage ? { contact_stage: stage } : {}),
+    contact_stage: state.contact_stage,
     temperature: 'MORNO',
     signals: ['a reserva provisória expirou sem Pix'],
     classification_reason:
       'Aviso determinístico de expiração da reserva provisória, sem nova inferência.',
+    owner_summary: state.owner_summary,
     objection: null,
     facts_learned: [],
     media_observations: [],
-    knowledge_sources_used: [`playbook:${playbookVersion}`],
+    knowledge_sources_used: [`playbook:${input.playbookVersion}`],
     knowledge_status: 'SUFFICIENT',
     missing_required_fields: [],
-    next_best_action: 'Aguardar o cliente escolher um dos horários oferecidos.',
+    next_best_action: state.next_best_action,
     proposed_action: 'REPLY_ONLY',
     handoff: { requested: false, reason: null },
     memory_updates: [],
     opportunity_updates: [],
   };
+}
+
+/**
+ * Atualiza o resumo do dono, a próxima ação e a Etapa antes do aviso. Roda em
+ * qualquer despertar de expiração, com a janela aberta ou não: o painel não
+ * pode continuar mostrando a reserva que deixou de existir (A6).
+ */
+async function refreshOpportunityAfterExpiry(input: {
+  database: Database;
+  job: ClaimedSalesJob;
+  data: SalesContextData;
+  state: ReturnType<typeof releasedReservationOwnerState>;
+}): Promise<void> {
+  const { database, job, data, state } = input;
+  await database.upsertOpportunityQualification(job, {
+    commercialStage: 'AGENDAMENTO',
+    temperature: 'MORNO',
+    signals: ['a reserva provisória expirou sem Pix'],
+    classificationReason: 'Estado comercial atualizado depois da expiração da reserva provisória.',
+    ownerSummary: state.owner_summary,
+    nextBestAction: state.next_best_action,
+    proposedAction: 'REPLY_ONLY',
+    objection: null,
+    factsLearned: [],
+    memoryUpdates: [],
+    opportunityUpdates: [],
+  });
+  if (state.contact_stage !== data.contact.stage) {
+    await database.moveContactStageForAI(job.tenantId, data.contact.id, state.contact_stage);
+  }
 }
 
 /**
@@ -136,6 +172,15 @@ export async function deliverReservationExpiryNotice(
     return { handled: false };
   }
 
+  // O estado comercial acompanha a reserva perdida mesmo quando o aviso não
+  // pode sair: o resumo e a próxima ação não podem descrever a reserva antiga.
+  const data = await input.round.data();
+  const lostState = releasedReservationOwnerState({
+    expired: true,
+    contactStage: data.contact.stage,
+  });
+  await refreshOpportunityAfterExpiry({ database, job, data, state: lostState });
+
   const windowOpen =
     lastInbound !== null &&
     now.getTime() - lastInbound.receivedAt.getTime() <= CUSTOMER_SERVICE_WINDOW_MS;
@@ -160,7 +205,6 @@ export async function deliverReservationExpiryNotice(
     };
   }
 
-  const data = await input.round.data();
   let freshAgenda: ContextPack['agenda'] | null = null;
   try {
     const loaded = await loadSalesAgenda({
@@ -195,7 +239,11 @@ export async function deliverReservationExpiryNotice(
     reservation: latest,
     agenda: freshAgenda,
   });
-  const decision = expiryNoticeDecision(data.playbook.version, data.contact.stage, parts);
+  const decision = expiryNoticeDecision({
+    playbookVersion: data.playbook.version,
+    state: lostState,
+    replyParts: parts,
+  });
   if (!(await database.saveSalesDecision(job, decision))) {
     return { handled: true, outcome: 'send_settled' };
   }

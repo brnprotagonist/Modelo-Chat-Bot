@@ -428,6 +428,16 @@ suite('CRM tenant boundaries and persistent actions', () => {
     expect(
       (filtered.json().columns as Array<{ total: number }>).every((column) => column.total === 0),
     ).toBe(true);
+    const byPhone = await app.inject({
+      url: '/api/crm/board?q=' + encodeURIComponent('(11) 99999-0031'),
+      headers: headers(),
+    });
+    expect(byPhone.statusCode, byPhone.body).toBe(200);
+    expect(
+      (byPhone.json().columns as Array<{ items: Array<{ contactId: string }> }>).some((column) =>
+        column.items.some((item) => item.contactId === contact),
+      ),
+    ).toBe(true);
     expect(
       (await app.inject({ url: '/api/crm/board?pipelineId=' + pipeline, headers: headers() }))
         .statusCode,

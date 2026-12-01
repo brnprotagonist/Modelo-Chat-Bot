@@ -18,17 +18,57 @@ const priceRequestPattern =
 
 /**
  * Assunto que pede uma pessoa: condição de pagamento, desconto, prazo, data,
- * entrega, modalidade ou quantidade. Basta aparecer em uma das 3 últimas
- * mensagens do cliente para o fallback não responder só o preço.
+ * entrega, modalidade ou quantidade. As palavras valem para as 3 últimas
+ * mensagens do cliente; o número solto (`\b\d+\b`) só vale para a última (F6).
+ * Um número colado no nome, como "NR17", não conta como quantidade.
  */
-const humanPricingPattern =
-  /\b(?:descontos?|parcel\w*|negoci\w*|barat\w*|abaix\w*|em conta|vista|vezes|cartao|credito|debito|boleto|pix|prazo|tempo|demora|quando|data|hoje|amanha|semana|mes|sabado|domingo|segunda|terca|quarta|quinta|sexta|horario|agenda\w*|frete|entrega|online|presencial|remoto|distancia|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|cem|cento|mil|condic\w*|pagament\w*|pag(?:ar|ando|o|a)|promo\w*|cupo\w*|juros|entrada|mensal\w*|por mes|assinatur\w*|sinal|adiantad\w*|reembols\w*|garantia|contrato|\d+)\b|%/;
+const humanPricingWordsPattern =
+  /\b(?:descontos?|parcel\w*|negoci\w*|barat\w*|abaix\w*|em conta|vista|vezes|cartao|credito|debito|boleto|pix|prazo|tempo|demora|quando|data|hoje|amanha|semana|mes|sabado|domingo|segunda|terca|quarta|quinta|sexta|horario|agenda\w*|frete|entrega|online|presencial|remoto|distancia|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|cem|cento|mil|condic\w*|pagament\w*|pag(?:ar|ando|o|a)|promo\w*|cupo\w*|juros|entrada|mensal\w*|por mes|assinatur\w*|sinal|adiantad\w*|reembols\w*|garantia|contrato)\b|%/;
+
+const humanPricingQuantityPattern = /\b\d+\b/;
 
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const bareQuestionWord =
   /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|sai|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite)$/;
 
 const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
+
+/** Saudação isolada, sem pedido junto, como "Oi, tudo bem?". */
+const greetingWords = new Set([
+  'oi',
+  'ola',
+  'bom',
+  'boa',
+  'dia',
+  'tarde',
+  'noite',
+  'tudo',
+  'bem',
+  'e',
+  'ai',
+  'opa',
+]);
+
+function isGreetingOnly(text: string): boolean {
+  const words = normalize(text).split(' ').filter(Boolean);
+  return words.length > 0 && words.every((word) => greetingWords.has(word));
+}
+
+type InboundMessage = ContextPack['recent_messages'][number];
+
+/** Comprovante enviado como imagem, documento ou anunciado no próprio texto. */
+function isReceiptMessage(message: InboundMessage): boolean {
+  if (message.media?.kind === 'IMAGE' || message.media?.kind === 'DOCUMENT') return true;
+  return /\bcomprovante\b/.test(normalize(message.body ?? ''));
+}
+
+/** O cliente já tem um orçamento enviado ou uma reserva de agenda esperando Pix. */
+function awaitsPayment(context: ContextPack): boolean {
+  return (
+    context.quote_state?.status === 'SENT' ||
+    context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
+  );
+}
 
 function normalize(text: string) {
   return text
@@ -45,9 +85,11 @@ function normalize(text: string) {
  *
  * - nenhum orçamento do painel está em jogo;
  * - a última mensagem pede preço;
- * - nenhuma das 3 últimas mensagens traz condição, prazo, data ou quantidade;
- * - a última mensagem cita um único item do catálogo, ou não tem assunto
- *   próprio ("quanto custa?") e as mensagens anteriores citam um único item;
+ * - nenhuma das 3 últimas mensagens traz condição, prazo ou data, e só a
+ *   última mensagem é barrada por número (um "NR-17" anterior não é quantidade);
+ * - a última mensagem cita um único item do catálogo, mesmo por nome parcial,
+ *   ou não tem assunto próprio ("quanto custa?") e as mensagens anteriores
+ *   citam um único item;
  * - esse item tem preço publicado.
  *
  * Em qualquer dúvida, o Handoff continua.
@@ -63,14 +105,57 @@ export function catalogPriceForRequest(
     .map((message) => normalize(message.body ?? ''));
   const lastInbound = inbound[0] ?? '';
   if (!priceRequestPattern.test(lastInbound)) return null;
-  if (inbound.some((text) => humanPricingPattern.test(text))) return null;
+  if (humanPricingWordsPattern.test(lastInbound) || humanPricingQuantityPattern.test(lastInbound))
+    return null;
+  if (inbound.slice(1).some((text) => humanPricingWordsPattern.test(text))) return null;
 
   const catalog = [
     ...(context.approved_catalog ?? []),
     ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
   ];
-  const namedIn = (text: string) =>
-    catalog.filter((item) => ` ${text} `.includes(` ${normalize(item.name)} `));
+  /** Conectivos que não identificam um item ("Curso de Espanhol"). */
+  const nameStopwords = new Set([
+    'a',
+    'o',
+    'as',
+    'os',
+    'de',
+    'da',
+    'das',
+    'do',
+    'dos',
+    'em',
+    'na',
+    'nas',
+    'no',
+    'nos',
+    'para',
+    'por',
+    'com',
+    'e',
+    'ou',
+    'ao',
+  ]);
+  /**
+   * Palavras que identificam o item. Um qualificador curto como "NR-17" não
+   * entra: "treinamento" continua casando com "Treinamento NR-17".
+   */
+  const distinctiveNameWords = (name: string) =>
+    normalize(name)
+      .split(' ')
+      .filter((word) => word.length >= 3 && !nameStopwords.has(word));
+  const namedIn = (text: string) => {
+    const full = ` ${normalize(text)} `;
+    const exact = catalog.filter((item) => full.includes(` ${normalize(item.name)} `));
+    if (exact.length > 0) return exact;
+    // Correspondência parcial: o texto precisa conter todas as palavras que
+    // identificam o item. "curso de inglês" nunca casa com "Curso de Espanhol",
+    // porque falta "espanhol".
+    return catalog.filter((item) => {
+      const words = distinctiveNameWords(item.name);
+      return words.length > 0 && words.every((word) => full.includes(` ${word} `));
+    });
+  };
   const namedNow = namedIn(lastInbound);
   let item = namedNow.length === 1 ? namedNow[0] : null;
   if (namedNow.length === 0) {
@@ -95,12 +180,121 @@ function priceFallbackStage(stage: string): (typeof AI_CONTACT_STAGES)[number] {
 }
 
 /**
+ * Resposta determinística curta validada pelas mesmas travas da IA. Se a
+ * própria resposta determinística for barrada, o chamador cai no Handoff.
+ */
+function validatedFallbackReply(
+  context: ContextPack,
+  input: {
+    reply: string;
+    intent: string;
+    commercial_stage: string;
+    contact_stage: (typeof AI_CONTACT_STAGES)[number];
+    signals: string[];
+    classification_reason: string;
+    source: string;
+    next_best_action: string;
+  },
+): SalesTurnDecision | null {
+  try {
+    return validateSalesDecision(
+      {
+        reply_parts: [input.reply],
+        intent: input.intent,
+        commercial_stage: input.commercial_stage,
+        contact_stage: input.contact_stage,
+        temperature: 'MORNO',
+        signals: input.signals,
+        classification_reason: input.classification_reason,
+        objection: null,
+        facts_learned: [],
+        media_observations: [],
+        knowledge_sources_used: [input.source],
+        knowledge_status: 'SUFFICIENT',
+        missing_required_fields: [],
+        next_best_action: input.next_best_action,
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null },
+        memory_updates: [],
+        opportunity_updates: [],
+      },
+      context,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Texto antigo, mantido quando o motivo real da rejeição não é conhecido. */
+export const GENERIC_REJECTION_REASON = 'Resposta automática bloqueada por regra comercial.';
+
+const DISCOUNT_REQUEST_REASON = 'O cliente pediu desconto ou parcelamento';
+
+const discountRequestPattern = /\b(?:descont\w*|parcel\w*|negocia\w*|barat\w*|abaix\w*)\b/;
+
+/**
+ * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
+ * produto em português: códigos e mensagens internas nunca chegam ao painel.
+ */
+const rejectionOwnerReasons: ReadonlyArray<readonly [RegExp, string]> = [
+  [/unapproved price or discount/i, 'A IA citou um preço fora do catálogo'],
+  [
+    /unapproved warranty, deadline or availability commitment/i,
+    'A IA prometeu prazo ou condição sem fonte',
+  ],
+  [/confirm payment without authorization/i, 'A IA confirmou um pagamento sem autorização'],
+  [
+    /knowledge source outside the Context Pack/i,
+    'A IA usou uma informação fora do que está aprovado',
+  ],
+  [
+    /Pix data without an approved key|Pix data different from the approved key/i,
+    'A IA tentou enviar uma chave Pix sem autorização',
+  ],
+  [/omitted the approved Pix key/i, 'A IA não enviou a chave Pix que o cliente pediu'],
+  [
+    /requested Pix data is not configured/i,
+    'O cliente pediu a chave Pix, mas a empresa ainda não cadastrou uma',
+  ],
+  [/expose an internal decision field/i, 'A IA escreveu um termo interno na resposta'],
+  [/conversation style guardrails/i, 'A IA escreveu uma resposta fora do padrão da conversa'],
+];
+
+/** Motivo legível da rejeição do guard; `null` quando a mensagem é desconhecida. */
+export function ownerReasonForRejection(rejection: unknown): string | null {
+  const message = rejection instanceof Error ? rejection.message : '';
+  for (const [pattern, reason] of rejectionOwnerReasons) {
+    if (pattern.test(message)) return reason;
+  }
+  return null;
+}
+
+/** O cliente pediu condição comercial que o Playbook não autoriza. */
+function customerAskedForDiscount(context: ContextPack): boolean {
+  const lastInbound = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND');
+  return discountRequestPattern.test(normalize(lastInbound?.body ?? ''));
+}
+
+function handoffReason(context: ContextPack, rejection: unknown): string {
+  if (customerAskedForDiscount(context)) return DISCOUNT_REQUEST_REASON;
+  return ownerReasonForRejection(rejection) ?? GENERIC_REJECTION_REASON;
+}
+
+/**
  * Resposta determinística quando a decisão da IA foi rejeitada: dados Pix
  * aprovados, o preço publicado pedido ou o aviso de Handoff. Nunca chama o
  * modelo de novo (PM-20261110-970251c2). O simulador usa a mesma função para
  * mostrar ao dono o que o WhatsApp vai responder.
+ *
+ * `rejection` é o erro do guard que o worker capturou; o Handoff passa a citar
+ * o motivo real em texto de produto (A7).
  */
-export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
+export function rejectedDecisionFallback(
+  context: ContextPack,
+  rejection?: unknown,
+): SalesTurnDecision {
   const source = `playbook:${context.playbook.version}`;
 
   if (customerRecentlyRequestedPix(context) && context.payment.pix) {
@@ -132,10 +326,10 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
 
   // Um pedido de horário com agenda no Context Pack recebe os horários que o
   // backend calculou, no mesmo texto determinístico do guard de horário.
-  const lastInbound = normalize(
-    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
-      ?.body ?? '',
-  );
+  const lastInboundMessage = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND');
+  const lastInbound = normalize(lastInboundMessage?.body ?? '');
   if (
     context.agenda &&
     offeredLabels(context.agenda).length > 0 &&
@@ -145,6 +339,23 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       ...agendaTimeFallbackDecision(context),
       signals: ['cliente pediu um horário da agenda'],
     };
+  }
+
+  // Comprovante com orçamento enviado ou reserva aguardando Pix: acusa o
+  // recebimento e deixa a conferência para a equipe, sem confirmar o pagamento.
+  if (lastInboundMessage && awaitsPayment(context) && isReceiptMessage(lastInboundMessage)) {
+    const receipt = validatedFallbackReply(context, {
+      reply: 'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+      intent: 'PAYMENT',
+      commercial_stage: 'CLOSING',
+      contact_stage: 'Comprovante enviado',
+      signals: ['cliente enviou comprovante para conferência'],
+      classification_reason:
+        'Fallback determinístico acusa o comprovante sem confirmar o pagamento.',
+      source,
+      next_best_action: 'Conferir o comprovante antes de confirmar o pagamento.',
+    });
+    if (receipt) return receipt;
   }
 
   const quoted = catalogPriceForRequest(context);
@@ -185,6 +396,22 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     }
   }
 
+  // Saudação isolada recebe uma saudação curta; nenhuma Etapa silencia a IA.
+  if (isGreetingOnly(lastInbound)) {
+    const greeting = validatedFallbackReply(context, {
+      reply: 'Oi! Tudo bem? Me conta, o que você tá procurando?',
+      intent: 'GREETING',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente cumprimentou sem pedido junto'],
+      classification_reason: 'Fallback determinístico com saudação após rejeição de guardrail.',
+      source,
+      next_best_action: 'Aguardar o cliente contar o que procura.',
+    });
+    if (greeting) return greeting;
+  }
+
+  const reason = handoffReason(context, rejection);
   return validateSalesDecision(
     {
       reply_parts: [HANDOFF_CUSTOMER_NOTICE],
@@ -201,7 +428,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       missing_required_fields: [],
       next_best_action: 'Responsável humano deve continuar a conversa.',
       proposed_action: 'HANDOFF',
-      handoff: { requested: true, reason: 'Resposta automática bloqueada por regra comercial.' },
+      handoff: { requested: true, reason },
       memory_updates: [],
       opportunity_updates: [],
     },

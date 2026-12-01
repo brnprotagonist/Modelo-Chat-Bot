@@ -249,7 +249,7 @@ export function TodayView({
             onOpenConversation={onOpenConversation}
             emptyState={
               <EmptyState
-                symbol={summary && summary.conversations === 0 ? '…' : '✓'}
+                icon={summary && summary.conversations === 0 ? 'chat' : 'check'}
                 title={
                   summary && summary.conversations === 0
                     ? 'Ainda sem conversas'

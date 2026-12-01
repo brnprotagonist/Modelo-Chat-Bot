@@ -311,7 +311,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
   await monday.getByLabel('Segunda intervalo 1 início').fill('12:00');
   await monday.getByLabel('Segunda intervalo 1 fim').fill('13:00');
-  await agenda.getByLabel('Prazo para o Pix').selectOption('60');
+  await agenda.getByLabel('Prazo', { exact: true }).selectOption('60');
 
   await agenda.getByRole('button', { name: 'Salvar agenda' }).click();
   await expect(agenda.getByText('Agenda salva.')).toBeVisible();
@@ -335,7 +335,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await expect(reloadedMonday.getByLabel('Segunda fecha às')).toHaveValue('18:00');
   await expect(reloadedMonday.getByLabel('Segunda intervalo 1 início')).toHaveValue('12:00');
   await expect(reloadedMonday.getByLabel('Segunda intervalo 1 fim')).toHaveValue('13:00');
-  await expect(reloaded.getByLabel('Prazo para o Pix')).toHaveValue('60');
+  await expect(reloaded.getByLabel('Prazo', { exact: true })).toHaveValue('60');
 });
 
 test('valor inválido mostra o erro no campo e não salva', async ({ page }) => {

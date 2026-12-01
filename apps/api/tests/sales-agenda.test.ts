@@ -631,7 +631,7 @@ describe('sales agenda action', () => {
     expect(calls.cancel).toEqual(['reservation-open']);
     if (rescheduled.kind === 'reserved') {
       expect(rescheduled.replyParts[0]).toBe(
-        `Reservei Corte de cabelo para sexta, 27/11 às 10:00. O valor é ${formatAgendaPrice(5000)}.`,
+        'Troquei sua reserva de sexta, 27/11 às 09:30 para sexta, 27/11 às 10:00.',
       );
     }
 
@@ -995,7 +995,9 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0]!.starts_at.toISOString()).toBe(chosenStart);
     expect(stored.rows[0]!.status).toBe('AGUARDANDO_PIX');
-    expect(sends[0]).toContain('Reservei Corte de cabelo');
+    // A11: a fala curta da IA abre a resposta; o template é a única bolha com horário.
+    expect(sends[0]).toBe('Fechado.');
+    expect(sends[1]).toContain('Reservei Corte de cabelo');
   });
 
   it('AGENDA-003 cliente pede horário não oferecido: não reserva e recebe os oferecidos', async () => {

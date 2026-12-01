@@ -730,7 +730,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             <BoardSkeleton />
           ) : boardTotal === 0 ? (
             <EmptyState
-              symbol="◎"
+              icon="person"
               title={
                 boardSearch ? 'Nenhum contato com essa busca' : 'Nenhum contato no funil ainda'
               }
@@ -827,7 +827,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   ))}
                 </div>
               </div>
-              <p className="crm-board-hint">Deslize para o lado para ver as outras Etapas.</p>
+              <p className="crm-board-hint">Use as abas para ver as outras Etapas.</p>
             </>
           )}
         </section>

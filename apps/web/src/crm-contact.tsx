@@ -264,7 +264,7 @@ export function CrmContactPopup({
             {card.ownerSummary?.trim() || 'Sem resumo comercial suficiente.'}
           </p>
         </PopupSection>
-        <PopupSection title="Próximo passo" icon="sparkles">
+        <PopupSection title="Próxima ação" icon="sparkles">
           <p className="crm-contact-next">{card.nextBestAction || 'Acompanhar atendimento.'}</p>
         </PopupSection>
         <details className="crm-contact-reason">
@@ -303,6 +303,110 @@ export function CrmContactPopup({
           </p>
         ) : null}
       </form>
+    </Popup>
+  );
+}
+
+type CrmMeta = { configuration: Config; canEdit: boolean };
+type CrmBoardPage = { columns: Array<{ items: BoardCard[] }> };
+
+/**
+ * Abre o card do contato a partir da Conversa (#A12). A Conversa só conhece o
+ * telefone do WhatsApp, então o card vem do quadro do CRM e é o mesmo card do
+ * funil: mesmas ações, mesmo card para editar.
+ */
+export function CrmContactByPhone({
+  phone,
+  onClose,
+  onOpenConversation,
+}: {
+  phone: string;
+  onClose: () => void;
+  onOpenConversation: (id: string) => void;
+}) {
+  const [card, setCard] = useState<BoardCard | null>(null);
+  const [config, setConfig] = useState<Config | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+  const [failed, setFailed] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const digits = phone.replace(/\D/g, '');
+
+  useEffect(() => {
+    let active = true;
+    setFailed('');
+    setCard(null);
+    async function load() {
+      try {
+        // A busca do quadro ignora telefone, então o contato é localizado pelo
+        // cadastro e o nome estreita o quadro até o card certo.
+        const [meta, contacts] = await Promise.all([
+          request<CrmMeta>('/api/crm'),
+          request<ContactPage>(`/api/crm/contacts?q=${encodeURIComponent(digits || phone)}`),
+        ]);
+        if (!active) return;
+        setConfig(meta.configuration);
+        setCanEdit(Boolean(meta.canEdit));
+        const contact = contacts.items.find((item) => item.phone.replace(/\D/g, '') === digits);
+        if (!contact) {
+          setFailed('Este contato não está no CRM. Atualize o funil e tente de novo.');
+          return;
+        }
+        const board = await request<CrmBoardPage>(
+          `/api/crm/board?q=${encodeURIComponent(contact.name)}`,
+        );
+        if (!active) return;
+        const found =
+          board.columns
+            .flatMap((column) => column.items)
+            .find((item) => item.contactId === contact.id) ?? null;
+        if (found) setCard(found);
+        else setFailed('Este contato não está no CRM. Atualize o funil e tente de novo.');
+      } catch {
+        if (active) setFailed('Não foi possível abrir o contato no CRM.');
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [digits, phone, attempt]);
+
+  if (card)
+    return (
+      <CrmContactPopup
+        card={card}
+        config={config}
+        canEdit={canEdit}
+        onClose={onClose}
+        onSaved={() => setAttempt((n) => n + 1)}
+        onOpenConversation={onOpenConversation}
+      />
+    );
+
+  return (
+    <Popup
+      title="Contato no CRM"
+      icon="person"
+      description="Dados do cliente e do atendimento."
+      onClose={onClose}
+      footer={
+        failed ? (
+          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Tentar de novo
+          </Button>
+        ) : undefined
+      }
+    >
+      {failed ? (
+        <div className="crm-alert crm-alert-row" role="alert">
+          <span>{failed}</span>
+        </div>
+      ) : (
+        <div role="status" aria-label="Carregando contato">
+          <Skeleton width="60%" height="14px" />
+          <SkeletonText lines={2} lineHeight="12px" />
+        </div>
+      )}
     </Popup>
   );
 }

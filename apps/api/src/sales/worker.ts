@@ -16,6 +16,7 @@ import {
 } from './contracts.js';
 import {
   applyAgendaAction,
+  agendaTemplateReplyParts,
   agendaTimeFallbackDecision,
   loadSalesAgenda,
   type SalesAgendaDeps,
@@ -29,6 +30,7 @@ import {
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
 import { rejectedDecisionFallback } from './fallback.js';
+import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
 import { deliverReservationExpiryNotice } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
@@ -49,6 +51,12 @@ export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
   );
 }
 
+/**
+ * Motivo gravado em `conversation_jobs.last_error` quando o turno é pulado
+ * porque uma pessoa controla a conversa.
+ */
+export const HUMAN_CONTROL_SKIP_REASON = 'Conversation is controlled by a person';
+
 function salesLogBase(job: ClaimedSalesJob) {
   return {
     entryPoint: 'sales_worker',
@@ -58,6 +66,40 @@ function salesLogBase(job: ClaimedSalesJob) {
     conversationId: job.conversationId,
     generation: job.generation,
   };
+}
+
+/**
+ * Registra o que o cliente enviou, sem falar com ele: processa a mídia
+ * pendente e abre a verificação de pagamento de um comprovante.
+ *
+ * É o trabalho que continua com uma pessoa no controle da conversa. Não chama
+ * o modelo de vendas nem aplica ação de agenda; devolve o desfecho de falha ou
+ * `null` quando o registro terminou.
+ */
+async function recordInboundEvidence(
+  database: Database,
+  mediaAdapters: MediaExternalAdapters | undefined,
+  job: ClaimedSalesJob,
+): Promise<SalesJobOutcome | null> {
+  try {
+    await processPendingMediaForSalesJob(database, mediaAdapters, job);
+  } catch (error) {
+    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Media processing failed',
+    };
+  }
+
+  try {
+    await database.ensurePaymentVerificationForIncoming(job);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+    };
+  }
+  return null;
 }
 
 export type SalesJobOutcome =
@@ -229,6 +271,35 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
+  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) ou uma Pendência de
+  // Handoff aberta silencia a fala da IA: o modelo não é chamado, nenhuma ação
+  // de agenda é aplicada e nenhuma resposta sai. O registro do que o cliente
+  // enviou continua: a mídia é processada e um comprovante ainda abre a
+  // verificação para o dono conferir. A mensagem já está registrada; a rodada
+  // volta quando o controle voltar para a IA.
+  let silence: Awaited<ReturnType<Database['conversationSilence']>>;
+  try {
+    silence = await database.conversationSilence(job.tenantId, job.conversationId);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Conversation control read failed',
+    };
+  }
+  if (silence.silent) {
+    logger?.info(
+      {
+        event: 'sales_turn_silenced_by_human',
+        ...salesLogBase(job),
+        reason: silence.reason,
+      },
+      'sales turn silenced while a person controls the conversation',
+    );
+    const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
+    if (evidenceFailure) return evidenceFailure;
+    return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
+  }
+
   // The sales round owns the Context Pack assembly and loads the conversation data
   // once, so the decision and the delivery read the same snapshot.
   const agendaDeps = agenda ?? null;
@@ -357,24 +428,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  try {
-    await processPendingMediaForSalesJob(database, mediaAdapters, job);
-  } catch (error) {
-    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
-    return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Media processing failed',
-    };
-  }
-
-  try {
-    await database.ensurePaymentVerificationForIncoming(job);
-  } catch (error) {
-    return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
-    };
-  }
+  const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
+  if (evidenceFailure) return evidenceFailure;
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
@@ -431,6 +486,28 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       // A ação de agenda é validada contra a oferta do backend e o texto do
       // turno vira o template determinístico antes de a decisão ser gravada.
       if (context.agenda && agendaDeps && decision.agendaAction) {
+        // Uma pessoa pode assumir durante a inferência. Nenhuma ação de agenda
+        // pode ser aplicada depois disso, mesmo que o modelo já tenha decidido.
+        let control: Awaited<ReturnType<Database['conversationSilence']>>;
+        try {
+          control = await database.conversationSilence(job.tenantId, job.conversationId);
+        } catch (error) {
+          return {
+            outcome: 'retry',
+            reason: error instanceof Error ? error.message : 'Conversation control read failed',
+          };
+        }
+        if (control.silent) {
+          logger?.info(
+            {
+              event: 'sales_agenda_action_silenced_by_human',
+              ...salesLogBase(job),
+              reason: control.reason,
+            },
+            'sales agenda action skipped while a person controls the conversation',
+          );
+          return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
+        }
         const data = await round.data();
         const agendaResult = await applyAgendaAction({
           deps: agendaDeps,
@@ -449,8 +526,38 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             handoff: { requested: true, reason: agendaResult.reason },
             agendaAction: undefined,
           };
-        } else if (agendaResult.kind !== 'none') {
+        } else if (agendaResult.kind === 'cancelled') {
+          // Sem reserva nem pagamento em jogo: o resumo, a próxima ação e a
+          // Etapa acompanham o cancelamento no mesmo turno (A6). O template é
+          // a única fonte de horário; a IA só pode abrir com uma fala curta (A11).
+          decision = {
+            ...decision,
+            reply_parts: agendaTemplateReplyParts({
+              template: agendaResult.replyParts,
+              aiParts: decision.reply_parts,
+            }),
+            ...releasedReservationOwnerState({
+              contactStage: decision.contact_stage ?? context.contact.stage,
+            }),
+          };
+        } else if (agendaResult.kind === 'reserved') {
+          // A reserva (ou o reagendamento) que existe agora é a única citada no
+          // resumo do dono; o horário anterior não fica como se fosse ativo.
+          decision = {
+            ...decision,
+            reply_parts: agendaTemplateReplyParts({
+              template: agendaResult.replyParts,
+              aiParts: decision.reply_parts,
+            }),
+            ...heldReservationOwnerState({
+              serviceName: agendaResult.serviceName,
+              label: agendaResult.label,
+            }),
+          };
+        } else if (agendaResult.kind === 'refused') {
           decision = { ...decision, reply_parts: agendaResult.replyParts };
+        }
+        if (agendaResult.kind !== 'none' && agendaResult.kind !== 'handoff') {
           logger?.info(
             {
               event: 'sales_agenda_action',
@@ -584,7 +691,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context);
+        decision = rejectedDecisionFallback(context, error);
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };
         }

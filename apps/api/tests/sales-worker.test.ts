@@ -472,7 +472,7 @@ describe('sales decision guardrails', () => {
     });
 
     it('keeps the handoff without a price request or a single matching item', () => {
-      expect(rejectedDecisionFallback(withCatalog('oi, tudo bem?')).reply_parts).toEqual([
+      expect(rejectedDecisionFallback(withCatalog('me fala mais da empresa')).reply_parts).toEqual([
         HANDOFF_CUSTOMER_NOTICE,
       ]);
       expect(
