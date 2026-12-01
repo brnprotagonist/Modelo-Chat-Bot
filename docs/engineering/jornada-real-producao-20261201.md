@@ -1,6 +1,6 @@
 # Jornada real em produção — 01/12/2026
 
-- Data: 01/12/2026, das 10:10 às 10:26 (America/Sao_Paulo).
+- Data: 01/12/2026, das 10:10 às 10:22 (America/Sao_Paulo).
 - Release: `20261201-jornada-completa` (merge `41be046`).
 - Tenant: Blessing Consultoria (`blessing-consultoria-1bd53b32`), dona `dme24st@gmail.com`.
 - Cliente: +55 13 99159-7588, contato novo `69fee89e-b270-4f2b-8adc-6c90c1077e18`, conversa nova `bfcf7f92-b568-4f27-96c9-81263f5191d8`.
@@ -8,7 +8,7 @@
 
 ## Por que parou
 
-O cliente enviou "Oi, boa tarde!" às 10:10. Dezesseis minutos depois a conversa tinha só essa mensagem.
+O cliente enviou "Oi, boa tarde!" às 10:10. Doze minutos depois a conversa tinha só essa mensagem.
 O painel mostra o aviso "Seu teste grátis acabou e a IA está pausada." (`/api/billing/subscription` devolve `trial.expired: true`, `subscription: null`, `billingEnabled: false`).
 O worker devolve `without_send` no portão de assinatura (`apps/api/src/sales/worker.ts:244`) e não cria nada para o dono ver.
 A pausa é o desenho aprovado em 16/11: o teste grátis dura 7 dias e, sem pagamento, a IA pausa no WhatsApp. O registro de 01/12 confirmou o início do teste em 23/11/2026 15:49Z, então ele venceu em 30/11/2026 15:49Z, quase um dia antes desta rodada.
@@ -19,7 +19,7 @@ Continuar a jornada seria encenar um teste que não existe. Paro aqui e registro
 
 | #   | Enviado                                                                                 | Esperado                                                      | Recebido                                                                     | Tempo    | OK  |
 | --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------- | --- |
-| 1   | "Oi, boa tarde!"                                                                        | Saudação e pergunta sobre a necessidade; sem Handoff          | Silêncio. Nenhuma mensagem da Joy. Contato e conversa novos, sem histórico.  | 16 min   | Não |
+| 1   | "Oi, boa tarde!"                                                                        | Saudação e pergunta sobre a necessidade; sem Handoff          | Silêncio. Nenhuma mensagem da Joy. Contato e conversa novos, sem histórico.  | 12 min   | Não |
 | 2   | "Tenho uma transportadora com 12 funcionários…"                                         | Resposta de aderência ao Treinamento                          | Não executada: a IA está pausada.                                            | —        | —   |
 | 3   | "Quanto custa o treinamento?"                                                           | R$ 150,00 do catálogo                                          | Não executada.                                                               | —        | —   |
 | 4   | "Quais horários vocês têm livres?"                                                      | Até 3 horários sem sobreposição                                | Não executada.                                                               | —        | —   |
@@ -80,7 +80,7 @@ No mesmo instante o aviso do topo diz "Seu teste grátis acabou e a IA está pau
 
 ### 4. BAIXA — "Primeiros passos 5 de 6" contradiz o rodapé "Conectado · verificado há 9 min"
 
-**O que aconteceu.** A lista de primeiros passos mantém "Conectar o WhatsApp" desmarcado. O rodapé da mesma tela diz "Conectado · verificado há 9 min" e o `/api/me` devolve `operationalStatus: ACTIVE`. A mensagem do cliente chegou pelo webhook, então o canal está funcionando.
+**O que aconteceu.** A lista de primeiros passos mantém "Conectar o WhatsApp" desmarcado. O rodapé da mesma tela diz "Conectado · verificado há 7 min" e o `/api/me` devolve `operationalStatus: ACTIVE`. A mensagem do cliente chegou pelo webhook, então o canal está funcionando.
 
 **Esperado.** O passo marcado como concluído, ou um texto que explique por que ainda não conta.
 
@@ -90,11 +90,11 @@ No mesmo instante o aviso do topo diz "Seu teste grátis acabou e a IA está pau
 
 ### 5. BAIXA — "Meu Assistente" abre em esqueleto por cerca de 10 segundos
 
-**O que aconteceu.** A tela ficou só com blocos cinza de 10:18:05 a 10:18:12 antes de mostrar "Meu Assistente — Versão 1 ativa no WhatsApp". Não há erro nem indicador de progresso.
+**O que aconteceu.** Na primeira visita, a tela ficou só com blocos cinza de 10:15:41 a 10:15:50 antes de mostrar "Meu Assistente — Versão 1 ativa no WhatsApp". Na segunda visita, às 10:23:00, o esqueleto voltou por alguns segundos. Não há erro nem indicador de progresso.
 
 **Esperado.** Primeiro conteúdo em 1 a 2 segundos, ou mensagem de erro com "tentar de novo" quando a chamada falha.
 
-**Evidência.** `05-meu-assistente.png`.
+**Evidência.** `09-meu-assistente-esqueleto.png`, `05-meu-assistente.png`.
 
 **Solução.** Em `apps/web/src/assistant.tsx:726`, o `loading` só cai depois da carga completa; carregar o rascunho em uma chamada e o restante em paralelo, com estado de erro no lugar de esqueleto indefinido.
 
@@ -102,7 +102,7 @@ No mesmo instante o aviso do topo diz "Seu teste grátis acabou e a IA está pau
 
 - A exclusão por privacidade fez efeito: `/api/crm/contacts?q=5513991597588` volta um contato só, criado às 10:10, etapa Novo.
 - A conversa nova não tem mensagem antiga. `/api/conversations/<id>` devolve apenas o inbound "Oi, boa tarde!", `sentAt: 2026-12-01T13:10:34.000Z`.
-- A IA não citou NR-17, reserva anterior nem qualquer fato velho: ela não falou nada.
+- A IA não citou NR-17, reserva anterior nem qualquer fato velho: como não houve fala da IA, o risco de memória velha não apareceu.
 - O webhook gravou a mensagem em segundos: envio 10:10:34, registro 13:10:34Z.
 - O aviso de teste vencido aparece no topo de todas as telas, em texto legível, sem código interno.
 
@@ -113,10 +113,10 @@ Transcrição do chat de hoje em `+55 11 96726-8086`, como apareceu no WhatsApp 
 ```text
 Hoje
 10:10  Cliente: Oi, boa tarde!
-       (sem resposta até 10:26)
+       (sem resposta até 10:22)
 ```
 
-O cliente ficou 16 minutos sem nenhuma palavra da Joy.
+O cliente ficou 12 minutos sem nenhuma palavra da Joy.
 
 ## Evidências técnicas
 
