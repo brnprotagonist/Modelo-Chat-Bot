@@ -70,7 +70,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(page.locator('[data-metric="vendas"]')).toContainText('Comprou');
   await expect(page.locator('[data-metric="conversao"]')).toContainText('Comprou ÷ conversas');
   await expect(page.locator('[data-metric="pendencias"]')).toContainText('Esperando você agora');
-  await expect(page.getByLabel('Período').getByRole('button', { name: '7 dias' })).toHaveAttribute(
+  await expect(page.getByLabel('Período').getByRole('button', { name: 'Hoje' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );

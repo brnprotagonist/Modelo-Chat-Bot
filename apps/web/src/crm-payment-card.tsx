@@ -56,7 +56,10 @@ export function CrmPaymentCardSection({
     onError: (message) => setError(message ?? ''),
   });
 
-  if (!data || !data.canDecide || data.items.length === 0) return null;
+  if (!data || !data.canDecide) return null;
+  // Depois da última decisão a lista fica vazia, mas o retorno ao dono não pode
+  // sumir junto: o aviso de sucesso ou o erro continuam na tela.
+  if (data.items.length === 0 && !notice && !error) return null;
 
   async function decide(event: FormEvent<HTMLFormElement>, item: PaymentCardItem) {
     event.preventDefault();

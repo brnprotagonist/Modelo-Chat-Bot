@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
+import { pendencyReasonLabel } from './pendency-labels.js';
 import { Button } from './ui/button.js';
 import { Popup } from './ui/popup.js';
 import './human-attention-notice.css';
@@ -173,6 +174,11 @@ export function HumanAttentionNotice({
               <div className="human-attention-who">
                 <strong>{waitingName(item)}</strong>
                 <span>Esperando {waitingFor(item.openedAt)}</span>
+                {item.reasonCode ? (
+                  <span data-testid="human-attention-reason">
+                    {pendencyReasonLabel(item.reasonCode)}
+                  </span>
+                ) : null}
               </div>
               <div className="human-attention-actions">
                 <Button variant="primary" onClick={() => open(item.conversationId)}>
