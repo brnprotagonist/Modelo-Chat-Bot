@@ -175,18 +175,15 @@ describeWithDatabase('push subscriptions', () => {
       'https://push.test/attendee-a',
       'https://push.test/owner-a',
     ]);
-    expect((await database.claimPushDispatches()).filter((item) => item.tenantId === tenantA)).toEqual(
-      [],
-    );
+    expect(
+      (await database.claimPushDispatches()).filter((item) => item.tenantId === tenantA),
+    ).toEqual([]);
 
     // A RLS não deixa o proprietário de A ver a inscrição de B.
     const foreign = await createTenantTransaction(rls).asTenantActor(
       { authSubject: ownerA, tenantId: tenantA, scope: 'TENANT' },
       (client) =>
-        client.query(
-          `SELECT endpoint FROM push_subscriptions WHERE tenant_id = $1`,
-          [tenantB],
-        ),
+        client.query(`SELECT endpoint FROM push_subscriptions WHERE tenant_id = $1`, [tenantB]),
     );
     expect(foreign.rows).toEqual([]);
 
@@ -194,9 +191,7 @@ describeWithDatabase('push subscriptions', () => {
       { authSubject: ownerA, tenantId: tenantA, scope: 'TENANT' },
       (client) => client.query(`SELECT endpoint, auth_subject FROM push_subscriptions`),
     );
-    expect(ownRows.rows).toEqual([
-      { endpoint: 'https://push.test/owner-a', auth_subject: ownerA },
-    ]);
+    expect(ownRows.rows).toEqual([{ endpoint: 'https://push.test/owner-a', auth_subject: ownerA }]);
 
     // O dono de B só recebe o aviso de B.
     const pendencyB = await openPendency({

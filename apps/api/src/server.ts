@@ -18,6 +18,8 @@ import {
   createResendAccessEmailSender,
 } from './access-emails/index.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
+import { createWebPushAdapter } from './notifications/push.js';
+import { parseWebPushConfig } from './push-config.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
@@ -115,6 +117,25 @@ const notificationAdapter =
             (await resolveTransport.forTenant(tenantId))?.phoneNumberId ?? null,
         })
     : null;
+const webPushConfig = parseWebPushConfig();
+let webPush: { publicKey: string; adapter: ReturnType<typeof createWebPushAdapter> } | null = null;
+if (webPushConfig.status === 'enabled') {
+  try {
+    webPush = {
+      publicKey: webPushConfig.config.publicKey,
+      adapter: createWebPushAdapter(webPushConfig.config),
+    };
+  } catch (error) {
+    console.error(
+      'web push disabled: invalid VAPID configuration:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+  }
+} else {
+  console.info(
+    `web push disabled: missing ${webPushConfig.missing.join(', ')} (generate keys with "npx web-push generate-vapid-keys")`,
+  );
+}
 const mediaAdapters = providerEnv
   ? (resolveTransport: WhatsAppTransportResolver) =>
       createProductionMediaAdapters({
@@ -208,6 +229,7 @@ const app = await buildApp({
     : {}),
   ...(mediaAdapters ? { createMediaAdapters: mediaAdapters } : {}),
   ...(notificationAdapter ? { createNotificationAdapter: notificationAdapter } : {}),
+  ...(webPush ? { webPush } : {}),
   ...(providerEnv
     ? {
         whatsappChannel: {

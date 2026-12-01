@@ -198,19 +198,25 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async nextNotificationWakeAt(options: { includePush?: boolean } = {}): Promise<Date | null> {
+    async nextNotificationWakeAt(
+      options: { includePush?: boolean; includeWhatsapp?: boolean } = {},
+    ): Promise<Date | null> {
       return withNotificationWorker(pool, async (client) => {
         const includePush = options.includePush ?? true;
+        const includeWhatsapp = options.includeWhatsapp ?? true;
         const result = await client.query<{ wake_at: Date | null }>(
-          `SELECT MIN(LEAST(
-             next_notification_at,
-             CASE WHEN $1 THEN NULLIF(next_push_at, 'infinity'::timestamptz)
-                  ELSE next_notification_at END
-           )) AS wake_at
+          `SELECT MIN(CASE
+             WHEN $1 AND $2 THEN LEAST(
+               next_notification_at,
+               NULLIF(next_push_at, 'infinity'::timestamptz)
+             )
+             WHEN $1 THEN next_notification_at
+             WHEN $2 THEN NULLIF(next_push_at, 'infinity'::timestamptz)
+           END) AS wake_at
            FROM actionable_pendencies
            WHERE status = 'OPEN'
              AND (kind <> 'CRITICAL_BLOCK' OR reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')`,
-          [includePush],
+          [includeWhatsapp, includePush],
         );
         return result.rows[0]?.wake_at ?? null;
       });

@@ -22,6 +22,7 @@ import { registerCrmRoutes } from './crm-routes.js';
 import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerTodayRoutes } from './today-routes.js';
 import { registerTourRoutes } from './tour-routes.js';
+import { registerPushRoutes } from './push-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
@@ -77,6 +78,7 @@ import type { AccessEmailService } from './access-emails/service.js';
 import {
   startNotificationWorker,
   type NotificationExternalAdapter,
+  type PushExternalAdapter,
 } from './notifications/worker.js';
 import type { SalesExternalAdapters, WhatsAppTextSender } from './sales/contracts.js';
 import { createWhatsAppReplyButtonsSender, createWhatsAppTextSender } from './sales/meta.js';
@@ -112,6 +114,8 @@ export type BuildAppOptions = {
   salesFirstContactSince?: Date;
   whatsappSender?: WhatsAppTextSender;
   notificationAdapter?: NotificationExternalAdapter;
+  /** Web Push do painel instalado; `null`/ausente mantém o canal desligado. */
+  webPush?: { publicKey: string; adapter: PushExternalAdapter } | null;
   mediaAdapters?: MediaExternalAdapters;
   createNotificationAdapter?: (resolver: WhatsAppTransportResolver) => NotificationExternalAdapter;
   createMediaAdapters?: (resolver: WhatsAppTransportResolver) => MediaExternalAdapters;
@@ -367,9 +371,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           }),
         }
       : options.salesAdapters;
-  const notificationWorker = notificationWorkerAdapter
-    ? startNotificationWorker(database, notificationWorkerAdapter)
-    : null;
+  const notificationWorker =
+    notificationWorkerAdapter || options.webPush
+      ? startNotificationWorker(database, {
+          whatsapp: notificationWorkerAdapter,
+          push: options.webPush?.adapter ?? null,
+        })
+      : null;
   const salesAgenda =
     options.googleCalendar && kapsoEncryptionKey
       ? createSalesAgendaDeps({
@@ -432,6 +440,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerTodayRoutes(app, database, resolveTenantRequestActor);
   registerTourRoutes(app, database, resolveTenantRequestActor, {
     alwaysSeen: options.tourAlwaysSeen === true,
+  });
+  registerPushRoutes(app, database, resolveTenantRequestActor, {
+    publicKey: options.webPush?.publicKey ?? null,
   });
   registerQuotePaymentRoutes(
     app,
