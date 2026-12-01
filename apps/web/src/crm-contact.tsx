@@ -334,24 +334,38 @@ export function CrmContactByPhone({
   useEffect(() => {
     let active = true;
     setFailed('');
-    Promise.all([
-      request<CrmMeta>('/api/crm'),
-      request<CrmBoardPage>(`/api/crm/board?q=${encodeURIComponent(digits || phone)}`),
-    ])
-      .then(([meta, board]) => {
+    setCard(null);
+    async function load() {
+      try {
+        // A busca do quadro ignora telefone, então o contato é localizado pelo
+        // cadastro e o nome estreita o quadro até o card certo.
+        const [meta, contacts] = await Promise.all([
+          request<CrmMeta>('/api/crm'),
+          request<ContactPage>(`/api/crm/contacts?q=${encodeURIComponent(digits || phone)}`),
+        ]);
         if (!active) return;
         setConfig(meta.configuration);
         setCanEdit(Boolean(meta.canEdit));
+        const contact = contacts.items.find((item) => item.phone.replace(/\D/g, '') === digits);
+        if (!contact) {
+          setFailed('Este contato não está no CRM. Atualize o funil e tente de novo.');
+          return;
+        }
+        const board = await request<CrmBoardPage>(
+          `/api/crm/board?q=${encodeURIComponent(contact.name)}`,
+        );
+        if (!active) return;
         const found =
           board.columns
             .flatMap((column) => column.items)
-            .find((item) => item.phone.replace(/\D/g, '') === digits) ?? null;
+            .find((item) => item.contactId === contact.id) ?? null;
         if (found) setCard(found);
         else setFailed('Este contato não está no CRM. Atualize o funil e tente de novo.');
-      })
-      .catch(() => {
+      } catch {
         if (active) setFailed('Não foi possível abrir o contato no CRM.');
-      });
+      }
+    }
+    void load();
     return () => {
       active = false;
     };

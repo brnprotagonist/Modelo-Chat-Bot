@@ -138,6 +138,8 @@
   font-size: var(--ui-text-sm);
   font-weight: 650;
   text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 

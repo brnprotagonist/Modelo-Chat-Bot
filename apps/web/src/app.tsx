@@ -71,6 +71,9 @@ const AssistantSettingsCard = lazy(() =>
   import('./assistant.js').then((module) => ({ default: module.AssistantSettingsCard })),
 );
 const CrmPage = lazy(() => import('./crm.js').then((module) => ({ default: module.CrmPage })));
+const CrmContactByPhone = lazy(() =>
+  import('./crm-contact.js').then((module) => ({ default: module.CrmContactByPhone })),
+);
 // Catálogo do design system (issue #382): só no dev, em #ui. Em produção o
 // `import.meta.env.DEV` é falso, então este chunk não entra no build.
 const UiCatalog = import.meta.env.DEV
@@ -421,6 +424,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationError, setConversationError] = useState('');
+  // Contato aberto a partir de "Abrir no CRM" na Conversa (#A12).
+  const [crmContactPhone, setCrmContactPhone] = useState<string | null>(null);
   const sessionContextRef = useRef(sessionContextKey(null));
   const selectedIdRef = useRef<string | null>(null);
   const supportTransitionRef = useRef(false);
@@ -912,6 +917,16 @@ export function App() {
     setConversationError('');
   }
 
+  /** "Abrir no CRM" leva ao card do mesmo contato (#A12), não só ao quadro. */
+  function openCrmContact(phone: string) {
+    setCrmContactPhone(phone);
+    setPage('crm');
+  }
+
+  useEffect(() => {
+    if (page !== 'crm') setCrmContactPhone(null);
+  }, [page]);
+
   function openPendingConversation(id: string) {
     setConversationEntry((current) => ({ view: 'chat', token: current.token + 1 }));
     openConversation(id);
@@ -1191,7 +1206,7 @@ export function App() {
         </>
       }
     >
-      {panelError && page !== 'hoje' && page !== 'pendencias' ? (
+      {panelError && page !== 'hoje' && page !== 'pendencias' && page !== 'conversas' ? (
         <p className="page-feedback error" role="alert">
           {panelError}
         </p>
@@ -1264,20 +1279,36 @@ export function App() {
                   loading={panelLoading}
                   error={conversationError}
                   panelError={panelError}
+                  crmEnabled={Boolean(session.crmEnabled)}
                   onOpen={openConversation}
+                  onOpenCrmContact={openCrmContact}
                   onRetry={refreshCollections}
                 />
               </section>
             ) : page === 'crm' && session.crmEnabled ? (
-              <section className="standard-page">
-                <CrmPage
-                  key={getSessionGeneration()}
-                  onOpenConversation={(conversationId) => {
-                    void openConversation(conversationId);
-                    setPage('conversas');
-                  }}
-                />
-              </section>
+              <>
+                <section className="standard-page">
+                  <CrmPage
+                    key={getSessionGeneration()}
+                    onOpenConversation={(conversationId) => {
+                      void openConversation(conversationId);
+                      setPage('conversas');
+                    }}
+                  />
+                </section>
+                {crmContactPhone ? (
+                  <Suspense fallback={null}>
+                    <CrmContactByPhone
+                      phone={crmContactPhone}
+                      onClose={() => setCrmContactPhone(null)}
+                      onOpenConversation={(conversationId) => {
+                        void openConversation(conversationId);
+                        setPage('conversas');
+                      }}
+                    />
+                  </Suspense>
+                ) : null}
+              </>
             ) : page === 'assistente' ? (
               <section className="standard-page">
                 <AssistantSettingsCard
