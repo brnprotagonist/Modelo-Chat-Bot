@@ -90,7 +90,10 @@ export function registerSetupAssistantRoutes(
           throw new TenantRouteError(403, { error: 'owner_required' });
         }
         if (result.status === 'refused') {
-          throw new TenantRouteError(409, { error: result.reason });
+          throw new TenantRouteError(409, {
+            error: result.reason,
+            ...(result.missing ? { missing: result.missing } : {}),
+          });
         }
         return { aiEnabled: true };
       },

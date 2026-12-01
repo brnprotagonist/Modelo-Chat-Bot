@@ -422,9 +422,24 @@ describeWithDatabase('billing subscriptions', () => {
     await admin.query(
       `INSERT INTO assistant_profile_versions (
          tenant_id, version, draft_revision, assistant_name, personality, objective_text,
-         published_by_auth_subject
-       ) VALUES ($1, 1, 1, 'Aurora', 'FRIENDLY_CLOSE', 'Vender pães', $2)`,
-      [tenantC, ownerC],
+         company_configuration, published_by_auth_subject
+       ) VALUES ($1, 1, 1, 'Aurora', 'FRIENDLY_CLOSE', 'Vender pães', $3::jsonb, $2)`,
+      [
+        tenantC,
+        ownerC,
+        JSON.stringify({
+          businessSummary: 'Padaria de bairro.',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'Nome e telefone.',
+          handoffRules: 'Chamar uma pessoa para condições especiais.',
+          catalogEntries: [],
+          commercialPolicy: {
+            discount: { offered: false, maxPercentPix: null },
+            installments: { offered: false, maxInstallments: null, withInterest: null },
+            deposit: { required: false, percent: null },
+          },
+        }),
+      ],
     );
     await admin.query(`INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)`, [
       tenantC,

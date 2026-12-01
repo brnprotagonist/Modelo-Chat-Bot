@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { createDatabase } from '@pulso/database';
+import { missingMandatoryAssistantQuestions, type createDatabase } from '@pulso/database';
 import { assistantDraftSchema, assistantObjectiveIssue } from './assistant.js';
 import {
   simulateAssistantTurn,
@@ -81,6 +81,7 @@ export function registerAssistantSettingsRoutes(
             : Promise.resolve(null),
           input.database.listAssistantSuggestions(actor.authSubject, actor.tenant.id),
         ]);
+        const source = result.draft ?? (published?.status === 'ok' ? published.profile : null);
         return {
           enabled: true,
           canEdit: result.canEdit,
@@ -89,6 +90,12 @@ export function registerAssistantSettingsRoutes(
           publishedVersion: published?.status === 'ok' ? published.version : 0,
           publishedHistory: published?.status === 'ok' ? published.history : [],
           suggestions,
+          missingAssistantQuestions: missingMandatoryAssistantQuestions({
+            companyName: actor.tenant.name,
+            assistantName: source?.assistantName ?? null,
+            objectiveText: source?.objectiveText ?? null,
+            configuration: source?.companyConfiguration ?? null,
+          }),
           capabilities: {
             ...(input.configuratorEnabled ? { configurator: result.canEdit } : {}),
             simulation:
@@ -145,6 +152,12 @@ export function registerAssistantSettingsRoutes(
           );
           if (result.status === 'forbidden')
             throw new TenantRouteError(403, { error: 'missing_permission' });
+          if (result.status === 'incomplete')
+            throw new TenantRouteError(409, {
+              error: 'assistant_incomplete',
+              message: 'Responda as perguntas obrigatórias do Meu Assistente antes de publicar.',
+              missing: result.missing,
+            });
           if (result.status === 'conflict')
             throw new TenantRouteError(409, { error: 'assistant_publication_conflict' });
           return { version: result.version };

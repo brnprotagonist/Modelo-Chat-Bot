@@ -77,6 +77,11 @@ function draft(input: {
       catalogEntries: [
         { kind: 'SERVICE', name: input.service, priceCents: input.priceCents, unit: 'UNIT' },
       ],
+      commercialPolicy: {
+        discount: { offered: false, maxPercentPix: null },
+        installments: { offered: false, maxInstallments: null, withInterest: null },
+        deposit: { required: false, percent: null },
+      },
     },
     revision: input.revision,
   };

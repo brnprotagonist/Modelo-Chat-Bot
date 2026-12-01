@@ -18,6 +18,18 @@ function draft(assistantName: string, revision: number) {
     personality: 'FRIENDLY_CLOSE' as const,
     objectiveText: `Atender os clientes da ${assistantName}.`,
     instructionsText: 'Pergunte uma coisa por vez.',
+    companyConfiguration: {
+      businessSummary: 'Atendimento da empresa.',
+      pricingPolicy: 'QUOTE_REQUIRED' as const,
+      requiredCustomerData: 'Nome e telefone.',
+      handoffRules: 'Chamar uma pessoa para condições especiais.',
+      catalogEntries: [],
+      commercialPolicy: {
+        discount: { offered: false, maxPercentPix: null },
+        installments: { offered: false, maxInstallments: null, withInterest: null },
+        deposit: { required: false, percent: null },
+      },
+    },
     revision,
   };
 }

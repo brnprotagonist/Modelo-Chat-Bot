@@ -15,6 +15,19 @@ const payload = {
   instructionsText: 'Pergunte uma coisa por vez e peça detalhes antes do orçamento.',
   revision: 0,
 };
+const commercialPolicy = {
+  discount: { offered: false, maxPercentPix: null },
+  installments: { offered: false, maxInstallments: null, withInterest: null },
+  deposit: { required: false, percent: null },
+};
+const companyFacts = {
+  businessSummary: 'Segurança do trabalho.',
+  pricingPolicy: 'QUOTE_REQUIRED' as const,
+  requiredCustomerData: 'Nome e serviço desejado.',
+  handoffRules: 'Chamar uma pessoa para exceções.',
+  catalogEntries: [],
+  commercialPolicy,
+};
 
 it('requires an authenticated session before accessing assistant settings', async () => {
   const app = await buildApp({
@@ -547,6 +560,11 @@ withDatabase('Meu Assistente draft API and persistence', () => {
     const member = { cookie: fakeNeonSessionCookie('auth-assistant-member') };
     const read = await app.inject({ url: '/api/settings/assistant', headers: owner });
     const revision = read.json().draft.revision as number;
+    // Perguntas obrigatórias respondidas: o portão de publicação não é o objeto deste teste.
+    await pool.query(
+      'UPDATE assistant_drafts SET company_configuration=$2::jsonb WHERE tenant_id=$1 AND revision=$3',
+      [tenantId, JSON.stringify(companyFacts), revision],
+    );
     expect(read.json().publishedVersion).toBe(0);
     const body = { expectedVersion: 0, draftRevision: revision, confirmed: true };
     expect(
@@ -623,6 +641,7 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       catalogEntries: [
         { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, currency: 'BRL', unit: 'UNIT' },
       ],
+      commercialPolicy,
     };
     const saved = await app.inject({
       method: 'PUT',
