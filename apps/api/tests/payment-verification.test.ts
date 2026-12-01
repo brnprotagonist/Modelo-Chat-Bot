@@ -332,14 +332,14 @@ describeWithDatabase('payment verification tracer', () => {
           ) ?? null;
       return payment !== null;
     });
-    // A Pendência nasce antes do fim do job; o Handoff só silencia depois que a
-    // resposta da IA sai e o worker sincroniza o control_state.
+    // A Pendência de comprovante não cala a IA (#459): o pagamento fica com o
+    // dono e a IA continua o resto do atendimento.
     await waitFor(async () => {
       const state = await pool.query<{ control_state: string }>(
         `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
         [tenantId, payment!.conversationId],
       );
-      return state.rows[0]?.control_state === 'HUMAN_ACTIVE';
+      return state.rows[0]?.control_state === 'AI_ACTIVE';
     });
     return { daniel, payment: payment! };
   }
