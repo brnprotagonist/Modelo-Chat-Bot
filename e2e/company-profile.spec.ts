@@ -433,7 +433,7 @@ test('Meu Assistente tab shows the active version, the publisher and an open but
   await openTab(page, 'Meu Assistente');
   const tab = page.getByRole('region', { name: 'Versão publicada' });
   await expect(tab).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
-  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4}/);
+  await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(tab).toContainText('Daniel Prado');
   await expect(tab).not.toContainText('Nenhuma versão publicada ainda');
   await expect(tab).not.toContainText('v0.4-e2e-ticket58');

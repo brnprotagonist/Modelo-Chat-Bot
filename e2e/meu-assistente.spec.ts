@@ -625,7 +625,7 @@ test('published area lists the new active version and the saved draft', async ({
   const region = page.getByRole('region', { name: 'Versão publicada' });
   await expect(region).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
   await expect(region).toContainText('Daniel Prado');
-  await expect(region).toContainText(/Versão publicada em \d{2}\/\d{2}\/\d{4}/);
+  await expect(region).toContainText(/Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(region).not.toContainText('Nenhuma versão publicada ainda');
   await expect(region).not.toContainText('Rascunho salvo');
 
@@ -640,7 +640,7 @@ test('published area lists the new active version and the saved draft', async ({
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const updated = page.getByRole('region', { name: 'Versão publicada' });
   await expect(updated).toContainText('Rascunho salvo');
-  await expect(updated).toContainText(/Salvo em \d{2}\/\d{2}\/\d{4}/);
+  await expect(updated).toContainText(/Salvo em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(updated).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
   await expect(updated).not.toContainText('Nenhuma versão publicada ainda');
 });

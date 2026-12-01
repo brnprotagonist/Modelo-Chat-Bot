@@ -232,7 +232,10 @@ export function AgendaSettingsSection() {
                   data-testid={`agenda-day-${day.weekday}`}
                 >
                   <div className="agenda-weekday-head">
-                    <span className="agenda-weekday-name">{name}</span>
+                    <span className="agenda-weekday-day">
+                      <span className="agenda-weekday-name">{name}</span>
+                      {day.open ? null : <span className="agenda-closed">Fechado</span>}
+                    </span>
                     <label className="agenda-open">
                       <input
                         type="checkbox"
@@ -371,9 +374,7 @@ export function AgendaSettingsSection() {
                         </div>
                       </div>
                     </div>
-                  ) : (
-                    <span className="agenda-closed">Fechado</span>
-                  )}
+                  ) : null}
                 </li>
               );
             })}
@@ -383,7 +384,7 @@ export function AgendaSettingsSection() {
         <div className="profile-subsection">
           <h3 className="profile-subtitle">Prazo para o Pix</h3>
           <Field
-            label="Prazo para o Pix"
+            label="Prazo"
             hint="A reserva é cancelada se o Pix não for confirmado nesse prazo."
             id="agenda-pix-hold"
             error={fieldErrors.pixHoldMinutes}

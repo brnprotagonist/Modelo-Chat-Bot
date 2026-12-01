@@ -11,6 +11,7 @@ export function AssistantServiceList({
   highlightName,
   canEdit,
   label = 'Serviços do rascunho',
+  emptyAction = true,
   onAdd,
   onEdit,
   onRemove,
@@ -19,6 +20,8 @@ export function AssistantServiceList({
   highlightName: string;
   canEdit: boolean;
   label?: string;
+  /** `false` quando o título da lista já traz o botão de adicionar. */
+  emptyAction?: boolean;
   onAdd: () => void;
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
@@ -33,7 +36,7 @@ export function AssistantServiceList({
           <strong>Nenhum serviço ainda</strong>
           <p>Conte o que você vende e por quanto; a IA só repete o preço que você aprovar.</p>
         </div>
-        {canEdit ? (
+        {canEdit && emptyAction ? (
           <Button variant="soft" onClick={onAdd}>
             <Icon name="plus" />
             Adicionar o primeiro serviço

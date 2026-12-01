@@ -11,6 +11,7 @@ import {
   tabFromLocation,
   WhatsAppTab,
 } from './company-profile-tabs.js';
+import { formatDate, formatDateTime } from './format-date.js';
 import { usePanelResource } from './panel-resource.js';
 import { SubscriptionPanel } from './subscription-panel.js';
 import { Badge, Button, EmptyState, ErrorState, Field, Page, Section, Tabs } from './ui/index.js';
@@ -151,11 +152,6 @@ async function loadAssistantPublication(signal?: AbortSignal): Promise<Assistant
   return response.json() as Promise<AssistantPublicationView>;
 }
 
-function publicationDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('pt-BR');
-}
-
 function SavedDraft({ updatedAt }: { updatedAt: string }) {
   return (
     <div className="profile-subsection">
@@ -164,7 +160,7 @@ function SavedDraft({ updatedAt }: { updatedAt: string }) {
         <Badge tone="warning">Rascunho</Badge>
       </div>
       <p className="profile-hint">
-        Salvo em {publicationDate(updatedAt)}. Ainda não publicado no WhatsApp.
+        Salvo em {formatDateTime(updatedAt)}. Ainda não publicado no WhatsApp.
       </p>
     </div>
   );
@@ -223,7 +219,7 @@ function PublishedAssistantVersion(props: {
             <strong>Versão {activeVersion} ativa no WhatsApp.</strong>
           </p>
           <p className="profile-text">
-            Versão publicada em {publicationDate(active.publishedAt)} por {active.publishedBy}.
+            Versão publicada em {formatDateTime(active.publishedAt)} por {active.publishedBy}.
           </p>
           {previous.length ? (
             <div className="profile-subsection">
@@ -233,7 +229,7 @@ function PublishedAssistantVersion(props: {
                   <li className="profile-list-item" key={item.version}>
                     <div className="profile-list-copy">
                       <strong>Versão {item.version}</strong>
-                      <span>{publicationDate(item.publishedAt)}</span>
+                      <span>{formatDateTime(item.publishedAt)}</span>
                     </div>
                   </li>
                 ))}
@@ -715,15 +711,7 @@ export function SettingsPage(props: {
                     {view.paymentMethods.length === 0 ? (
                       <EmptyState
                         title="Nenhuma chave Pix cadastrada"
-                        description="A IA não envia dados de pagamento até uma chave ser configurada."
-                        action={
-                          <Button
-                            variant="soft"
-                            onClick={() => document.getElementById('pix-key')?.focus()}
-                          >
-                            Cadastrar chave
-                          </Button>
-                        }
+                        description="A IA não envia dados de pagamento até uma chave ser configurada. Preencha o formulário acima."
                       />
                     ) : (
                       view.paymentMethods.map((method) => (
@@ -792,7 +780,7 @@ export function SettingsPage(props: {
                       />
                     )}
                   />
-                  <Button variant="primary" type="submit">
+                  <Button variant="default" type="submit">
                     Salvar texto
                   </Button>
                 </form>
@@ -915,10 +903,7 @@ export function SettingsPage(props: {
                             <div className="pending-invite-heading">
                               <div>
                                 <strong>{invitation.email}</strong>
-                                <span>
-                                  Expira em{' '}
-                                  {new Date(invitation.expiresAt).toLocaleDateString('pt-BR')}
-                                </span>
+                                <span>Expira em {formatDate(invitation.expiresAt)}</span>
                               </div>
                               <Badge tone="info">
                                 {invitation.deliveryStatus === 'SENT'
@@ -967,57 +952,60 @@ export function SettingsPage(props: {
                   )}
                 </div>
 
-                <div className="team-list profile-list">
-                  {view.team.map((member) =>
-                    member.role === 'OWNER' ? (
-                      <article className="team-member profile-list-item" key={member.authSubject}>
-                        <div className="profile-list-copy">
-                          <strong>{member.displayName ?? member.email}</strong>
-                          <span>{member.email}</span>
-                        </div>
-                        <span className="owner-badge">Proprietário · acesso total</span>
-                      </article>
-                    ) : (
-                      <form
-                        className="team-member permission-form profile-list-item"
-                        key={member.authSubject}
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void savePermissions(member, event.currentTarget);
-                        }}
-                      >
-                        <div className="team-member-identity profile-list-copy">
-                          <strong>{member.displayName ?? member.email}</strong>
-                          <span>{member.email}</span>
-                        </div>
-                        <fieldset className="profile-fieldset profile-permissions">
-                          <legend>Permissões</legend>
-                          {permissions.map((permission) => (
-                            <label key={permission}>
-                              <input
-                                name={permission}
-                                type="checkbox"
-                                defaultChecked={member.permissions.includes(permission)}
-                              />
-                              {permissionLabels[permission]}
-                            </label>
-                          ))}
-                        </fieldset>
-                        <div className="team-actions profile-actions">
-                          <Button variant="primary" type="submit">
-                            Salvar permissões
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void revokeMember(member)}
-                          >
-                            Revogar acesso
-                          </Button>
-                        </div>
-                      </form>
-                    ),
-                  )}
+                <div className="profile-subsection">
+                  <h3 className="profile-subtitle">Equipe</h3>
+                  <div className="team-list profile-list">
+                    {view.team.map((member) =>
+                      member.role === 'OWNER' ? (
+                        <article className="team-member profile-list-item" key={member.authSubject}>
+                          <div className="profile-list-copy">
+                            <strong>{member.displayName ?? member.email}</strong>
+                            <span>{member.email}</span>
+                          </div>
+                          <span className="owner-badge">Proprietário · acesso total</span>
+                        </article>
+                      ) : (
+                        <form
+                          className="team-member permission-form profile-list-item"
+                          key={member.authSubject}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void savePermissions(member, event.currentTarget);
+                          }}
+                        >
+                          <div className="team-member-identity profile-list-copy">
+                            <strong>{member.displayName ?? member.email}</strong>
+                            <span>{member.email}</span>
+                          </div>
+                          <fieldset className="profile-fieldset profile-permissions">
+                            <legend>Permissões</legend>
+                            {permissions.map((permission) => (
+                              <label key={permission}>
+                                <input
+                                  name={permission}
+                                  type="checkbox"
+                                  defaultChecked={member.permissions.includes(permission)}
+                                />
+                                {permissionLabels[permission]}
+                              </label>
+                            ))}
+                          </fieldset>
+                          <div className="team-actions profile-actions">
+                            <Button variant="primary" type="submit">
+                              Salvar permissões
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void revokeMember(member)}
+                            >
+                              Revogar acesso
+                            </Button>
+                          </div>
+                        </form>
+                      ),
+                    )}
+                  </div>
                 </div>
               </>
             ) : null}
