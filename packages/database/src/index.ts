@@ -186,11 +186,7 @@ import {
   createNotificationStore,
   ensureActionablePendency,
 } from './notifications.js';
-import {
-  PUSH_ATTEND_PERMISSION,
-  createPushSubscriptionStore,
-  PushSubscriptionForbiddenError,
-} from './push-subscriptions.js';
+import { createPushSubscriptionStore } from './push-subscriptions.js';
 import {
   createSalesStore,
   enqueueConversationJob,

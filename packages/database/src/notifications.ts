@@ -230,7 +230,9 @@ export function createNotificationStore(pool: Pool) {
      * antes do lembrete o cancela. O `push_sequence` vira 1 no aviso e o
      * `next_push_at` vai para `infinity` no lembrete: no máximo dois envios.
      */
-    async claimPushDispatches(): Promise<PushNotificationDispatch[]> {
+    async claimPushDispatches(
+      options: { tenantId?: string } = {},
+    ): Promise<PushNotificationDispatch[]> {
       return withNotificationWorker(pool, async (client) => {
         const due = await client.query<{
           id: string;
@@ -242,10 +244,12 @@ export function createNotificationStore(pool: Pool) {
           `SELECT p.id, p.tenant_id, p.kind, p.conversation_id, p.reason_code
            FROM actionable_pendencies p
            WHERE p.status = 'OPEN' AND p.next_push_at <= now()
+             AND ($1::uuid IS NULL OR p.tenant_id = $1)
              AND (p.kind <> 'CRITICAL_BLOCK' OR p.reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')
            ORDER BY p.next_push_at, p.opened_at
            FOR UPDATE OF p SKIP LOCKED
            LIMIT 1`,
+          [options.tenantId ?? null],
         );
         const pending = due.rows[0];
         if (!pending) return [];

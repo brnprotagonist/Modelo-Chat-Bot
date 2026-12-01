@@ -163,7 +163,7 @@ describeWithDatabase('push subscriptions', () => {
       conversationId: conversationA,
       dedupeKey: 'push-isolation-a',
     });
-    const [dispatchA] = await database.claimPushDispatches();
+    const [dispatchA] = await database.claimPushDispatches({ tenantId: tenantA });
     expect(dispatchA).toMatchObject({
       pendencyId: pendencyA,
       tenantId: tenantA,
@@ -175,9 +175,7 @@ describeWithDatabase('push subscriptions', () => {
       'https://push.test/attendee-a',
       'https://push.test/owner-a',
     ]);
-    expect(
-      (await database.claimPushDispatches()).filter((item) => item.tenantId === tenantA),
-    ).toEqual([]);
+    expect(await database.claimPushDispatches({ tenantId: tenantA })).toEqual([]);
 
     // A RLS não deixa o proprietário de A ver a inscrição de B.
     const foreign = await createTenantTransaction(rls).asTenantActor(
@@ -199,7 +197,7 @@ describeWithDatabase('push subscriptions', () => {
       conversationId: conversationB,
       dedupeKey: 'push-isolation-b',
     });
-    const [dispatchB] = await database.claimPushDispatches();
+    const [dispatchB] = await database.claimPushDispatches({ tenantId: tenantB });
     expect(dispatchB).toMatchObject({ pendencyId: pendencyB, tenantId: tenantB });
     expect(dispatchB!.recipients.map((recipient) => recipient.endpoint)).toEqual([
       'https://push.test/owner-b',
@@ -213,7 +211,7 @@ describeWithDatabase('push subscriptions', () => {
        WHERE tenant_id = $1 AND dedupe_key = 'push-isolation-b' AND status = 'OPEN'`,
       [tenantB],
     );
-    const [reminder] = await database.claimPushDispatches();
+    const [reminder] = await database.claimPushDispatches({ tenantId: tenantB });
     expect(reminder).toMatchObject({ tenantId: tenantB, sequence: 1 });
     // Depois do lembrete não existe terceiro envio: o relógio da Pendência vai a infinito.
     const schedule = await admin.query<{ is_infinite: boolean }>(
@@ -223,7 +221,7 @@ describeWithDatabase('push subscriptions', () => {
       [tenantB],
     );
     expect(schedule.rows[0]!.is_infinite).toBe(true);
-    expect(await database.claimPushDispatches()).toEqual([]);
+    expect(await database.claimPushDispatches({ tenantId: tenantB })).toEqual([]);
 
     // Resolvida antes do lembrete: ele não sai.
     const resolved = await openPendency({
@@ -231,7 +229,9 @@ describeWithDatabase('push subscriptions', () => {
       conversationId: conversationB,
       dedupeKey: 'push-resolved',
     });
-    expect((await database.claimPushDispatches())[0]).toMatchObject({ pendencyId: resolved });
+    expect((await database.claimPushDispatches({ tenantId: tenantB }))[0]).toMatchObject({
+      pendencyId: resolved,
+    });
     await database.closeActionablePendencies({
       tenantId: tenantB,
       status: 'RESOLVED',
@@ -243,7 +243,9 @@ describeWithDatabase('push subscriptions', () => {
       [tenantB, resolved],
     );
     expect(
-      (await database.claimPushDispatches()).filter((item) => item.pendencyId === resolved),
+      (await database.claimPushDispatches({ tenantId: tenantB })).filter(
+        (item) => item.pendencyId === resolved,
+      ),
     ).toEqual([]);
   });
 });

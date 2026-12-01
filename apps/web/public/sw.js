@@ -1,3 +1,4 @@
+/* global self, URL */
 /* Service worker do painel (#464). Sem cache: só o aviso no celular e o clique. */
 
 self.addEventListener('install', () => {
@@ -8,13 +9,17 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener('push', (event) => {
-  let payload = {};
+function readPayload(event) {
   try {
-    payload = event.data ? event.data.json() : {};
+    const data = event.data ? event.data.json() : {};
+    return data && typeof data === 'object' ? data : {};
   } catch {
-    payload = {};
+    return {};
   }
+}
+
+self.addEventListener('push', (event) => {
+  const payload = readPayload(event);
   const title = typeof payload.title === 'string' && payload.title ? payload.title : 'Pulso';
   event.waitUntil(
     self.registration.showNotification(title, {
