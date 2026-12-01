@@ -187,6 +187,11 @@ import {
   ensureActionablePendency,
 } from './notifications.js';
 import {
+  PUSH_ATTEND_PERMISSION,
+  createPushSubscriptionStore,
+  PushSubscriptionForbiddenError,
+} from './push-subscriptions.js';
+import {
   createSalesStore,
   enqueueConversationJob,
   quoteScopeFingerprint,
@@ -380,6 +385,7 @@ export function createDatabase(
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
+  const pushSubscriptions = createPushSubscriptionStore(tenantTransaction);
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
@@ -2296,6 +2302,7 @@ export function createDatabase(
     ...invitations,
     ...sales,
     ...notifications,
+    ...pushSubscriptions,
     ...media,
     ...privacy,
     ...metrics,
@@ -2378,7 +2385,18 @@ export type {
   SalesJobSettlement,
 } from './sales.js';
 
-export type { NotificationDispatch } from './notifications.js';
+export type {
+  ActionablePendencyKind,
+  NotificationDispatch,
+  PushNotificationDispatch,
+  PushRecipient,
+} from './notifications.js';
+export {
+  PUSH_ATTEND_PERMISSION,
+  PushSubscriptionForbiddenError,
+  type PushSubscriptionInput,
+  type PushSubscriptionView,
+} from './push-subscriptions.js';
 export type {
   InvitationDeliveryStatus,
   InvitationManager,
