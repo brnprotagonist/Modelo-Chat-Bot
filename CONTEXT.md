@@ -226,7 +226,7 @@ Situação que bloqueia o avanço do cliente porque depende de uma ação humana
 
 ## Pendência resolvida
 
-Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de _Pagamento não identificado_ enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, a IA continua em silêncio.
+Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de _Pagamento não identificado_ enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, o assunto continua com o dono; a IA não cala por isso e segue atendendo o resto.
 
 ## Core Eval
 

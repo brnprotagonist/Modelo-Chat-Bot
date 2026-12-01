@@ -581,3 +581,19 @@ A IA só leva um assunto ao dono por sete motivos, informados em `handoff.reason
 O texto do modelo nunca chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. `UNANSWERED_QUESTION` é leve; todas as Pendências abertas deixam o assunto com o dono e a IA continua o resto (`open_pendencies`). `KNOWLEDGE_CONFLICT` continua bloqueante.
 
 Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
+
+### 15.1 Pergunta em espera — DECIDIDA em 01/12/2026
+
+Pendência aberta não cala a IA. O Context Pack recebe `open_pendencies`, uma lista `{ subject, since }` com o assunto em espera (`orçamento`, `condição`, `comprovante`, `atendimento` ou `pergunta`) e desde quando ele está aberto. A IA nunca decide nem promete o assunto em espera: valor, desconto, aprovação, reembolso, remarcação e confirmação de pagamento continuam com o dono, e o guard determinístico do backend troca essas respostas pela mensagem fixa de espera quando há Pendência aberta.
+
+A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente cobra apenas o assunto em espera ("e aí?", "alguém pode me responder?", o valor do orçamento pendente). Nesse caso o backend descarta o texto do modelo e responde a espera fixa do assunto mais antigo:
+
+| Assunto | Mensagem |
+| --- | --- |
+| orçamento | Ainda estou cuidando do seu orçamento, já te retorno! |
+| condição | Ainda estou avaliando a condição que você pediu, já te retorno! |
+| comprovante | Ainda estou conferindo seu comprovante, já te retorno! |
+| atendimento ou pergunta | Ainda estou cuidando do seu pedido, já te retorno! |
+
+A mensagem de espera sai no máximo uma vez por conversa a cada 30 minutos; dentro da janela o turno não envia nada e a cobrança fica só no histórico do cliente. O silêncio da IA depende apenas de uma pessoa no controle da conversa: 15 minutos depois de uma mensagem ou ação humana (painel ou app do WhatsApp) e o **Assumir conversa** explícito, que dura até **Devolver para a IA**.
+
