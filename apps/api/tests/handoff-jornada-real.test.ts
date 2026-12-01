@@ -131,7 +131,12 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     await pool.query(
       `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
        VALUES ($1, $2, $3, 'Cliente W2A', $4)`,
-      [contactId, tenantId, `55119${conversationId.replace(/\D/g, '').slice(0, 8)}`, input.stage ?? 'Em atendimento'],
+      [
+        contactId,
+        tenantId,
+        `55119${conversationId.replace(/\D/g, '').slice(0, 8)}`,
+        input.stage ?? 'Em atendimento',
+      ],
     );
     await pool.query(
       `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id)

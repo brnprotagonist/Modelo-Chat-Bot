@@ -117,12 +117,18 @@ describe('Pulso Human Conversation v1', () => {
     ).not.toContain('question_colon');
   });
 
-  it('flags multiple full stops packed into one bubble', () => {
+  it('flags three full stops packed into one bubble', () => {
     expect(
       conversationStyleWarnings([
-        'Poxa, entendo a chateação. O serviço tem garantia. Me manda uma foto do assento?',
+        'Poxa, entendo a chateação. O serviço tem garantia. Me manda uma foto do assento. Aí eu já vejo pra você.',
       ]),
     ).toContain('period_heavy_bubble');
+  });
+
+  it('accepts two short sentences in the same bubble', () => {
+    expect(
+      conversationStyleWarnings(['Sim, fazemos. Quer que eu te conte como funciona?']),
+    ).not.toContain('period_heavy_bubble');
   });
 
   it('accepts the same thought split into short WhatsApp bubbles', () => {

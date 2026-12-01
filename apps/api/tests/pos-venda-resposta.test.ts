@@ -86,7 +86,10 @@ describe('fallback determinístico pós-venda', () => {
 
   it('também vale com uma reserva confirmada, mesmo fora de Comprou', () => {
     const decision = postSaleFallbackDecision(
-      context({ contact: { name: 'Cliente', relationship: 'CLIENT', stage: 'Aguardando pagamento' }, agenda: confirmedAgenda() }),
+      context({
+        contact: { name: 'Cliente', relationship: 'CLIENT', stage: 'Aguardando pagamento' },
+        agenda: confirmedAgenda(),
+      }),
     );
     expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
   });
@@ -94,7 +97,9 @@ describe('fallback determinístico pós-venda', () => {
   it('não interfere numa conversa que não é pós-venda', () => {
     expect(
       postSaleFallbackDecision(
-        context({ contact: { name: 'Cliente', relationship: 'FIRST_CONTACT', stage: 'Em atendimento' } }),
+        context({
+          contact: { name: 'Cliente', relationship: 'FIRST_CONTACT', stage: 'Em atendimento' },
+        }),
       ),
     ).toBeNull();
   });
@@ -181,8 +186,6 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
        WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
       [tenantId, conversationId],
     );
-    expect(pendency.rows).toEqual([
-      { kind: 'CRITICAL_BLOCK', reason_code: 'KNOWLEDGE_GAP' },
-    ]);
+    expect(pendency.rows).toEqual([{ kind: 'CRITICAL_BLOCK', reason_code: 'KNOWLEDGE_GAP' }]);
   });
 });

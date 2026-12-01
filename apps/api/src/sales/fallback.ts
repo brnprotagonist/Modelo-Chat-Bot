@@ -470,7 +470,10 @@ export function rejectedDecisionFallback(
     const replyParts =
       fit.price === null
         ? [`Sim, fazemos ${fit.name}!`, 'Quer que eu te conte como funciona?']
-        : [`Sim, fazemos! ${fit.name} custa ${fit.price}${fit.unit}`, 'Quer que eu te conte como funciona?'];
+        : [
+            `Sim, fazemos! ${fit.name} custa ${fit.price}${fit.unit}`,
+            'Quer que eu te conte como funciona?',
+          ];
     try {
       return validateSalesDecision(
         {
@@ -551,8 +554,7 @@ export function rejectedDecisionFallback(
  */
 export function postSaleFallbackDecision(context: ContextPack): SalesTurnDecision | null {
   const postSale =
-    context.contact.stage === 'Comprou' ||
-    context.agenda?.openReservation?.status === 'CONFIRMADA';
+    context.contact.stage === 'Comprou' || context.agenda?.openReservation?.status === 'CONFIRMADA';
   if (!postSale) return null;
   try {
     return validateSalesDecision(

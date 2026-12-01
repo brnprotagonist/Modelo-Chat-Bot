@@ -98,8 +98,7 @@ export function handoffPendencyForDecision(
   job: ClaimedSalesJob,
   rejection?: unknown,
 ): HandoffPendency | null {
-  const handoff =
-    decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
+  const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
   const knownProblem = decision.knowledge_status !== 'SUFFICIENT';

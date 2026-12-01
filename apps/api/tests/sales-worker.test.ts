@@ -250,7 +250,7 @@ describe('sales decision guardrails', () => {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
           reply_parts: [
-            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto?',
+            'Poxa — entendo a chateação. A gente olha isso com calma. Me manda uma foto do assento. Aí eu já vejo pra você.',
           ],
         },
         guardrailContext,
