@@ -146,17 +146,18 @@ async function readProgress(
     status,
     currentPeriodEnd: row.current_period_end,
   };
+  // Mesma regra do worker (`subscriptionAllowsAi`): fora do cadastro público,
+  // empresa sem assinatura continua liberada. Sem isso o painel dizia "IA
+  // pausada" para o piloto, que o worker atende normalmente.
+  const legacyAllowsAi =
+    status === null || subscriptionPeriodAllowsAi(status, row.current_period_end, now);
   const facts: SetupFacts = {
     assistantExplained: row.explained,
     assistantPublished: row.published,
     questionsTested: row.tested,
     simulatorTested: row.tested > 0,
     subscriptionActive: status === 'active',
-    subscriptionAllowsAi: billingAllowsAi(
-      access,
-      now,
-      subscriptionPeriodAllowsAi(status, row.current_period_end, now),
-    ),
+    subscriptionAllowsAi: billingAllowsAi(access, now, legacyAllowsAi),
     trial: billingTrial(row.trial_started_at, now),
     whatsappConnected: row.connected,
     aiEnabled: row.ai_enabled,
