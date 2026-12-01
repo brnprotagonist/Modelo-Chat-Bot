@@ -632,6 +632,13 @@
   font-style: italic;
 }
 
+/* Tipo de mensagem sem texto (figurinha, localização): rótulo legível (#A9). */
+.conv-message-kind {
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
 .conv-chat-foot {
   flex: none;
   display: flex;
@@ -808,15 +815,19 @@
 
 .conv-details-action {
   display: block;
+  width: 100%;
   padding: 8px 10px;
+  border: 0;
   border-radius: var(--ui-radius-xs);
   background: var(--ui-surface);
   color: var(--ui-text);
+  font: inherit;
   font-size: var(--ui-text-xs);
   font-weight: 650;
   text-align: center;
   text-decoration: none;
   box-shadow: var(--ui-shadow-sm);
+  cursor: pointer;
 }
 
 .conv-details-action:hover {

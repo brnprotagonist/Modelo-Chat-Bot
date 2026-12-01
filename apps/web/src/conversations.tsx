@@ -79,6 +79,22 @@ export function contactLabel(contact: { name: string | null; whatsappUserId: str
   return contact.name ?? contact.whatsappUserId;
 }
 
+/** Rótulos legíveis para o tipo cru da mensagem do WhatsApp (#A9). */
+const messageTypeLabels: Record<string, string> = {
+  sticker: 'Figurinha',
+  image: 'Foto',
+  audio: 'Áudio',
+  video: 'Vídeo',
+  document: 'Documento',
+  location: 'Localização',
+  contacts: 'Contato',
+};
+
+/** O dono lê o tipo da mensagem em português; tipo desconhecido vira "Mensagem". */
+export function messageTypeLabel(type: string) {
+  return messageTypeLabels[type.trim().toLowerCase()] ?? 'Mensagem';
+}
+
 function temperatureLabel(temperature: Temperature | undefined) {
   if (temperature === 'QUENTE') return 'Lead quente';
   if (temperature === 'MORNO') return 'Lead morno';
@@ -445,7 +461,7 @@ function ConversationList({
                   <span className="conv-preview">
                     {conversation.lastMessage?.body ??
                       (conversation.lastMessage
-                        ? `Mensagem ${conversation.lastMessage.type}`
+                        ? messageTypeLabel(conversation.lastMessage.type)
                         : 'Sem mensagens')}
                   </span>
                   <span className="conv-tags">
@@ -720,8 +736,12 @@ export function ConversationChat({
                   ) : null}
                   {message.body ? (
                     <p>{message.body}</p>
-                  ) : !message.media || message.media.contentExpired ? (
-                    <p className="conv-message-unavailable">Mensagem sem conteúdo disponível.</p>
+                  ) : !message.media ? (
+                    <p className="conv-message-kind">{messageTypeLabel(message.type)}</p>
+                  ) : message.media.contentExpired ? (
+                    <p className="conv-message-unavailable">
+                      {messageTypeLabel(message.type)} · conteúdo indisponível.
+                    </p>
                   ) : null}
                   {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
                     <span
@@ -756,13 +776,15 @@ export function ConversationChat({
 
 function CustomerDetails({
   conversation,
-  detail,
   state,
+  crmEnabled,
+  onOpenCrmContact,
   onClose,
 }: {
   conversation: Conversation | null;
-  detail: ConversationDetail | null;
   state: ConversationStateView;
+  crmEnabled: boolean;
+  onOpenCrmContact: (phone: string) => void;
   onClose: () => void;
 }) {
   const opportunity = conversation?.opportunity ?? null;
@@ -771,7 +793,6 @@ function CustomerDetails({
     .slice(0, 3)
     .map((fact) => `${fact.label}: ${fact.value}`)
     .join(' · ');
-  const controlState = detail?.controlState ?? conversation?.controlState;
   const stateLine = stateLabel(state);
   return (
     <aside className="conv-pane conv-pane-details" aria-label="Contexto comercial">
@@ -837,17 +858,26 @@ function CustomerDetails({
               <span className="conv-state-pulse" aria-hidden="true" />
               <span>{stateLine}</span>
             </div>
-            {state.kind !== 'ia' ? (
+            {state.kind === 'pendencia' ? (
               <p className="conv-detail-hint">
                 A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
                 reinicia os 15 min.
               </p>
+            ) : state.kind === 'humano' ? (
+              <p className="conv-detail-hint">
+                Você está atendendo esta conversa. A IA volta 15 minutos depois da sua última
+                resposta.
+              </p>
             ) : null}
           </div>
-          {controlState === 'HUMAN_ACTIVE' ? (
-            <a className="conv-details-action" href="#crm">
+          {crmEnabled && state.kind !== 'ia' ? (
+            <button
+              className="conv-details-action"
+              type="button"
+              onClick={() => onOpenCrmContact(conversation.contact.whatsappUserId)}
+            >
               Abrir no CRM
-            </a>
+            </button>
           ) : null}
         </div>
       )}
@@ -908,7 +938,9 @@ export function ConversationsPage({
   loading,
   error,
   panelError,
+  crmEnabled = false,
   onOpen,
+  onOpenCrmContact,
   onRetry,
   initialMobileView = 'list',
   openChatRequest,
@@ -921,7 +953,11 @@ export function ConversationsPage({
   loading: boolean;
   error: string;
   panelError: string;
+  /** O CRM está ligado para esta empresa: só então "Abrir no CRM" aparece. */
+  crmEnabled?: boolean;
   onOpen: (id: string) => void;
+  /** Abre o card do mesmo contato no CRM pelo telefone do WhatsApp (#A12). */
+  onOpenCrmContact?: (phone: string) => void;
   onRetry: () => Promise<void>;
   initialMobileView?: 'list' | 'chat';
   /**
@@ -1248,8 +1284,9 @@ export function ConversationsPage({
           </button>
           <CustomerDetails
             conversation={selected}
-            detail={currentDetail?.id === selectedId ? currentDetail : null}
             state={selectedState}
+            crmEnabled={crmEnabled}
+            onOpenCrmContact={(phone) => onOpenCrmContact?.(phone)}
             onClose={closeDetails}
           />
         </div>
