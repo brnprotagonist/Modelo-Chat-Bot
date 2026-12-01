@@ -79,7 +79,7 @@ test('avisa no acesso quem está esperando e devolve a conversa para a IA', asyn
     await expect(popup).toBeHidden();
     const banner = page.getByTestId('human-attention-banner');
     await expect(banner).toContainText(`${waiting.name} está esperando você`);
-    await expect(banner).toContainText('A IA parou de responder');
+    await expect(banner).toContainText('A equipe foi avisada');
 
     // A faixa continua em outra tela do painel.
     await page.getByRole('button', { name: 'Conversas', exact: true }).click();

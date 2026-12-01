@@ -1,6 +1,6 @@
-import type { PlaybookEntryFlow, SalesContextData } from '@pulso/database';
+import type { OpenPendency, PlaybookEntryFlow, SalesContextData } from '@pulso/database';
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
-import { buildContextPack } from './context.js';
+import { buildContextPack, OPEN_PENDENCY_MOTOR_RULE } from './context.js';
 import { SALES_AGENDA_MOTOR_RULES } from './agenda.js';
 
 /**
@@ -91,6 +91,12 @@ export type SalesRoundOptions = {
    */
   loadAgenda?: ((context: ContextPack) => Promise<ContextPack['agenda'] | null>) | undefined;
   onAgendaUnavailable?: ((error: unknown) => void) | undefined;
+  /**
+   * Pendências abertas da conversa (#459). Alimentam `open_pendencies` e a
+   * regra que impede a IA de decidir o assunto em espera. Falha aqui não é
+   * silenciada: sem a lista, a IA poderia prometer o que o dono está decidindo.
+   */
+  loadOpenPendencies?: (() => Promise<readonly OpenPendency[]>) | undefined;
   motorRules?: readonly string[] | undefined;
 };
 
@@ -185,6 +191,17 @@ export async function buildSalesRoundContext(
       }
     } catch (error) {
       options.onAgendaUnavailable?.(error);
+    }
+  }
+
+  if (options.loadOpenPendencies) {
+    const pendencies = await options.loadOpenPendencies();
+    if (pendencies.length) {
+      context.open_pendencies = pendencies.map((pendency) => ({
+        subject: pendency.subject,
+        since: pendency.since.toISOString(),
+      }));
+      context.motor_rules.push(OPEN_PENDENCY_MOTOR_RULE);
     }
   }
 

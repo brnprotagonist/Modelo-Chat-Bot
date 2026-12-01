@@ -436,8 +436,8 @@ A ação visível para o proprietário pode ser `Solicitar alteração`. Ela cri
 - [x] valor entra em Métricas;
 - [x] oportunidade vira `WON`;
 - [x] contato vira Cliente;
-- [x] conversa vira `HUMAN_ACTIVE`;
-- [x] IA permanece silenciosa.
+- [x] conversa continua com a IA ativa;
+- [x] só o pagamento fica com o dono; a IA segue o resto.
 
 ### 11.3 Visual e responsivo
 

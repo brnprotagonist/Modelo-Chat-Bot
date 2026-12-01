@@ -8,9 +8,10 @@ import { salesTurnDecisionSchema } from './contracts.js';
  * Duas regras moram aqui:
  *
  * 1. A Pendência de Handoff só nasce depois que o aviso ao cliente foi
- *    enviado. O aviso é a última resposta da IA; a Pendência é o que silencia a
- *    conversa. Criar a Pendência antes do envio faz o envio ser recusado
- *    (`beginSalesSend` exige `AI_ACTIVE`) e o painel afirmar que o cliente foi
+ *    enviado. O aviso é a última resposta da IA antes de o assunto ficar com o
+ *    dono; a Pendência aberta não cala a IA (#459). Criar a Pendência antes do
+ *    envio faz o envio ser recusado (`beginSalesSend` exige `AI_ACTIVE`) e o
+ *    painel afirmar que o cliente foi
  *    avisado sem nenhuma mensagem ter saído (jornada real de 01/12/2026, #12).
  * 2. Quando o Handoff veio de uma decisão rejeitada, a Pendência guarda a regra
  *    que barrou a resposta e o texto recusado (jornada real de 01/12/2026, #7).
@@ -235,12 +236,14 @@ export type OpenHandoffPendencyResult =
   | { status: 'held'; error: string };
 
 /**
- * Abre a Pendência depois do aviso entregue: é o que silencia a conversa.
+ * Abre a Pendência depois do aviso entregue: o assunto fica com o dono e a IA
+ * continua o resto da conversa (#459).
  *
- * O cliente já ouviu que uma pessoa vai responder quando esta função roda. Se o
- * banco recusar a Pendência, a conversa não pode continuar `AI_ACTIVE` nem
- * ficar sem alerta: a abertura é tentada de novo e, persistindo a falha, o
- * controle passa para uma pessoa e o motivo fica em `conversation_jobs`.
+ * O cliente já ouviu que uma pessoa vai responder quando esta função roda. A
+ * Pendência é o alerta ao dono; só uma mensagem humana inicia o silêncio de 15
+ * minutos. Se o banco recusar a Pendência, a conversa não pode continuar
+ * `AI_ACTIVE` sem alerta: a abertura é tentada de novo e, persistindo a falha,
+ * o controle passa para uma pessoa e o motivo fica em `conversation_jobs`.
  */
 export async function openHandoffPendency(
   database: Pick<Database, 'ensureActionablePendency' | 'holdConversationForHuman'>,

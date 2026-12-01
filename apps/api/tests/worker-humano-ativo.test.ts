@@ -297,7 +297,8 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
   async function setHumanActive(conversationId: string) {
     await pool.query(
       `UPDATE conversations
-       SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
+       SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_ACTIVITY',
+           human_owner_auth_subject = NULL,
            control_updated_at = now() - interval '1 minute'
        WHERE tenant_id = $1 AND id = $2`,
       [tenantId, conversationId],
@@ -310,6 +311,16 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
          tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
          required_permission, reason_code
        ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT', 'HUMAN_REQUESTED')`,
+      [tenantId, conversationId, conversationId],
+    );
+  }
+
+  async function openQuotePendency(conversationId: string) {
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'QUOTE_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT', null)`,
       [tenantId, conversationId, conversationId],
     );
   }
@@ -531,12 +542,12 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(row.processed_generation).toBe(row.generation);
   });
 
-  it('não chama o modelo nem aplica ação de agenda com Pendência de Handoff aberta', async () => {
+  it('continua atendendo com uma Pendência de Handoff aberta (#459)', async () => {
     const from = '5513997700002';
     const externalMessageId = 'wamid.worker-humano.2';
     await ingest(from, externalMessageId, 'Queria remarcar meu horário');
     const conversationId = await conversationIdForWhatsappUser(from);
-    // O estado sincronizado pode estar atrasado; a Pendência aberta já basta.
+    // A Pendência aberta não cala a IA: só o assunto dela fica com o dono.
     await openHumanRequest(conversationId);
 
     const job = await claimJobFor(conversationId);
@@ -555,21 +566,27 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
         },
         sendWhatsAppText: async () => {
           sends += 1;
-          return { messageId: 'should-not-send-with-open-pendency' };
+          return { messageId: 'sent-with-open-pendency' };
         },
       },
     });
 
-    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
-    expect(decideCalls).toBe(0);
-    expect(sends).toBe(0);
-    expect(agenda.calls.reserve).toHaveLength(0);
+    expect(outcome.outcome).toBe('delivered');
+    expect(decideCalls).toBe(1);
+    expect(sends).toBeGreaterThan(0);
+    expect(agenda.calls.reserve).toHaveLength(1);
 
     const control = await pool.query<{ control_state: string }>(
       `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
       [tenantId, conversationId],
     );
-    expect(control.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
+    const pendency = await pool.query(
+      `SELECT 1 FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(pendency.rowCount).toBe(1);
   });
 
   it('processa a mídia e abre a verificação do comprovante com a conversa em HUMAN_ACTIVE', async () => {
@@ -686,7 +703,170 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     });
   });
 
-  it('processa a mídia e abre a verificação do comprovante com Pendência de Handoff aberta', async () => {
+  it('responde horários com orçamento em espera e usa a espera fixa na cobrança do valor (#459)', async () => {
+    const from = '5513997700021';
+    await ingest(from, 'wamid.worker-espera.1', 'Quais horários vocês atendem?');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openQuotePendency(conversationId);
+
+    const firstJob = await claimJobFor(conversationId);
+    const firstSends: string[] = [];
+    const firstOutcome = await processSalesJob({
+      database,
+      job: firstJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ reply_parts: ['Atendemos de segunda a sexta, das 9h às 18h.'] }),
+        sendWhatsAppText: async ({ body }) => {
+          firstSends.push(body);
+          return { messageId: 'sent-hours' };
+        },
+      },
+    });
+    expect(firstOutcome.outcome).toBe('delivered');
+    expect(firstSends.join(' ')).toContain('9h');
+
+    // O cliente cobra o valor do orçamento em espera.
+    await ingest(from, 'wamid.worker-espera.2', 'E o valor do orçamento?');
+    const secondJob = await claimJobFor(conversationId);
+    const secondSends: string[] = [];
+    let context: ContextPack | null = null;
+    const secondOutcome = await processSalesJob({
+      database,
+      job: secondJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (current) => {
+          context = current;
+          return validDecision({
+            reply_parts: ['Já te falo o valor do orçamento.'],
+            chasing_pending_subject: true,
+          });
+        },
+        sendWhatsAppText: async ({ body }) => {
+          secondSends.push(body);
+          return { messageId: 'sent-waiting' };
+        },
+      },
+    });
+    expect(secondOutcome.outcome).toBe('delivered');
+    expect(secondSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
+    expect(context!.open_pendencies?.[0]).toMatchObject({ subject: 'orçamento' });
+    expect(context!.motor_rules.join(' ')).toContain('chasing_pending_subject');
+
+    // Cobrança repetida dentro de 30 minutos: nada é enviado.
+    await ingest(from, 'wamid.worker-espera.3', 'E aí?');
+    const thirdJob = await claimJobFor(conversationId);
+    let thirdDecideCalls = 0;
+    let thirdSends = 0;
+    const thirdOutcome = await processSalesJob({
+      database,
+      job: thirdJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => {
+          thirdDecideCalls += 1;
+          return validDecision({ chasing_pending_subject: true, reply_parts: ['Já te falo.'] });
+        },
+        sendWhatsAppText: async () => {
+          thirdSends += 1;
+          return { messageId: 'should-not-send-inside-window' };
+        },
+      },
+    });
+    expect(thirdOutcome.outcome).toBe('without_send');
+    expect(thirdDecideCalls).toBe(1);
+    expect(thirdSends).toBe(0);
+
+    // Passados 30 minutos, a espera volta uma vez.
+    await pool.query(
+      `UPDATE conversations
+       SET last_waiting_message_at = now() - interval '31 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    await ingest(from, 'wamid.worker-espera.4', 'Alguma resposta?');
+    const fourthJob = await claimJobFor(conversationId);
+    const fourthSends: string[] = [];
+    const fourthOutcome = await processSalesJob({
+      database,
+      job: fourthJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ chasing_pending_subject: true, reply_parts: ['Já te falo.'] }),
+        sendWhatsAppText: async ({ body }) => {
+          fourthSends.push(body);
+          return { messageId: 'sent-waiting-again' };
+        },
+      },
+    });
+    expect(fourthOutcome.outcome).toBe('delivered');
+    expect(fourthSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
+  });
+
+  it('bloqueia valor prometido com orçamento em espera e troca pela espera fixa (#459)', async () => {
+    const from = '5513997700022';
+    await ingest(from, 'wamid.worker-espera.11', 'Quanto fica o corte?');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openQuotePendency(conversationId);
+
+    const job = await claimJobFor(conversationId);
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({
+            reply_parts: ['Fica R$ 40,00 com desconto.'],
+            proposed_action: 'REQUEST_QUOTE',
+          }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'sent-waiting-guard' };
+        },
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
+  });
+
+  it('não promete reembolso com reclamação em espera e responde a espera fixa (#459)', async () => {
+    const from = '5513997700023';
+    await ingest(from, 'wamid.worker-espera.12', 'Quero meu dinheiro de volta.');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT',
+                 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar')`,
+      [tenantId, conversationId, conversationId],
+    );
+
+    const job = await claimJobFor(conversationId);
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ reply_parts: ['Pode deixar que vou aprovar seu reembolso.'] }),
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'sent-waiting-refund-guard' };
+        },
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual(['Ainda estou cuidando do seu pedido, já te retorno!']);
+  });
+
+  it('processa a mídia e abre a verificação do comprovante com Pendência aberta, sem calar a IA', async () => {
     const from = '5513997700013';
     const externalMessageId = 'wamid.worker-humano.13';
     await ingestImage(from, externalMessageId, 'Pix feito, segue o comprovante');
@@ -696,7 +876,6 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     await openHumanRequest(conversationId);
 
     const job = await claimJobFor(conversationId);
-    const agenda = fakeAgenda();
     const media = fakeMediaAdapters();
     let decideCalls = 0;
     let sends = 0;
@@ -704,24 +883,23 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
       database,
       job,
       mediaAdapters: media.adapters,
-      agenda: agenda.deps,
+      agenda: fakeAgenda().deps,
       catalogTenantSlug: '*',
       adapters: {
-        decide: async (context) => {
+        decide: async () => {
           decideCalls += 1;
-          return reserveDecision(context);
+          return validDecision({ reply_parts: ['Recebi, já vou conferir por aqui.'] });
         },
         sendWhatsAppText: async () => {
           sends += 1;
-          return { messageId: 'should-not-send-pendency-receipt' };
+          return { messageId: 'sent-pendency-receipt' };
         },
       },
     });
 
-    expect(outcome).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
-    expect(decideCalls).toBe(0);
-    expect(sends).toBe(0);
-    expect(agenda.calls.reserve).toHaveLength(0);
+    expect(outcome.outcome).toBe('delivered');
+    expect(decideCalls).toBe(1);
+    expect(sends).toBe(1);
 
     const stored = await mediaOf(conversationId);
     expect(stored).toHaveLength(1);
@@ -741,10 +919,7 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
       `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
       [tenantId, conversationId],
     );
-    expect(control.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
-
-    const row = await jobRow(job.id);
-    expect(row.last_error).toBe(HUMAN_CONTROL_SKIP_REASON);
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
   });
 
   it('não aplica ação de agenda quando a pessoa assume durante a inferência', async () => {
