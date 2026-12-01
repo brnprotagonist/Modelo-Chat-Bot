@@ -766,7 +766,23 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     );
     return { outcome: 'send_settled' };
   }
-  if (handoffPendency) await openHandoffPendency(database, job, handoffPendency);
+  if (handoffPendency) {
+    // O aviso já saiu: mesmo que a Pendência falhe, a IA não pode voltar a
+    // falar depois de prometer uma pessoa. A falha fica registrada aqui e em
+    // `conversation_jobs.last_error`.
+    const opened = await openHandoffPendency(database, job, handoffPendency);
+    if (opened.status === 'held') {
+      const reason = `handoff pendency failed: ${opened.error}`;
+      if (logger) {
+        logger.error(
+          { event: 'sales_handoff_pendency_failed', ...salesLogBase(job), reason },
+          'sales handoff pendency failed; conversation kept with a person',
+        );
+      } else {
+        console.error('sales handoff pendency failed; conversation kept with a person:', reason);
+      }
+    }
+  }
   logger?.info(
     {
       event: 'sales_message_sent',

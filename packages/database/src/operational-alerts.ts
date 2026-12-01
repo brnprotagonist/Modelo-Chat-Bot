@@ -566,9 +566,11 @@ export function createOperationalAlertStore(pool: Pool) {
     /**
      * Espelha o portão da IA de cobrança para o dono (#1).
      *
-     * Com o portão fechado existe exatamente um alerta `ai_paused` da empresa —
-     * não um por mensagem recebida. Quando o portão volta a permitir, o alerta
-     * é resolvido. Não abre Pendência e não fala com o cliente: a pausa segue
+     * Com o portão fechado existe exatamente um alerta `ai_paused` aberto da
+     * empresa — não um por mensagem recebida e não um por mês: uma pausa que
+     * atravessa a virada do mês continua sendo a mesma pausa, com um alerta e
+     * um e-mail. Quando o portão volta a permitir, os alertas abertos são
+     * resolvidos. Não abre Pendência e não fala com o cliente: a pausa segue
      * silenciosa para quem está esperando (decisão de 16/11/2026).
      */
     async syncAiPausedAlert(
@@ -585,6 +587,18 @@ export function createOperationalAlertStore(pool: Pool) {
           );
           return;
         }
+        // O lock serializa dois workers da mesma empresa olhando o mês virado.
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('ai-paused-alert'), hashtext($1))`,
+          [tenantId],
+        );
+        const open = await client.query(
+          `SELECT 1 FROM operational_alerts
+           WHERE tenant_id = $1 AND kind = 'ai_paused' AND resolved_at IS NULL
+           LIMIT 1`,
+          [tenantId],
+        );
+        if ((open.rowCount ?? 0) > 0) return;
         await client.query(
           `INSERT INTO operational_alerts (
              kind, scope, tenant_id, kapso_account_id, period, occurrence,

@@ -236,4 +236,44 @@ describeWithDatabase('alerta de IA pausada pela cobrança', () => {
     expect(sends).toEqual(['Oi! Como posso ajudar?']);
     await expect(database.listTenantAlerts(owner, tenantId)).resolves.toEqual([]);
   });
+
+  it('uma pausa que atravessa a virada do mês mantém um alerta e um e-mail', async () => {
+    await pool.query(`DELETE FROM operational_alerts WHERE tenant_id = $1 AND kind = 'ai_paused'`, [
+      tenantId,
+    ]);
+
+    // A pausa começou em dezembro e seguiu em janeiro: é a mesma pausa.
+    await database.syncAiPausedAlert(tenantId, true, new Date('2026-12-31T23:30:00-03:00'));
+    await database.syncAiPausedAlert(tenantId, true, new Date('2027-01-01T00:10:00-03:00'));
+
+    const open = await pool.query<{ period: string; emailed_at: Date | null }>(
+      `SELECT period, emailed_at FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'ai_paused' AND resolved_at IS NULL
+       ORDER BY created_at`,
+      [tenantId],
+    );
+    expect(open.rows).toEqual([{ period: '2026-12', emailed_at: null }]);
+
+    // Um e-mail: o worker de alertas envia um por alerta ainda não enviado.
+    const toEmail = await pool.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'ai_paused' AND emailed_at IS NULL`,
+      [tenantId],
+    );
+    expect(toEmail.rows[0]?.total).toBe('1');
+
+    // O portão liberou: o alerta aberto termina.
+    await database.syncAiPausedAlert(tenantId, false, new Date('2027-01-02T09:00:00-03:00'));
+    await expect(database.listTenantAlerts(owner, tenantId)).resolves.toEqual([]);
+
+    // Uma pausa nova, depois da anterior resolvida, é um fato novo: abre outro
+    // alerta com o mês da pausa e um novo e-mail.
+    await database.syncAiPausedAlert(tenantId, true, new Date('2027-01-05T08:00:00-03:00'));
+    const again = await pool.query<{ period: string; emailed_at: Date | null }>(
+      `SELECT period, emailed_at FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'ai_paused' AND resolved_at IS NULL`,
+      [tenantId],
+    );
+    expect(again.rows).toEqual([{ period: '2027-01', emailed_at: null }]);
+  });
 });

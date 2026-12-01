@@ -122,22 +122,52 @@ export function handoffPendencyForDecision(
   };
 }
 
-/** Abre a Pendência depois do aviso entregue: é o que silencia a conversa. */
+/** O que aconteceu ao abrir a Pendência de Handoff depois do aviso ao cliente. */
+export type OpenHandoffPendencyResult =
+  | { status: 'opened' }
+  /** A Pendência não nasceu: a conversa fica com uma pessoa e o erro é gravado. */
+  | { status: 'held'; error: string };
+
+/**
+ * Abre a Pendência depois do aviso entregue: é o que silencia a conversa.
+ *
+ * O cliente já ouviu que uma pessoa vai responder quando esta função roda. Se o
+ * banco recusar a Pendência, a conversa não pode continuar `AI_ACTIVE` nem
+ * ficar sem alerta: a abertura é tentada de novo e, persistindo a falha, o
+ * controle passa para uma pessoa e o motivo fica em `conversation_jobs`.
+ */
 export async function openHandoffPendency(
-  database: Pick<Database, 'ensureActionablePendency'>,
+  database: Pick<Database, 'ensureActionablePendency' | 'holdConversationForHuman'>,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
-): Promise<void> {
-  await database.ensureActionablePendency({
+): Promise<OpenHandoffPendencyResult> {
+  const input = {
     tenantId: job.tenantId,
     kind: pendency.kind,
     dedupeKey: pendency.dedupeKey,
     targetType: 'CONVERSATION',
     targetId: job.conversationId,
     conversationId: job.conversationId,
-    requiredPermission: 'ASSUMIR_CHAT',
+    requiredPermission: 'ASSUMIR_CHAT' as const,
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,
-  });
+  };
+  let failure: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await database.ensureActionablePendency(input);
+      return { status: 'opened' };
+    } catch (error) {
+      // Uma falha passageira do banco não pode custar o silêncio prometido.
+      failure = error;
+    }
+  }
+  const error = failure instanceof Error ? failure.message : 'unknown error';
+  await database.holdConversationForHuman(
+    job.tenantId,
+    job.conversationId,
+    `Handoff pendency failed: ${error}`,
+  );
+  return { status: 'held', error };
 }
