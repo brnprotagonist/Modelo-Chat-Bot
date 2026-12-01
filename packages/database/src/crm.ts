@@ -474,7 +474,7 @@ export function createCrmStore(transactions: TenantTransaction) {
               count(*) OVER (PARTITION BY stage)::int AS total FROM base
           )
           SELECT * FROM ranked WHERE position<=50 ORDER BY position`,
-          [tenant, q, /^[+d().s-]+$/.test(q) ? q.replace(/D/g, '') : ''],
+          [tenant, q, /^[+\d().\s-]+$/.test(q) ? q.replace(/\D/g, '') : ''],
         );
         const columns = CONTACT_STAGES.map((stage) => ({
           stage,
