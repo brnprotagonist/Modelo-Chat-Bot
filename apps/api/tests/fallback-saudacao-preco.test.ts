@@ -208,6 +208,7 @@ describe('fallback determinístico do comprovante', () => {
     expect(decision.reply_parts).toEqual([
       'Recebi seu comprovante! Seu horário está garantido. Assim que o Pix cair, te mando a confirmação final.',
     ]);
+    expect(decision.reply_parts.join(' ')).not.toContain('equipe');
   });
 
   it('sem orçamento enviado nem reserva aberta, comprovante sozinho continua no Handoff', () => {

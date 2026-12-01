@@ -551,6 +551,7 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
       message: `Ainda não localizamos seu Pix de ${money.format(150)}. Pode conferir se foi para a chave pix@t2.test? Se já enviou, me manda o comprovante de novo.`,
     });
     if (text.status !== 'ok') throw new Error('expected the fixed text');
+    expect(text.message).not.toContain('equipe');
 
     const cards = await database.listPaymentCards(ownerA, tenantA);
     expect(cards.items[0]!.notIdentifiedMessage).toBe(text.message);

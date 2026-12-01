@@ -560,6 +560,7 @@ describe('sales agenda action', () => {
     expect(first.replyParts).toEqual([
       `Perfeito, reservei sexta, 27/11 às 09:30! Faça o Pix de ${formatAgendaPrice(5000)} para a chave pix@empresa.test. A reserva fica segura por 30 minutos.`,
     ]);
+    expect(first.replyParts.join(' ')).not.toContain('equipe');
     expect(second).toEqual(first);
     expect(calls.reserve).toHaveLength(2);
   });
@@ -1652,5 +1653,59 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
       [tenantId],
     );
     expect(pendency.rows).toEqual([{ kind: 'PAYMENT_VERIFICATION', status: 'OPEN' }]);
+  });
+
+  it('o comprovante da reserva sai no texto fixo e pausa a expiração do horário', async () => {
+    const reserved = await applyAgendaAction({
+      deps: deps(),
+      tenantId,
+      conversationId: job!.conversationId,
+      customerName: 'Cliente Agenda',
+      roundId: `${job!.id}:${job!.generation}:receipt`,
+      agenda: contextWithAgenda().agenda!,
+      action: {
+        type: 'reserve',
+        catalogItemId: cutId,
+        slotStart: '2026-11-27T12:30:00.000Z',
+      },
+    });
+    expect(reserved.kind).toBe('reserved');
+
+    // O job do beforeEach ainda segura a conversa; solta antes do comprovante.
+    await database.settleSalesJob(job!, { outcome: 'without_send', reason: 'receipt test setup' });
+    const receiptJob = await ingest(
+      'wamid.agenda.462.receipt',
+      'Paguei, segue o comprovante do Pix',
+    );
+    const outcome = await processSalesJob({
+      database,
+      job: receiptJob,
+      agenda: deps(),
+      catalogTenantSlug: '*',
+      // Comprovante nunca confirma pagamento: o guard recusa e o worker usa o
+      // template do backend, sem uma segunda inferência.
+      adapters: await adapters(async () =>
+        validDecision({ reply_parts: ['Pagamento confirmado! Pode ficar tranquilo.'] }),
+      ),
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual([RESERVATION_RECEIPT_REPLY]);
+    expect(sends.join(' ')).not.toContain('equipe');
+
+    const stored = await admin.query<{ status: string; hold_paused_at: Date | null }>(
+      `SELECT status, hold_paused_at FROM calendar_reservations WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(stored.rows[0]!.status).toBe('AGUARDANDO_PIX');
+    expect(stored.rows[0]!.hold_paused_at).toBeInstanceOf(Date);
+
+    // O prazo original passa: a pausa do comprovante impede a varredura de expirar.
+    await admin.query(
+      `UPDATE calendar_reservations SET hold_expires_at = now() - interval '1 minute'
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    await expect(database.claimExpiredReservations(10)).resolves.toEqual([]);
   });
 });
