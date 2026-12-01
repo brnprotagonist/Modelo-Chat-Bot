@@ -362,6 +362,7 @@ export const SALES_AGENDA_MOTOR_RULES = [
   'Quando o cliente pedir outro dia ou período ("amanhã de manhã", "sexta", "dia 3"), offeredSlots já foi calculado para esse dia ou período. Ofereça esses labels e nunca diga que a agenda só tem horário hoje.',
   'O preço do agendamento é agenda.services[].price, o valor integral do catálogo publicado. Não aplique desconto nem condição fora do catálogo.',
   'Quando o cliente aceitar um horário oferecido, preencha agendaAction com type reserve, o catalogItemId do serviço e slotStart copiado exatamente de offeredSlots[].start. Antes do pagamento você pode usar type cancel ou type reschedule para a reserva aberta em agenda.openReservation.',
+  'Quando contact.stage for Comprovante enviado, o comprovante pausou o prazo da reserva: o horário continua garantido e a confirmação final depende do dono.',
   'Se a reserva aberta estiver CONFIRMADA, não cancele nem reagende: chame uma pessoa. O comprovante sozinho nunca confirma pagamento.',
 ];
 
