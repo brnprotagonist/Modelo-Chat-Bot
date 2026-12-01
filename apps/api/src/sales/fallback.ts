@@ -563,7 +563,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   // recebimento e deixa a conferência para a equipe, sem confirmar o pagamento.
   if (lastInboundMessage && awaitsPayment(context) && isReceiptMessage(lastInboundMessage)) {
     const receipt = validatedFallbackReply(context, {
-      reply: 'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+      reply: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
       intent: 'PAYMENT',
       commercial_stage: 'CLOSING',
       contact_stage: 'Comprovante enviado',

@@ -122,6 +122,11 @@ describe('estilo nunca vira Handoff (#457)', () => {
     },
   );
 
+  it('não exporta mais o aviso genérico que o cliente recebia', async () => {
+    const decisionModule = await import('../src/sales/decision.js');
+    expect('HANDOFF_CUSTOMER_NOTICE' in decisionModule).toBe(false);
+  });
+
   it('continua barrando preço inventado', () => {
     expect(() =>
       validateSalesDecision(decision({ reply_parts: ['Fica R$ 500,00.'] }), context()),
