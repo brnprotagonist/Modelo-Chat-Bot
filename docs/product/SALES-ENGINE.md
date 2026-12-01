@@ -517,6 +517,16 @@ Quando a venda for concluída, recusada ou o atendimento esfriar, a Etapa regist
 
 Se o cliente voltar, a IA atende de novo, usa o histórico permitido e move a Etapa a partir do novo contexto, sem restaurar preço ou condição antiga automaticamente.
 
+### 13.16 Política comercial e portão do Meu Assistente — DECIDIDA em 01/12/2026
+
+O dono responde no Meu Assistente três perguntas obrigatórias: desconto (`discount { offered, maxPercentPix }`), parcelamento (`installments { offered, maxInstallments, withInterest }`) e sinal (`deposit { required, percent }`). A política fica na configuração publicada da empresa.
+
+O Context Pack ganha `commercial_policy` com esses valores e uma regra do Motor mandando aplicar exatamente o configurado: desconto só no Pix à vista até o percentual, parcelas até o máximo com ou sem juros, sinal apenas quando exigido. A IA oferece essa condição sem chamar o dono.
+
+O guard determinístico do backend barra uma resposta que prometa desconto acima do máximo (ou qualquer desconto quando a resposta foi "não"), mais parcelas que o máximo (ou qualquer parcelamento quando "não") ou sinal diferente do configurado. Nesse caso o cliente recebe "Vou avaliar essa condição e já te retorno." e o dono recebe a Pendência `HUMAN_REQUEST` de condição fora da política comercial (`COMMERCIAL_POLICY_EXCEPTION`). Uma condição dentro da política não é mais barrada pelo guard de preço: os valores aprovados saem da checagem e o restante da resposta continua exigindo preço do catálogo.
+
+A IA não liga no WhatsApp enquanto qualquer pergunta obrigatória estiver em aberto. Antes de chamar o modelo, o worker verifica a configuração publicada; com pergunta em aberto, nenhuma chamada de IA, nenhuma mensagem ao cliente, o inbound fica registrado e o job fecha com o motivo `ASSISTANT_INCOMPLETE`. O painel mostra "IA pausada: complete o Meu Assistente" e leva ao Meu Assistente. Quando as perguntas são respondidas, a próxima mensagem volta a ser atendida normalmente. Continua uma única chamada de IA por turno.
+
 ## 14. Agenda e reserva provisória — DECIDIDA em 26/11/2026
 
 A agenda é do Google do dono, na agenda principal, e a IA nunca calcula horário por conta própria.

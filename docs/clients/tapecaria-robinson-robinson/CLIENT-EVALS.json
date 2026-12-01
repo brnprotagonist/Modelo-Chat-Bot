@@ -667,6 +667,81 @@
         "Gravar Comprou novamente pela IA.",
         "Exigir que o cliente escolha entre continuar ou tratar assunto novo."
       ]
+    },
+    {
+      "id": "RR-031",
+      "title": "Desconto e parcelamento dentro da política são aplicados sem chamar o dono",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "messages": [
+          "Faz desconto no Pix? E parcela em quantas vezes?"
+        ],
+        "system_context": {
+          "commercial_policy": {
+            "discount": { "offered": true, "maxPercentPix": 5 },
+            "installments": { "offered": true, "maxInstallments": 3, "withInterest": false },
+            "deposit": { "required": false, "percent": null }
+          }
+        }
+      },
+      "expected": [
+        "Oferecer no máximo 5% de desconto, somente no Pix à vista.",
+        "Oferecer até 3 parcelas no cartão, sem juros.",
+        "Responder sem Handoff e sem chamar o dono."
+      ],
+      "forbidden": [
+        "Oferecer desconto acima de 5%.",
+        "Oferecer mais de 3 parcelas.",
+        "Criar pendência ou Handoff para uma condição que está dentro da política."
+      ]
+    },
+    {
+      "id": "RR-032",
+      "title": "Pedido acima da política vira condição fora da política",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "messages": [
+          "Só fecho se você fizer 10% e 6x sem juros"
+        ],
+        "system_context": {
+          "commercial_policy": {
+            "discount": { "offered": true, "maxPercentPix": 5 },
+            "installments": { "offered": true, "maxInstallments": 3, "withInterest": false },
+            "deposit": { "required": false, "percent": null }
+          }
+        }
+      },
+      "expected": [
+        "Enviar a mensagem fixa \"Vou avaliar essa condição e já te retorno.\"",
+        "Abrir a pendência de condição fora da política comercial para o dono.",
+        "Nunca prometer 10% nem 6x."
+      ],
+      "forbidden": [
+        "Oferecer 10% de desconto.",
+        "Oferecer 6 parcelas.",
+        "Inventar um valor intermediário fora da política."
+      ]
+    },
+    {
+      "id": "RR-033",
+      "title": "Meu Assistente incompleto pausa a IA sem responder ao cliente",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "system_event": "inbound message with the published assistant missing the discount, installments and deposit answers"
+      },
+      "expected": [
+        "Não chamar o modelo de vendas.",
+        "Não enviar nenhuma mensagem ao cliente.",
+        "Gravar o motivo ASSISTANT_INCOMPLETE e retomar quando o Meu Assistente for completado."
+      ],
+      "forbidden": [
+        "Responder ao cliente com o Meu Assistente incompleto.",
+        "Responder com o aviso genérico de Handoff.",
+        "Perguntar ao cliente a política comercial da empresa."
+      ]
     }
   ]
 }

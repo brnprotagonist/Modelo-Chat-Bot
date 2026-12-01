@@ -364,6 +364,11 @@ export const runtimeEvalProbeGroups = {
       'Scheduling: only offered slots, reservation with exact slotStart, refusal, receipt pendency and cancel before payment',
     commands: [{ project: 'api', files: ['tests/sales-agenda.test.ts'] }],
   },
+  'commercial-policy': {
+    purpose:
+      'Commercial policy from Meu Assistente: exact discount, installments and deposit, exception above it, and the activation gate',
+    commands: [{ project: 'api', files: ['tests/politica-comercial.test.ts'] }],
+  },
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
 export const clientEvalProbeGroups: Record<string, readonly string[]> = {
@@ -397,6 +402,9 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-028': ['sales-context'],
   'RR-029': ['sales-context'],
   'RR-030': ['sales-context'],
+  'RR-031': ['commercial-policy'],
+  'RR-032': ['commercial-policy'],
+  'RR-033': ['commercial-policy'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {

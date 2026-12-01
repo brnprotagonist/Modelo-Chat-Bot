@@ -51,6 +51,13 @@ const motorRules = [
 export const OPEN_PENDENCY_MOTOR_RULE =
   'open_pendencies lista assuntos em espera com o dono (orçamento, condição, comprovante, atendimento ou pergunta) e desde quando. Nunca decida, prometa, aprove, recuse, remeta ou confirme nada sobre um assunto em open_pendencies; ele depende de uma pessoa. Continue respondendo normalmente todo o resto: dúvidas, catálogo, horários, reserva e demais serviços. Quando o cliente cobrar apenas o assunto em espera, marque chasing_pending_subject como true e deixe o backend responder com a mensagem fixa de espera.';
 
+/**
+ * Regra do Motor quando a empresa respondeu a política comercial no Meu
+ * Assistente. O Context Pack entrega os valores exatos; a IA aplica só eles.
+ */
+export const COMMERCIAL_POLICY_MOTOR_RULE =
+  'commercial_policy é a política comercial publicada pelo proprietário e a única fonte de desconto, parcelamento e sinal. Aplique exatamente o configurado, sem pedir autorização a uma pessoa: se discount.offered for true, ofereça no máximo discount.maxPercentPix por cento de desconto somente no Pix à vista; se offered for false, não ofereça desconto. Se installments.offered for true, ofereça até installments.maxInstallments parcelas no cartão, com juros quando withInterest for true e sem juros quando for false; se offered for false, não ofereça parcelamento. Se deposit.required for true, peça deposit.percent por cento de sinal; se required for false, não peça sinal. Nunca ofereça desconto, parcela ou sinal acima ou diferente do configurado nem invente valores. Se o cliente pedir uma condição acima da política, use proposed_action HANDOFF com handoff.requested true e handoff.reason_code COMMERCIAL_POLICY_EXCEPTION.';
+
 const assistantTones = {
   FRIENDLY_CLOSE:
     'Simpático e próximo: caloroso e pessoal, em linguagem cotidiana, com no máximo 1 emoji quando o momento for leve',
@@ -292,6 +299,14 @@ export function buildContextPack(input: {
       ? null
       : companyConfigurationSchema.parse(input.companyConfiguration);
   const preview = input.configurationSource === 'DRAFT_PREVIEW';
+  const configuredPolicy = companyConfiguration?.commercialPolicy ?? null;
+  // Pergunta em aberto não entra no Context Pack: sem nenhuma das três
+  // respostas, o portão do Meu Assistente já pausa a IA.
+  const commercialPolicy =
+    configuredPolicy &&
+    (configuredPolicy.discount || configuredPolicy.installments || configuredPolicy.deposit)
+      ? configuredPolicy
+      : null;
   const catalog = companyConfiguration?.catalogEntries ?? input.approvedCatalog ?? [];
   const catalogFacts = catalog.map((entry) => {
     const price =
@@ -348,7 +363,9 @@ export function buildContextPack(input: {
         : []),
       // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
       ...(input.assistantProfile ? assistantProfileRules(input.assistantProfile.personality) : []),
+      ...(commercialPolicy ? [COMMERCIAL_POLICY_MOTOR_RULE] : []),
     ],
+    ...(commercialPolicy ? { commercial_policy: commercialPolicy } : {}),
     ...(companyConfiguration
       ? {
           company_configuration: {

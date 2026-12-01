@@ -1,6 +1,7 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import {
   APP_REPLY_PAUSE_REASON,
+  missingMandatoryAssistantQuestions,
   type ClaimedSalesJob,
   type createDatabase,
   type SalesJobSettlement,
@@ -58,6 +59,12 @@ export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
  * porque uma pessoa controla a conversa.
  */
 export const HUMAN_CONTROL_SKIP_REASON = 'Conversation is controlled by a person';
+
+/**
+ * Motivo gravado em `conversation_jobs.last_error` quando o turno é pulado
+ * porque o Meu Assistente ainda tem pergunta obrigatória em aberto.
+ */
+export const ASSISTANT_INCOMPLETE_SKIP_REASON = 'ASSISTANT_INCOMPLETE';
 
 function salesLogBase(job: ClaimedSalesJob) {
   return {
@@ -357,6 +364,43 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       : {}),
     loadOpenPendencies: () => database.openPendencies(job.tenantId, job.conversationId),
   });
+
+  // Portão do Meu Assistente (decisão de 01/12/2026): a IA não liga no
+  // WhatsApp enquanto qualquer pergunta obrigatória estiver em aberto. Os
+  // mesmos fatos que a IA receberia (perfil publicado + configuração) decidem
+  // o portão; sem perfil, todas as perguntas estão em aberto. O turno não
+  // chama o modelo, não envia nada e o inbound fica registrado. A rodada volta
+  // sozinha na próxima mensagem depois que o dono completa o Meu Assistente.
+  // Leitura própria, fora da rodada: a mídia do turno é processada depois e a
+  // rodada precisa enxergar o contexto já atualizado (o cache do round é o
+  // snapshot que a decisão e a entrega leem). O portão só precisa do nome e do
+  // perfil publicado.
+  let gateData: Awaited<ReturnType<Database['loadSalesContextData']>>;
+  try {
+    gateData = await database.loadSalesContextData(job);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Assistant gate read failed',
+    };
+  }
+  const missingAssistantQuestions = missingMandatoryAssistantQuestions({
+    companyName: gateData.tenant.name,
+    assistantName: gateData.profile?.name ?? null,
+    objectiveText: gateData.profile?.objective_text ?? null,
+    configuration: gateData.profile?.companyConfiguration ?? null,
+  });
+  if (missingAssistantQuestions.length > 0) {
+    logger?.info(
+      {
+        event: 'sales_turn_paused_incomplete_assistant',
+        ...salesLogBase(job),
+        missingAssistantQuestions,
+      },
+      'sales turn paused while Meu Assistente is incomplete',
+    );
+    return { outcome: 'without_send', reason: ASSISTANT_INCOMPLETE_SKIP_REASON };
+  }
 
   // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
   // determinístico, sai uma vez e não abre Handoff nem chama a IA.

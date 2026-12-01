@@ -1,6 +1,6 @@
 import type { AiUsageMeasurement, PendingSubject } from '@pulso/database';
 import { z } from 'zod';
-import type { CompanyConfiguration } from '../assistant-company.js';
+import type { CommercialPolicy, CompanyConfiguration } from '../assistant-company.js';
 
 const entryButtonSchema = z
   .object({
@@ -206,6 +206,12 @@ export type AgendaAction = NonNullable<z.infer<typeof salesTurnDecisionSchema>['
 
 export type ContextPack = {
   crm_fields?: Array<{ key: string; name: string; type: 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' }>;
+  /**
+   * Política comercial respondida no Meu Assistente (desconto, parcelamento e
+   * sinal). É a única fonte de desconto e condição de pagamento da IA: acima
+   * dela, o turno vira Handoff por condição fora da política.
+   */
+  commercial_policy?: CommercialPolicy;
   company_configuration?: Omit<CompanyConfiguration, 'catalogEntries'> & {
     source: 'OWNER_DRAFT_UNAPPROVED' | 'OWNER_PUBLISHED';
   };

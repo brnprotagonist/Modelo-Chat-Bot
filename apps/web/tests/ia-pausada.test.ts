@@ -56,6 +56,19 @@ describe('portão da IA no painel', () => {
     expect(aiGateHint(gate)).toContain('Meu Assistente');
   });
 
+  it('pausa a IA enquanto o Meu Assistente tem pergunta obrigatória em aberto', () => {
+    const gate = readAiGate({
+      ...expiredTrialFacts({
+        subscriptionAllowsAi: true,
+        trial: { startedAt: null, active: false, expired: false },
+      }),
+      missingAssistantQuestions: ['discount', 'installments', 'deposit'],
+    });
+    expect(gate).toEqual({ paused: true, reason: 'assistant_incomplete' });
+    expect(aiGateText(gate)).toBe('IA pausada: complete o Meu Assistente');
+    expect(aiGateHint(gate)).toContain('Meu Assistente');
+  });
+
   it('não afirma pausa quando a cobrança libera a IA', () => {
     const gate = readAiGate(
       expiredTrialFacts({
