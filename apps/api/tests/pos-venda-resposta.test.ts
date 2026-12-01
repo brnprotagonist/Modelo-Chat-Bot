@@ -191,5 +191,60 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
     expect(pendency.rows).toEqual([
       { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
     ]);
+
+    // Próxima mensagem do cliente com a Pendência leve ainda aberta: a IA
+    // responde de novo. Se a Pendência silenciasse, o worker devolveria
+    // `without_send` e nada seria enviado.
+    const nextExternalMessageId = `wamid.${conversationId}.next`;
+    await pool.query(
+      `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction)
+       VALUES ($1, $2, $3, 'text', 'Beleza, vou levar então. Obrigado!', now(), 'INBOUND')`,
+      [tenantId, conversationId, nextExternalMessageId],
+    );
+    await pool.query(
+      `UPDATE conversation_jobs
+       SET latest_external_message_id = $3, generation = 2, processed_generation = 1,
+           processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+           send_state = 'NONE', available_at = now(), retry_count = 0, updated_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversationId, nextExternalMessageId],
+    );
+    const nextJob = await database.claimSalesJob();
+    if (!nextJob) throw new Error('expected the follow-up job to be claimable');
+    const nextOutcome = await processSalesJob({
+      database,
+      job: nextJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => ({
+          reply_parts: ['Isso, pode levar seu documento sim'],
+          intent: 'POST_SALE',
+          commercial_stage: 'Em atendimento',
+          contact_stage: 'Em atendimento',
+          temperature: 'MORNO',
+          signals: [],
+          classification_reason: 'Cliente confirmou que vai levar o documento.',
+          objection: null,
+          facts_learned: [],
+          media_observations: [],
+          knowledge_sources_used: ['playbook:1.0'],
+          knowledge_status: 'SUFFICIENT',
+          missing_required_fields: [],
+          next_best_action: 'Aguardar o dia da reserva.',
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: false, reason: null },
+          memory_updates: [],
+          opportunity_updates: [],
+        }),
+        sendWhatsAppText: async ({ body }: { body: string }) => {
+          sends.push(body);
+          return { messageId: `wamid.w2a.${sends.length}` };
+        },
+      },
+    });
+
+    expect(nextOutcome.outcome).toBe('delivered');
+    expect(sends).toHaveLength(2);
+    expect(sends[1]).toBe('Isso, pode levar seu documento sim');
   });
 });
