@@ -13,6 +13,7 @@ type PaymentCardItem = {
   quoteAmountCents: number;
   expectedAmountCents: number | null;
   receiptReceivedAt: string;
+  notIdentifiedMessage: string | null;
 };
 
 type PaymentCardsResponse = {
@@ -21,7 +22,7 @@ type PaymentCardsResponse = {
   items: PaymentCardItem[];
 };
 
-type DecisionDraft = { id: string; reason: string; message: string };
+type DecisionDraft = { id: string; reason: string; message: string; fixed: boolean };
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -199,7 +200,12 @@ export function CrmPaymentCardSection({
                     setDraft((current) =>
                       current?.id === item.id
                         ? null
-                        : { id: item.id, reason: '', message: data.defaultText },
+                        : {
+                            id: item.id,
+                            reason: '',
+                            message: item.notIdentifiedMessage ?? data.defaultText,
+                            fixed: item.notIdentifiedMessage !== null,
+                          },
                     )
                   }
                 >
@@ -238,6 +244,7 @@ export function CrmPaymentCardSection({
                       rows={3}
                       maxLength={2_000}
                       value={draft.message}
+                      readOnly={draft.fixed}
                       onChange={(event) =>
                         setDraft((current) =>
                           current ? { ...current, message: event.target.value } : current,
@@ -245,6 +252,12 @@ export function CrmPaymentCardSection({
                       }
                     />
                   </label>
+                  {draft.fixed ? (
+                    <p className="crm-receipt-hint">
+                      O texto do comprovante de reserva é fixo: valor e chave vêm do catálogo e de
+                      Pagamento.
+                    </p>
+                  ) : null}
                   <button type="submit" disabled={Boolean(busy)}>
                     Enviar mensagem
                   </button>

@@ -9,6 +9,33 @@ import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 export const DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT =
   'Ainda não identificamos seu pagamento. Pode conferir o comprovante?';
 
+/** Prazo devolvido à reserva provisória quando o Pix não foi localizado (#462). */
+export const PAYMENT_NOT_IDENTIFIED_HOLD_MINUTES = 30;
+
+const paymentAmountFormatter = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+});
+
+/**
+ * Texto único de "Pagamento não identificado" de uma reserva da agenda (#462).
+ * O valor e a chave vêm do catálogo publicado/Configurações > Pagamento; o
+ * painel nunca inventa outro valor nem outra chave.
+ */
+export function paymentNotIdentifiedMessage(input: {
+  amountCents: number | null;
+  pixKey: string | null;
+}): string {
+  const amount =
+    input.amountCents !== null && input.amountCents > 0
+      ? `seu Pix de ${paymentAmountFormatter.format(input.amountCents / 100)}`
+      : 'seu Pix';
+  const check = input.pixKey
+    ? `Pode conferir se foi para a chave ${input.pixKey}?`
+    : 'Pode conferir o comprovante?';
+  return `Ainda não localizamos ${amount}. ${check} Se já enviou, me manda o comprovante de novo.`;
+}
+
 export type PaymentCardItem = {
   id: string;
   conversationId: string;
@@ -19,6 +46,8 @@ export type PaymentCardItem = {
   quoteAmountCents: number;
   expectedAmountCents: number | null;
   receiptReceivedAt: Date;
+  /** Texto fixo do botão para comprovante de reserva; `null` usa o texto do tenant. */
+  notIdentifiedMessage: string | null;
 };
 
 export type PaymentCardList = {
@@ -59,6 +88,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
       not_identified_state: string | null;
       not_identified_message_sha256: string | null;
       not_identified_reason: string | null;
+      calendar_reservation_id: string | null;
       phone_number_id: string | null;
       whatsapp_user_id: string;
     }>(
@@ -67,6 +97,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
               payment_verifications.not_identified_state,
               payment_verifications.not_identified_message_sha256,
               payment_verifications.not_identified_reason,
+              payment_verifications.calendar_reservation_id,
               conversations.phone_number_id, contacts.whatsapp_user_id
        FROM payment_verifications
        JOIN conversations
@@ -82,6 +113,26 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
     return result.rows[0] ?? null;
   }
 
+  async function readDefaultPixKey(tenantId: string): Promise<string | null> {
+    // O membro com APROVAR_PAGAMENTOS não lê `tenant_payment_methods` pela RLS
+    // de dono; a chave é lida pelo mesmo principal interno do worker e nunca é
+    // devolvida crua ao painel.
+    return transactions.asWorker('sales', tenantId, async (client) => {
+      const result = await client.query<{ pix_key: string }>(
+        `SELECT pix_key
+         FROM tenant_payment_methods
+         WHERE tenant_id = $1 AND is_active AND is_default
+         LIMIT 1`,
+        [tenantId],
+      );
+      return result.rows[0]?.pix_key ?? null;
+    });
+  }
+
+  type PendingPaymentCard = Omit<PaymentCardItem, 'notIdentifiedMessage'> & {
+    calendarReservationId: string | null;
+  };
+
   return {
     async listPaymentCards(
       authSubject: string,
@@ -89,10 +140,10 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
       scope: ActorScope = 'TENANT',
     ): Promise<PaymentCardList> {
       const actor = actorOf(authSubject, tenantId, scope);
-      return transactions.asTenantActor(actor, async (client) => {
+      const cards = await transactions.asTenantActor(actor, async (client) => {
         const defaultText = await readText(client, tenantId);
         if (!(await canDecide(client, actor))) {
-          return { canDecide: false, defaultText, items: [] };
+          return { canDecide: false as const, defaultText, items: [] as PendingPaymentCard[] };
         }
         const result = await client.query<{
           id: string;
@@ -104,12 +155,14 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
           amount_cents: string | null;
           expected_amount_cents: string | null;
           receipt_received_at: Date;
+          calendar_reservation_id: string | null;
         }>(
           `SELECT payment_verifications.id, payment_verifications.conversation_id,
                   payment_verifications.contact_id, contacts.display_name,
                   contacts.whatsapp_user_id, contacts.stage,
                   quote_versions.amount_cents, payment_verifications.expected_amount_cents,
-                  payment_verifications.receipt_received_at
+                  payment_verifications.receipt_received_at,
+                  payment_verifications.calendar_reservation_id
            FROM payment_verifications
            JOIN contacts
              ON contacts.tenant_id = payment_verifications.tenant_id
@@ -125,7 +178,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
           [tenantId],
         );
         return {
-          canDecide: true,
+          canDecide: true as const,
           defaultText,
           items: result.rows.map((row) => ({
             id: row.id,
@@ -138,9 +191,81 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
             expectedAmountCents:
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
             receiptReceivedAt: row.receipt_received_at,
+            calendarReservationId: row.calendar_reservation_id,
           })),
         };
       });
+      if (!cards.canDecide) return { canDecide: false, defaultText: cards.defaultText, items: [] };
+      const pixKey = cards.items.some((item) => item.calendarReservationId)
+        ? await readDefaultPixKey(tenantId)
+        : null;
+      return {
+        canDecide: true,
+        defaultText: cards.defaultText,
+        items: cards.items.map(({ calendarReservationId, ...item }) => ({
+          ...item,
+          notIdentifiedMessage: calendarReservationId
+            ? paymentNotIdentifiedMessage({
+                amountCents: item.expectedAmountCents ?? item.quoteAmountCents,
+                pixKey,
+              })
+            : null,
+        })),
+      };
+    },
+
+    /**
+     * Texto que o botão "Pagamento não identificado" envia. Comprovante de
+     * reserva usa o texto fixo com o valor e a chave do tenant (#462);
+     * orçamento sem reserva mantém o texto revisado pelo dono.
+     */
+    async getPaymentNotIdentifiedText(
+      authSubject: string,
+      tenantId: string,
+      verificationId: string,
+      fallbackMessage: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<
+      { status: 'forbidden' } | { status: 'not_found' } | { status: 'ok'; message: string }
+    > {
+      const actor = actorOf(authSubject, tenantId, scope);
+      const verification = await transactions.asTenantActor(actor, async (client) => {
+        if (!(await canDecide(client, actor))) return { status: 'forbidden' as const };
+        const result = await client.query<{
+          calendar_reservation_id: string | null;
+          expected_amount_cents: string | null;
+          amount_cents: string | null;
+        }>(
+          `SELECT payment_verifications.calendar_reservation_id,
+                  payment_verifications.expected_amount_cents::text AS expected_amount_cents,
+                  quote_versions.amount_cents::text AS amount_cents
+           FROM payment_verifications
+           LEFT JOIN quote_versions
+             ON quote_versions.tenant_id = payment_verifications.tenant_id
+            AND quote_versions.quote_request_id = payment_verifications.quote_request_id
+            AND quote_versions.version = payment_verifications.quote_version
+           WHERE payment_verifications.tenant_id = $1 AND payment_verifications.id = $2`,
+          [tenantId, verificationId],
+        );
+        const row = result.rows[0];
+        if (!row) return { status: 'not_found' as const };
+        return {
+          status: 'ok' as const,
+          calendarReservationId: row.calendar_reservation_id,
+          amountCents: Number(row.expected_amount_cents ?? row.amount_cents ?? 0),
+        };
+      });
+      if (verification.status !== 'ok') return verification;
+      if (!verification.calendarReservationId) {
+        return { status: 'ok' as const, message: fallbackMessage };
+      }
+      return {
+        status: 'ok' as const,
+        message: paymentNotIdentifiedMessage({
+          amountCents: verification.amountCents,
+          pixKey: await readDefaultPixKey(tenantId),
+        }),
+      };
     },
 
     async savePaymentNotIdentifiedText(
@@ -265,6 +390,26 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
                updated_at = now()
            WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_VERIFICATION'`,
           [tenantId, verificationId, authSubject, reason, messageId],
+        );
+        // A reserva pausada pelo comprovante volta ao prazo normal com mais 30
+        // minutos; sem novidade, a varredura expira e a IA oferece novos
+        // horários (#462).
+        await client.query(
+          `UPDATE calendar_reservations
+           SET hold_expires_at = now() + ($3 * interval '1 minute'),
+               hold_paused_at = NULL,
+               updated_at = now()
+           WHERE id = (
+             SELECT id
+             FROM calendar_reservations
+             WHERE tenant_id = $1
+               AND conversation_id = $2
+               AND status = 'AGUARDANDO_PIX'
+               AND payment_confirmed_at IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1
+           )`,
+          [tenantId, row.conversation_id, PAYMENT_NOT_IDENTIFIED_HOLD_MINUTES],
         );
         await client.query(
           `INSERT INTO messages (
