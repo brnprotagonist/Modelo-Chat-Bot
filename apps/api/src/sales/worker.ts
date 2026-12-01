@@ -774,6 +774,11 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
   const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection);
   const deliveryData = await round.data();
+  // Todas as partes desta geração já saíram: um retry não reenvia nada e o job
+  // precisa fechar em vez de ficar preso sem `processed_generation`.
+  if (sentReplyParts >= decision.reply_parts.length) {
+    return { outcome: 'without_send', reason: 'Reply already delivered for this generation' };
+  }
   const delivered = await deliverSalesMessages({
     database,
     adapters,

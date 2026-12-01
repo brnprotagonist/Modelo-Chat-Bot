@@ -375,8 +375,7 @@ describeWithDatabase('handoff silencioso', () => {
             [tenantId, conversationId],
           );
           return open.rowCount === 1;
-        });
-        const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
+        });        const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
           `SELECT id, kind, reason_code FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
           [tenantId, conversationId],

@@ -428,7 +428,8 @@ describeWithDatabase('payment verification tracer', () => {
       );
     expect(conversation).toEqual(
       expect.objectContaining({
-        controlState: 'HUMAN_ACTIVE',
+        // Pendência de comprovante não cala a IA (#459).
+        controlState: 'AI_ACTIVE',
         contact: expect.objectContaining({ relationship: 'LEAD' }),
         opportunity: expect.objectContaining({ result: null }),
       }),
