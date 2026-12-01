@@ -1,0 +1,73 @@
+/* Ativar notificações (#464). Somente tokens `--ui-*`; funciona a 390 px. */
+
+.notifications-grid {
+  display: grid;
+  gap: var(--ui-space-4);
+  align-items: start;
+  max-width: 980px;
+}
+
+.notifications-card {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-5);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.notifications-lead,
+.notifications-hint,
+.notifications-notice,
+.notifications-error {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.notifications-hint {
+  color: var(--ui-muted-strong);
+  font-size: 14px;
+}
+
+.notifications-notice {
+  color: var(--ui-success-ink);
+  font-size: 14px;
+}
+
+.notifications-error {
+  color: var(--ui-danger-ink);
+  font-size: 14px;
+}
+
+.notifications-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3);
+}
+
+.notifications-steps {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding-left: 1.25rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 900px) {
+  .notifications-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .notifications-card {
+    padding: var(--ui-space-4);
+  }
+
+  .notifications-actions,
+  .notifications-actions .ui-button {
+    width: 100%;
+  }
+}

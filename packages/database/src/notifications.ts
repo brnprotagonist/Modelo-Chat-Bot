@@ -37,6 +37,28 @@ export type NotificationDispatch = {
   reasonCode: string | null;
 };
 
+export type PushRecipient = {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+/** Aviso no celular: `sequence` 0 é o aviso na hora; 1 é o lembrete de 15 min. */
+export type PushNotificationDispatch = {
+  tenantId: string;
+  pendencyId: string;
+  kind: ActionablePendencyKind;
+  conversationId: string | null;
+  contactName: string | null;
+  reasonCode: string | null;
+  sequence: 0 | 1;
+  recipients: PushRecipient[];
+};
+
+/** Depois do primeiro aviso, o único lembrete sai 15 minutos depois. */
+export const PUSH_REMINDER_DELAY_MS = 15 * 60 * 1_000;
+
 async function withNotificationWorker<T>(
   pool: Pool,
   fn: (client: PoolClient) => Promise<T>,
@@ -176,15 +198,126 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async nextNotificationWakeAt(): Promise<Date | null> {
+    async nextNotificationWakeAt(
+      options: { includePush?: boolean; includeWhatsapp?: boolean } = {},
+    ): Promise<Date | null> {
       return withNotificationWorker(pool, async (client) => {
+        const includePush = options.includePush ?? true;
+        const includeWhatsapp = options.includeWhatsapp ?? true;
         const result = await client.query<{ wake_at: Date | null }>(
-          `SELECT MIN(next_notification_at) AS wake_at
+          `SELECT MIN(CASE
+             WHEN $1 AND $2 THEN LEAST(
+               next_notification_at,
+               NULLIF(next_push_at, 'infinity'::timestamptz)
+             )
+             WHEN $1 THEN next_notification_at
+             WHEN $2 THEN NULLIF(next_push_at, 'infinity'::timestamptz)
+           END) AS wake_at
            FROM actionable_pendencies
            WHERE status = 'OPEN'
              AND (kind <> 'CRITICAL_BLOCK' OR reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')`,
+          [includeWhatsapp, includePush],
         );
         return result.rows[0]?.wake_at ?? null;
+      });
+    },
+
+    /**
+     * Reivindica a próxima Pendência com aviso no celular devido.
+     *
+     * O primeiro aviso sai assim que a Pendência nasce; o lembrete, 15 minutos
+     * depois. Como a consulta exige `status = 'OPEN'`, resolver a Pendência
+     * antes do lembrete o cancela. O `push_sequence` vira 1 no aviso e o
+     * `next_push_at` vai para `infinity` no lembrete: no máximo dois envios.
+     */
+    async claimPushDispatches(
+      options: { tenantId?: string } = {},
+    ): Promise<PushNotificationDispatch[]> {
+      return withNotificationWorker(pool, async (client) => {
+        const due = await client.query<{
+          id: string;
+          tenant_id: string;
+          kind: ActionablePendencyKind;
+          conversation_id: string | null;
+          reason_code: string | null;
+        }>(
+          `SELECT p.id, p.tenant_id, p.kind, p.conversation_id, p.reason_code
+           FROM actionable_pendencies p
+           WHERE p.status = 'OPEN' AND p.next_push_at <= now()
+             AND ($1::uuid IS NULL OR p.tenant_id = $1)
+             AND (p.kind <> 'CRITICAL_BLOCK' OR p.reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')
+           ORDER BY p.next_push_at, p.opened_at
+           FOR UPDATE OF p SKIP LOCKED
+           LIMIT 1`,
+          [options.tenantId ?? null],
+        );
+        const pending = due.rows[0];
+        if (!pending) return [];
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [pending.tenant_id]);
+
+        const identity = await client.query<{ contact_name: string | null }>(
+          `SELECT COALESCE(NULLIF(contacts.display_name, ''), contacts.whatsapp_user_id)
+             AS contact_name
+           FROM conversations
+           JOIN contacts
+             ON contacts.tenant_id = conversations.tenant_id
+            AND contacts.id = conversations.contact_id
+           WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+          [pending.tenant_id, pending.conversation_id],
+        );
+        const contactName = identity.rows[0]?.contact_name ?? null;
+
+        const advanced = await client.query<{ push_attempt: number }>(
+          `UPDATE actionable_pendencies
+           SET push_sequence = push_sequence + 1,
+               next_push_at = CASE
+                 WHEN push_sequence = 0 THEN now() + ($3 * interval '1 millisecond')
+                 ELSE 'infinity'::timestamptz
+               END,
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND status = 'OPEN'
+           RETURNING push_sequence - 1 AS push_attempt`,
+          [pending.tenant_id, pending.id, PUSH_REMINDER_DELAY_MS],
+        );
+        const sequence = advanced.rows[0]?.push_attempt;
+        if (sequence === undefined) return [];
+
+        const recipients = await client.query<PushRecipient>(
+          `SELECT push_subscriptions.id, push_subscriptions.endpoint,
+                  push_subscriptions.p256dh, push_subscriptions.auth
+           FROM push_subscriptions
+           JOIN memberships
+             ON memberships.tenant_id = push_subscriptions.tenant_id
+            AND memberships.auth_subject = push_subscriptions.auth_subject
+            AND memberships.is_active
+           WHERE push_subscriptions.tenant_id = $1
+             AND (
+               memberships.role = 'OWNER'
+               OR EXISTS (
+                 SELECT 1
+                 FROM membership_permissions
+                 WHERE membership_permissions.tenant_id = push_subscriptions.tenant_id
+                   AND membership_permissions.auth_subject = push_subscriptions.auth_subject
+                   AND membership_permissions.permission = 'ASSUMIR_CHAT'
+                   AND membership_permissions.is_active
+               )
+             )
+           ORDER BY push_subscriptions.created_at`,
+          [pending.tenant_id],
+        );
+
+        return [
+          {
+            tenantId: pending.tenant_id,
+            pendencyId: pending.id,
+            kind: pending.kind,
+            conversationId: pending.conversation_id,
+            contactName,
+            reasonCode: pending.reason_code,
+            sequence: sequence === 0 ? 0 : 1,
+            recipients: recipients.rows,
+          },
+        ];
       });
     },
 

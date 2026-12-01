@@ -58,6 +58,8 @@ import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { myAccountHash, signOutOfPanel } from './profile-menu.js';
 import { MyAccountPage, MyAccountStandalone } from './my-account.js';
+import { NotificationsPage } from './notifications.js';
+import { notificationsHash } from './notifications-client.js';
 import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
@@ -209,7 +211,8 @@ function pageFromLocation(): Page {
     );
   }
   // Minha conta é uma rota própria, mas o menu mantém o Perfil da empresa ativo.
-  if (window.location.hash === myAccountHash) return 'perfil';
+  if (window.location.hash === myAccountHash || window.location.hash === notificationsHash)
+    return 'perfil';
   const value = window.location.hash.slice(1).split('/')[0];
   const pages: Page[] = ['hoje', 'conversas', 'pendencias', 'perfil', 'assistente', 'crm'];
   if (pages.includes(value as Page)) return value as Page;
@@ -395,15 +398,20 @@ export function App() {
   const [error, setError] = useState('');
   const [page, setPageState] = useState<Page>(pageFromLocation);
   const [myAccount, setMyAccount] = useState(() => window.location.hash === myAccountHash);
+  const [notifications, setNotifications] = useState(
+    () => window.location.hash === notificationsHash,
+  );
   const setPage = useCallback((next: Page) => {
     setPageState(next);
     setMyAccount(false);
+    setNotifications(false);
     if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
   }, []);
   useEffect(() => {
     const sync = () => {
       setPageState(pageFromLocation());
       setMyAccount(window.location.hash === myAccountHash);
+      setNotifications(window.location.hash === notificationsHash);
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -1267,6 +1275,8 @@ export function App() {
           onNameSaved={renameSessionUser}
           onBack={() => setPage('hoje')}
         />
+      ) : notifications ? (
+        <NotificationsPage onBack={() => setPage('hoje')} />
       ) : (
         <Suspense
           fallback={

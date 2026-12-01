@@ -1,0 +1,25 @@
+{
+  "name": "Pulso",
+  "short_name": "Pulso",
+  "description": "Painel da Pulso: conversas, pendências e aviso no celular.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#17212b",
+  "icons": [
+    {
+      "src": "/pulso-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/pulso-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
