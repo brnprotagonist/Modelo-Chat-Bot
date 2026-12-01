@@ -229,6 +229,14 @@ function ProtectedMediaPreview({
     };
   }, [conversationId, media.id, media.storageStatus]);
 
+  // A falha de download tem texto próprio: "Arquivo não disponível" não pode
+  // durar para sempre sem dizer que o arquivo chegou e não pôde ser baixado.
+  if (media.storageStatus === 'FAILED')
+    return (
+      <span className="conv-media-failed">
+        Não foi possível baixar este arquivo. Ele chegou pelo WhatsApp, mas não foi baixado.
+      </span>
+    );
   if (media.storageStatus !== 'STORED') return <span>Arquivo não disponível</span>;
   if (failed) return <span>Não foi possível carregar o arquivo</span>;
   if (!objectUrl) return <span>Carregando arquivo…</span>;

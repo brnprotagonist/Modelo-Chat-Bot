@@ -56,16 +56,41 @@ async function processOneMedia(
     tenantId: job.tenantId,
     mediaId: media.id,
   });
-  const downloaded = await adapters.downloadWhatsAppMedia({
-    mediaId: media.externalMediaId,
-    phoneNumberId: job.phoneNumberId,
-  });
-  await adapters.storeRawMedia({
-    tenantId: job.tenantId,
-    key: media.storageKey,
-    bytes: downloaded.bytes,
-    mimeType: downloaded.mimeType,
-  });
+  let downloaded: Awaited<ReturnType<MediaExternalAdapters['downloadWhatsAppMedia']>>;
+  try {
+    downloaded = await adapters.downloadWhatsAppMedia({
+      mediaId: media.externalMediaId,
+      phoneNumberId: job.phoneNumberId,
+    });
+    await adapters.storeRawMedia({
+      tenantId: job.tenantId,
+      key: media.storageKey,
+      bytes: downloaded.bytes,
+      mimeType: downloaded.mimeType,
+    });
+  } catch (error) {
+    // Arquivo que a Meta/Kapso não entrega sai do PENDING para sempre: fica
+    // FAILED, com motivo e contagem de tentativas, e o painel avisa em português
+    // que não foi possível baixar. A conversa segue: a falha da mídia não pode
+    // calar a resposta ao cliente.
+    const reason = error instanceof Error ? error.message : 'media download failed';
+    await database.markMediaDownloadFailed({
+      tenantId: job.tenantId,
+      mediaId: media.id,
+      reason,
+    });
+    console.error(
+      'whatsapp media download failed:',
+      JSON.stringify({
+        tenantId: job.tenantId,
+        mediaId: media.id,
+        kind: media.kind,
+        attempt: media.downloadAttempts + 1,
+        reason,
+      }),
+    );
+    return;
+  }
   await database.markMediaStored({
     tenantId: job.tenantId,
     mediaId: media.id,

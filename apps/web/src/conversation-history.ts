@@ -3,7 +3,7 @@ export type ConversationMedia = {
   kind: 'IMAGE' | 'AUDIO' | 'DOCUMENT';
   mimeType: string | null;
   filename: string | null;
-  storageStatus: 'PENDING' | 'STORED' | 'DELETED';
+  storageStatus: 'PENDING' | 'STORED' | 'DELETED' | 'FAILED';
   status: 'PENDING' | 'PROCESSED';
   contentExpired?: boolean;
   transcript: string | null;
@@ -75,7 +75,7 @@ function validMessage(value: unknown): value is ConversationMessage {
       (typeof media === 'object' &&
         typeof media.id === 'string' &&
         ['IMAGE', 'AUDIO', 'DOCUMENT'].includes(media.kind) &&
-        ['PENDING', 'STORED', 'DELETED'].includes(media.storageStatus) &&
+        ['PENDING', 'STORED', 'DELETED', 'FAILED'].includes(media.storageStatus) &&
         (media.transcript === null || typeof media.transcript === 'string') &&
         (media.filename === null || typeof media.filename === 'string') &&
         (media.contentExpired === undefined || typeof media.contentExpired === 'boolean')))

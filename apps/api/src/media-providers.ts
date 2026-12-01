@@ -19,14 +19,28 @@ import {
 
 const MEDIA_PROVIDER_TIMEOUT_MS = 30_000;
 
-const mediaUrlSchema = z.object({
-  url: z
-    .string()
-    .url()
-    .refine((value) => value.startsWith('https://'), 'media URL must use HTTPS'),
-  mime_type: z.string().min(1),
-  sha256: z.string().min(1).nullable().optional(),
-});
+const httpsUrl = z
+  .string()
+  .url()
+  .refine((value) => value.startsWith('https://'), 'media URL must use HTTPS');
+
+/**
+ * Resposta da consulta de mídia. A Meta devolve `url` (lookaside, exige o token
+ * da própria Meta). A Kapso devolve também `download_url`, um endereço hospedado
+ * por ela com autenticação embutida — para o número da Kapso é esse o endereço
+ * que baixa o arquivo; o `url` cru é o link da Meta, que não aceita a chave do
+ * tenant. Preferir `url` ali deixava toda foto de cliente da Kapso em PENDING.
+ */
+const mediaUrlSchema = z
+  .object({
+    url: httpsUrl.optional(),
+    download_url: httpsUrl.optional(),
+    mime_type: z.string().min(1),
+    sha256: z.string().min(1).nullable().optional(),
+  })
+  .refine((value) => value.download_url !== undefined || value.url !== undefined, {
+    message: 'media lookup returned no download URL',
+  });
 
 const transcriptionResponseSchema = z.object({ text: z.string().min(1) });
 const transcriptionErrorSchema = z.object({
@@ -213,8 +227,13 @@ export function createProductionMediaAdapters(input: {
         throw new Error(`Meta media URL lookup failed with HTTP ${metadataResponse.status}`);
       }
       const metadata = mediaUrlSchema.parse(await metadataResponse.json());
-      const downloadResponse = await fetchImpl(metadata.url, {
-        headers: transport.headers,
+      // `download_url` já vem autenticado pelo provedor: a chave do tenant não
+      // pode vazar para um endereço que não é a API. O `url` da Meta exige o
+      // token do transporte.
+      const downloadTarget = metadata.download_url ?? metadata.url!;
+      const downloadHeaders = metadata.download_url ? {} : transport.headers;
+      const downloadResponse = await fetchImpl(downloadTarget, {
+        headers: downloadHeaders,
         signal: AbortSignal.timeout(MEDIA_PROVIDER_TIMEOUT_MS),
       });
       if (!downloadResponse.ok) {
