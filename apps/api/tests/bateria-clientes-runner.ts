@@ -30,6 +30,7 @@ export type BatteryTurnResult = {
   message: string;
   sent: string[];
   newPendencies: number;
+  pendencies: Array<{ kind: string; reasonCode: string | null }>;
   outcome?: string;
   jobError?: string | null;
 };
@@ -72,7 +73,14 @@ export const batteryTargets: BatteryTargets = {
 
 export type BatteryFixture = NonNullable<ClientEvalSuite['fixture']>;
 
-type ScenarioInput = ClientEvalSuite['scenarios'][number]['input'] & { customer?: string };
+type ScenarioInput = ClientEvalSuite['scenarios'][number]['input'] & {
+  customer?: string;
+  /**
+   * Resultado que o turno precisa produzir no worker real. Fica no `input`
+   * porque é dado do cenário; o schema do eval preserva chaves extras.
+   */
+  turn_expectations?: Array<{ turn: number; reply?: string; pendency?: string }>;
+};
 
 type DecisionSpec = {
   reply?: string[];
@@ -456,7 +464,7 @@ function buildDecision(input: {
   };
 }
 
-type OpenPendency = { id: string };
+type OpenPendency = { id: string; kind: string; reason_code: string | null };
 
 async function openPendencies(
   pool: Pool,
@@ -464,7 +472,7 @@ async function openPendencies(
   conversationId: string,
 ): Promise<OpenPendency[]> {
   const result = await pool.query<OpenPendency>(
-    `SELECT id FROM actionable_pendencies
+    `SELECT id, kind, reason_code FROM actionable_pendencies
      WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
     [tenantId, conversationId],
   );
@@ -550,6 +558,10 @@ async function runScenario(input: {
       message: turn.message,
       sent,
       newPendencies: opened,
+      pendencies: after.map((pendency) => ({
+        kind: pendency.kind,
+        reasonCode: pendency.reason_code,
+      })),
       outcome: outcome.outcome,
       jobError: jobError.rows[0]?.last_error ?? null,
     };
@@ -569,6 +581,7 @@ async function runScenario(input: {
     }
     if (sent.length === 0 || opened > 0) ownerCalls += 1;
     assertBadOutput(input.scenario.id, index + 1, turn, turnResults.at(-1)!);
+    assertTurnExpectations(input.scenario, index + 1, turnResults.at(-1)!);
     // O job liquidado ocupa a conversa (UNIQUE tenant/conversa). O próximo turno
     // da bateria cria o job dele, como uma nova mensagem faria no runtime.
     await input.pool.query(
@@ -625,6 +638,31 @@ function assertBadOutput(
     if (result.sent.length === 0) {
       throw new Error(`bateria: ${scenarioId} turno ${turnNumber} ficou sem resposta de venda`);
     }
+  }
+}
+
+function assertTurnExpectations(
+  scenario: ClientEvalSuite['scenarios'][number],
+  turnNumber: number,
+  result: BatteryTurnResult,
+): void {
+  const expectation = (scenario.input as ScenarioInput).turn_expectations?.find(
+    (item) => item.turn === turnNumber,
+  );
+  if (!expectation) return;
+  const sent = result.sent.join('\n');
+  if (expectation.reply && !sent.includes(expectation.reply)) {
+    throw new Error(
+      `bateria: ${scenario.id} turno ${turnNumber} não enviou o texto esperado: ${sent}`,
+    );
+  }
+  if (
+    expectation.pendency &&
+    !result.pendencies.some((item) => item.kind === expectation.pendency)
+  ) {
+    throw new Error(
+      `bateria: ${scenario.id} turno ${turnNumber} não abriu a Pendência ${expectation.pendency}`,
+    );
   }
 }
 

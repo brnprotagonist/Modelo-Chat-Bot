@@ -203,8 +203,16 @@ describe('Handoff só por motivos fechados (#458)', () => {
       context(),
     );
     expect(receipt.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.RECEIPT]);
-    // O comprovante abre PAYMENT_VERIFICATION no registro da mensagem.
-    expect(handoffPendencyForDecision(receipt, job)).toBeNull();
+    // Sem alvo do fluxo do Pix, a conferência do comprovante é a Pendência do
+    // turno; com o registro da mensagem, ela não duplica.
+    expect(handoffPendencyForDecision(receipt, job)).toMatchObject({
+      kind: 'PAYMENT_VERIFICATION',
+      reasonCode: 'Cliente enviou comprovante para conferir',
+      requiredPermission: 'APROVAR_PAGAMENTOS',
+    });
+    expect(
+      handoffPendencyForDecision(receipt, job, undefined, { paymentVerificationOpened: true }),
+    ).toBeNull();
 
     const quote = validateSalesDecision(
       decision({

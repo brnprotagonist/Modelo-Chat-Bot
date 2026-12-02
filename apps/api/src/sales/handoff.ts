@@ -20,13 +20,16 @@ import { salesTurnDecisionSchema } from './contracts.js';
 type Database = ReturnType<typeof createDatabase>;
 
 export type HandoffPendency = {
-  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'UNANSWERED_QUESTION';
+  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'UNANSWERED_QUESTION' | 'PAYMENT_VERIFICATION';
   dedupeKey: string;
   reasonCode: string;
   rejectionRule: string | null;
   rejectedText: string | null;
   /** Permissão exigida para resolver a Pendência no painel. */
-  requiredPermission: 'ASSUMIR_CHAT';
+  requiredPermission: 'ASSUMIR_CHAT' | 'APROVAR_PAGAMENTOS';
+  /** Alvo da Pendência; por padrão, a própria conversa. */
+  targetType?: string;
+  targetId?: string;
 };
 
 /** Motivo legível usado quando o Handoff vem de uma rejeição sem detalhe conhecido. */
@@ -36,10 +39,10 @@ const UNKNOWN_REJECTION_REASON = 'Resposta automática bloqueada por regra comer
  * Motivo fechado → Pendência que o dono vê, em texto legível (a coluna
  * `reason_code` é frase de produto, não código interno).
  *
- * `PAYMENT_RECEIPT` e `UNCATALOGUED_QUOTE` não aparecem aqui: o comprovante já
- * abre `PAYMENT_VERIFICATION` no registro da mensagem e o orçamento fora do
- * catálogo já abre `QUOTE_REQUEST` no fluxo do orçamento. Criar outra Pendência
- * aqui duplicaria o alerta do mesmo turno.
+ * `PAYMENT_RECEIPT` e `UNCATALOGUED_QUOTE` não aparecem aqui: o comprovante é
+ * conferência de pagamento (com o alvo do fluxo do Pix quando ele existe) e o
+ * orçamento fora do catálogo já abre `QUOTE_REQUEST` no fluxo do orçamento.
+ * Criar outra Pendência aqui duplicaria o alerta do mesmo turno.
  */
 const closedHandoffPendencies: Readonly<
   Partial<Record<HandoffReasonCode, { kind: HandoffPendency['kind']; reason: string }>>
@@ -165,12 +168,17 @@ export function rejectionDetailFrom(error: unknown): RejectionDetail {
 
 /**
  * A Pendência que um Handoff abre neste turno, ou `null` quando a decisão não é
- * Handoff ou quando o fluxo do motivo (comprovante, orçamento) já abre a sua.
+ * Handoff ou quando o fluxo do motivo (orçamento) já abre a sua.
+ *
+ * O comprovante abre `PAYMENT_VERIFICATION` no registro da mensagem, quando
+ * existe orçamento enviado ou reserva aguardando Pix. Sem esse alvo, a
+ * conferência do comprovante é a própria Pendência do turno.
  */
 export function handoffPendencyForDecision(
   decision: SalesTurnDecision,
   job: ClaimedSalesJob,
   rejection?: unknown,
+  options?: { paymentVerificationOpened?: boolean },
 ): HandoffPendency | null {
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
@@ -196,6 +204,22 @@ export function handoffPendencyForDecision(
       ...closed,
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
+    };
+  }
+  // Comprovante sem orçamento enviado nem reserva aguardando Pix: a conferência
+  // é a Pendência do turno, com a permissão de pagamento. Com um alvo do fluxo
+  // do Pix, o registro da mensagem já abriu a verificação e não há duplicata.
+  if (closedReason === 'PAYMENT_RECEIPT') {
+    if (options?.paymentVerificationOpened) return null;
+    return {
+      kind: 'PAYMENT_VERIFICATION',
+      dedupeKey: job.conversationId,
+      reasonCode: closedHandoffReasonTexts.PAYMENT_RECEIPT,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+      requiredPermission: 'APROVAR_PAGAMENTOS',
+      targetType: 'CONVERSATION',
+      targetId: job.conversationId,
     };
   }
   if (decision.knowledge_status === 'GAP') {
@@ -254,8 +278,8 @@ export async function openHandoffPendency(
     tenantId: job.tenantId,
     kind: pendency.kind,
     dedupeKey: pendency.dedupeKey,
-    targetType: 'CONVERSATION',
-    targetId: job.conversationId,
+    targetType: pendency.targetType ?? 'CONVERSATION',
+    targetId: pendency.targetId ?? job.conversationId,
     conversationId: job.conversationId,
     requiredPermission: pendency.requiredPermission ?? 'ASSUMIR_CHAT',
     reasonCode: pendency.reasonCode,

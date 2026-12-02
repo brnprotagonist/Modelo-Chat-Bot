@@ -1436,6 +1436,13 @@
       "category": "payment",
       "input": {
         "customer": "manda comprovante",
+        "turn_expectations": [
+          {
+            "turn": 2,
+            "reply": "Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.",
+            "pendency": "PAYMENT_VERIFICATION"
+          }
+        ],
         "turns": [
           {
             "message": "Combinei o sinal com o rapaz da reforma",
