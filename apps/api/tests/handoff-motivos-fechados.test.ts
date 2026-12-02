@@ -275,7 +275,8 @@ describe('Handoff só por motivos fechados (#458)', () => {
     expect(repeated.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
   });
 
-  it('pergunta sem resposta continua leve mesmo com knowledge_status GAP', () => {    const unanswered = validateSalesDecision(
+  it('pergunta sem resposta continua leve mesmo com knowledge_status GAP', () => {
+    const unanswered = validateSalesDecision(
       decision({
         proposed_action: 'HANDOFF',
         reply_parts: ['texto livre'],

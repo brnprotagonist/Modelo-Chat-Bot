@@ -519,7 +519,8 @@ export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPa
   if (quote.conditions) {
     const index = remainder.indexOf(quote.conditions);
     if (index >= 0) {
-      remainder = remainder.slice(0, index) + ' ' + remainder.slice(index + quote.conditions.length);
+      remainder =
+        remainder.slice(0, index) + ' ' + remainder.slice(index + quote.conditions.length);
     }
   }
   const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
@@ -537,7 +538,9 @@ export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPa
     return match;
   });
   if (unknown || matched === 0) return false;
-  return !commercialValuePattern.test(remainder.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+  return !commercialValuePattern.test(
+    remainder.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+  );
 }
 
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
@@ -722,7 +725,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       ?.body ?? '';
   // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
   // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
-  styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice || repeatsOwnerApprovedQuote);
+  styleWarningsFor(
+    decision,
+    lastCustomerMessage,
+    hasValidatedCatalogPrice || repeatsOwnerApprovedQuote,
+  );
 
   return {
     ...decision,

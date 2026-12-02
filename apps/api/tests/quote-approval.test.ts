@@ -700,7 +700,11 @@ describeWithDatabase('quote approval tracer', () => {
             context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
               ?.body ?? '';
           if (latest.startsWith('Quanto fica mesmo')) {
-            return { ...quoteHandoff, reply_parts: ['já te respondo'], chasing_pending_subject: true };
+            return {
+              ...quoteHandoff,
+              reply_parts: ['já te respondo'],
+              chasing_pending_subject: true,
+            };
           }
           if (latest.startsWith('Quanto fica')) return collecting;
           if (latest.startsWith('É 1 sofá')) return quoteHandoff;
@@ -760,8 +764,11 @@ describeWithDatabase('quote approval tracer', () => {
       const item = center
         .json()
         .quotesAwaitingValue.items.find(
-          (candidate: { contact: { whatsappUserId: string }; id: string; conversationId: string }) =>
-            candidate.contact.whatsappUserId === from,
+          (candidate: {
+            contact: { whatsappUserId: string };
+            id: string;
+            conversationId: string;
+          }) => candidate.contact.whatsappUserId === from,
         );
       requestId = item?.id ?? '';
       conversationId = item?.conversationId ?? '';
@@ -842,7 +849,8 @@ describeWithDatabase('quote approval tracer', () => {
     await app.close();
   }, 25_000);
 
-  it('keeps an approved quote uncertain after a permanent Meta failure and never resends it', async () => {    const quoteSends: string[] = [];
+  it('keeps an approved quote uncertain after a permanent Meta failure and never resends it', async () => {
+    const quoteSends: string[] = [];
     let aiSends = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
