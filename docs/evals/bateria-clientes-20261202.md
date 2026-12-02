@@ -5,7 +5,7 @@ Snapshot do relatório impresso por `pnpm evals` na issue #465. Duas empresas,
 chamada de IA do turno. O turno passa pelo worker comercial real; nenhuma rede,
 chave de API ou segunda inferência.
 
-- Comando: `EVAL_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9_evals TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9_evals pnpm evals`
+- Comando: `EVAL_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_evals TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_test pnpm evals`
 - Resultado: **exit 0**. Core Evals e Client Evals passaram; as duas baterias
   ficaram dentro das metas.
 - Seed: um script de decisão por turno (stub), inclusive saídas ruins de
@@ -97,8 +97,8 @@ runtime, ele fica no relatório com o id e o texto enviado.
 ## Como reproduzir
 
 ```bash
-EVAL_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9_evals \
-TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9_evals \
+EVAL_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_evals \
+TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_test \
 pnpm evals
 ```
 

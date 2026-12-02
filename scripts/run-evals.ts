@@ -301,5 +301,14 @@ for (const battery of batteries) {
 const coreFailures = coreResults.filter((result) => !result.passed);
 const clientFailures = clientReports.flatMap((report) => report.report.blockingFailures);
 const batteryFailures = batteries.filter((battery) => !battery.passed);
-if (coreFailures.length > 0 || clientFailures.length > 0 || batteryFailures.length > 0)
+for (const battery of batteryFailures) {
+  console.error(`BATERIA FALHOU — ${battery.suite.client}: ${battery.reason}`);
+}
+if (coreFailures.length > 0 || clientFailures.length > 0 || batteryFailures.length > 0) {
   process.exitCode = 1;
+  console.error(
+    `Evals failed: ${coreFailures.length} core, ${clientFailures.length} client, ${batteryFailures.length} battery`,
+  );
+} else {
+  console.log('\nEvals: PASS — Core Evals, Client Evals e as duas baterias dentro das metas');
+}
