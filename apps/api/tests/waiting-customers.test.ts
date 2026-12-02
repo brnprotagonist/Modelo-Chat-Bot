@@ -268,8 +268,28 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     auth = await startFakeNeonAuth();
     db = createDatabase(url!);
     appPool = new Pool({ connectionString: url });
+    // O app roda com uma role restrita para a RLS valer de verdade: superusuário
+    // ignora policy e esconderia falhas de permissão nas tabelas novas.
+    await admin.query(
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulso_waiting_customers_test')
+       THEN CREATE ROLE pulso_waiting_customers_test NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$`,
+    );
+    const schema = (await admin.query('SELECT quote_ident(current_schema()) AS name')).rows[0]
+      .name as string;
+    await admin.query(`GRANT USAGE ON SCHEMA ${schema} TO pulso_waiting_customers_test`);
+    await admin.query(
+      `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${schema} TO pulso_waiting_customers_test`,
+    );
+    await admin.query(
+      `GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO pulso_waiting_customers_test`,
+    );
+    const runtime = new URL(url!);
+    runtime.searchParams.set(
+      'options',
+      (runtime.searchParams.get('options') ?? '') + ' -c role=pulso_waiting_customers_test',
+    );
     app = await buildApp({
-      databaseUrl: url!,
+      databaseUrl: runtime.toString(),
       neonAuthBaseUrl: auth.baseUrl,
       authCookieSecret: 'waiting-customer-cookie-secret-at-least-32',
       webOrigin: 'http://localhost:5173',

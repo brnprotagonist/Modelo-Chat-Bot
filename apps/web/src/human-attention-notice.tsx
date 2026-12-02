@@ -390,7 +390,7 @@ export function HumanAttentionNotice({
             {notice}
           </p>
         ) : null}
-        <ul className="human-attention-list" data-testid="waiting-customer-list">
+        <ul className="human-attention-list" data-testid="human-attention-list">
           {items.map((item) => {
             const highlighted = pushedConversationId === item.conversationId;
             const quoteDraft = quoteValues[item.id] ?? { amount: '', note: '' };

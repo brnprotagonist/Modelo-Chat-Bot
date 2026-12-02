@@ -379,8 +379,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
               AND contacts.id = conversations.contact_id
              WHERE actionable_pendencies.tenant_id = $1
                AND actionable_pendencies.id = $2
-               AND actionable_pendencies.status = 'OPEN'
-             FOR UPDATE OF actionable_pendencies, conversations`,
+               AND actionable_pendencies.status = 'OPEN'`,
             [input.tenantId, input.pendencyId],
           );
           const row = locked.rows[0];
@@ -504,18 +503,15 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
              ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
             [input.tenantId, conversationId, input.messageId, input.message],
           );
-          const resolved = await client.query(
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          const closed = await client.query(
             `UPDATE actionable_pendencies
              SET status = 'RESOLVED', closed_at = now(), next_notification_at = now(),
                  updated_at = now()
              WHERE tenant_id = $1 AND id = $2 AND status = 'OPEN'`,
             [input.tenantId, input.pendencyId],
           );
-          await client.query(
-            `UPDATE conversations SET updated_at = now()
-             WHERE tenant_id = $1 AND id = $2`,
-            [input.tenantId, conversationId],
-          );
+          await client.query(`SELECT set_config('app.worker', '', true)`);
           let savedToAssistant = false;
           if (input.kind === 'ANSWER' && input.saveToAssistant) {
             const question = await client.query<{ text_body: string | null }>(
@@ -561,7 +557,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           );
           return {
             status: 'ok' as const,
-            idempotent: resolved.rowCount === 0,
+            idempotent: closed.rowCount === 0,
             savedToAssistant,
           };
         },
