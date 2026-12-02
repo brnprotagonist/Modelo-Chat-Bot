@@ -10,6 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { HANDOFF_CUSTOMER_MESSAGES, waitingMessageForSubject } from '../src/sales/decision.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -637,6 +638,227 @@ describeWithDatabase('quote approval tracer', () => {
     expect(expired.json()).toEqual(expect.objectContaining({ status: 'REVALIDATION_REQUIRED' }));
     await app.close();
   });
+
+  it('collects, waits once and resumes the sale with the owner value and Pix', async () => {
+    const pixKey = 'pix@ticket52.example.test';
+    await pool.query(
+      `INSERT INTO tenant_payment_methods (
+         tenant_id, method, label, pix_key_type, pix_key, recipient_name, is_default, is_active
+       ) VALUES ($1, 'PIX', 'Pix principal', 'EMAIL', $2, 'Tapeçaria Robinson', true, true)
+       ON CONFLICT (tenant_id, pix_key) DO UPDATE SET is_active = true, is_default = true`,
+      [tenantId, pixKey],
+    );
+
+    const collecting: SalesTurnDecision = {
+      ...collectingDecision,
+      reply_parts: ['Consigo ver sim. A reforma é de quantas peças?'],
+      missing_required_fields: ['quantidade', 'medidas'],
+      quote_request: null,
+      proposed_action: 'REQUEST_QUOTE',
+    };
+    const quoteHandoff: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      reply_parts: ['texto livre que o backend substitui'],
+      proposed_action: 'HANDOFF',
+      handoff: {
+        requested: true,
+        reason: 'Orçamento de reforma de sofá fora do catálogo',
+        reason_code: 'UNCATALOGUED_QUOTE',
+      },
+      quote_request: {
+        item: 'Reforma de sofá 3 lugares',
+        quantity: '1',
+        measurements: '2,10 m',
+        photo_received: true,
+        desired_date: '10/12',
+      },
+    };
+    const pixWithOwnerValue: SalesTurnDecision = {
+      ...quoteReadyDecision,
+      reply_parts: [
+        'Consegui confirmar pra você: o valor final fica em R$ 2.000,00.',
+        `Pix: ${pixKey} — Tapeçaria Robinson. Me manda o comprovante?`,
+      ],
+      proposed_action: 'REPLY_ONLY',
+      contact_stage: 'Aguardando pagamento',
+      handoff: { requested: false, reason: null },
+    };
+    const salesSends: Array<{ body: string }> = [];
+    const quoteSends: Array<{ body: string }> = [];
+    const contexts: ContextPack[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          const latest =
+            context.recent_messages.filter((message) => message.direction === 'INBOUND').at(-1)
+              ?.body ?? '';
+          if (latest.startsWith('Quanto fica mesmo')) {
+            return {
+              ...quoteHandoff,
+              reply_parts: ['já te respondo'],
+              chasing_pending_subject: true,
+            };
+          }
+          if (latest.startsWith('Quanto fica')) return collecting;
+          if (latest.startsWith('É 1 sofá')) return quoteHandoff;
+          if (latest.startsWith('Qual a chave Pix')) return pixWithOwnerValue;
+          return collecting;
+        },
+        sendWhatsAppText: async ({ body }) => {
+          salesSends.push({ body });
+          return { messageId: `wamid.ai.ticket52.full.${salesSends.length}` };
+        },
+      },
+      whatsappSender: async ({ body }) => {
+        quoteSends.push({ body });
+        return { messageId: `wamid.quote.ticket52.full.${quoteSends.length}` };
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const from = '5513995200009';
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket52.full.1', from, 'Quanto fica a reforma do sofá?', '1725005301'),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => salesSends.length === 1);
+    await waitForSalesJobToSettle('wamid.ticket52.full.1');
+    // Coleta: uma pergunta curta e nenhum valor ao cliente.
+    expect(salesSends[0]!.body).toContain('quantas peças');
+    expect(salesSends[0]!.body).not.toMatch(/R\$\s*\d/);
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.full.2',
+            from,
+            'É 1 sofá de 2,10 m, no Centro de Bertioga. Mandei foto.',
+            '1725005302',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => salesSends.length === 2);
+    await waitForSalesJobToSettle('wamid.ticket52.full.2');
+    // Aviso único do orçamento, exatamente a mensagem fixa e sem valor inventado.
+    expect(salesSends[1]!.body).toBe(HANDOFF_CUSTOMER_MESSAGES.QUOTE);
+    expect(salesSends[1]!.body).not.toMatch(/R\$\s*\d/);
+
+    let requestId = '';
+    let conversationId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: {
+            contact: { whatsappUserId: string };
+            id: string;
+            conversationId: string;
+          }) => candidate.contact.whatsappUserId === from,
+        );
+      requestId = item?.id ?? '';
+      conversationId = item?.conversationId ?? '';
+      return Boolean(requestId);
+    });
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'PENDING',
+        summary: 'Reforma de sofá 3 lugares · quantidade 1 · 2,10 m · foto enviada · para 10/12',
+      }),
+    );
+    const pendency = await pool.query<{ kind: string }>(
+      `SELECT kind FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(pendency.rows.map((row) => row.kind)).toContain('QUOTE_REQUEST');
+
+    // Cobrança do orçamento em espera: a IA usa a espera fixa, uma vez a cada
+    // 30 minutos — nunca repete o aviso do orçamento.
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket52.full.3', from, 'Quanto fica mesmo?', '1725005303'),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => salesSends.length === 3);
+    await waitForSalesJobToSettle('wamid.ticket52.full.3');
+    expect(salesSends[2]!.body).toBe(waitingMessageForSubject('orçamento'));
+    expect(salesSends[2]!.body).not.toMatch(/R\$\s*\d/);
+
+    const approved = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        valueType: 'FINAL',
+        amountCents: 200_000,
+        // Observação opcional do pop-up de orçamento (#463): vai ao cliente como
+        // condição do orçamento aprovado.
+        note: 'Entrada de 50% no Pix e o restante na entrega.',
+      },
+    });
+    expect(approved.statusCode).toBe(201);
+    await waitFor(() => quoteSends.length === 1);
+    expect(quoteSends[0]!.body).toMatch(/R\$\s*2\.000,00/);
+    expect(quoteSends[0]!.body).toContain('Entrada de 50% no Pix e o restante na entrega.');
+    // A aprovação resolve a Pendência de orçamento: o dono não a vê mais aberta.
+    const openQuotePendencies = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2
+         AND kind = 'QUOTE_REQUEST' AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(openQuotePendencies.rowCount).toBe(0);
+
+    await resolveOpenHandoff(conversationId);
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload('wamid.ticket52.full.4', from, 'Qual a chave Pix?', '1725005304'),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => salesSends.length >= 4);
+    await waitForSalesJobToSettle('wamid.ticket52.full.4');
+    // O valor do dono vira o preço da conversa e a IA segue para o Pix.
+    expect(contexts.at(-1)?.approved_quote).toEqual(
+      expect.objectContaining({ amountCents: 200_000 }),
+    );
+    expect(salesSends[3]!.body).toContain('R$ 2.000,00');
+    const pixTurn = salesSends
+      .slice(3)
+      .map((send) => send.body)
+      .join(' ');
+    expect(pixTurn).toContain(pixKey);
+    expect(pixTurn).not.toMatch(/R\$\s*(?!2\.000,00)\d/);
+
+    await app.close();
+  }, 25_000);
 
   it('keeps an approved quote uncertain after a permanent Meta failure and never resends it', async () => {
     const quoteSends: string[] = [];

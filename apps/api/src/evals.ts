@@ -405,6 +405,7 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-031': ['commercial-policy'],
   'RR-032': ['commercial-policy'],
   'RR-033': ['commercial-policy'],
+  'RR-034': ['quote-lifecycle', 'sales-context'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {

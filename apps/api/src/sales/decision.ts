@@ -276,6 +276,21 @@ export function waitingMessageForSubject(subject: PendingSubject): string {
   return PENDING_SUBJECT_WAITING_MESSAGES[subject];
 }
 
+/**
+ * Resumo organizado do orçamento para o dono, montado somente com os campos
+ * estruturados do turno. O modelo não escreve este texto: nada é inferido.
+ */
+export function quoteRequestSummary(decision: SalesTurnDecision): string | null {
+  const quote = decision.quote_request;
+  if (!quote) return null;
+  const parts = [quote.item.trim()];
+  if (quote.quantity) parts.push(`quantidade ${quote.quantity.trim()}`);
+  if (quote.measurements) parts.push(quote.measurements.trim());
+  if (quote.photo_received) parts.push('foto enviada');
+  if (quote.desired_date) parts.push(`para ${quote.desired_date.trim()}`);
+  return [...new Set(parts.filter(Boolean))].join(' · ');
+}
+
 /** `true` quando o turno é a mensagem fixa de espera de algum assunto. */
 export function isWaitingMessageReply(replyParts: readonly string[]): boolean {
   if (replyParts.length !== 1) return false;
@@ -492,17 +507,53 @@ function usesOnlyOwnerApprovedCatalogPrices(
   });
 }
 
+/**
+ * Um valor de orçamento só pode ser repetido quando o dono o aprovou e enviou
+ * nesta conversa: o valor precisa bater exatamente com `approved_quote` e as
+ * condições precisam vir do texto aprovado, sem nenhum outro valor comercial.
+ */
+export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPack): boolean {
+  const quote = context.approved_quote;
+  if (!quote || !Number.isSafeInteger(quote.amountCents) || quote.amountCents <= 0) return false;
+  let remainder = replyText;
+  if (quote.conditions) {
+    const index = remainder.indexOf(quote.conditions);
+    if (index >= 0) {
+      remainder =
+        remainder.slice(0, index) + ' ' + remainder.slice(index + quote.conditions.length);
+    }
+  }
+  const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
+  let matched = 0;
+  let unknown = false;
+  remainder = remainder.replace(prices, (match, reais, reaisWords) => {
+    const raw = String(reais ?? reaisWords ?? '')
+      .replace(/\./g, '')
+      .replace(',', '.');
+    if (Math.round(Number(raw) * 100) === quote.amountCents) {
+      matched += 1;
+      return ' ';
+    }
+    unknown = true;
+    return match;
+  });
+  if (unknown || matched === 0) return false;
+  return !commercialValuePattern.test(
+    remainder.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+  );
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(input);
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = repairStyleDeterministically({
+  let decision = repairStyleDeterministically({
     ...parsed.data,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
-  const replyText = decision.reply_parts.join('\n');
-  const normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  let replyText = decision.reply_parts.join('\n');
+  let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   const allowedSources = new Set([
     `playbook:${context.playbook.version}`,
@@ -522,6 +573,26 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       : null;
   if (openPendencyWaiting && decision.chasing_pending_subject === true) {
     return withWaitingReply(decision, openPendencyWaiting);
+  }
+  // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
+  // espera, um novo pedido de orçamento vira a espera fixa, que é limitada a uma
+  // mensagem a cada 30 minutos. O Handoff continua para o backend atualizar o
+  // escopo (o cliente pode ter corrigido medidas).
+  const quoteAlreadyPending = (context.open_pendencies ?? []).some(
+    (pendency) => pendency.subject === 'orçamento',
+  );
+  if (
+    quoteAlreadyPending &&
+    decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
+    decision.proposed_action === 'HANDOFF'
+  ) {
+    decision = {
+      ...decision,
+      reply_parts: [waitingMessageForSubject('orçamento')],
+      agendaAction: undefined,
+    };
+    replyText = decision.reply_parts.join('\n');
+    normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   }
   const handoffAction = decision.proposed_action === 'HANDOFF';
   if (handoffAction !== decision.handoff.requested) {
@@ -577,7 +648,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const hasValidatedCatalogPrice =
     hasCommercialValue &&
     usesOnlyOwnerApprovedCatalogPrices(commercialReplyText, context, policyOffer.approved);
-  if (hasCommercialValue && !hasValidatedCatalogPrice) {
+  // O valor de um orçamento que o dono aprovou nesta conversa pode ser repetido;
+  // qualquer outro valor continua barrado (#461).
+  const repeatsOwnerApprovedQuote =
+    hasCommercialValue && usesOnlyOwnerApprovedQuote(commercialReplyText, context);
+  if (hasCommercialValue && !hasValidatedCatalogPrice && !repeatsOwnerApprovedQuote) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
@@ -650,7 +725,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       ?.body ?? '';
   // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
   // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
-  styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
+  styleWarningsFor(
+    decision,
+    lastCustomerMessage,
+    hasValidatedCatalogPrice || repeatsOwnerApprovedQuote,
+  );
 
   return {
     ...decision,
@@ -708,7 +787,11 @@ export async function acceptSalesDecision(
       policyOffer.cleanedReply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
     ) &&
     usesOnlyOwnerApprovedCatalogPrices(policyOffer.cleanedReply, context, policyOffer.approved);
-  const warnings = styleWarningsFor(decision, lastCustomerMessage, hasValidatedCatalogPrice);
+  const warnings = styleWarningsFor(
+    decision,
+    lastCustomerMessage,
+    hasValidatedCatalogPrice || usesOnlyOwnerApprovedQuote(policyOffer.cleanedReply, context),
+  );
   return {
     decision,
     styleWarnings: warnings.length > 0 ? warnings : null,

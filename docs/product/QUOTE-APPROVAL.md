@@ -100,7 +100,18 @@ O conjunto exato de informações obrigatórias antes de pedir preço é definid
 
 ---
 
+## Coleta, aviso único e retomada (#461)
+
+Quando o pedido cai fora do catálogo, antes de chamar o dono a IA coleta o mínimo, uma pergunta curta por turno: o que é, quantidade, medidas ou foto e a data desejada. Um dado já respondido na conversa ou por foto não é perguntado de novo. A data é opcional quando o cliente prefere não informar.
+
+Com o mínimo completo, a IA propõe o Handoff `UNCATALOGUED_QUOTE` e preenche `quote_request` com os campos estruturados. O backend monta o resumo do orçamento só a partir deles (por exemplo `Reforma de sofá 3 lugares · quantidade 1 · 2,10 m · foto enviada · para 10/12`) e o painel lê esse resumo na leitura da solicitação de orçamento.
+
+O cliente recebe a mensagem fixa do orçamento **uma única vez por solicitação**. Depois disso, cobranças do assunto em espera usam a mensagem fixa de espera, no máximo uma a cada 30 minutos.
+
+Quando o dono aprova o valor, o envio do orçamento resolve a pendência. A observação opcional do pop-up (`note`) acompanha o valor e é enviada ao cliente como condição do orçamento aprovado. A partir daí o valor aprovado é o preço escrito pelo dono naquela conversa: o Context Pack entrega `approved_quote` e a IA repete exatamente esse valor e essas condições, seguindo a venda com Pix e agenda. Nenhum outro valor pode ser dito antes ou depois da aprovação.
+
 ## Ação A — ADM informa somente o valor
+
 
 Este é o **caminho padrão recomendado**.
 

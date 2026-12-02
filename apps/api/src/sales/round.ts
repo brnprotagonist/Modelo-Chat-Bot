@@ -48,6 +48,7 @@ export type SalesRoundSource = {
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }> | undefined;
   quoteState?: QuoteContextState | null | undefined;
+  approvedQuote?: ContextPack['approved_quote'] | undefined;
   paymentPix?: {
     label: string;
     keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
@@ -132,6 +133,7 @@ export function salesRoundSourceFromDatabase(data: SalesContextData): SalesRound
     opportunitySummary: data.opportunitySummary,
     contactMemory: data.contactMemory,
     quoteState: data.quoteState,
+    approvedQuote: data.approvedQuote,
     paymentPix: data.paymentPix,
     reentryAfterIdle: data.reentryAfterIdle,
     playbookChangedSinceOpportunityStarted: data.playbookChangedSinceOpportunityStarted,
@@ -161,6 +163,7 @@ export async function buildSalesRoundContext(
     opportunitySummary: source.opportunitySummary,
     contactMemory: source.contactMemory ?? [],
     quoteState: source.quoteState ?? null,
+    approvedQuote: source.approvedQuote ?? null,
     paymentPix: source.paymentPix ?? null,
     reentryAfterIdle: source.reentryAfterIdle ?? false,
     ...(options.firstContactSince ? { firstContactSince: options.firstContactSince } : {}),
