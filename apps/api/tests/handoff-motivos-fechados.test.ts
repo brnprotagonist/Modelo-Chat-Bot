@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, migrate, OPEN_HANDOFF_PENDENCY_SQL } from '@pulso/database';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  OPEN_HANDOFF_PENDENCY_SQL,
+} from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
@@ -415,7 +420,7 @@ describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
   it('cobrança de um assunto já em espera não abre outra Pendência de pergunta (achado D)', async () => {
     let ensured = 0;
     const database = {
-      hasOpenPendency: async () => true,
+      hasOpenQuestionPendency: async () => true,
       ensureActionablePendency: async () => {
         ensured += 1;
         return randomUUID();
@@ -432,5 +437,149 @@ describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
     });
     expect(result).toEqual({ status: 'opened' });
     expect(ensured).toBe(0);
+  });
+});
+
+/**
+ * Achado D de 02/12/2026: a supressão da pergunta em espera só vale para outra
+ * pergunta. Um pagamento, um orçamento ou uma condição abertos não podem fazer
+ * a pergunta nova do cliente desaparecer sem item no painel.
+ */
+describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b)', () => {
+  const tenantId = 'a6300000-0000-4000-8000-000000000779';
+  const otherTenantId = 'a6300000-0000-4000-8000-000000000780';
+  const contactId = randomUUID();
+  const conversationId = randomUUID();
+  const otherContactId = randomUUID();
+  const otherConversationId = randomUUID();
+  let pool: Pool;
+  let database: ReturnType<typeof createDatabase>;
+
+  const question = {
+    kind: 'UNANSWERED_QUESTION' as const,
+    dedupeKey: conversationId,
+    reasonCode: 'Pergunta sem resposta',
+    rejectionRule: null,
+    rejectedText: null,
+    requiredPermission: 'ASSUMIR_CHAT' as const,
+  };
+
+  function jobFor(tenant = tenantId, conversation = conversationId) {
+    return { ...job, tenantId: tenant, conversationId: conversation };
+  }
+
+  async function seedPendency(
+    tenant: string,
+    conversation: string,
+    kind: string,
+    reasonCode: string,
+    requiredPermission: string,
+  ) {
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, $2, $3, 'CONVERSATION', $4::uuid, $4::uuid, $5, $6)`,
+      [tenant, kind, `seed:${kind}:${reasonCode}`, conversation, requiredPermission, reasonCode],
+    );
+  }
+
+  async function pendenciesOf(tenant: string, conversation: string) {
+    const result = await pool.query<{ kind: string; reason_code: string | null }>(
+      `SELECT kind, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'
+       ORDER BY kind`,
+      [tenant, conversation],
+    );
+    return result.rows;
+  }
+
+  beforeAll(async () => {
+    if (!databaseUrl) return;
+    await migrate(databaseUrl);
+    pool = new Pool({ connectionString: databaseUrl });
+    database = createDatabase(databaseUrl);
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name, ai_enabled) VALUES
+         ($1, 'w-fechados-g2b', 'W Fechados G2b', true),
+         ($2, 'w-fechados-g2b-outro', 'W Fechados G2b Outro', true)
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantId, otherTenantId],
+    );
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name) VALUES
+         ($1, $2, '5511999990779', 'Cliente G2b'),
+         ($3, $4, '5511999990780', 'Cliente G2b Outro')`,
+      [contactId, tenantId, otherContactId, otherTenantId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id) VALUES
+         ($1, $2, $3),
+         ($4, $5, $6)`,
+      [conversationId, tenantId, contactId, otherConversationId, otherTenantId, otherContactId],
+    );
+  });
+
+  beforeEach(async () => {
+    if (!databaseUrl) return;
+    await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = ANY($1::uuid[])`, [
+      [tenantId, otherTenantId],
+    ]);
+  });
+
+  afterAll(async () => {
+    if (!databaseUrl) return;
+    await pool?.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [
+      [tenantId, otherTenantId],
+    ]);
+    await database?.close();
+    await pool?.end();
+  });
+
+  it.each([
+    ['PAYMENT_VERIFICATION', 'Cliente enviou comprovante para conferir', 'APROVAR_PAGAMENTOS'],
+    ['QUOTE_REQUEST', 'Orçamento de algo fora do catálogo', 'APROVAR_REJEITAR_ORCAMENTOS'],
+  ])('abre a pergunta mesmo com %s aberto na conversa', async (kind, reason, permission) => {
+    await seedPendency(tenantId, conversationId, kind, reason, permission);
+
+    const result = await openHandoffPendency(database, jobFor(), question);
+
+    expect(result).toEqual({ status: 'opened' });
+    expect(await pendenciesOf(tenantId, conversationId)).toEqual([
+      { kind, reason_code: reason },
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
+    ]);
+  });
+
+  it.each([
+    ['UNANSWERED_QUESTION', 'Pergunta sem resposta', 'ASSUMIR_CHAT'],
+    ['CRITICAL_BLOCK', 'KNOWLEDGE_GAP', 'ASSUMIR_CHAT'],
+  ])('não abre outra pergunta quando %s já espera o dono', async (kind, reason, permission) => {
+    await seedPendency(tenantId, conversationId, kind, reason, permission);
+
+    const result = await openHandoffPendency(database, jobFor(), question);
+
+    expect(result).toEqual({ status: 'opened' });
+    expect(await pendenciesOf(tenantId, conversationId)).toEqual([{ kind, reason_code: reason }]);
+  });
+
+  it('não deixa a pergunta de outro tenant suprimir a pergunta deste tenant', async () => {
+    await seedPendency(
+      otherTenantId,
+      otherConversationId,
+      'UNANSWERED_QUESTION',
+      'Pergunta sem resposta',
+      'ASSUMIR_CHAT',
+    );
+
+    const result = await openHandoffPendency(database, jobFor(), question);
+
+    expect(result).toEqual({ status: 'opened' });
+    expect(await pendenciesOf(tenantId, conversationId)).toEqual([
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
+    ]);
+    expect(await pendenciesOf(otherTenantId, otherConversationId)).toEqual([
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
+    ]);
   });
 });
