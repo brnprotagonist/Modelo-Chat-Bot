@@ -652,11 +652,11 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  // O tenant compartilhado já tem assistente completo e publicado nas specs
-  // anteriores, e o perfil publicado completaria qualquer pergunta reaberta. Este
-  // cenário usa o outro tenant do seed para provar o exemplo com uma pergunta em
-  // aberto, sem depender da ordem dos arquivos.
-  await signIn(page, 'other@example.test');
+  // O tenant compartilhado e o outro tenant do seed já têm assistente completo e
+  // publicado nas specs anteriores, e o perfil publicado completaria qualquer
+  // pergunta reaberta. Este cenário usa a empresa isolada de layout para provar o
+  // exemplo com uma pergunta em aberto, sem depender da ordem dos arquivos.
+  await signIn(page, 'layout-owner@example.test');
   const settingsEndpoint = 'http://localhost:3001/api/settings/assistant';
   const configuratorEndpoint = settingsEndpoint + '/configurator';
   const session = await (await page.request.get(configuratorEndpoint)).json();
