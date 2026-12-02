@@ -100,7 +100,6 @@ function reservationContext(): ContextPack {
   const context = pack('Pronto, paguei! Segue o comprovante do Pix.', discountTenPercent);
   return {
     ...context,
-    payment: { pix },
     agenda: {
       services: [
         {
