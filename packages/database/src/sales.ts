@@ -1366,6 +1366,7 @@ export function createSalesStore(pool: Pool) {
             conversationId: job.conversationId,
             requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
             reasonCode: reasonCode ?? null,
+            requestDetail: summary ?? null,
           });
           return existing.rows[0].id;
         }
@@ -1408,6 +1409,7 @@ export function createSalesStore(pool: Pool) {
           conversationId: job.conversationId,
           requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
           reasonCode: reasonCode ?? null,
+          requestDetail: summary ?? null,
         });
         return requestId;
       });

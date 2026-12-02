@@ -110,9 +110,9 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     const pendency = await admin.query<{ id: string }>(
       `INSERT INTO actionable_pendencies (
          tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-         required_permission, reason_code, opened_at
+         required_permission, reason_code, opened_at, request_text
        ) VALUES ($1, $2, $3, 'CONVERSATION', $4, $4, 'ASSUMIR_CHAT', $5,
-                 now() - ($6 * interval '1 minute'))
+                 now() - ($6 * interval '1 minute'), $7)
        RETURNING id`,
       [
         tenantId,
@@ -121,6 +121,7 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
         base.conversationId,
         input.reasonCode,
         input.minutesAgo,
+        input.text,
       ],
     );
     const result = { ...base, pendencyId: pendency.rows[0]!.id };
@@ -253,11 +254,18 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     const quotePendency = await admin.query<{ id: string }>(
       `INSERT INTO actionable_pendencies (
          tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-         required_permission, reason_code, opened_at
+         required_permission, reason_code, opened_at, request_text, request_detail
        ) VALUES ($1, 'QUOTE_REQUEST', $2, 'QUOTE_REQUEST', $3, $4,
-         'APROVAR_REJEITAR_ORCAMENTOS', 'Sofá 3 lugares', now() - interval '8 minutes')
+         'APROVAR_REJEITAR_ORCAMENTOS', 'Sofá 3 lugares', now() - interval '8 minutes',
+         $5, 'Sofá 3 lugares')
        RETURNING id`,
-      [tenant, quote.rows[0]!.id, quote.rows[0]!.id, quoteBase.conversationId],
+      [
+        tenant,
+        quote.rows[0]!.id,
+        quote.rows[0]!.id,
+        quoteBase.conversationId,
+        'Quero orçamento para um sofá de 3 lugares.',
+      ],
     );
     seeded.set('quote', {
       ...quoteBase,
@@ -336,6 +344,7 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     expect(policy).toMatchObject({
       kind: 'POLICY_EXCEPTION',
       requestText: 'Consigo 15% de desconto?',
+      requestedCondition: '15% de desconto',
       policyLimit: '5% de desconto',
     });
     const quote = items.find((item) => item.contact.name === 'Cliente quote')!;
@@ -354,6 +363,49 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     expect(other.statusCode).toBe(200);
     expect(other.json().items).toHaveLength(1);
     expect(other.json().items[0].contact.name).toBe('Cliente other');
+  });
+
+  it('mostra a mensagem e o assunto que abriram cada Pendência, não a última mensagem', async () => {
+    const base = await seedConversation(tenant, phoneA, 'opened');
+    await admin.query(
+      `UPDATE messages SET text_body = $3, sent_at = now() - interval '20 minutes'
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenant, base.conversationId, 'Consigo parcelar em 6x no cartão?'],
+    );
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, direction, message_type, text_body, sent_at
+       ) VALUES ($1, $2, $3, 'INBOUND', 'text', $4, now())`,
+      [tenant, base.conversationId, 'wamid.waiting.in.opened.chase', 'Alguém pode me responder?'],
+    );
+    const condition = await admin.query<{ id: string }>(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code, opened_at, request_text
+       ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT',
+         'Condição fora da política comercial', now() - interval '10 minutes', $4)
+       RETURNING id`,
+      [
+        tenant,
+        `waiting-opened-condition-${base.conversationId}`,
+        base.conversationId,
+        'Consigo parcelar em 6x no cartão?',
+      ],
+    );
+
+    const list = await owner.inject(app, { method: 'GET', url: '/api/waiting-customers' });
+    expect(list.statusCode, list.body).toBe(200);
+    const item = (
+      list.json().items as Array<{
+        id: string;
+        requestText: string | null;
+        requestedCondition: string | null;
+        policyLimit: string | null;
+      }>
+    ).find((candidate) => candidate.id === condition.rows[0]!.id)!;
+    expect(item.requestText).toBe('Consigo parcelar em 6x no cartão?');
+    expect(item.requestedCondition).toBe('6x');
+    expect(item.policyLimit).toBe('3x');
   });
 
   it('aceita a condição, envia o texto fixo e não cala a IA', async () => {

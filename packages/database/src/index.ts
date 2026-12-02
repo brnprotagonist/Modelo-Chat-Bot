@@ -181,7 +181,6 @@ import {
   OPEN_HANDOFF_PENDENCY_SQL,
   readConversationSilence,
   readOpenPendencies,
-  recordHumanHandoffAction,
   takeoverHandoff,
 } from './handoff.js';
 export { OPEN_HANDOFF_PENDENCY_SQL } from './handoff.js';
@@ -1676,6 +1675,7 @@ export function createDatabase(
             status: 'RESOLVED',
             kind: 'PAYMENT_VERIFICATION',
             targetId: verificationId,
+            startHumanWindow: false,
           });
           return { status: 'ok' as const, result: input.result, idempotent: false };
         }
@@ -1727,16 +1727,10 @@ export function createDatabase(
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.contact_id],
         );
-        const canOwnConversation = await hasPermission(
-          client,
-          { authSubject, tenantId, scope },
-          'ASSUMIR_CHAT',
-        );
-        await recordHumanHandoffAction(client, {
-          tenantId,
-          conversationId: row.conversation_id,
-          ownerAuthSubject: canOwnConversation ? authSubject : null,
-        });
+        // Confirmar o pagamento é uma ação do assunto "comprovante": fecha só
+        // essa Pendência e não cala a IA. Os outros assuntos abertos continuam
+        // com o dono e a próxima mensagem do cliente recebe um turno normal
+        // (jornada real de 02/12/2026, achado B).
         await client.query(
           `UPDATE conversation_jobs
            SET processed_generation = GREATEST(processed_generation, generation),
@@ -1765,11 +1759,7 @@ export function createDatabase(
           status: 'RESOLVED',
           kind: 'PAYMENT_VERIFICATION',
           targetId: verificationId,
-        });
-        await closeActionablePendencies(client, {
-          tenantId,
-          status: 'ASSUMED',
-          conversationId: row.conversation_id,
+          startHumanWindow: false,
         });
         return {
           status: 'ok' as const,

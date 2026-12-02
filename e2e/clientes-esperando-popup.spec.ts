@@ -18,7 +18,17 @@ type Kind = 'HUMAN_REQUEST' | 'UNANSWERED_QUESTION' | 'QUOTE_REQUEST' | 'PAYMENT
 
 async function seed(
   pool: Pool,
-  input: { kind: Kind; name: string; text: string; minutesAgo: number; summary?: string },
+  input: {
+    kind: Kind;
+    name: string;
+    text: string;
+    minutesAgo: number;
+    summary?: string;
+    requestText?: string;
+    requestDetail?: string;
+    laterText?: string;
+    reasonCode?: string;
+  },
 ): Promise<Seeded> {
   const suffix = randomUUID().slice(0, 6);
   const contactId = randomUUID();
@@ -43,6 +53,15 @@ async function seed(
        now() - ($5 * interval '1 minute'))`,
     [tenant, conversationId, `wamid.popup.in.${suffix}`, input.text, input.minutesAgo],
   );
+  if (input.laterText) {
+    await pool.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, direction, message_type, text_body,
+         sent_at, received_at
+       ) VALUES ($1, $2, $3, 'INBOUND', 'text', $4, now(), now())`,
+      [tenant, conversationId, `wamid.popup.in.${suffix}.later`, input.laterText],
+    );
+  }
   let targetId = conversationId;
   let quoteRequestId: string | undefined;
   if (input.kind === 'QUOTE_REQUEST') {
@@ -88,9 +107,9 @@ async function seed(
   const pendency = await pool.query<{ id: string }>(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-       required_permission, reason_code, opened_at
+       required_permission, reason_code, opened_at, request_text, request_detail
      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-       now() - ($9 * interval '1 minute'))
+       now() - ($9 * interval '1 minute'), $10, $11)
      RETURNING id`,
     [
       tenant,
@@ -104,14 +123,17 @@ async function seed(
         : input.kind === 'PAYMENT_VERIFICATION'
           ? 'APROVAR_PAGAMENTOS'
           : 'ASSUMIR_CHAT',
-      input.kind === 'QUOTE_REQUEST'
-        ? 'Orçamento fora do catálogo'
-        : input.kind === 'PAYMENT_VERIFICATION'
-          ? 'COMPROVANTE_SEM_ORCAMENTO'
-          : input.kind === 'UNANSWERED_QUESTION'
-            ? 'Pergunta sem resposta'
-            : 'Cliente pediu para falar com uma pessoa',
+      input.reasonCode ??
+        (input.kind === 'QUOTE_REQUEST'
+          ? 'Orçamento fora do catálogo'
+          : input.kind === 'PAYMENT_VERIFICATION'
+            ? 'COMPROVANTE_SEM_ORCAMENTO'
+            : input.kind === 'UNANSWERED_QUESTION'
+              ? 'Pergunta sem resposta'
+              : 'Cliente pediu para falar com uma pessoa'),
       input.minutesAgo,
+      input.requestText ?? input.text,
+      input.requestDetail ?? null,
     ],
   );
   return { conversationId, contactId, pendencyId: pendency.rows[0]!.id, quoteRequestId };
@@ -289,6 +311,54 @@ test('abre no celular, destaca a conversa do aviso e responde a pergunta', async
     expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
   } finally {
     await cleanup(pool, waiting);
+    await pool.end();
+  }
+});
+
+test('mostra o pedido e o assunto que abriram cada Pendência, com o limite da política', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const condition = await seed(pool, {
+    kind: 'HUMAN_REQUEST',
+    name: 'Carla Condição',
+    text: 'Consigo parcelar em 6x no cartão?',
+    laterText: 'Alguém pode me responder?',
+    minutesAgo: 9,
+    requestText: 'Consigo parcelar em 6x no cartão?',
+    reasonCode: 'Condição fora da política comercial',
+  });
+  const quote = await seed(pool, {
+    kind: 'QUOTE_REQUEST',
+    name: 'Paulo PGR',
+    text: 'Vocês também fazem o PGR? Quanto fica?',
+    laterText: 'Alguém pode me responder?',
+    minutesAgo: 4,
+    summary: 'Parcelamento no cartão acima do máximo da política, em avaliação',
+    requestText: 'Vocês também fazem o PGR? Quanto fica?',
+    requestDetail: 'PGR (NR-35)',
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(popup).toBeVisible();
+
+    const conditionItem = popup
+      .getByTestId('waiting-customer-item')
+      .filter({ hasText: 'Carla Condição' });
+    await expect(conditionItem).toContainText('Consigo parcelar em 6x');
+    await expect(conditionItem).toContainText('6x');
+    await expect(conditionItem).toContainText('3x');
+
+    const quoteItem = popup.getByTestId('waiting-customer-item').filter({ hasText: 'Paulo PGR' });
+    await expect(quoteItem).toContainText('Vocês também fazem o PGR? Quanto fica?');
+    await expect(quoteItem).toContainText('PGR (NR-35)');
+    await expect(quoteItem).not.toContainText('Parcelamento no cartão acima do máximo');
+  } finally {
+    await cleanup(pool, condition);
+    await cleanup(pool, quote);
     await pool.end();
   }
 });
