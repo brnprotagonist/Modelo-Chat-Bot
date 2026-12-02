@@ -75,6 +75,18 @@ describeWithDatabase('bateria de clientes (issue #465)', () => {
     await pool?.end();
   });
 
+  it('TP-013 afirma a conferência do comprovante sem orçamento nem reserva', async () => {
+    const suite = await loadClientEvalSuite(suites[1].url);
+    const scenario = suite.scenarios.find((item) => item.id === 'TP-013');
+    expect((scenario?.input as { turn_expectations?: unknown }).turn_expectations).toEqual([
+      {
+        turn: 2,
+        reply: 'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
+        pendency: 'PAYMENT_VERIFICATION',
+      },
+    ]);
+  });
+
   for (const target of suites) {
     it(`${target.name}: metas por cenário, com relatório de Handoff`, async () => {
       const suite = await loadClientEvalSuite(target.url);

@@ -32,7 +32,11 @@ import {
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
-import { postSaleFallbackDecision, rejectedDecisionFallback } from './fallback.js';
+import {
+  postSaleFallbackDecision,
+  receiptVerificationDecision,
+  rejectedDecisionFallback,
+} from './fallback.js';
 import { handoffPendencyForDecision, openHandoffPendency } from './handoff.js';
 import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
 import { deliverReservationExpiryNotice } from './reservation-notice.js';
@@ -84,32 +88,36 @@ function salesLogBase(job: ClaimedSalesJob) {
  *
  * É o trabalho que continua com uma pessoa no controle da conversa. Não chama
  * o modelo de vendas nem aplica ação de agenda; devolve o desfecho de falha ou
- * `null` quando o registro terminou.
+ * o id da verificação aberta (ou `null` quando o comprovante não tinha alvo).
  */
 async function recordInboundEvidence(
   database: Database,
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
-): Promise<SalesJobOutcome | null> {
+): Promise<{ failure: SalesJobOutcome } | { verificationId: string | null }> {
   try {
     await processPendingMediaForSalesJob(database, mediaAdapters, job);
   } catch (error) {
-    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    if (error instanceof AiUsageLimitError) return { failure: { outcome: 'ai_limit' } };
     return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Media processing failed',
+      failure: {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Media processing failed',
+      },
     };
   }
 
   try {
-    await database.ensurePaymentVerificationForIncoming(job);
+    const verificationId = await database.ensurePaymentVerificationForIncoming(job);
+    return { verificationId };
   } catch (error) {
     return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+      failure: {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+      },
     };
   }
-  return null;
 }
 
 export type SalesJobOutcome =
@@ -318,8 +326,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       },
       'sales turn silenced while a person controls the conversation',
     );
-    const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
-    if (evidenceFailure) return evidenceFailure;
+    const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+    if ('failure' in evidence) return evidence.failure;
     return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
   }
 
@@ -490,8 +498,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
-  if (evidenceFailure) return evidenceFailure;
+  const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+  if ('failure' in evidence) return evidence.failure;
+  /** A verificação de pagamento já nasceu no registro da mensagem. */
+  const paymentVerificationOpened = evidence.verificationId !== null;
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
@@ -558,6 +568,11 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       }
       const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
+      // Comprovante sem orçamento enviado nem reserva aguardando Pix é sempre
+      // conferência humana: o texto do modelo não chega ao cliente e o dono
+      // recebe a Pendência de pagamento. Com um alvo do fluxo do Pix, a decisão
+      // do modelo é mantida e o registro da mensagem abre a verificação.
+      decision = receiptVerificationDecision(context) ?? decision;
       if (accepted.styleWarnings) {
         logger?.warn(
           {
@@ -828,7 +843,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // O Handoff só silencia depois que o aviso ao cliente saiu. Se o envio falhar
   // ou for recusado, a liquidação já gravou o erro (retry, incerteza ou
   // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
-  const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection);
+  const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection, {
+    paymentVerificationOpened,
+  });
   const deliveryData = await round.data();
   // Todas as partes desta geração já saíram: um retry não reenvia nada e o job
   // precisa fechar em vez de ficar preso sem `processed_generation`.

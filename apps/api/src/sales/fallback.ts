@@ -69,6 +69,24 @@ function isReceiptMessage(message: InboundMessage): boolean {
   return /\bcomprovante\b/.test(normalize(message.body ?? ''));
 }
 
+/**
+ * Evidência de pagamento na mensagem, a mesma que abre a verificação no
+ * banco: texto, legenda, transcrição ou fato visível. Uma foto qualquer não é
+ * comprovante.
+ */
+const paymentReceiptEvidencePattern =
+  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
+
+function isPaymentReceiptEvidence(message: InboundMessage): boolean {
+  return paymentReceiptEvidencePattern.test(
+    [
+      message.body ?? '',
+      message.media?.transcript ?? '',
+      ...(message.media?.observation?.visible_facts ?? []),
+    ].join('\n'),
+  );
+}
+
 /** O cliente já tem um orçamento enviado ou uma reserva de agenda esperando Pix. */
 function awaitsPayment(context: ContextPack): boolean {
   return (
@@ -390,7 +408,7 @@ function closedReasonForCustomer(
 
   // Comprovante sem orçamento nem reserva abertos continua sendo conferência
   // humana, com o mesmo texto do fluxo do Pix.
-  if (/\bcomprovante\b/.test(lastInbound)) {
+  if (lastInboundMessage && isPaymentReceiptEvidence(lastInboundMessage)) {
     return {
       reasonCode: 'PAYMENT_RECEIPT',
       message: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
@@ -473,6 +491,23 @@ function closedReasonDecision(
     },
     context,
   );
+}
+
+/**
+ * Comprovante sem orçamento nem reserva abertos é sempre conferência humana:
+ * a decisão do modelo é substituída pelo motivo fechado, com o texto fixo ao
+ * cliente e a Pendência do dono, sem segunda inferência. Com orçamento enviado
+ * ou reserva aguardando Pix, o fluxo próprio do comprovante continua valendo.
+ */
+export function receiptVerificationDecision(context: ContextPack): SalesTurnDecision | null {
+  const lastInbound = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND');
+  if (!lastInbound || awaitsPayment(context) || !isPaymentReceiptEvidence(lastInbound)) return null;
+  return {
+    ...closedReasonDecision(context, 'PAYMENT_RECEIPT', HANDOFF_CUSTOMER_MESSAGES.RECEIPT),
+    contact_stage: 'Comprovante enviado',
+  };
 }
 
 /**
