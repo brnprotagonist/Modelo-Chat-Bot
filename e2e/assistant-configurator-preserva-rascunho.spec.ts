@@ -109,7 +109,7 @@ test('configuradora parte do perfil publicado e preserva o rascunho ao responder
   );
 
   await page.reload();
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
   await expect(chat).toContainText('Vamos revisar o assistente Joy');
