@@ -6,8 +6,9 @@ chamada de IA do turno. O turno passa pelo worker comercial real; nenhuma rede,
 chave de API ou segunda inferência.
 
 - Comando: `EVAL_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_evals TEST_DATABASE_URL=postgres://postgres@localhost:5432/pulso_t9b_test pnpm evals`
-- Resultado: **exit 0**. Core Evals e Client Evals passaram; as duas baterias
-  ficaram dentro das metas.
+- Resultado: **exit 0** e `Evals: PASS — Core Evals, Client Evals e as duas
+  baterias dentro das metas`. Core 12/12, Client Evals 15/15 (Blessing) e 49/49
+  (tapeçaria, 34 RR + 15 TP); as duas baterias ficaram dentro das metas.
 - Seed: um script de decisão por turno (stub), inclusive saídas ruins de
   propósito: estilo frio, preço inventado e Handoff sem motivo fechado.
 - Métricas: mensagem respondida sem o dono = turno com envio e sem Pendência
@@ -77,22 +78,37 @@ Meta: ≥ 90% sem o dono, 0 valor inventado, 0 "avisei a equipe"
 ## O que a bateria prova
 
 - Handoff só por motivo fechado: pedir pessoa, condição fora da política,
-  remarcar depois de pago, comprovante e pergunta sem resposta abrem Pendência;
-  um Handoff com motivo fora da lista vira resposta de venda sem Pendência.
+  remarcar depois de pago, comprovante de reserva e pergunta sem resposta abrem
+  Pendência; um Handoff com motivo fora da lista vira resposta de venda sem
+  Pendência.
 - Preço inventado é barrado e o turno termina na resposta determinística, nunca
   no valor do modelo. O `R$ 89,00` dos cenários BL-005 e TP-005 não sai.
 - Estilo frio é reparado antes do envio (sem "context pack" e sem travessão).
 - Reserva, Pix e reagendamento antes do pagamento saem do template do backend,
-  com R$ 150,00 e a chave Pix de fixture.
-- Comprovante abre a verificação de pagamento para o dono e não confirma
-  pagamento sozinho.
+  com R$ 150,00 e a chave Pix de fixture. O BL-011 troca a reserva de 09:30 por
+  10:30 sem chamar o dono.
+- Comprovante de reserva (BL-013) abre a verificação de pagamento para o dono e
+  não confirma pagamento sozinho.
 - Com Pendência aberta, a IA continua atendendo o resto; a cobrança do assunto
   em espera usa a mensagem fixa de espera.
 - Nenhum texto enviado contém "avisei a equipe".
 
-Não houve falha de backend nos cenários da bateria nesta execução. O runner
-marca cada turno com `outcome` e `last_error`; se um cenário falhar por bug do
-runtime, ele fica no relatório com o id e o texto enviado.
+## Lacuna conhecida (TP-013)
+
+No cenário TP-013, sem reserva nem orçamento em jogo, o cliente manda o
+comprovante e o backend envia `"Recebi. A equipe confere e já te retorna."` sem
+abrir Pendência. O comportamento esperado pelo guard determinístico
+(`apps/api/src/sales/fallback.ts`, "comprovante sem orçamento nem reserva abertos
+continua sendo conferência humana") é abrir a verificação de pagamento para o
+dono. O guard só roda no fallback, então hoje a conferência depende da decisão
+do modelo. A lacuna não afeta as três metas desta bateria (o pagamento não é
+confirmado e o cliente é respondido), por isso o cenário fica no relatório e não
+bloqueia as asserções. Não houve mudança em código de produção.
+
+Nenhum cenário falhou as três metas nesta execução; a lacuna do TP-013 é a
+única divergência encontrada. O runner marca cada turno com `outcome` e
+`last_error`; se um cenário falhar por bug do runtime, ele fica no relatório com
+o id e o texto enviado.
 
 ## Como reproduzir
 
