@@ -1247,6 +1247,7 @@ export function createDatabase(
             opportunityId: row.opportunity_id,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
             scope: row.scope_snapshot,
+            summary: (row.scope_snapshot as { summary?: string } | null)?.summary ?? null,
             createdAt: row.created_at,
             versions: versions.rows.map((version) => ({
               version: version.version,

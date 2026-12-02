@@ -94,6 +94,23 @@ export const HANDOFF_REASON_CODES = [
 
 export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
 
+/**
+ * Dados mínimos coletados antes do orçamento fora do catálogo. A IA pergunta um
+ * por turno e repete o que o cliente já respondeu; o backend monta o resumo do
+ * orçamento só a partir daqui, sem inferir nada (#461).
+ */
+export const quoteRequestSchema = z
+  .object({
+    item: z.string().trim().min(1).max(160),
+    quantity: z.string().trim().min(1).max(80).nullable().optional(),
+    measurements: z.string().trim().min(1).max(80).nullable().optional(),
+    photo_received: z.boolean().optional(),
+    desired_date: z.string().trim().min(1).max(80).nullable().optional(),
+  })
+  .strict();
+
+export type QuoteRequestDetails = z.infer<typeof quoteRequestSchema>;
+
 export const salesTurnDecisionSchema = z
   .object({
     reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
@@ -124,6 +141,12 @@ export const salesTurnDecisionSchema = z
      * Opcional para decisões antigas continuarem válidas.
      */
     chasing_pending_subject: z.boolean().optional(),
+    /**
+     * Dados do orçamento fora do catálogo coletados na conversa. `null`/ausente
+     * quando o turno não pede orçamento; o resumo do dono é montado a partir
+     * destes campos, nunca do texto livre do modelo (#461).
+     */
+    quote_request: quoteRequestSchema.nullable().optional(),
     handoff: z
       .object({
         requested: z.boolean(),
@@ -172,6 +195,13 @@ export type ContactRelationship = 'FIRST_CONTACT' | 'KNOWN_CONTACT' | 'CLIENT';
 
 export type QuoteContextState = {
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
+};
+
+export type ApprovedQuote = {
+  amountCents: number;
+  conditions: string | null;
+  /** Fim da validade da proposta; depois dele o valor não é repetido. */
+  expiresAt: string | null;
 };
 
 export type SalesAgendaSlot = { start: string; label: string };
@@ -268,6 +298,12 @@ export type ContextPack = {
   }>;
   missing_required_fields: string[];
   quote_state: QuoteContextState | null;
+  /**
+   * Orçamento que o dono aprovou e já foi enviado nesta conversa. É a única
+   * fonte de um valor de orçamento: a IA repete este valor e estas condições,
+   * nunca cria outro (#461).
+   */
+  approved_quote?: ApprovedQuote | null;
   /**
    * Assuntos em espera com o dono: a IA nunca decide nem promete nada sobre
    * eles, mas continua atendendo todo o resto (#459). Vazio quando não há

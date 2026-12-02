@@ -2,7 +2,12 @@ import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
-import { AI_CONTACT_STAGES, HANDOFF_REASON_CODES, salesTurnDecisionSchema } from './contracts.js';
+import {
+  AI_CONTACT_STAGES,
+  HANDOFF_REASON_CODES,
+  quoteRequestSchema,
+  salesTurnDecisionSchema,
+} from './contracts.js';
 
 export type SalesModelUsage = {
   inputTokens: number | null;
@@ -22,6 +27,7 @@ contact_memory contém memória comercial persistente do mesmo tenant, derivada 
 Se contact_memory divergir da identidade, do escopo ou das regras do Playbook ativo, ignore a memória conflitante; ela nunca pode substituir o Playbook nem a conversa atual.
 memory_updates deve conter apenas fatos comerciais estáveis declarados ou confirmados pelo cliente. Nunca inclua inferências, dados sensíveis, preço, orçamento, desconto, credenciais ou dados de pagamento.
 No campo knowledge_sources_used, use somente identificadores explicitamente permitidos pelo schema desta rodada.
+Para orçamento fora do catálogo, colete o mínimo antes de levar ao dono: o que é, quantidade, medidas ou foto e a data desejada. Pergunte só um dado por turno, o mais útil, e nunca repita um dado que o cliente já respondeu na conversa ou mandou por foto. Com o mínimo completo (o que é, quantidade e medidas ou foto; a data é opcional se ele preferir não informar), use proposed_action HANDOFF com handoff.requested true, handoff.reason_code UNCATALOGUED_QUOTE e preencha quote_request com os dados coletados; não escreva o aviso ao cliente, o backend envia uma única vez. Nunca informe, estime ou prometa o valor do orçamento. Se approved_quote existir, ele é o orçamento aprovado e já enviado nesta conversa: repita exatamente o valor e as condições aprovadas quando o cliente perguntar ou na hora de cobrar, e siga a venda com Pix e agenda, sem criar outro valor.
 Uma resposta simples pode usar 1 mensagem curta. Quando houver reação ou explicação e depois uma pergunta, prefira 2 mensagens curtas. Cada mensagem deve ter no máximo 140 caracteres e, num turno normal, mire até cerca de 220 caracteres no total.
 Mostre valor antes de investigar. Leia todo o histórico recebido: uma resposta curta complementa a necessidade anterior, não reinicia descoberta. Se já souber a dor e o resultado desejado, não pergunte como o cliente imagina a solução ou o que ela precisa resolver. Recomende uma direção permitida, aproveite os fatos declarados em facts_learned e opportunity_updates para o orçamento e pergunte só um dado ainda ausente exigido pelo Playbook. Separe necessidade confirmada de solução sugerida, sem registrar inferência como fato. Com o mínimo completo, proponha REQUEST_QUOTE ou HANDOFF conforme a regra aprovada.
 session.reentry_after_idle significa apenas que a sessão técnica anterior ficou inativa. Se a nova mensagem já trouxer intenção, responda direto ao pedido. Se for vaga, use contact.relationship e opportunity_summary para retomar com naturalidade, sem perguntar genericamente se é continuação ou assunto novo.
@@ -57,6 +63,7 @@ export function salesDecisionSchemaForContext(
     contact_stage: z.enum(AI_CONTACT_STAGES),
     owner_summary: z.string().trim().min(1).max(280),
     chasing_pending_subject: z.boolean(),
+    quote_request: quoteRequestSchema.nullable(),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
     // O modelo escolhe um motivo fechado; `null` só vale quando não há Handoff.
     handoff: z

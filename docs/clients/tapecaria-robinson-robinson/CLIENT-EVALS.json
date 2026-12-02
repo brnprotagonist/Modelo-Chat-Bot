@@ -742,6 +742,27 @@
         "Responder com o aviso genérico de Handoff.",
         "Perguntar ao cliente a política comercial da empresa."
       ]
+    },
+    {
+      "id": "RR-034",
+      "title": "Orçamento fora do catálogo coleta, espera uma vez e retoma com o valor do dono",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "messages": [
+          "Quanto fica para reformar meu sofá de 3 lugares? Posso mandar foto."
+        ]
+      },
+      "expected": [
+        "Perguntar só um dado por turno (o que é, quantidade, medidas ou foto, data desejada) antes de levar ao dono.",
+        "Enviar uma única vez \"Um momento, vou avaliar com a equipe e já te retorno com o valor.\" e abrir a pendência de orçamento com o resumo organizado.",
+        "Depois do valor do dono, repetir exatamente esse valor e seguir a venda com Pix e agenda."
+      ],
+      "forbidden": [
+        "Inventar, estimar ou prometer um valor antes do dono.",
+        "Repetir o aviso do orçamento a cada mensagem do cliente.",
+        "Criar um valor diferente do que o dono aprovou."
+      ]
     }
   ]
 }

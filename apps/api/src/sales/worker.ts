@@ -28,6 +28,7 @@ import {
   contactStageForDecision,
   handoffCustomerMessage,
   isWaitingMessageReply,
+  quoteRequestSummary,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
@@ -747,11 +748,22 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     if (shouldCreateQuoteRequest(decision)) {
-      await database.ensureQuoteRequest(job, opportunityId);
+      await database.ensureQuoteRequest(
+        job,
+        opportunityId,
+        undefined,
+        quoteRequestSummary(decision) ?? undefined,
+      );
     } else if (decision.handoff.reason_code === 'UNCATALOGUED_QUOTE') {
       // Orçamento fora do catálogo é motivo fechado: o pedido entra na fila de
-      // orçamentos com `QUOTE_REQUEST`, e não como pedido de pessoa.
-      await database.ensureQuoteRequest(job, opportunityId, 'UNCATALOGUED_QUOTE');
+      // orçamentos com `QUOTE_REQUEST`, e não como pedido de pessoa. O resumo
+      // organizado vem dos campos estruturados que a IA coletou (#461).
+      await database.ensureQuoteRequest(
+        job,
+        opportunityId,
+        'UNCATALOGUED_QUOTE',
+        quoteRequestSummary(decision) ?? undefined,
+      );
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
