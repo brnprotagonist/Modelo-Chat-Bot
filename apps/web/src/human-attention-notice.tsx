@@ -64,7 +64,9 @@ export function waitingCustomerLine(item: WaitingItem): string {
         ? `${name} pediu ${item.requestText} · seu máximo é ${item.policyLimit} · ${waitingFor(item.openedAt)}`
         : `${name} pediu uma condição fora da sua política · ${waitingFor(item.openedAt)}`;
     case 'PAYMENT_VERIFICATION':
-      return `${name} enviou comprovante de ${money.format((item.payment?.amountCents ?? 0) / 100)} · ${waitingFor(item.openedAt)}`;
+      return item.payment
+        ? `${name} enviou comprovante de ${money.format(item.payment.amountCents / 100)} · ${waitingFor(item.openedAt)}`
+        : `${name} enviou um comprovante para conferir · ${waitingFor(item.openedAt)}`;
     case 'UNANSWERED_QUESTION':
       return `${name} perguntou: “${item.requestText ?? 'uma pergunta'}” · ${waitingFor(item.openedAt)}`;
     default:
@@ -90,7 +92,8 @@ function errorForStatus(status: number, action: 'quote' | 'condition' | 'answer'
  *
  * Abre em todo acesso ao painel enquanto houver item aberto, do mais antigo
  * para o mais novo. Cada linha responde ali mesmo: orçamento envia o valor,
- * condição aceita ou recusa, comprovante confirma ou não identifica, pergunta
+ * condição aceita ou recusa, comprovante com valor confirma ou não identifica,
+ * comprovante sem orçamento nem reserva recebe a resposta do dono e pergunta
  * recebe resposta. A lista recarrega sozinha, então o item some para todos na
  * próxima atualização. Com `?conversa=<id>` (clique no aviso do celular), o
  * item daquela conversa fica destacado.
@@ -476,7 +479,7 @@ export function HumanAttentionNotice({
                       </Button>
                     </>
                   ) : null}
-                  {item.kind === 'PAYMENT_VERIFICATION' ? (
+                  {item.kind === 'PAYMENT_VERIFICATION' && item.payment ? (
                     <>
                       <Button
                         variant="primary"
@@ -496,7 +499,8 @@ export function HumanAttentionNotice({
                       </Button>
                     </>
                   ) : null}
-                  {item.kind === 'UNANSWERED_QUESTION' ? (
+                  {item.kind === 'UNANSWERED_QUESTION' ||
+                  (item.kind === 'PAYMENT_VERIFICATION' && !item.payment) ? (
                     <form
                       className="human-attention-form"
                       onSubmit={(event) => {
@@ -519,20 +523,22 @@ export function HumanAttentionNotice({
                           }
                         />
                       </label>
-                      <label className="human-attention-check">
-                        <input
-                          type="checkbox"
-                          checked={answerDraft.save}
-                          disabled={busyId === item.id}
-                          onChange={(event) =>
-                            setAnswers((current) => ({
-                              ...current,
-                              [item.id]: { ...answerDraft, save: event.target.checked },
-                            }))
-                          }
-                        />
-                        Salvar no Meu Assistente
-                      </label>
+                      {item.kind === 'UNANSWERED_QUESTION' ? (
+                        <label className="human-attention-check">
+                          <input
+                            type="checkbox"
+                            checked={answerDraft.save}
+                            disabled={busyId === item.id}
+                            onChange={(event) =>
+                              setAnswers((current) => ({
+                                ...current,
+                                [item.id]: { ...answerDraft, save: event.target.checked },
+                              }))
+                            }
+                          />
+                          Salvar no Meu Assistente
+                        </label>
+                      ) : null}
                       <Button
                         type="submit"
                         variant="primary"
