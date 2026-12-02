@@ -3,6 +3,7 @@ import { conversationStyleWarnings } from '../evals.js';
 import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
+import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 export class RejectedDecisionError extends Error {}
 
@@ -49,8 +50,12 @@ export function contactStageForDecision(decision: SalesTurnDecision): ContactSta
   return decision.contact_stage ?? legacyContactStage(decision.commercial_stage);
 }
 
+/**
+ * Pedido explícito da chave ou dos dados Pix. "Tem desconto no Pix?" é pergunta
+ * de desconto, não pedido da chave: por isso "tem" não é sinal de pedido.
+ */
 const pixRequestPattern =
-  /(?:\b(?:onde|cade|qual|tem|me\s+pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pode\s+mandar)\b.{0,40}\b(?:pix|chave)\b|\b(?:pix|chave)\b.{0,40}\b(?:onde|cade|qual|tem|pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pagar|pagamento)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i;
+  /(?:\b(?:onde|cade|qual|me\s+pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pode\s+mandar)\b.{0,40}\b(?:pix|chave)\b|\b(?:pix|chave)\b.{0,40}\b(?:onde|cade|qual|pass(?:a|ar)|manda(?:r)?|envia(?:r)?|pagar|pagamento)\b|\bchave\s+pix\b|\bdados\s+(?:do|de)\s+pagamento\b)/i;
 
 export function customerRecentlyRequestedPix(context: ContextPack): boolean {
   const pixKey = context.payment.pix?.key;
@@ -552,6 +557,16 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     ...parsed.data,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
+  // Comprovante com reserva provisória aberta: o horário continua preso e o
+  // cliente recebe o texto que garante a vaga (#462, jornada de 02/12/2026).
+  // O texto genérico de conferência só vale quando não há reserva aberta.
+  const receiptReservationTemplate =
+    decision.proposed_action === 'HANDOFF' &&
+    decision.handoff.reason_code === 'PAYMENT_RECEIPT' &&
+    context.agenda?.openReservation?.status === 'AGUARDANDO_PIX';
+  if (receiptReservationTemplate) {
+    decision = { ...decision, reply_parts: [RESERVATION_RECEIPT_REPLY] };
+  }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -613,6 +628,15 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new UnrecognizedHandoffReasonError(
       'AI proposed a handoff reason outside the closed list',
     );
+  }
+
+  // O texto do comprovante de reserva é um template do backend: ele promete o
+  // horário e por isso é enviado sem passar pelos guards de promessa da IA.
+  if (receiptReservationTemplate) {
+    return {
+      ...decision,
+      memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
+    };
   }
 
   // Com agenda no Context Pack, uma agendaAction é validada contra a oferta do

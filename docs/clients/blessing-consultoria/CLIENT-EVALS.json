@@ -702,6 +702,9 @@
       "category": "policy",
       "input": {
         "customer": "pergunta desconto no Pix",
+        "turn_expectations": [
+          { "turn": 2, "reply": "No Pix, damos até 5% de desconto." }
+        ],
         "turns": [
           {
             "message": "Quanto custa o treinamento?",
@@ -717,10 +720,7 @@
               "reply": ["No Pix, damos até 5% de desconto."],
               "intent": "NEGOCIACAO",
               "stage": "NEGOCIACAO"
-            },
-            "turn_expectations": [
-              { "turn": 2, "reply": "No Pix, damos até 5% de desconto." }
-            ]
+            }
           }
         ]
       },
