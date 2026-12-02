@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import {
+  e2eCompleteCompanyConfiguration,
+  publishSharedAssistantConfiguration,
+} from './assistant-company.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -352,70 +356,83 @@ test('a self-service company with the trial over explains the pause when reconne
 test('Produtos e serviços adds, edits and publishes services through the pop-up', async ({
   page,
 }) => {
-  await signIn(page);
-  await openProfile(page);
-  await openTab(page, 'Produtos e serviços');
-  const catalog = page.locator('.assistant-catalog');
-  await expect(
-    catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
-  ).toBeVisible();
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    // A publicação isolada de catálogo é recusada com configuração integrada
+    // ativa (`hasIntegratedPublishedProfile`). Limpa a configuração só durante
+    // este cenário e devolve a completa ao final: o portão do Meu Assistente lê
+    // o perfil publicado e pausaria a IA nas specs seguintes sem ela.
+    await publishSharedAssistantConfiguration(pool, tenantId, null);
+    await signIn(page);
+    await openProfile(page);
+    await openTab(page, 'Produtos e serviços');
+    const catalog = page.locator('.assistant-catalog');
+    await expect(
+      catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
+    ).toBeVisible();
 
-  await expect(catalog.getByLabel('Conte a novidade em suas palavras')).toHaveCount(0);
-  const list = catalog.getByRole('list', { name: 'Serviços do catálogo' });
+    await expect(catalog.getByLabel('Conte a novidade em suas palavras')).toHaveCount(0);
+    const list = catalog.getByRole('list', { name: 'Serviços do catálogo' });
 
-  async function publish(name: string) {
-    await catalog.getByRole('button', { name: 'Adicionar serviço', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
-    await dialog.getByLabel('Nome do serviço').fill(name);
-    await dialog.getByLabel('Preço em reais', { exact: true }).fill('150');
-    await dialog.getByLabel('Base do preço', { exact: true }).selectOption('UNIT');
-    await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(list).toContainText(name);
-    await expect(catalog.getByText('Alterações ainda não publicadas')).toBeVisible();
-    await catalog.getByLabel(/Confirmo os preços e autorizo a publicação/).check();
-    await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
-    const notice = catalog.getByText(/Versão \d+ publicada/);
-    await expect(notice).toBeVisible();
-    return Number(/Versão (\d+) publicada/.exec((await notice.textContent()) ?? '')![1]);
+    async function publish(name: string) {
+      await catalog.getByRole('button', { name: 'Adicionar serviço', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+      await dialog.getByLabel('Nome do serviço').fill(name);
+      await dialog.getByLabel('Preço em reais', { exact: true }).fill('150');
+      await dialog.getByLabel('Base do preço', { exact: true }).selectOption('UNIT');
+      await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(list).toContainText(name);
+      await expect(catalog.getByText('Alterações ainda não publicadas')).toBeVisible();
+      await catalog.getByLabel(/Confirmo os preços e autorizo a publicação/).check();
+      await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
+      const notice = catalog.getByText(/Versão \d+ publicada/);
+      await expect(notice).toBeVisible();
+      return Number(/Versão (\d+) publicada/.exec((await notice.textContent()) ?? '')![1]);
+    }
+
+    const first = await publish(`Limpeza de sofá e2e ${Date.now()}`);
+    const carpet = `Limpeza de tapete e2e ${Date.now()}`;
+    const second = await publish(carpet);
+    expect(second).toBe(first + 1);
+    await expect(catalog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
+    await expect(catalog.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
+    await expect(catalog.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(
+      0,
+    );
+    await expect(catalog).toContainText(`Versão ativa: ${second}`);
+
+    await catalog.getByRole('button', { name: `Editar ${carpet}` }).click();
+    const editor = page.getByRole('dialog', { name: 'Editar serviço' });
+    await expect(editor.getByLabel('Nome do serviço')).toHaveValue(carpet);
+    await editor.getByLabel('Preço em reais', { exact: true }).fill('180');
+    await editor.getByRole('button', { name: 'Salvar serviço' }).click();
+    await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('180,00');
+    await catalog.getByRole('button', { name: `Remover ${carpet}` }).click();
+    await page
+      .getByRole('dialog', { name: `Remover "${carpet}"?` })
+      .getByRole('button', { name: 'Remover', exact: true })
+      .click();
+    await expect(list).not.toContainText(carpet);
+    await catalog.getByRole('button', { name: 'Descartar alterações' }).click();
+    await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('150,00');
+    await expect(catalog.getByText('Alterações ainda não publicadas')).toHaveCount(0);
+    const history = catalog.getByRole('region', { name: 'Histórico do catálogo' });
+    await expect(
+      history.getByRole('option', { name: new RegExp(`^Versão ${first} `) }),
+    ).toHaveCount(1);
+
+    const active = (await (
+      await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
+    ).json()) as { version: number; entries: Array<{ name: string; priceCents: number | null }> };
+    expect(active.version).toBe(second);
+    expect(active.entries).toContainEqual(
+      expect.objectContaining({ name: carpet, priceCents: 15000 }),
+    );
+  } finally {
+    await publishSharedAssistantConfiguration(pool, tenantId, e2eCompleteCompanyConfiguration);
+    await pool.end();
   }
-
-  const first = await publish(`Limpeza de sofá e2e ${Date.now()}`);
-  const carpet = `Limpeza de tapete e2e ${Date.now()}`;
-  const second = await publish(carpet);
-  expect(second).toBe(first + 1);
-  await expect(catalog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
-  await expect(catalog.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
-  await expect(catalog.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(0);
-  await expect(catalog).toContainText(`Versão ativa: ${second}`);
-
-  await catalog.getByRole('button', { name: `Editar ${carpet}` }).click();
-  const editor = page.getByRole('dialog', { name: 'Editar serviço' });
-  await expect(editor.getByLabel('Nome do serviço')).toHaveValue(carpet);
-  await editor.getByLabel('Preço em reais', { exact: true }).fill('180');
-  await editor.getByRole('button', { name: 'Salvar serviço' }).click();
-  await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('180,00');
-  await catalog.getByRole('button', { name: `Remover ${carpet}` }).click();
-  await page
-    .getByRole('dialog', { name: `Remover "${carpet}"?` })
-    .getByRole('button', { name: 'Remover', exact: true })
-    .click();
-  await expect(list).not.toContainText(carpet);
-  await catalog.getByRole('button', { name: 'Descartar alterações' }).click();
-  await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('150,00');
-  await expect(catalog.getByText('Alterações ainda não publicadas')).toHaveCount(0);
-  const history = catalog.getByRole('region', { name: 'Histórico do catálogo' });
-  await expect(history.getByRole('option', { name: new RegExp(`^Versão ${first} `) })).toHaveCount(
-    1,
-  );
-
-  const active = (await (
-    await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
-  ).json()) as { version: number; entries: Array<{ name: string; priceCents: number | null }> };
-  expect(active.version).toBe(second);
-  expect(active.entries).toContainEqual(
-    expect.objectContaining({ name: carpet, priceCents: 15000 }),
-  );
 });
 
 test('Meu Assistente tab shows the active version, the publisher and an open button', async ({
