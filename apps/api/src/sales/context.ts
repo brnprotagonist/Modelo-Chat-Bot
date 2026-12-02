@@ -52,6 +52,17 @@ export const OPEN_PENDENCY_MOTOR_RULE =
   'open_pendencies lista assuntos em espera com o dono (orçamento, condição, comprovante, atendimento ou pergunta) e desde quando. Nunca decida, prometa, aprove, recuse, remeta ou confirme nada sobre um assunto em open_pendencies; ele depende de uma pessoa. Continue respondendo normalmente todo o resto: dúvidas, catálogo, horários, reserva e demais serviços. Quando o cliente cobrar apenas o assunto em espera, marque chasing_pending_subject como true e deixe o backend responder com a mensagem fixa de espera.';
 
 /**
+ * Regras do orçamento fora do catálogo (#461). A coleta acontece antes do
+ * Handoff, o aviso sai uma vez e o valor aprovado pelo dono é a única fonte de
+ * preço depois do envio.
+ */
+export const QUOTE_COLLECTION_MOTOR_RULE =
+  'Para orçamento de algo que o catálogo não cobre, colete o mínimo antes de levar ao dono: o que é, quantidade, medidas ou foto e a data desejada. Pergunte só um dado por turno, o mais útil, e nunca repita um dado que o cliente já respondeu na conversa ou mandou por foto. Com o mínimo completo (o que é, quantidade e medidas ou foto; a data é opcional se ele preferir não informar), use proposed_action HANDOFF com handoff.requested true e handoff.reason_code UNCATALOGUED_QUOTE, preencha quote_request com os dados coletados e não escreva o aviso ao cliente: o backend envia uma única vez. Nunca informe, estime ou prometa o valor do orçamento.';
+
+export const APPROVED_QUOTE_MOTOR_RULE =
+  'approved_quote é o orçamento que o dono aprovou e já enviou nesta conversa. É a única fonte de valor de orçamento: repita exatamente amountCents formatado em reais e as conditions aprovadas quando o cliente perguntar ou quando for cobrar, e siga a venda normalmente com pagamento Pix e agenda. Nunca crie, estime, arredonde ou negocie outro valor nem mude as condições. Se o valor já venceu, não o repita: avise que vai confirmar de novo com uma pessoa.';
+
+/**
  * Regra do Motor quando a empresa respondeu a política comercial no Meu
  * Assistente. O Context Pack entrega os valores exatos; a IA aplica só eles.
  */
@@ -225,6 +236,7 @@ export function buildContextPack(input: {
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
+  approvedQuote?: ContextPack['approved_quote'];
   paymentPix?: {
     label: string;
     keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
@@ -362,7 +374,10 @@ export function buildContextPack(input: {
           ]
         : []),
       // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
+      QUOTE_COLLECTION_MOTOR_RULE,
+      // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
       ...(input.assistantProfile ? assistantProfileRules(input.assistantProfile.personality) : []),
+      ...(input.approvedQuote ? [APPROVED_QUOTE_MOTOR_RULE] : []),
       ...(commercialPolicy ? [COMMERCIAL_POLICY_MOTOR_RULE] : []),
     ],
     ...(commercialPolicy ? { commercial_policy: commercialPolicy } : {}),
@@ -454,6 +469,7 @@ export function buildContextPack(input: {
     })),
     missing_required_fields: [],
     quote_state: freshFirstContact ? null : (input.quoteState ?? null),
+    approved_quote: freshFirstContact ? null : (input.approvedQuote ?? null),
     open_pendencies: [],
     payment: {
       pix: input.paymentPix

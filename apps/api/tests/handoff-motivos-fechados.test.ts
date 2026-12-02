@@ -6,8 +6,10 @@ import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
   HANDOFF_CUSTOMER_MESSAGES,
+  quoteRequestSummary,
   RejectedDecisionError,
   validateSalesDecision,
+  waitingMessageForSubject,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { handoffPendencyForDecision } from '../src/sales/handoff.js';
@@ -215,6 +217,62 @@ describe('Handoff só por motivos fechados (#458)', () => {
     expect(quote.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
     // O orçamento abre QUOTE_REQUEST pelo fluxo do orçamento.
     expect(handoffPendencyForDecision(quote, job)).toBeNull();
+  });
+
+  it('só repete o valor de um orçamento depois que o dono aprova (#461)', () => {
+    const approved = context({
+      approved_quote: {
+        amountCents: 200_000,
+        conditions: 'Entrada de 50% no Pix e o restante na entrega.',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+    });
+    const withValue = (text: string) =>
+      decision({
+        reply_parts: [text],
+        proposed_action: 'REPLY_ONLY',
+      });
+
+    expect(
+      validateSalesDecision(
+        withValue('Consegui confirmar: o valor final fica em R$ 2.000,00.'),
+        approved,
+      ).reply_parts,
+    ).toEqual(['Consegui confirmar: o valor final fica em R$ 2.000,00.']);
+
+    // Um valor inventado continua barrado, mesmo com um orçamento aprovado.
+    expect(() =>
+      validateSalesDecision(withValue('O valor final fica em R$ 1.800,00.'), approved),
+    ).toThrow(RejectedDecisionError);
+    // Sem orçamento aprovado nesta conversa, o mesmo valor também é barrado.
+    expect(() =>
+      validateSalesDecision(withValue('O valor final fica em R$ 2.000,00.'), context()),
+    ).toThrow(RejectedDecisionError);
+  });
+
+  it('monta o resumo do orçamento e não repete o aviso com o assunto em espera (#461)', () => {
+    const quote = decision({
+      proposed_action: 'HANDOFF',
+      reply_parts: ['texto livre'],
+      handoff: { requested: true, reason: 'orçamento', reason_code: 'UNCATALOGUED_QUOTE' },
+      quote_request: {
+        item: 'Reforma de sofá 3 lugares',
+        quantity: '1',
+        measurements: '2,10 m',
+        photo_received: true,
+        desired_date: '10/12',
+      },
+    });
+    expect(quoteRequestSummary(quote)).toBe(
+      'Reforma de sofá 3 lugares · quantidade 1 · 2,10 m · foto enviada · para 10/12',
+    );
+
+    const pending = context({
+      open_pendencies: [{ subject: 'orçamento', since: new Date().toISOString() }],
+    });
+    const repeated = validateSalesDecision(quote, pending);
+    expect(repeated.reply_parts).toEqual([waitingMessageForSubject('orçamento')]);
+    expect(repeated.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
   });
 
   it('pergunta sem resposta continua leve mesmo com knowledge_status GAP', () => {

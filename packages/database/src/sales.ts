@@ -101,6 +101,12 @@ export type SalesContextData = {
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
   } | null;
+  /** Último orçamento aprovado e ainda válido desta conversa (#461). */
+  approvedQuote?: {
+    amountCents: number;
+    conditions: string | null;
+    expiresAt: string;
+  } | null;
   paymentPix: {
     label: string;
     keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
@@ -783,6 +789,11 @@ export function createSalesStore(pool: Pool) {
           opportunity_started_at: Date | null;
           quote_status:
             'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED' | null;
+          approved_quote: {
+            amountCents: number;
+            conditions: string | null;
+            expiresAt: string;
+          } | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   tenants.slug AS tenant_slug,
@@ -851,7 +862,25 @@ export function createSalesStore(pool: Pool) {
                       AND quote_requests.opportunity_id = opportunities.id
                     ORDER BY quote_requests.created_at DESC
                     LIMIT 1
-                  ) AS quote_status
+                  ) AS quote_status,
+                  (
+                    SELECT jsonb_build_object(
+                      'amountCents', versions.amount_cents,
+                      'conditions', versions.conditions,
+                      'expiresAt', versions.expires_at
+                    )
+                    FROM quote_requests
+                    JOIN quote_versions AS versions
+                      ON versions.tenant_id = quote_requests.tenant_id
+                     AND versions.quote_request_id = quote_requests.id
+                    WHERE quote_requests.tenant_id = conversations.tenant_id
+                      AND quote_requests.opportunity_id = opportunities.id
+                      AND quote_requests.status = 'SENT'
+                      AND versions.send_state = 'SENT'
+                      AND versions.expires_at > now()
+                    ORDER BY versions.presented_at DESC
+                    LIMIT 1
+                  ) AS approved_quote
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -1005,6 +1034,13 @@ export function createSalesStore(pool: Pool) {
           reentryAfterIdle: row.reentry_after_idle,
           playbookChangedSinceOpportunityStarted: row.playbook_changed_since_opportunity_started,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
+          approvedQuote: row.approved_quote
+            ? {
+                amountCents: Number(row.approved_quote.amountCents),
+                conditions: row.approved_quote.conditions,
+                expiresAt: row.approved_quote.expiresAt,
+              }
+            : null,
           paymentPix: payment.rows[0]
             ? {
                 label: payment.rows[0].label,
@@ -1173,6 +1209,7 @@ export function createSalesStore(pool: Pool) {
       job: ClaimedSalesJob,
       opportunityId: string,
       reasonCode?: string,
+      summary?: string,
     ): Promise<string | null> {
       return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
@@ -1188,7 +1225,10 @@ export function createSalesStore(pool: Pool) {
         );
         const row = opportunity.rows[0];
         if (!row) return null;
-        const scope = quoteScopeSnapshot(row.summary);
+        const scope = {
+          ...quoteScopeSnapshot(row.summary),
+          ...(summary ? { summary } : {}),
+        };
         const fingerprint = quoteScopeFingerprint(row.summary);
 
         const expired = await client.query<{ id: string }>(
@@ -1245,6 +1285,15 @@ export function createSalesStore(pool: Pool) {
           [job.tenantId, opportunityId, fingerprint],
         );
         if (existing.rows[0]?.status === 'PENDING') {
+          if (summary) {
+            await client.query(
+              `UPDATE quote_requests
+               SET scope_snapshot = scope_snapshot || jsonb_build_object('summary', $3::text),
+                   updated_at = now()
+               WHERE tenant_id = $1 AND id = $2`,
+              [job.tenantId, existing.rows[0].id, summary],
+            );
+          }
           await ensureActionablePendency(client, {
             tenantId: job.tenantId,
             kind: 'QUOTE_REQUEST',
