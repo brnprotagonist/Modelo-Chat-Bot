@@ -213,106 +213,31 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
         );
         const configuration = profile.rows[0]?.company_configuration ?? null;
 
-        const quotes = await client.query<{
+        const waiting = await client.query<{
           id: string;
-          conversation_id: string;
-          scope_snapshot: unknown;
-          created_at: Date;
-          display_name: string | null;
-          whatsapp_user_id: string;
-          pendency_id: string | null;
-          last_inbound: string | null;
-        }>(
-          `SELECT quote_requests.id, quote_requests.conversation_id,
-                  quote_requests.scope_snapshot, quote_requests.created_at,
-                  contacts.display_name, contacts.whatsapp_user_id,
-                  pendency.id AS pendency_id, last_inbound.text_body AS last_inbound
-           FROM quote_requests
-           JOIN contacts
-             ON contacts.tenant_id = quote_requests.tenant_id
-            AND contacts.id = quote_requests.contact_id
-           LEFT JOIN LATERAL (
-             SELECT actionable_pendencies.id
-             FROM actionable_pendencies
-             WHERE actionable_pendencies.tenant_id = quote_requests.tenant_id
-               AND actionable_pendencies.kind = 'QUOTE_REQUEST'
-               AND actionable_pendencies.target_id = quote_requests.id
-               AND actionable_pendencies.status = 'OPEN'
-             ORDER BY actionable_pendencies.opened_at
-             LIMIT 1
-           ) pendency ON true
-           LEFT JOIN LATERAL (
-             SELECT messages.text_body
-             FROM messages
-             WHERE messages.tenant_id = quote_requests.tenant_id
-               AND messages.conversation_id = quote_requests.conversation_id
-               AND messages.direction = 'INBOUND'
-               AND messages.text_body IS NOT NULL
-             ORDER BY messages.sent_at DESC
-             LIMIT 1
-           ) last_inbound ON true
-           WHERE quote_requests.tenant_id = $1 AND quote_requests.status = 'PENDING'
-           ORDER BY quote_requests.created_at`,
-          [tenantId],
-        );
-
-        const payments = await client.query<{
-          id: string;
-          conversation_id: string;
-          receipt_received_at: Date;
-          expected_amount_cents: string | null;
-          quote_amount_cents: string | null;
-          display_name: string | null;
-          whatsapp_user_id: string;
-          pendency_id: string | null;
-        }>(
-          `SELECT payment_verifications.id, payment_verifications.conversation_id,
-                  payment_verifications.receipt_received_at,
-                  payment_verifications.expected_amount_cents::text AS expected_amount_cents,
-                  latest_version.amount_cents::text AS quote_amount_cents,
-                  contacts.display_name, contacts.whatsapp_user_id,
-                  pendency.id AS pendency_id
-           FROM payment_verifications
-           JOIN contacts
-             ON contacts.tenant_id = payment_verifications.tenant_id
-            AND contacts.id = payment_verifications.contact_id
-           LEFT JOIN LATERAL (
-             SELECT quote_versions.amount_cents
-             FROM quote_versions
-             WHERE quote_versions.tenant_id = payment_verifications.tenant_id
-               AND quote_versions.quote_request_id = payment_verifications.quote_request_id
-               AND quote_versions.version = payment_verifications.quote_version
-             LIMIT 1
-           ) latest_version ON true
-           LEFT JOIN LATERAL (
-             SELECT actionable_pendencies.id
-             FROM actionable_pendencies
-             WHERE actionable_pendencies.tenant_id = payment_verifications.tenant_id
-               AND actionable_pendencies.kind = 'PAYMENT_VERIFICATION'
-               AND actionable_pendencies.target_id = payment_verifications.id
-               AND actionable_pendencies.status = 'OPEN'
-             ORDER BY actionable_pendencies.opened_at
-             LIMIT 1
-           ) pendency ON true
-           WHERE payment_verifications.tenant_id = $1
-             AND payment_verifications.status = 'PENDING_VERIFICATION'
-           ORDER BY payment_verifications.receipt_received_at`,
-          [tenantId],
-        );
-
-        const pendencies = await client.query<{
-          id: string;
-          kind: 'HUMAN_REQUEST' | 'UNANSWERED_QUESTION' | 'CRITICAL_BLOCK';
+          kind:
+            | 'QUOTE_REQUEST'
+            | 'PAYMENT_VERIFICATION'
+            | 'HUMAN_REQUEST'
+            | 'UNANSWERED_QUESTION'
+            | 'CRITICAL_BLOCK';
+          target_id: string;
           reason_code: string | null;
           opened_at: Date;
           conversation_id: string;
+          scope_snapshot: unknown;
+          expected_amount_cents: string | null;
+          quote_amount_cents: string | null;
           display_name: string | null;
           whatsapp_user_id: string;
           last_inbound: string | null;
         }>(
           `SELECT actionable_pendencies.id, actionable_pendencies.kind,
-                  actionable_pendencies.reason_code, actionable_pendencies.opened_at,
-                  actionable_pendencies.conversation_id,
+                  actionable_pendencies.target_id, actionable_pendencies.reason_code,
+                  actionable_pendencies.opened_at, actionable_pendencies.conversation_id,
+                  quotes.scope_snapshot,
+                  payments.expected_amount_cents::text AS expected_amount_cents,
+                  latest_version.amount_cents::text AS quote_amount_cents,
                   contacts.display_name, contacts.whatsapp_user_id,
                   last_inbound.text_body AS last_inbound
            FROM actionable_pendencies
@@ -322,6 +247,22 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
            JOIN contacts
              ON contacts.tenant_id = conversations.tenant_id
             AND contacts.id = conversations.contact_id
+           LEFT JOIN quote_requests AS quotes
+             ON actionable_pendencies.kind = 'QUOTE_REQUEST'
+            AND quotes.tenant_id = actionable_pendencies.tenant_id
+            AND quotes.id = actionable_pendencies.target_id
+           LEFT JOIN payment_verifications AS payments
+             ON actionable_pendencies.kind = 'PAYMENT_VERIFICATION'
+            AND payments.tenant_id = actionable_pendencies.tenant_id
+            AND payments.id = actionable_pendencies.target_id
+           LEFT JOIN LATERAL (
+             SELECT quote_versions.amount_cents
+             FROM quote_versions
+             WHERE quote_versions.tenant_id = payments.tenant_id
+               AND quote_versions.quote_request_id = payments.quote_request_id
+               AND quote_versions.version = payments.quote_version
+             LIMIT 1
+           ) latest_version ON true
            LEFT JOIN LATERAL (
              SELECT messages.text_body
              FROM messages
@@ -336,7 +277,9 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
              AND actionable_pendencies.status = 'OPEN'
              AND actionable_pendencies.conversation_id IS NOT NULL
              AND (
-               actionable_pendencies.kind IN ('HUMAN_REQUEST', 'UNANSWERED_QUESTION')
+               actionable_pendencies.kind IN (
+                 'QUOTE_REQUEST', 'PAYMENT_VERIFICATION', 'HUMAN_REQUEST', 'UNANSWERED_QUESTION'
+               )
                OR (
                  actionable_pendencies.kind = 'CRITICAL_BLOCK'
                  AND actionable_pendencies.reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT')
@@ -346,51 +289,50 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           [tenantId],
         );
 
-        const items: WaitingCustomerItem[] = [];
-        for (const row of quotes.rows) {
-          items.push({
-            id: row.pendency_id ?? row.id,
-            kind: 'QUOTE_REQUEST',
-            pendencyId: row.pendency_id,
-            conversationId: row.conversation_id,
-            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            openedAt: row.created_at,
-            reasonCode: null,
-            quote: { requestId: row.id, summary: quoteSummary(row.scope_snapshot) },
-            payment: null,
-            requestText: compactText(row.last_inbound),
-            policyLimit: null,
-          });
-        }
-        for (const row of payments.rows) {
-          items.push({
-            id: row.pendency_id ?? row.id,
-            kind: 'PAYMENT_VERIFICATION',
-            pendencyId: row.pendency_id,
-            conversationId: row.conversation_id,
-            contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
-            openedAt: row.receipt_received_at,
-            reasonCode: null,
-            quote: null,
-            payment: {
-              verificationId: row.id,
-              amountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
-              notIdentifiedMessage: defaultPaymentText,
-            },
-            requestText: null,
-            policyLimit: null,
-          });
-        }
-        for (const row of pendencies.rows) {
+        const items: WaitingCustomerItem[] = waiting.rows.map((row) => {
           const requestText = compactText(row.last_inbound);
+          if (row.kind === 'QUOTE_REQUEST') {
+            return {
+              id: row.id,
+              kind: 'QUOTE_REQUEST' as const,
+              pendencyId: row.id,
+              conversationId: row.conversation_id,
+              contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+              openedAt: row.opened_at,
+              reasonCode: row.reason_code,
+              quote: { requestId: row.target_id, summary: quoteSummary(row.scope_snapshot) },
+              payment: null,
+              requestText,
+              policyLimit: null,
+            };
+          }
+          if (row.kind === 'PAYMENT_VERIFICATION') {
+            return {
+              id: row.id,
+              kind: 'PAYMENT_VERIFICATION' as const,
+              pendencyId: row.id,
+              conversationId: row.conversation_id,
+              contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
+              openedAt: row.opened_at,
+              reasonCode: row.reason_code,
+              quote: null,
+              payment: {
+                verificationId: row.target_id,
+                amountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
+                notIdentifiedMessage: defaultPaymentText,
+              },
+              requestText,
+              policyLimit: null,
+            };
+          }
           const policyException = isPolicyException(row.reason_code);
-          items.push({
+          return {
             id: row.id,
             kind: policyException
-              ? 'POLICY_EXCEPTION'
+              ? ('POLICY_EXCEPTION' as const)
               : row.kind === 'HUMAN_REQUEST'
-                ? 'HUMAN_REQUEST'
-                : 'UNANSWERED_QUESTION',
+                ? ('HUMAN_REQUEST' as const)
+                : ('UNANSWERED_QUESTION' as const),
             pendencyId: row.id,
             conversationId: row.conversation_id,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
@@ -400,9 +342,8 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
             payment: null,
             requestText,
             policyLimit: policyException ? policyLimitFor(requestText, configuration) : null,
-          });
-        }
-        items.sort((left, right) => left.openedAt.getTime() - right.openedAt.getTime());
+          };
+        });
         return { canAnswer: true, items };
       });
     },

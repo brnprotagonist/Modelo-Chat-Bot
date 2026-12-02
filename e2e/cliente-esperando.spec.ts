@@ -31,7 +31,7 @@ async function seedWaiting(pool: Pool, waitedMinutes = 5): Promise<Waiting> {
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
        required_permission, reason_code, opened_at
      ) VALUES ($1,'HUMAN_REQUEST',$2,'CONVERSATION',$3,$3,'ASSUMIR_CHAT',
-               'Resposta automática bloqueada por regra comercial.',
+               'Cliente pediu para falar com uma pessoa',
                now() - ($4 * interval '1 minute'))`,
     [tenant, `espera-${waiting.conversation}`, waiting.conversation, waitedMinutes],
   );
@@ -62,24 +62,25 @@ async function expectNoOverflow(page: Page) {
   ).toBe(false);
 }
 
-test('avisa no acesso quem está esperando e devolve a conversa para a IA', async ({ page }) => {
+test('avisa no acesso quem está esperando, fecha e volta pela faixa', async ({ page }) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const waiting = await seedWaiting(pool);
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Cliente esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
     await expect(popup).toBeVisible();
-    await expect(popup).toContainText(waiting.name);
-    await expect(popup).toContainText('Esperando há 5 min');
-    await expect(popup).toContainText('A IA volta sozinha 15 minutos depois');
+    const item = popup.getByTestId('waiting-customer-item');
+    await expect(item).toContainText(waiting.name);
+    await expect(item).toContainText('quer falar com você');
+    await expect(item).toContainText('há 5 min');
+    await expect(popup).toContainText('O item some para toda a equipe');
 
     await popup.getByRole('button', { name: 'Ver depois' }).click();
     await expect(popup).toBeHidden();
     const banner = page.getByTestId('human-attention-banner');
     await expect(banner).toContainText(`${waiting.name} está esperando você`);
-    await expect(banner).toContainText('A equipe foi avisada');
 
     // A faixa continua em outra tela do painel.
     await page.getByRole('button', { name: 'Conversas', exact: true }).click();
@@ -87,15 +88,10 @@ test('avisa no acesso quem está esperando e devolve a conversa para a IA', asyn
 
     await banner.getByRole('button', { name: 'Atender agora' }).click();
     await expect(popup).toBeVisible();
-    await popup.getByRole('button', { name: 'Devolver para a IA' }).click();
-    await expect(banner).toBeHidden();
+    await item.getByRole('button', { name: 'Abrir conversa' }).click();
     await expect(popup).toBeHidden();
-
-    const state = await pool.query<{ control_state: string }>(
-      'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
-      [tenant, waiting.conversation],
-    );
-    expect(state.rows[0]?.control_state).toBe('AI_ACTIVE');
+    await expect(page).toHaveURL(/#conversas/);
+    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(waiting.name);
   } finally {
     await cleanup(pool, waiting);
     await pool.end();
@@ -109,10 +105,10 @@ test('mostra a espera longa em duração de relógio no aviso', async ({ page })
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Cliente esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
     await expect(popup).toBeVisible();
     await expect(popup).toContainText(waiting.name);
-    await expect(popup).toContainText('Esperando há 2 h 30 min');
+    await expect(popup).toContainText('há 2 h 30 min');
   } finally {
     await cleanup(pool, waiting);
     await pool.end();
@@ -126,7 +122,7 @@ test('abre a conversa de quem está esperando direto do aviso, no celular', asyn
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Cliente esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
     await expect(popup).toBeVisible();
     await expectNoOverflow(page);
     await popup.getByRole('button', { name: 'Abrir conversa' }).click();
