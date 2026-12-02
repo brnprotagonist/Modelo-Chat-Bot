@@ -123,8 +123,13 @@ export async function ensureActionablePendency(
   return result.rows[0]!.id;
 }
 
-/** Existe algum assunto aberto nesta conversa? Evita alerta duplicado por cobrança. */
-export async function hasOpenPendency(
+/**
+ * Existe uma pergunta já em espera nesta conversa? A supressão da cobrança olha
+ * só o assunto de pergunta (`UNANSWERED_QUESTION` ou `CRITICAL_BLOCK` de
+ * `KNOWLEDGE_GAP`): pagamento, orçamento e condição abertos não impedem uma
+ * pergunta nova de virar item do dono (achado D de 02/12/2026).
+ */
+export async function hasOpenQuestionPendency(
   client: PoolClient,
   tenantId: string,
   conversationId: string,
@@ -132,6 +137,10 @@ export async function hasOpenPendency(
   const result = await client.query(
     `SELECT 1 FROM actionable_pendencies
      WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'
+       AND (
+         kind = 'UNANSWERED_QUESTION'
+         OR (kind = 'CRITICAL_BLOCK' AND reason_code = 'KNOWLEDGE_GAP')
+       )
      LIMIT 1`,
     [tenantId, conversationId],
   );
@@ -241,10 +250,10 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async hasOpenPendency(tenantId: string, conversationId: string): Promise<boolean> {
+    async hasOpenQuestionPendency(tenantId: string, conversationId: string): Promise<boolean> {
       return withNotificationWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
-        return hasOpenPendency(client, tenantId, conversationId);
+        return hasOpenQuestionPendency(client, tenantId, conversationId);
       });
     },
 

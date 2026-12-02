@@ -281,20 +281,22 @@ export type OpenHandoffPendencyResult =
 export async function openHandoffPendency(
   database: Pick<
     Database,
-    'ensureActionablePendency' | 'hasOpenPendency' | 'holdConversationForHuman'
+    'ensureActionablePendency' | 'hasOpenQuestionPendency' | 'holdConversationForHuman'
   >,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
 ): Promise<OpenHandoffPendencyResult> {
   // Um assunto de pergunta já em espera não abre uma segunda Pendência quando o
   // cliente cobra ("alguém pode me responder?"). O dono já tem o item daquela
-  // conversa; uma pendência por assunto (achado D de 02/12/2026).
+  // conversa; uma pendência por assunto (achado D de 02/12/2026). Só outra
+  // pergunta suprime: pagamento, orçamento ou condição abertos não engolem uma
+  // pergunta nova que a IA não soube responder.
   const questionPendency =
     pendency.kind === 'UNANSWERED_QUESTION' ||
     (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
   if (questionPendency) {
     const alreadyOpen = await database
-      .hasOpenPendency(job.tenantId, job.conversationId)
+      .hasOpenQuestionPendency(job.tenantId, job.conversationId)
       .catch(() => false);
     if (alreadyOpen) return { status: 'opened' };
   }

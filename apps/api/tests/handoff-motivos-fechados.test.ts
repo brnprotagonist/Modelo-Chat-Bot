@@ -420,7 +420,7 @@ describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
   it('cobrança de um assunto já em espera não abre outra Pendência de pergunta (achado D)', async () => {
     let ensured = 0;
     const database = {
-      hasOpenPendency: async () => true,
+      hasOpenQuestionPendency: async () => true,
       ensureActionablePendency: async () => {
         ensured += 1;
         return randomUUID();
@@ -522,10 +522,9 @@ describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b
 
   beforeEach(async () => {
     if (!databaseUrl) return;
-    await pool.query(
-      `DELETE FROM actionable_pendencies WHERE tenant_id = ANY($1::uuid[])`,
-      [[tenantId, otherTenantId]],
-    );
+    await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = ANY($1::uuid[])`, [
+      [tenantId, otherTenantId],
+    ]);
   });
 
   afterAll(async () => {
@@ -547,8 +546,8 @@ describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b
 
     expect(result).toEqual({ status: 'opened' });
     expect(await pendenciesOf(tenantId, conversationId)).toEqual([
-      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
       { kind, reason_code: reason },
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
     ]);
   });
 
@@ -561,9 +560,7 @@ describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b
     const result = await openHandoffPendency(database, jobFor(), question);
 
     expect(result).toEqual({ status: 'opened' });
-    expect(await pendenciesOf(tenantId, conversationId)).toEqual([
-      { kind, reason_code: reason },
-    ]);
+    expect(await pendenciesOf(tenantId, conversationId)).toEqual([{ kind, reason_code: reason }]);
   });
 
   it('não deixa a pergunta de outro tenant suprimir a pergunta deste tenant', async () => {
