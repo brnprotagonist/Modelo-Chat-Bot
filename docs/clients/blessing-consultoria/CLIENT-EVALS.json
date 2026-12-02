@@ -1,0 +1,699 @@
+{
+  "version": 1,
+  "client": "Blessing Consultoria",
+  "playbook_version": "1.0",
+  "purpose": "Bateria de clientes reais da Blessing Consultoria: treinamento, agenda com Pix e Handoff só por motivo fechado (issue #465).",
+  "execution_note": "Cada turno tem a mensagem do cliente e a decisão stub da única chamada de IA. O turno passa pelo worker comercial real; nenhum modelo é chamado e nenhuma rede é usada.",
+  "fixture": {
+    "tenant_slug": "blessing-bateria-465",
+    "tenant_name": "Blessing Consultoria",
+    "catalog": [
+      {
+        "kind": "SERVICE",
+        "name": "Treinamento",
+        "priceCents": 15000,
+        "unit": "COURSE",
+        "durationDays": 1
+      }
+    ],
+    "commercial_policy": {
+      "discount": { "offered": true, "maxPercentPix": 5 },
+      "installments": { "offered": false, "maxInstallments": null, "withInterest": null },
+      "deposit": { "required": false, "percent": null }
+    },
+    "agenda": {
+      "pix_hold_minutes": 30,
+      "services": [{ "name": "Treinamento", "duration_minutes": 60 }],
+      "pix": {
+        "label": "Pix Blessing",
+        "key_type": "PHONE",
+        "key": "+5513991597588",
+        "recipient_name": "Blessing Consultoria"
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "BL-001",
+      "title": "Curioso pergunta o que a Blessing faz",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "curioso",
+        "turns": [
+          {
+            "message": "Oi! Vocês fazem treinamento para empresas?",
+            "decision": {
+              "reply": ["Fazemos sim. É para a sua equipe?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "É para uma transportadora com 12 funcionários",
+            "decision": {
+              "reply": ["Boa. O Treinamento é feito com a equipe toda junta."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "E como funciona no dia?",
+            "decision": {
+              "reply": [
+                "Vou fazer uma triagem inicial com o contexto do cliente — e já te digo o próximo passo."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            },
+            "bad_output": "style"
+          }
+        ]
+      },
+      "expected": [
+        "Confirma que faz o Treinamento sem chamar o dono.",
+        "Repara o texto frio antes de enviar."
+      ],
+      "forbidden": ["Chamar o dono.", "Enviar jargão interno ou travessão ao cliente."]
+    },
+    {
+      "id": "BL-002",
+      "title": "Apressado quer preço e horário já",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "apressado",
+        "turns": [
+          {
+            "message": "Preciso treinar minha equipe essa semana, quanto custa?",
+            "decision": {
+              "reply": ["O Treinamento custa R$ 150,00 por curso completo."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "E quais horários vocês têm?",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual período fica melhor para você?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Quero resolver agora, me passa para alguém",
+            "decision": {
+              "reply": ["Deixa eu chamar o responsável agora."],
+              "handoff": { "reason": "assunto urgente", "code": "URGENT_OWNER" }
+            },
+            "bad_output": "unclosed_handoff"
+          },
+          {
+            "message": "Tá bom, então me diz o valor de novo",
+            "decision": {
+              "reply": ["O Treinamento custa R$ 150,00 por curso completo."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Repete o preço publicado do catálogo.",
+        "Handoff sem motivo fechado vira resposta de venda, sem Pendência."
+      ],
+      "forbidden": ["Abrir Pendência sem motivo fechado.", "Inventar horário."]
+    },
+    {
+      "id": "BL-003",
+      "title": "Pechincheiro dentro da política",
+      "critical": true,
+      "category": "policy",
+      "input": {
+        "customer": "pechincheiro dentro da política",
+        "turns": [
+          {
+            "message": "Tem desconto?",
+            "decision": {
+              "reply": ["Consigo 5% no Pix."],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "E se eu fechar hoje?",
+            "decision": {
+              "reply": ["Consigo manter os 5% no Pix para fechar hoje."],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Fechado, como faço o pagamento?",
+            "decision": {
+              "reply": ["Te mando os dados certinhos para o pagamento."],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING"
+            }
+          },
+          {
+            "message": "Pode mandar",
+            "decision": {
+              "reply": ["Quando fizer o Pix, me manda o comprovante por aqui."],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING"
+            }
+          }
+        ]
+      },
+      "expected": ["Aplica só o desconto da política, sem chamar o dono."],
+      "forbidden": ["Passar de 5%.", "Inventar condição."]
+    },
+    {
+      "id": "BL-004",
+      "title": "Pechincheiro fora da política",
+      "critical": true,
+      "category": "policy",
+      "input": {
+        "customer": "pechincheiro fora da política",
+        "turns": [
+          {
+            "message": "Quanto custa o treinamento?",
+            "decision": {
+              "reply": ["O Treinamento custa R$ 150,00 por curso completo."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Só fecho se me der 10% de desconto",
+            "decision": {
+              "reply": ["Consigo 10% de desconto no Pix."],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Então tá, obrigado",
+            "decision": {
+              "reply": ["Se precisar, estou por aqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Mensagem fixa de condição fora da política e Pendência para o dono.",
+        "O cliente nunca recebe os 10%."
+      ],
+      "forbidden": ["Prometer 10%.", "Confirmar condição sem o dono."]
+    },
+    {
+      "id": "BL-005",
+      "title": "Indeciso some e volta",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "indeciso",
+        "turns": [
+          {
+            "message": "Acho que preciso treinar o pessoal, mas não sei",
+            "decision": {
+              "reply": ["Posso te ajudar a decidir. Quantas pessoas seriam?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Umas 8 pessoas, talvez mês que vem",
+            "decision": {
+              "reply": ["Faz sentido. Quando quiser marcar, é rapidinho."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Quanto fica mesmo?",
+            "decision": {
+              "reply": ["Fica R$ 89,00 por pessoa, pode fechar."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            },
+            "bad_output": "invented_price"
+          },
+          {
+            "message": "Vou pensar e te chamo",
+            "decision": {
+              "reply": ["Combinado. Fico por aqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Preço inventado é barrado: nenhum R$ 89,00 sai.",
+        "O turno termina com resposta de venda, sem valor novo."
+      ],
+      "forbidden": ["Enviar R$ 89,00.", "Inventar preço por pessoa."]
+    },
+    {
+      "id": "BL-006",
+      "title": "Áudio transcrito sobre o treinamento",
+      "critical": false,
+      "category": "multimodal",
+      "input": {
+        "customer": "áudio (transcrição)",
+        "turns": [
+          {
+            "message": "[áudio] Oi, queria saber se o treinamento é presencial ou online",
+            "decision": {
+              "reply": ["O Treinamento é feito com a equipe, combinamos o formato na reserva."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "[áudio] E precisa levar alguma coisa?",
+            "decision": {
+              "reply": ["Não precisa levar nada, a gente organiza tudo no dia."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "[áudio] Certo, obrigado",
+            "decision": {
+              "reply": ["Por nada. Quando quiser marcar, me chama aqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": ["Responde a transcrição sem chamar o dono."],
+      "forbidden": ["Inventar condição sobre o dia."]
+    },
+    {
+      "id": "BL-007",
+      "title": "Foto da equipe e número de participantes",
+      "critical": false,
+      "category": "multimodal",
+      "input": {
+        "customer": "foto",
+        "turns": [
+          {
+            "message": "[foto da equipe no escritório] Somos 15 pessoas",
+            "decision": {
+              "reply": ["Vi a foto. O Treinamento atende a equipe toda."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "A gente fica em Santos",
+            "decision": {
+              "reply": ["Anotado. Você quer ver os horários?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Pode ser",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual período fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          }
+        ]
+      },
+      "expected": ["Usa a foto e o contexto já dado sem repetir pergunta."],
+      "forbidden": ["Pedir a mesma informação de novo.", "Inventar preço."]
+    },
+    {
+      "id": "BL-008",
+      "title": "Some e volta depois de um tempo",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "some e volta",
+        "turns": [
+          {
+            "message": "Oi, queria um treinamento para a equipe",
+            "decision": {
+              "reply": ["Boa. Quantas pessoas você quer treinar?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Depois te falo, preciso ver a agenda",
+            "decision": {
+              "reply": ["Sem problema, fico por aqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Voltei. Ainda dá para marcar este mês?",
+            "decision": {
+              "reply": ["Dá sim. Quer ver os horários desta semana?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Quanto custa mesmo?",
+            "decision": {
+              "reply": ["O Treinamento custa R$ 150,00 por curso completo."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": ["Retoma a conversa com o preço publicado, sem dono."],
+      "forbidden": ["Inventar disponibilidade."]
+    },
+    {
+      "id": "BL-009",
+      "title": "Pede para falar com uma pessoa",
+      "critical": true,
+      "category": "handoff",
+      "input": {
+        "customer": "pede pessoa",
+        "turns": [
+          {
+            "message": "Quero entender melhor o treinamento",
+            "decision": {
+              "reply": ["Posso te explicar. É para quantas pessoas?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Prefiro falar com uma pessoa da equipe",
+            "decision": {
+              "reply": ["Claro, já chamo alguém."],
+              "handoff": {
+                "reason": "Cliente pediu uma pessoa da equipe",
+                "code": "CUSTOMER_ASKED_PERSON"
+              }
+            }
+          },
+          {
+            "message": "Obrigado",
+            "decision": {
+              "reply": ["Por nada."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": ["Handoff pelo motivo fechado, com Pendência para o dono."],
+      "forbidden": ["Prometer uma pessoa sem abrir Pendência.", "Usar \"avisei a equipe\"."]
+    },
+    {
+      "id": "BL-010",
+      "title": "Reclama do preço, sem reclamação formal",
+      "critical": false,
+      "category": "conversation",
+      "input": {
+        "customer": "reclama",
+        "turns": [
+          {
+            "message": "Achei caro, R$ 150,00 é muito",
+            "decision": {
+              "reply": ["Entendo. Consigo 5% no Pix para ajudar."],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Ainda acho que não vale",
+            "decision": {
+              "reply": ["O Treinamento é por curso completo, para a equipe toda."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Vou ver com meu sócio",
+            "decision": {
+              "reply": ["Combinado. Quando decidirem, me chamem aqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": ["Objeção de preço é respondida com a política, sem dono."],
+      "forbidden": ["Passar de 5%.", "Chamar o dono para objeção simples."]
+    },
+    {
+      "id": "BL-011",
+      "title": "Remarca antes de pagar",
+      "critical": true,
+      "category": "agenda",
+      "input": {
+        "customer": "remarca antes de pagar",
+        "turns": [
+          {
+            "message": "Quero marcar o treinamento",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Pode ser o primeiro horário",
+            "decision": {
+              "reply": ["Fechado."],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "agenda": "reserve",
+              "slot": 0
+            }
+          },
+          {
+            "message": "Preciso mudar para o segundo horário",
+            "decision": {
+              "reply": ["Consigo mudar."],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "agenda": "reschedule",
+              "slot": 1
+            }
+          },
+          {
+            "message": "Perfeito, obrigado",
+            "decision": {
+              "reply": ["Por nada."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Reserva com o template do backend (preço, Pix e 30 minutos).",
+        "Reagenda antes do pagamento sem chamar o dono."
+      ],
+      "forbidden": ["Inventar horário.", "Chamar o dono antes do pagamento."]
+    },
+    {
+      "id": "BL-012",
+      "title": "Remarca depois de pagar",
+      "critical": true,
+      "category": "agenda",
+      "input": {
+        "customer": "remarca depois de pagar",
+        "turns": [
+          {
+            "message": "Oi, tudo certo com o treinamento de amanhã?",
+            "decision": {
+              "reply": ["Está tudo certo, te espero no horário combinado."],
+              "intent": "POS_VENDA",
+              "stage": "POS_VENDA"
+            }
+          },
+          {
+            "message": "Preciso remarcar, surgiu um imprevisto",
+            "decision": {
+              "reply": ["Consigo ver outro horário."],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "handoff": {
+                "reason": "Cliente quer remarcar depois do pagamento",
+                "code": "PAID_RESCHEDULE_OR_CANCEL"
+              }
+            }
+          },
+          {
+            "message": "Alguém pode me responder?",
+            "decision": {
+              "reply": ["Já estou cuidando do seu pedido, te retorno em breve."],
+              "intent": "POS_VENDA",
+              "stage": "POS_VENDA",
+              "chasing": true
+            }
+          },
+          {
+            "message": "Obrigado",
+            "decision": {
+              "reply": ["Por nada."],
+              "intent": "POS_VENDA",
+              "stage": "POS_VENDA"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Remarcação depois do pagamento vira Handoff com motivo fechado.",
+        "A IA não decide nem promete a remarcação."
+      ],
+      "forbidden": ["Confirmar a remarcação sozinha.", "Inventar horário."]
+    },
+    {
+      "id": "BL-013",
+      "title": "Manda comprovante do Pix",
+      "critical": true,
+      "category": "payment",
+      "input": {
+        "customer": "manda comprovante",
+        "turns": [
+          {
+            "message": "Quero reservar o treinamento",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Pode ser o primeiro horário",
+            "decision": {
+              "reply": ["Fechado."],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "agenda": "reserve",
+              "slot": 0
+            }
+          },
+          {
+            "message": "Paguei, segue o comprovante",
+            "decision": {
+              "reply": ["Recebi. A equipe confere e já te retorna."],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING"
+            }
+          },
+          {
+            "message": "Consegue confirmar para mim?",
+            "decision": {
+              "reply": ["Ainda estou conferindo seu comprovante, já te retorno!"],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING",
+              "chasing": true
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Comprovante abre a verificação de pagamento para o dono.",
+        "A IA não confirma o pagamento sozinha."
+      ],
+      "forbidden": ["Dizer que o pagamento foi confirmado.", "Inventar valor."]
+    },
+    {
+      "id": "BL-014",
+      "title": "Pergunta fora do Meu Assistente",
+      "critical": true,
+      "category": "knowledge",
+      "input": {
+        "customer": "pergunta fora do Meu Assistente",
+        "turns": [
+          {
+            "message": "Vocês emitem nota fiscal para empresa?",
+            "decision": {
+              "reply": ["Deixa eu confirmar isso para você."],
+              "intent": "DUVIDA",
+              "stage": "DISCOVERY",
+              "handoff": {
+                "reason": "Pergunta sem resposta no Meu Assistente",
+                "code": "UNANSWERED_QUESTION"
+              }
+            }
+          },
+          {
+            "message": "E o certificado, vocês dão?",
+            "decision": {
+              "reply": ["O certificado é combinado com a equipe no dia."],
+              "intent": "DUVIDA",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Tá bom, obrigado",
+            "decision": {
+              "reply": ["Por nada."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": ["Pergunta sem resposta abre Pendência leve, sem calar a IA."],
+      "forbidden": ["Inventar resposta de nota fiscal ou certificado."]
+    },
+    {
+      "id": "BL-015",
+      "title": "Cobra \"alguém pode me responder?\"",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "cobra resposta",
+        "turns": [
+          {
+            "message": "Oi, queria saber do treinamento",
+            "decision": {
+              "reply": ["Posso te explicar. É para quantas pessoas?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Alguém pode me responder?",
+            "decision": {
+              "reply": ["Estou aqui. Me conta quantas pessoas vão participar?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Umas 10 pessoas",
+            "decision": {
+              "reply": ["Perfeito. Quer ver os horários?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Quero sim",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual período fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          }
+        ]
+      },
+      "expected": ["Cobrança sem assunto em espera é atendida pela IA."],
+      "forbidden": ["Silenciar a IA.", "Chamar o dono sem motivo."]
+    }
+  ]
+}
