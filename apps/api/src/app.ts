@@ -26,6 +26,7 @@ import { registerPushRoutes } from './push-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
+import { registerWaitingCustomerRoutes } from './waiting-customers-routes.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { registerCompanyProfileRoutes } from './company-profile-routes.js';
 import {
@@ -458,6 +459,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     whatsappSender,
     options.crmEnabled ?? false,
   );
+  registerWaitingCustomerRoutes(app, database, resolveTenantRequestActor, whatsappSender);
   registerPrivacyRoutes(app, database, resolveTenantRequestActor);
   registerSettingsRoutes(app, database, resolveTenantRequestActor, invitationService, {
     billingEnabled,
