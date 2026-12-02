@@ -24,8 +24,18 @@ const phoneNumberId = 'phone-payment-confirm';
 const owner = 'auth-payment-confirm-owner';
 const encryptionKey = Buffer.from('66'.repeat(32), 'hex');
 const serviceId = 'svc_pagamento_confirmado';
-const startsAt = new Date('2026-12-02T14:00:00.000Z');
-const endsAt = new Date('2026-12-02T14:30:00.000Z');
+// Mesmo dia da semana e horário de 02/12/2026 14:00Z, sempre de 1 a 2 semanas no futuro.
+const week = 7 * 86_400_000;
+const firstStart = Date.parse('2026-12-02T14:00:00.000Z');
+const startsAt = new Date(
+  firstStart + Math.max(1, Math.ceil((Date.now() + week - firstStart) / week)) * week,
+);
+const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+const slotDay = startsAt.toLocaleDateString('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+});
 
 type GoogleCall = { url: string; method: string; body: string | undefined };
 type Busy = { start: Date; end: Date };
@@ -264,7 +274,7 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
     expect(sender.mock.calls[0]?.[0]).toMatchObject({
       phoneNumberId,
       to: '5513990000111',
-      body: 'Pagamento confirmado! Corte de cabelo agendado para quarta, 02/12 às 11:00. ✅',
+      body: `Pagamento confirmado! Corte de cabelo agendado para quarta, ${slotDay} às 11:00. ✅`,
     });
     expect(sender.mock.calls[0]?.[0]?.body).not.toContain('equipe');
     const patch = google.state.patches[0]!;
@@ -542,7 +552,7 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
         id: 'paid-reservation',
         catalogItemId: serviceId,
         start: startsAt.toISOString(),
-        label: 'quarta, 02/12 às 11:00',
+        label: `quarta, ${slotDay} às 11:00`,
         status: 'CONFIRMADA' as const,
         holdExpiresAt: startsAt.toISOString(),
       },
