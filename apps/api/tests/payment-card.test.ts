@@ -358,6 +358,14 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
 
   it('sends Pagamento não identificado once and moves the contact to Aguardando pagamento', async () => {
     const item = pending.get('1')!;
+    // A IA está no controle: enviar "Pagamento não identificado" não pode abrir
+    // a janela de 15 minutos (jornada real de 02/12/2026, achado B).
+    await admin.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', control_mode = 'AI',
+         human_owner_auth_subject = NULL
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenant, item.conversationId],
+    );
     const body = {
       reason: 'Pix não localizado na conta da empresa.',
       message: 'Ainda não identificamos seu pagamento. Pode conferir o comprovante?',
@@ -413,6 +421,12 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
       [tenant, item.conversationId],
     );
     expect(messages.rows).toEqual([{ direction: 'OUTBOUND', text_body: body.message }]);
+
+    const control = await admin.query<{ control_state: string; control_mode: string }>(
+      'SELECT control_state, control_mode FROM conversations WHERE tenant_id = $1 AND id = $2',
+      [tenant, item.conversationId],
+    );
+    expect(control.rows[0]).toEqual({ control_state: 'AI_ACTIVE', control_mode: 'AI' });
 
     const audit = await admin.query<{ action: string; actor_auth_subject: string }>(
       `SELECT action, actor_auth_subject FROM audit_events

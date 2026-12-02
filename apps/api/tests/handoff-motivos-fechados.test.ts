@@ -12,7 +12,7 @@ import {
   waitingMessageForSubject,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
-import { handoffPendencyForDecision } from '../src/sales/handoff.js';
+import { handoffPendencyForDecision, openHandoffPendency } from '../src/sales/handoff.js';
 import type { ClaimedSalesJob } from '@pulso/database';
 
 /**
@@ -386,5 +386,51 @@ describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
     expect(result.rows[0]?.silences).toBe(false);
     expect(OPEN_HANDOFF_PENDENCY_SQL).not.toContain(`kind = 'UNANSWERED_QUESTION'`);
     expect(OPEN_HANDOFF_PENDENCY_SQL).toContain(`kind <> 'UNANSWERED_QUESTION'`);
+  });
+
+  it('orçamento fora do catálogo não abre também uma Pendência de pergunta (jornada 02/12, achado D)', () => {
+    const quoteGap = decision({
+      proposed_action: 'REQUEST_QUOTE',
+      knowledge_status: 'GAP',
+      missing_required_fields: [],
+      quote_request: {
+        item: 'PGR (NR-35)',
+        quantity: null,
+        measurements: null,
+        photo_received: false,
+        desired_date: null,
+      },
+      handoff: {
+        requested: true,
+        reason_code: 'UNCATALOGUED_QUOTE',
+        reason: 'Orçamento de algo fora do catálogo',
+      },
+    });
+
+    expect(
+      handoffPendencyForDecision(quoteGap, job, undefined, { quoteRequestOpened: true }),
+    ).toBeNull();
+  });
+
+  it('cobrança de um assunto já em espera não abre outra Pendência de pergunta (achado D)', async () => {
+    let ensured = 0;
+    const database = {
+      hasOpenPendency: async () => true,
+      ensureActionablePendency: async () => {
+        ensured += 1;
+        return randomUUID();
+      },
+      holdConversationForHuman: async () => undefined,
+    };
+    const result = await openHandoffPendency(database as never, job, {
+      kind: 'UNANSWERED_QUESTION',
+      dedupeKey: job.conversationId,
+      reasonCode: 'Pergunta sem resposta',
+      rejectionRule: null,
+      rejectedText: null,
+      requiredPermission: 'ASSUMIR_CHAT',
+    });
+    expect(result).toEqual({ status: 'opened' });
+    expect(ensured).toBe(0);
   });
 });
