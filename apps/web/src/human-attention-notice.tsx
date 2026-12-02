@@ -1,32 +1,45 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
+import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
-import { pendencyReasonLabel } from './pendency-labels.js';
 import { Button } from './ui/button.js';
 import { Popup } from './ui/popup.js';
 import './human-attention-notice.css';
 
-/** Pendência que pede uma pessoa no assunto em espera (a IA segue o resto). */
+type WaitingKind =
+  | 'QUOTE_REQUEST'
+  | 'PAYMENT_VERIFICATION'
+  | 'POLICY_EXCEPTION'
+  | 'UNANSWERED_QUESTION'
+  | 'HUMAN_REQUEST';
+
 type WaitingItem = {
   id: string;
-  kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
-  conversationId: string | null;
-  reasonCode: string | null;
+  kind: WaitingKind;
+  pendencyId: string | null;
+  conversationId: string;
+  contact: { name: string | null; whatsappUserId: string };
   openedAt: string;
-  contact: { name: string | null; whatsappUserId: string } | null;
+  reasonCode: string | null;
+  quote: { requestId: string; summary: string | null } | null;
+  payment: {
+    verificationId: string;
+    amountCents: number;
+    notIdentifiedMessage: string;
+  } | null;
+  requestText: string | null;
+  policyLimit: string | null;
 };
 
-const REFRESH_MS = 60_000;
-const knowledgeReasons = new Set(['KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT']);
+type WaitingList = { canAnswer: boolean; items: WaitingItem[] };
 
-function silencesAi(item: WaitingItem): item is WaitingItem & { conversationId: string } {
-  if (!item.conversationId) return false;
-  return item.kind === 'HUMAN_REQUEST' || knowledgeReasons.has(item.reasonCode ?? '');
-}
+const REFRESH_MS = 60_000;
+const PUSHED_CONVERSATION_PARAM = 'conversa';
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function waitingName(item: WaitingItem): string {
-  return item.contact?.name?.trim() || item.contact?.whatsappUserId || 'Um cliente';
+  return item.contact.name?.trim() || item.contact.whatsappUserId || 'Um cliente';
 }
 
 function waitingFor(iso: string): string {
@@ -35,54 +48,88 @@ function waitingFor(iso: string): string {
   return `há ${formatElapsedMinutes(minutes)}`;
 }
 
-function seenKey(tenantId: string) {
-  return `pulso:cliente-esperando:${tenantId}`;
+function complaint(item: WaitingItem): boolean {
+  const reason = (item.reasonCode ?? '').toLocaleLowerCase('pt-BR');
+  return reason.includes('reclama') || reason.includes('reembolso');
 }
 
-function readSeen(tenantId: string): Set<string> {
-  try {
-    const raw = sessionStorage.getItem(seenKey(tenantId));
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
+/** Linha do item, no texto curto aprovado para o pop-up (#463). */
+export function waitingCustomerLine(item: WaitingItem): string {
+  const name = waitingName(item);
+  switch (item.kind) {
+    case 'QUOTE_REQUEST':
+      return `${name} aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`;
+    case 'POLICY_EXCEPTION':
+      return item.requestText && item.policyLimit
+        ? `${name} pediu ${item.requestText} · seu máximo é ${item.policyLimit} · ${waitingFor(item.openedAt)}`
+        : `${name} pediu uma condição fora da sua política · ${waitingFor(item.openedAt)}`;
+    case 'PAYMENT_VERIFICATION':
+      return `${name} enviou comprovante de ${money.format((item.payment?.amountCents ?? 0) / 100)} · ${waitingFor(item.openedAt)}`;
+    case 'UNANSWERED_QUESTION':
+      return `${name} perguntou: “${item.requestText ?? 'uma pergunta'}” · ${waitingFor(item.openedAt)}`;
+    default:
+      return complaint(item)
+        ? `${name} fez uma reclamação · ${waitingFor(item.openedAt)}`
+        : `${name} quer falar com você · ${waitingFor(item.openedAt)}`;
   }
 }
 
+function errorForStatus(status: number, action: 'quote' | 'condition' | 'answer' | 'payment') {
+  if (status === 403) return 'Seu acesso não permite responder por este cliente.';
+  if (status === 409)
+    return 'Este item já foi resolvido ou está sendo enviado. Atualizando a lista.';
+  if (status === 502) return 'O envio ficou incerto. Confira a conversa antes de tentar de novo.';
+  if (status === 503) return 'O envio de WhatsApp está indisponível agora.';
+  return action === 'quote'
+    ? 'Não foi possível enviar o valor. Tente de novo.'
+    : 'Não foi possível enviar a resposta. Tente de novo.';
+}
+
 /**
- * Aviso de cliente esperando: uma pessoa precisa responder ao assunto que ficou
- * com o dono. A IA continua atendendo o resto da conversa; o aviso destaca o
- * que depende de gente. O pop-up abre a cada acesso ao painel e sempre que
- * surgir uma conversa nova.
+ * Pop-up único "Clientes esperando você" (#463).
+ *
+ * Abre em todo acesso ao painel enquanto houver item aberto, do mais antigo
+ * para o mais novo. Cada linha responde ali mesmo: orçamento envia o valor,
+ * condição aceita ou recusa, comprovante confirma ou não identifica, pergunta
+ * recebe resposta. A lista recarrega sozinha, então o item some para todos na
+ * próxima atualização. Com `?conversa=<id>` (clique no aviso do celular), o
+ * item daquela conversa fica destacado.
  */
 export function HumanAttentionNotice({
-  tenantId,
   onOpenConversation,
-  pendingBlocker,
 }: {
-  tenantId: string;
   onOpenConversation: (conversationId: string) => void;
-  /** Pendência real que trava a devolução para a IA naquela conversa. */
-  pendingBlocker?: (conversationId: string) => string | null;
 }) {
-  const [items, setItems] = useState<Array<WaitingItem & { conversationId: string }>>([]);
+  const [items, setItems] = useState<WaitingItem[]>([]);
   const [popupOpen, setPopupOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      const generation = getSessionGeneration();
-      const response = await apiFetch('/api/action-center', signal ? { signal } : {});
-      if (!response.ok) return;
-      const body = (await response.json()) as { humanAttention: { items: WaitingItem[] } };
-      if (signal?.aborted || generation !== getSessionGeneration()) return;
-      const waiting = body.humanAttention.items.filter(silencesAi);
-      setItems(waiting);
-      const seen = readSeen(tenantId);
-      if (waiting.some((item) => !seen.has(item.id))) setPopupOpen(true);
-    },
-    [tenantId],
+  const [notice, setNotice] = useState('');
+  const [quoteValues, setQuoteValues] = useState<Record<string, { amount: string; note: string }>>(
+    {},
   );
+  const [answers, setAnswers] = useState<Record<string, { message: string; save: boolean }>>({});
+  const highlightedRef = useRef<HTMLLIElement | null>(null);
+  const openedOnce = useRef(false);
+  const pushedConversationId = useMemo(
+    () => new URLSearchParams(window.location.search).get(PUSHED_CONVERSATION_PARAM),
+    [],
+  );
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const generation = getSessionGeneration();
+    const response = await apiFetch('/api/waiting-customers', signal ? { signal } : {});
+    if (!response.ok) return;
+    const body = (await response.json()) as WaitingList;
+    if (signal?.aborted || generation !== getSessionGeneration()) return;
+    const waiting = body.items ?? [];
+    setItems(waiting);
+    if (!openedOnce.current && waiting.length > 0) {
+      openedOnce.current = true;
+      setPopupOpen(true);
+    }
+    if (waiting.length === 0) setPopupOpen(false);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,7 +140,6 @@ export function HumanAttentionNotice({
     refresh();
     const timer = window.setInterval(refresh, REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
-    // Uma ação na tela Conversas muda quem está esperando: recarrega na hora.
     const stopListening = onConversationChanged(() => refresh());
     return () => {
       controller.abort();
@@ -103,52 +149,199 @@ export function HumanAttentionNotice({
     };
   }, [load]);
 
-  function closePopup() {
-    try {
-      const seen = readSeen(tenantId);
-      for (const item of items) seen.add(item.id);
-      sessionStorage.setItem(seenKey(tenantId), JSON.stringify([...seen]));
-    } catch {
-      // Sem armazenamento da sessão, o aviso só volta a abrir no próximo acesso.
-    }
-    setPopupOpen(false);
-  }
+  useEffect(() => {
+    if (!popupOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      highlightedRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [popupOpen, items.length]);
 
   function open(conversationId: string) {
-    closePopup();
+    setPopupOpen(false);
     onOpenConversation(conversationId);
   }
 
-  async function returnToAi(conversationId: string) {
-    setBusyId(conversationId);
+  async function afterResolved(conversationId: string, message: string) {
+    setNotice(message);
+    notifyConversationChanged(conversationId);
+    await load().catch(() => undefined);
+  }
+
+  async function sendQuote(item: WaitingItem) {
+    const quote = item.quote;
+    if (!quote) return;
+    const draft = quoteValues[item.id] ?? { amount: '', note: '' };
+    const amountCents = parseAmountCents(draft.amount);
+    if (amountCents === null) {
+      setError('Informe um valor maior que zero.');
+      return;
+    }
+    setBusyId(item.id);
     setError('');
+    setNotice('');
     try {
-      const response = await apiFetch(`/api/conversations/${conversationId}/return-to-ai`, {
-        method: 'POST',
-      });
+      const response = await apiFetch(
+        `/api/quote-requests/${encodeURIComponent(quote.requestId)}/approve`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            valueType: 'FINAL',
+            amountCents,
+            conditions: draft.note.trim() || null,
+          }),
+        },
+      );
       if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as {
-          error?: string;
-          message?: string;
-        } | null;
-        // O backend recusa a devolução porque ainda há orçamento ou pagamento
-        // aberto. O texto nomeia a pendência desta conversa; sem ela mapeada,
-        // fala de "uma pendência aberta" em vez de afirmar as duas.
-        if (body?.error === 'conversation_pending_action') {
-          const blocker = pendingBlocker?.(conversationId);
-          setError(
-            blocker
-              ? `Antes de devolver para a IA, resolva ${blocker} desta conversa.`
-              : 'Esta conversa ainda tem uma pendência aberta. Resolva-a antes de devolver para a IA.',
-          );
-          return;
-        }
-        setError(body?.message ?? 'Não foi possível devolver a conversa para a IA. Tente de novo.');
+        setError(errorForStatus(response.status, 'quote'));
+        if (response.status === 409) await load().catch(() => undefined);
         return;
       }
-      notifyConversationChanged(conversationId);
+      setQuoteValues((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      await afterResolved(item.conversationId, 'Valor enviado ao cliente.');
     } catch {
-      setError('Não foi possível devolver a conversa para a IA. Tente de novo.');
+      setError('Não foi possível enviar o valor. Verifique sua conexão.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function decideCondition(item: WaitingItem, decision: 'ACCEPT' | 'REFUSE') {
+    if (!item.pendencyId) return;
+    setBusyId(`${item.id}:${decision}`);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/waiting-customers/${encodeURIComponent(item.pendencyId)}/condition`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ decision }),
+        },
+      );
+      if (!response.ok) {
+        setError(errorForStatus(response.status, 'condition'));
+        if (response.status === 409) await load().catch(() => undefined);
+        return;
+      }
+      await afterResolved(
+        item.conversationId,
+        decision === 'ACCEPT' ? 'Condição aceita e enviada ao cliente.' : 'Condição recusada.',
+      );
+    } catch {
+      setError('Não foi possível responder a condição. Verifique sua conexão.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function answerQuestion(item: WaitingItem) {
+    if (!item.pendencyId) return;
+    const draft = answers[item.id] ?? { message: '', save: false };
+    if (!draft.message.trim()) {
+      setError('Escreva a resposta antes de enviar.');
+      return;
+    }
+    setBusyId(item.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/waiting-customers/${encodeURIComponent(item.pendencyId)}/answer`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ message: draft.message.trim(), saveToAssistant: draft.save }),
+        },
+      );
+      if (!response.ok) {
+        setError(errorForStatus(response.status, 'answer'));
+        if (response.status === 409) await load().catch(() => undefined);
+        return;
+      }
+      const body = (await response.json()) as { savedToAssistant?: boolean };
+      setAnswers((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      await afterResolved(
+        item.conversationId,
+        body.savedToAssistant
+          ? 'Resposta enviada e salva como orientação no Meu Assistente.'
+          : 'Resposta enviada ao cliente.',
+      );
+    } catch {
+      setError('Não foi possível enviar a resposta. Verifique sua conexão.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function confirmPayment(item: WaitingItem) {
+    const payment = item.payment;
+    if (!payment) return;
+    if (!payment.amountCents) {
+      setError('O valor previsto deste comprovante está vazio. Abra a conversa para conferir.');
+      return;
+    }
+    setBusyId(`${item.id}:CONFIRMED`);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/payment-verifications/${encodeURIComponent(payment.verificationId)}/decision`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ result: 'CONFIRMED', amountCents: payment.amountCents }),
+        },
+      );
+      if (!response.ok) {
+        setError(errorForStatus(response.status, 'payment'));
+        if (response.status === 409) await load().catch(() => undefined);
+        return;
+      }
+      await afterResolved(item.conversationId, 'Pagamento confirmado.');
+    } catch {
+      setError('Não foi possível confirmar o pagamento. Verifique sua conexão.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function notIdentified(item: WaitingItem) {
+    const payment = item.payment;
+    if (!payment) return;
+    setBusyId(`${item.id}:NOT_IDENTIFIED`);
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch(
+        `/api/payment-verifications/${encodeURIComponent(payment.verificationId)}/not-identified`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            reason: 'Pagamento não identificado pelo pop-up Clientes esperando você',
+            message: payment.notIdentifiedMessage,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(errorForStatus(response.status, 'payment'));
+        if (response.status === 409) await load().catch(() => undefined);
+        return;
+      }
+      await afterResolved(item.conversationId, 'Mensagem de pagamento não identificado enviada.');
+    } catch {
+      setError('Não foi possível enviar a mensagem. Verifique sua conexão.');
     } finally {
       setBusyId(null);
     }
@@ -158,8 +351,8 @@ export function HumanAttentionNotice({
   const first = items[0]!;
   const headline =
     items.length === 1
-      ? `${waitingName(first)} está esperando você. A equipe foi avisada.`
-      : `${items.length} clientes estão esperando você. A equipe foi avisada.`;
+      ? `${waitingName(first)} está esperando você.`
+      : `${items.length} clientes estão esperando você.`;
 
   return (
     <>
@@ -175,52 +368,202 @@ export function HumanAttentionNotice({
       </div>
       <Popup
         open={popupOpen}
-        onClose={closePopup}
+        onClose={() => setPopupOpen(false)}
         icon="alert"
-        title={items.length === 1 ? 'Cliente esperando você' : 'Clientes esperando você'}
-        description="A IA avisou o cliente que a equipe vai atender. O assunto fica com você; a IA continua o resto do atendimento."
+        size="wide"
+        title="Clientes esperando você"
+        description="Responda aqui mesmo. A IA continua o resto do atendimento e retoma a venda assim que este assunto for resolvido."
         className="human-attention-popup"
         footer={
-          <Button variant="ghost" onClick={closePopup}>
+          <Button variant="ghost" onClick={() => setPopupOpen(false)}>
             Ver depois
           </Button>
         }
       >
-        <ul className="human-attention-list" data-testid="human-attention-list">
-          {items.map((item) => (
-            <li key={item.id} className="human-attention-item">
-              <div className="human-attention-who">
-                <strong>{waitingName(item)}</strong>
-                <span>Esperando {waitingFor(item.openedAt)}</span>
-                {item.reasonCode ? (
-                  <span data-testid="human-attention-reason">
-                    {pendencyReasonLabel(item.reasonCode)}
-                  </span>
-                ) : null}
-              </div>
-              <div className="human-attention-actions">
-                <Button variant="primary" onClick={() => open(item.conversationId)}>
-                  Abrir conversa
-                </Button>
-                <Button
-                  variant="soft"
-                  disabled={busyId !== null}
-                  onClick={() => void returnToAi(item.conversationId)}
-                >
-                  {busyId === item.conversationId ? 'Devolvendo…' : 'Devolver para a IA'}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
         {error ? (
           <p className="human-attention-error" role="alert">
             {error}
           </p>
         ) : null}
+        {notice ? (
+          <p className="human-attention-notice" role="status">
+            {notice}
+          </p>
+        ) : null}
+        <ul className="human-attention-list" data-testid="human-attention-list">
+          {items.map((item) => {
+            const highlighted = pushedConversationId === item.conversationId;
+            const quoteDraft = quoteValues[item.id] ?? { amount: '', note: '' };
+            const answerDraft = answers[item.id] ?? { message: '', save: false };
+            return (
+              <li
+                key={item.id}
+                ref={highlighted ? highlightedRef : undefined}
+                className={`human-attention-item${highlighted ? ' is-highlighted' : ''}`}
+                data-testid="waiting-customer-item"
+                data-kind={item.kind}
+                aria-current={highlighted ? 'true' : undefined}
+              >
+                <div className="human-attention-who">
+                  <strong>{waitingName(item)}</strong>
+                  <span>{waitingCustomerLine(item)}</span>
+                </div>
+                <div className="human-attention-actions">
+                  {item.kind === 'QUOTE_REQUEST' && item.quote ? (
+                    <form
+                      className="human-attention-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void sendQuote(item);
+                      }}
+                    >
+                      <label>
+                        Valor (R$)
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          placeholder="0,00"
+                          value={quoteDraft.amount}
+                          disabled={busyId === item.id}
+                          onChange={(event) =>
+                            setQuoteValues((current) => ({
+                              ...current,
+                              [item.id]: { ...quoteDraft, amount: event.target.value },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Observação
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          value={quoteDraft.note}
+                          disabled={busyId === item.id}
+                          onChange={(event) =>
+                            setQuoteValues((current) => ({
+                              ...current,
+                              [item.id]: { ...quoteDraft, note: event.target.value },
+                            }))
+                          }
+                        />
+                      </label>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={busyId !== null || parseAmountCents(quoteDraft.amount) === null}
+                      >
+                        {busyId === item.id ? 'Enviando…' : 'Enviar valor'}
+                      </Button>
+                    </form>
+                  ) : null}
+                  {item.kind === 'POLICY_EXCEPTION' ? (
+                    <>
+                      <Button
+                        variant="primary"
+                        disabled={busyId !== null}
+                        onClick={() => void decideCondition(item, 'ACCEPT')}
+                      >
+                        {busyId === `${item.id}:ACCEPT` ? 'Enviando…' : 'Aceitar'}
+                      </Button>
+                      <Button
+                        variant="soft"
+                        disabled={busyId !== null}
+                        onClick={() => void decideCondition(item, 'REFUSE')}
+                      >
+                        {busyId === `${item.id}:REFUSE` ? 'Enviando…' : 'Recusar'}
+                      </Button>
+                    </>
+                  ) : null}
+                  {item.kind === 'PAYMENT_VERIFICATION' ? (
+                    <>
+                      <Button
+                        variant="primary"
+                        disabled={busyId !== null}
+                        onClick={() => void confirmPayment(item)}
+                      >
+                        {busyId === `${item.id}:CONFIRMED` ? 'Confirmando…' : 'Confirmar pagamento'}
+                      </Button>
+                      <Button
+                        variant="soft"
+                        disabled={busyId !== null}
+                        onClick={() => void notIdentified(item)}
+                      >
+                        {busyId === `${item.id}:NOT_IDENTIFIED`
+                          ? 'Enviando…'
+                          : 'Pagamento não identificado'}
+                      </Button>
+                    </>
+                  ) : null}
+                  {item.kind === 'UNANSWERED_QUESTION' ? (
+                    <form
+                      className="human-attention-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void answerQuestion(item);
+                      }}
+                    >
+                      <label>
+                        Resposta
+                        <textarea
+                          rows={2}
+                          maxLength={2_000}
+                          value={answerDraft.message}
+                          disabled={busyId === item.id}
+                          onChange={(event) =>
+                            setAnswers((current) => ({
+                              ...current,
+                              [item.id]: { ...answerDraft, message: event.target.value },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="human-attention-check">
+                        <input
+                          type="checkbox"
+                          checked={answerDraft.save}
+                          disabled={busyId === item.id}
+                          onChange={(event) =>
+                            setAnswers((current) => ({
+                              ...current,
+                              [item.id]: { ...answerDraft, save: event.target.checked },
+                            }))
+                          }
+                        />
+                        Salvar no Meu Assistente
+                      </label>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={busyId !== null || !answerDraft.message.trim()}
+                      >
+                        {busyId === item.id ? 'Enviando…' : 'Enviar resposta'}
+                      </Button>
+                    </form>
+                  ) : null}
+                  {item.kind === 'HUMAN_REQUEST' ? (
+                    <Button variant="primary" onClick={() => open(item.conversationId)}>
+                      Abrir conversa
+                    </Button>
+                  ) : null}
+                  {item.kind !== 'HUMAN_REQUEST' ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => open(item.conversationId)}
+                    >
+                      Abrir conversa
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
         <p className="human-attention-hint">
-          Você também pode responder pelo WhatsApp Business. A IA volta sozinha 15 minutos depois da
-          sua última resposta.
+          As respostas saem pelo WhatsApp com o seu acesso. O item some para toda a equipe na
+          próxima atualização.
         </p>
       </Popup>
     </>

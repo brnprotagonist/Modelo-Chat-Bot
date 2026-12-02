@@ -34,6 +34,17 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+import { createWaitingCustomersStore } from './waiting-customers.js';
+export {
+  CONDITION_ACCEPTED_MESSAGE,
+  CONDITION_REFUSED_MESSAGE,
+  type WaitingCustomerAnswerKind,
+  type WaitingCustomerCompleteResult,
+  type WaitingCustomerItem,
+  type WaitingCustomerKind,
+  type WaitingCustomerReserveResult,
+  type WaitingCustomersList,
+} from './waiting-customers.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppConnectionFailureStore } from './whatsapp-connection-failures.js';
@@ -407,6 +418,7 @@ export function createDatabase(
   const crm = createCrmStore(tenantTransaction);
   const contactStage = createContactStageStore(tenantTransaction);
   const paymentCard = createPaymentCardStore(tenantTransaction);
+  const waitingCustomers = createWaitingCustomersStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
@@ -2316,6 +2328,7 @@ export function createDatabase(
     ...crm,
     ...contactStage,
     ...paymentCard,
+    ...waitingCustomers,
     ...configurator,
     ...aiUsage,
     async close() {
