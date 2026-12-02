@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
 import { closeActionablePendencies } from './notifications.js';
-import { recordHumanHandoffAction } from './handoff.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 
 /** Texto aprovado para o card "Pagamento não identificado" quando o tenant ainda não salvou o seu. */
@@ -425,15 +424,14 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
           [tenantId, row.contact_id],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        // "Pagamento não identificado" é uma ação do assunto comprovante: não
+        // inicia os 15 minutos de silêncio (jornada real de 02/12/2026, achado B).
         await closeActionablePendencies(client, {
           tenantId,
           status: 'RESOLVED',
           kind: 'PAYMENT_VERIFICATION',
           targetId: verificationId,
-        });
-        await recordHumanHandoffAction(client, {
-          tenantId,
-          conversationId: row.conversation_id,
+          startHumanWindow: false,
         });
         await client.query(
           `INSERT INTO audit_events (

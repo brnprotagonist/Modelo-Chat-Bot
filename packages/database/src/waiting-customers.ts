@@ -34,8 +34,15 @@ export type WaitingCustomerItem = {
     amountCents: number;
     notIdentifiedMessage: string;
   } | null;
-  /** Última mensagem do cliente: base de "pediu…" e "perguntou…". */
+  /**
+   * Mensagem do cliente que abriu a Pendência — não a última da conversa
+   * (jornada real de 02/12/2026, achado C).
+   */
   requestText: string | null;
+  /** Assunto que abriu a Pendência (item do orçamento, pedido de condição). */
+  requestSubject: string | null;
+  /** Condição pedida pelo cliente (ex.: `6x`), só na exceção de política. */
+  requestedCondition: string | null;
   /** Limite da política comercial, só quando a pergunta casa com desconto/parcela/sinal. */
   policyLimit: string | null;
 };
@@ -131,6 +138,17 @@ function policyLimitFor(requestText: string | null, configuration: unknown): str
   const deposit = policy.deposit as { required?: boolean; percent?: number | null } | null;
   if (!deposit) return null;
   return deposit.required && deposit.percent ? `sinal de ${deposit.percent}%` : 'sem sinal';
+}
+
+/** A condição pedida, no mesmo vocabulário do limite (ex.: `6x`, `15% de desconto`). */
+function requestedConditionFor(requestText: string | null): string | null {
+  if (!requestText) return null;
+  const installments = requestText.match(/(\d+)\s*x\b/i);
+  if (installments) return `${installments[1]}x`;
+  const discount = requestText.match(/(\d+(?:[.,]\d+)?)\s*%/);
+  if (discount) return `${discount[1]}% de desconto`;
+  if (/sinal|entrada/i.test(requestText)) return 'sinal';
+  return null;
 }
 
 function isPolicyException(reasonCode: string | null): boolean {
@@ -233,6 +251,8 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           quote_amount_cents: string | null;
           display_name: string | null;
           whatsapp_user_id: string;
+          request_text: string | null;
+          request_detail: string | null;
           last_inbound: string | null;
         }>(
           `SELECT actionable_pendencies.id, actionable_pendencies.kind,
@@ -243,6 +263,8 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                   payments.expected_amount_cents::text AS expected_amount_cents,
                   latest_version.amount_cents::text AS quote_amount_cents,
                   contacts.display_name, contacts.whatsapp_user_id,
+                  actionable_pendencies.request_text,
+                  actionable_pendencies.request_detail,
                   last_inbound.text_body AS last_inbound
            FROM actionable_pendencies
            JOIN conversations
@@ -294,7 +316,9 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
         );
 
         const items: WaitingCustomerItem[] = waiting.rows.map((row) => {
-          const requestText = compactText(row.last_inbound);
+          // A mensagem que abriu a Pendência vence a última da conversa; a
+          // segunda só cobre as Pendências antigas, sem `request_text`.
+          const requestText = compactText(row.request_text ?? row.last_inbound);
           if (row.kind === 'QUOTE_REQUEST') {
             return {
               id: row.id,
@@ -304,9 +328,14 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
               contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
               openedAt: row.opened_at,
               reasonCode: row.reason_code,
-              quote: { requestId: row.target_id, summary: quoteSummary(row.scope_snapshot) },
+              quote: {
+                requestId: row.target_id,
+                summary: compactText(row.request_detail) ?? quoteSummary(row.scope_snapshot),
+              },
               payment: null,
               requestText,
+              requestSubject: 'orçamento',
+              requestedCondition: null,
               policyLimit: null,
             };
           }
@@ -334,6 +363,8 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                   }
                 : null,
               requestText,
+              requestSubject: 'comprovante',
+              requestedCondition: null,
               policyLimit: null,
             };
           }
@@ -353,6 +384,12 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
             quote: null,
             payment: null,
             requestText,
+            requestSubject: policyException
+              ? 'condição'
+              : row.kind === 'HUMAN_REQUEST'
+                ? 'atendimento'
+                : 'pergunta',
+            requestedCondition: policyException ? requestedConditionFor(requestText) : null,
             policyLimit: policyException ? policyLimitFor(requestText, configuration) : null,
           };
         });

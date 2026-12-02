@@ -29,6 +29,8 @@ type WaitingItem = {
     notIdentifiedMessage: string;
   } | null;
   requestText: string | null;
+  requestSubject: string | null;
+  requestedCondition: string | null;
   policyLimit: string | null;
 };
 
@@ -58,7 +60,9 @@ export function waitingCustomerLine(item: WaitingItem): string {
   const name = waitingName(item);
   switch (item.kind) {
     case 'QUOTE_REQUEST':
-      return `${name} aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`;
+      return item.requestText
+        ? `${name} pediu: “${item.requestText}” · aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`
+        : `${name} aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`;
     case 'POLICY_EXCEPTION':
       return item.requestText && item.policyLimit
         ? `${name} pediu ${item.requestText} · seu máximo é ${item.policyLimit} · ${waitingFor(item.openedAt)}`
