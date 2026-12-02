@@ -63,7 +63,7 @@ export function salesDecisionSchemaForContext(
     contact_stage: z.enum(AI_CONTACT_STAGES),
     owner_summary: z.string().trim().min(1).max(280),
     chasing_pending_subject: z.boolean(),
-    quote_request: quoteRequestSchema.nullable(),
+    quote_request: quoteRequestSchema.nullish(),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
     // O modelo escolhe um motivo fechado; `null` só vale quando não há Handoff.
     handoff: z

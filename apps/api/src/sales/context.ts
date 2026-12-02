@@ -374,8 +374,9 @@ export function buildContextPack(input: {
           ]
         : []),
       // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
-      ...(input.assistantProfile ? assistantProfileRules(input.assistantProfile.personality) : []),
       QUOTE_COLLECTION_MOTOR_RULE,
+      // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
+      ...(input.assistantProfile ? assistantProfileRules(input.assistantProfile.personality) : []),
       ...(input.approvedQuote ? [APPROVED_QUOTE_MOTOR_RULE] : []),
       ...(commercialPolicy ? [COMMERCIAL_POLICY_MOTOR_RULE] : []),
     ],

@@ -102,10 +102,10 @@ export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
 export const quoteRequestSchema = z
   .object({
     item: z.string().trim().min(1).max(160),
-    quantity: z.string().trim().min(1).max(80).nullable().optional(),
-    measurements: z.string().trim().min(1).max(80).nullable().optional(),
-    photo_received: z.boolean().optional(),
-    desired_date: z.string().trim().min(1).max(80).nullable().optional(),
+    quantity: z.string().trim().min(1).max(80).nullable(),
+    measurements: z.string().trim().min(1).max(80).nullable(),
+    photo_received: z.boolean(),
+    desired_date: z.string().trim().min(1).max(80).nullable(),
   })
   .strict();
 

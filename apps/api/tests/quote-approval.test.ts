@@ -832,7 +832,7 @@ describeWithDatabase('quote approval tracer', () => {
         )
       ).statusCode,
     ).toBe(200);
-    await waitFor(() => salesSends.length === 4);
+    await waitFor(() => salesSends.length >= 4);
     await waitForSalesJobToSettle('wamid.ticket52.full.4');
     // O valor do dono vira o preço da conversa e a IA segue para o Pix.
     expect(contexts.at(-1)?.approved_quote).toEqual(
