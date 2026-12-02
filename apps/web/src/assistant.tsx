@@ -30,15 +30,28 @@ type CompanyConfiguration = Pick<
 function companyProposal(
   config: ConfiguratorConfiguration,
   sourceRevision: number | null,
+  previous?: CompanyConfiguration | null,
 ): CompanyConfiguration {
+  // Uma resposta da configuradora só pode completar o rascunho: campo que veio
+  // vazio mantém o que o dono já tinha salvo.
   return {
-    businessSummary: config.businessSummary,
-    pricingPolicy: config.pricingPolicy,
-    requiredCustomerData: config.requiredCustomerData,
-    handoffRules: config.handoffRules,
-    commercialPolicy: config.commercialPolicy ?? null,
-    catalogEntries: config.proposedCatalogEntries,
-    configuratorRevision: sourceRevision,
+    businessSummary: config.businessSummary || previous?.businessSummary || '',
+    pricingPolicy:
+      config.pricingPolicy !== 'PENDING'
+        ? config.pricingPolicy
+        : (previous?.pricingPolicy ?? 'PENDING'),
+    requiredCustomerData: config.requiredCustomerData || previous?.requiredCustomerData || '',
+    handoffRules: config.handoffRules || previous?.handoffRules || '',
+    commercialPolicy: {
+      discount: config.commercialPolicy?.discount ?? previous?.commercialPolicy?.discount ?? null,
+      installments:
+        config.commercialPolicy?.installments ?? previous?.commercialPolicy?.installments ?? null,
+      deposit: config.commercialPolicy?.deposit ?? previous?.commercialPolicy?.deposit ?? null,
+    },
+    catalogEntries: config.proposedCatalogEntries.length
+      ? config.proposedCatalogEntries
+      : (previous?.catalogEntries ?? []),
+    configuratorRevision: sourceRevision ?? previous?.configuratorRevision ?? null,
   };
 }
 /**
@@ -217,12 +230,20 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       return;
     }
     setProposalNeedsReview(false);
-    setAssistantName(config.assistantName || 'Assistente');
+    setAssistantName(config.assistantName || settings?.draft?.assistantName || 'Assistente');
     setPersonality(config.personality);
-    setObjectiveText(config.objectiveText || 'PENDENTE: definir o objetivo do atendimento.');
-    setInstructionsText(config.instructionsText);
-    setProposals(config.proposedCatalogEntries);
-    setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
+    setObjectiveText(
+      config.objectiveText ||
+        settings?.draft?.objectiveText ||
+        'PENDENTE: definir o objetivo do atendimento.',
+    );
+    setInstructionsText(config.instructionsText || settings?.draft?.instructionsText || '');
+    setProposals((entries) =>
+      config.proposedCatalogEntries.length ? config.proposedCatalogEntries : entries,
+    );
+    setCompanyConfiguration((previous) =>
+      companyProposal(config, sourceRevision ?? configurationRevision, previous),
+    );
     setPublishApproved(false);
     // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
     manualTouched.current = true;

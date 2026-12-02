@@ -250,8 +250,8 @@ export function normalizeConfiguration(configuration: Configuration, companyName
   };
 }
 
-export function initialConfiguratorState(companyName: string) {
-  const configuration: Configuration = {
+function emptyConfiguration(companyName: string): Configuration {
+  return {
     assistantName: '',
     companyName,
     businessSummary: '',
@@ -266,6 +266,211 @@ export function initialConfiguratorState(companyName: string) {
     pendingFields: [...requirementKeys],
     companyFieldsReviewed: [],
   };
+}
+
+/** Dados salvos do Meu Assistente (rascunho e/ou perfil publicado) usados para iniciar a conversa. */
+export type ConfiguratorProfileSource = {
+  assistantName?: string | null | undefined;
+  personality?: Configuration['personality'] | null | undefined;
+  objectiveText?: string | null | undefined;
+  instructionsText?: string | null | undefined;
+  companyConfiguration?:
+    | {
+        businessSummary?: string | null | undefined;
+        pricingPolicy?: Configuration['pricingPolicy'] | null | undefined;
+        requiredCustomerData?: string | null | undefined;
+        handoffRules?: string | null | undefined;
+        catalogEntries?:
+          | Array<{
+              kind: 'SERVICE' | 'PRODUCT';
+              name: string;
+              priceCents: number | null;
+              currency?: 'BRL' | undefined;
+              unit: 'SESSION' | 'UNIT' | 'COURSE' | 'UNSPECIFIED';
+              scope?: string | undefined;
+              durationDays?: number | null | undefined;
+            }>
+          | null
+          | undefined;
+        commercialPolicy?: CommercialPolicy | null | undefined;
+      }
+    | null
+    | undefined;
+};
+
+export function hasConfigurationContent(configuration: Configuration) {
+  const policy = configuration.commercialPolicy;
+  return Boolean(
+    configuration.assistantName.trim() ||
+    configuration.businessSummary.trim() ||
+    configuration.objectiveText.trim() ||
+    configuration.instructionsText.trim() ||
+    configuration.requiredCustomerData.trim() ||
+    configuration.handoffRules.trim() ||
+    configuration.pricingPolicy !== 'PENDING' ||
+    configuration.proposedCatalogEntries.length ||
+    policy?.discount ||
+    policy?.installments ||
+    policy?.deposit,
+  );
+}
+
+/**
+ * Monta a configuração a partir do que já foi salvo. O rascunho é a fonte mais
+ * recente do dono; o perfil publicado completa o que o rascunho não tem (por
+ * exemplo depois de uma resposta da configuradora que esvaziou o rascunho).
+ */
+export function configurationFromSavedAssistant(
+  companyName: string,
+  sources: Array<ConfiguratorProfileSource | null | undefined>,
+): Configuration | null {
+  const configuration = emptyConfiguration(companyName);
+  let found = false;
+  for (const source of sources) {
+    if (!source) continue;
+    found = true;
+    // Pendências são da conversa, não do conteúdo salvo: o que já foi salvo conta
+    // como respondido e só volta a ser perguntado se o campo estiver vazio.
+    configuration.pendingFields = [];
+    configuration.companyFieldsReviewed = [];
+    if (source.assistantName?.trim()) configuration.assistantName = source.assistantName.trim();
+    if (source.personality) configuration.personality = source.personality;
+    if (source.objectiveText?.trim()) configuration.objectiveText = source.objectiveText.trim();
+    if (source.instructionsText?.trim())
+      configuration.instructionsText = source.instructionsText.trim();
+    const saved = source.companyConfiguration;
+    if (!saved) continue;
+    if (saved.businessSummary?.trim()) configuration.businessSummary = saved.businessSummary.trim();
+    if (saved.pricingPolicy && saved.pricingPolicy !== 'PENDING')
+      configuration.pricingPolicy = saved.pricingPolicy;
+    if (saved.requiredCustomerData?.trim())
+      configuration.requiredCustomerData = saved.requiredCustomerData.trim();
+    if (saved.handoffRules?.trim()) configuration.handoffRules = saved.handoffRules.trim();
+    if (saved.catalogEntries?.length)
+      configuration.proposedCatalogEntries = saved.catalogEntries.map((entry) => ({
+        kind: entry.kind,
+        name: entry.name,
+        priceCents: entry.priceCents,
+        currency: entry.currency ?? 'BRL',
+        unit: entry.unit,
+        scope: entry.scope ?? '',
+        durationDays: entry.durationDays ?? null,
+      }));
+    const policy = saved.commercialPolicy;
+    if (policy?.discount) configuration.commercialPolicy.discount = policy.discount;
+    if (policy?.installments) configuration.commercialPolicy.installments = policy.installments;
+    if (policy?.deposit) configuration.commercialPolicy.deposit = policy.deposit;
+  }
+  return found ? configuration : null;
+}
+
+function mergeStoredWithSaved(
+  stored: Configuration,
+  saved: Configuration,
+  companyName: string,
+): Configuration {
+  const merged: Configuration = {
+    ...stored,
+    assistantName: stored.assistantName || saved.assistantName,
+    personality: stored.personality,
+    businessSummary: stored.businessSummary || saved.businessSummary,
+    objectiveText: stored.objectiveText || saved.objectiveText,
+    instructionsText: stored.instructionsText || saved.instructionsText,
+    pricingPolicy: stored.pricingPolicy !== 'PENDING' ? stored.pricingPolicy : saved.pricingPolicy,
+    proposedCatalogEntries: stored.proposedCatalogEntries.length
+      ? stored.proposedCatalogEntries
+      : saved.proposedCatalogEntries,
+    requiredCustomerData: stored.requiredCustomerData || saved.requiredCustomerData,
+    handoffRules: stored.handoffRules || saved.handoffRules,
+    commercialPolicy: {
+      discount: stored.commercialPolicy?.discount ?? saved.commercialPolicy.discount,
+      installments: stored.commercialPolicy?.installments ?? saved.commercialPolicy.installments,
+      deposit: stored.commercialPolicy?.deposit ?? saved.commercialPolicy.deposit,
+    },
+    pendingFields: [...stored.pendingFields],
+    companyFieldsReviewed: [...stored.companyFieldsReviewed],
+  };
+  // Pendências abertas só porque a conversa nasceu vazia deixam de existir quando
+  // o campo já está preenchido pelo que foi salvo. A personalidade é escolha
+  // explícita da conversa e não é satisfeita por um valor padrão.
+  const storedMissing = new Set(
+    normalizeConfiguration({ ...stored, pendingFields: [] }, companyName).missingFields,
+  );
+  const savedMissing = new Set(
+    normalizeConfiguration({ ...saved, pendingFields: [] }, companyName).missingFields,
+  );
+  merged.pendingFields = merged.pendingFields.filter(
+    (key) => key === 'personality' || !storedMissing.has(key) || savedMissing.has(key),
+  );
+  return merged;
+}
+
+/** Saudação de quem já tem assistente: revisa o que existe em vez de recomeçar do zero. */
+function existingAssistantWelcome(assistantName: string, nextQuestion: string | null) {
+  const name = assistantName.trim();
+  const greeting = `Vamos revisar o assistente${name ? ` ${name}` : ''}. Já usei o que está configurado como ponto de partida.`;
+  return nextQuestion ? `${greeting}\nFalta responder: ${nextQuestion}` : greeting;
+}
+
+export function configuratorStateFrom(
+  row: { revision: number; session: unknown; usage?: Record<string, unknown> },
+  companyName: string,
+  sources?: {
+    draft?: ConfiguratorProfileSource | null;
+    published?: ConfiguratorProfileSource | null;
+  },
+): ConfiguratorState {
+  const initial = initialConfiguratorState(companyName);
+  const stored = row.session as ConfiguratorState | null;
+  const storedConfiguration = stored
+    ? configurationSchema.parse(stored.configuration ?? initial.configuration)
+    : null;
+  const saved =
+    configurationFromSavedAssistant(companyName, [sources?.published, sources?.draft]) ?? null;
+  const hasSaved = Boolean(saved && hasConfigurationContent(saved));
+  const storedIsBlank = !storedConfiguration || !hasConfigurationContent(storedConfiguration);
+  const configuration = storedIsBlank
+    ? saved && hasSaved
+      ? saved
+      : (storedConfiguration ?? initial.configuration)
+    : saved && hasSaved
+      ? mergeStoredWithSaved(storedConfiguration, saved, companyName)
+      : storedConfiguration;
+  const normalized = normalizeConfiguration(configuration, companyName);
+  const { nextQuestion, nextRequirement, nextExample } = nextConfiguratorQuestion(
+    normalized.configuration,
+    stored ?? undefined,
+  );
+  let messages = stored?.messages?.length ? stored.messages : initial.messages;
+  if (hasSaved) {
+    const greeting = existingAssistantWelcome(
+      normalized.configuration.assistantName,
+      messages.length <= 1 ? nextQuestion : null,
+    );
+    if (messages[0]?.id === 'welcome')
+      messages = [
+        { ...messages[0], id: 'welcome-existing', content: greeting },
+        ...messages.slice(1),
+      ];
+  }
+  return {
+    ...initial,
+    ...(stored ?? {}),
+    ...normalized,
+    revision: row.revision,
+    messages,
+    nextQuestion,
+    nextRequirement,
+    nextExample,
+    usage: {
+      ...initial.usage,
+      ...(row.usage ?? stored?.usage),
+    },
+  };
+}
+
+export function initialConfiguratorState(companyName: string) {
+  const configuration = emptyConfiguration(companyName);
   return {
     revision: 0,
     site: null as ConfiguratorSite | null,
@@ -675,6 +880,38 @@ export function applyAgendaCapacityReply(
   return { ...state, messages };
 }
 
+const requirementByUpdatedField: Partial<
+  Record<(typeof updateFields)[number], Array<(typeof requirementKeys)[number]>>
+> = {
+  assistantName: ['identity'],
+  businessSummary: ['business'],
+  objectiveText: ['objective'],
+  personality: ['personality'],
+  pricingPolicy: ['pricing'],
+  proposedCatalogEntries: ['pricing'],
+  requiredCustomerData: ['customerData'],
+  handoffRules: ['handoff'],
+  commercialPolicy: ['discount', 'installments', 'deposit'],
+};
+
+/**
+ * A resposta só pode reabrir pendências que a mensagem atual tocou ou que já
+ * estavam em aberto. Uma saída antiga não volta a pedir um campo que o dono não
+ * alterou nesta resposta.
+ */
+function pendingFieldsAfterAnswer(
+  previous: Configuration,
+  output: Configuration,
+  updatedFields: ReadonlyArray<(typeof updateFields)[number]>,
+  companyName: string,
+): Array<(typeof requirementKeys)[number]> {
+  const touched = new Set(updatedFields.flatMap((field) => requirementByUpdatedField[field] ?? []));
+  const previousMissing = new Set(normalizeConfiguration(previous, companyName).missingFields);
+  return requirementKeys.filter(
+    (key) => output.pendingFields.includes(key) && (touched.has(key) || previousMissing.has(key)),
+  );
+}
+
 export function applyConfiguratorResult(
   state: ConfiguratorState,
   message: string,
@@ -692,11 +929,20 @@ export function applyConfiguratorResult(
   const changes = Object.fromEntries(
     output.updatedFields.map((key) => [key, output.configuration[key]]),
   );
-  const configuration = configurationSchema.parse({
+  const merged = configurationSchema.parse({
     ...state.configuration,
     ...changes,
-    pendingFields: output.configuration.pendingFields,
+    pendingFields: state.configuration.pendingFields,
     companyFieldsReviewed: output.configuration.companyFieldsReviewed,
+  });
+  const configuration = configurationSchema.parse({
+    ...merged,
+    pendingFields: pendingFieldsAfterAnswer(
+      state.configuration,
+      output.configuration,
+      output.updatedFields,
+      companyName,
+    ),
   });
   const normalized = normalizeConfiguration(configuration, companyName);
   const { nextQuestion, nextRequirement, nextExample } = nextConfiguratorQuestion(

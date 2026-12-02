@@ -187,6 +187,36 @@ const app = await buildApp({
                         },
                       }
                     : {}),
+                  ...(message.startsWith('Política comercial:')
+                    ? {
+                        assistantName: state.configuration.assistantName,
+                        personality: state.configuration.personality,
+                        businessSummary: state.configuration.businessSummary,
+                        objectiveText: state.configuration.objectiveText,
+                        instructionsText: state.configuration.instructionsText,
+                        pricingPolicy: state.configuration.pricingPolicy,
+                        proposedCatalogEntries: state.configuration.proposedCatalogEntries,
+                        requiredCustomerData: state.configuration.requiredCustomerData,
+                        handoffRules: state.configuration.handoffRules,
+                        commercialPolicy: {
+                          discount: { offered: true, maxPercentPix: 10 },
+                          installments: {
+                            offered: true,
+                            maxInstallments: 3,
+                            withInterest: false,
+                          },
+                          deposit: { required: false, percent: null },
+                        },
+                        pendingFields: [],
+                        companyFieldsReviewed: [
+                          'business',
+                          'objective',
+                          'pricing',
+                          'customerData',
+                          'handoff',
+                        ],
+                      }
+                    : {}),
                   ...(message.startsWith('Alinhamento empresarial:')
                     ? {
                         assistantName: 'Blessing',
@@ -255,20 +285,24 @@ const app = await buildApp({
                   'handoffRules',
                   'commercialPolicy',
                 ],
-                nextQuestion: message.startsWith('Alinhamento empresarial:')
-                  ? null
-                  : message.startsWith('Limites:')
-                    ? 'Quando devemos chamar uma pessoa da equipe?'
-                    : message.startsWith('Dados da empresa:')
-                      ? 'Como quer chamar seu assistente e qual tom prefere?'
-                      : 'Como prefere o jeito de conversar?',
-                nextRequirement: message.startsWith('Alinhamento empresarial:')
-                  ? null
-                  : message.startsWith('Limites:')
-                    ? 'handoff'
-                    : message.startsWith('Dados da empresa:')
-                      ? 'identity'
-                      : 'personality',
+                nextQuestion:
+                  message.startsWith('Alinhamento empresarial:') ||
+                  message.startsWith('Política comercial:')
+                    ? null
+                    : message.startsWith('Limites:')
+                      ? 'Quando devemos chamar uma pessoa da equipe?'
+                      : message.startsWith('Dados da empresa:')
+                        ? 'Como quer chamar seu assistente e qual tom prefere?'
+                        : 'Como prefere o jeito de conversar?',
+                nextRequirement:
+                  message.startsWith('Alinhamento empresarial:') ||
+                  message.startsWith('Política comercial:')
+                    ? null
+                    : message.startsWith('Limites:')
+                      ? 'handoff'
+                      : message.startsWith('Dados da empresa:')
+                        ? 'identity'
+                        : 'personality',
               },
             };
           },

@@ -6,10 +6,8 @@ import {
   applyAgendaCapacityReply,
   applyConfiguratorResult,
   CONFIGURATOR_MODEL,
-  configurationSchema,
-  normalizeConfiguration,
-  nextConfiguratorQuestion,
-  initialConfiguratorState,
+  configuratorStateFrom,
+  type ConfiguratorProfileSource,
   type ConfiguratorProvider,
   type ConfiguratorState,
 } from './assistant-configurator.js';
@@ -96,25 +94,35 @@ export function registerConfiguratorRoutes(
     }
     return actor;
   }
+  /**
+   * O rascunho e o perfil publicado são a fonte do conteúdo já configurado.
+   * Sem eles a configuradora começa a entrevista do zero; com eles ela revisa
+   * só o que falta, sem apagar o assistente que já atende.
+   */
+  async function savedAssistant(actor: Actor): Promise<{
+    draft: ConfiguratorProfileSource | null;
+    published: ConfiguratorProfileSource | null;
+  }> {
+    const [draft, published] = await Promise.all([
+      input.database.getAssistantDraft(actor.authSubject, actor.tenant.id),
+      input.database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id),
+    ]);
+    if (draft.status === 'forbidden' || published.status === 'forbidden')
+      throw new Error('configurator_forbidden');
+    return {
+      draft: draft.draft,
+      published: published.status === 'ok' ? published.profile : null,
+    };
+  }
   function state(
     row: { revision: number; session: unknown; usage?: Record<string, unknown> },
     company: string,
+    sources: {
+      draft?: ConfiguratorProfileSource | null;
+      published?: ConfiguratorProfileSource | null;
+    } = {},
   ): ConfiguratorState {
-    const result = row.session as ConfiguratorState | null;
-    const configuration = configurationSchema.parse(
-      result?.configuration ?? initialConfiguratorState(company).configuration,
-    );
-    const normalized = normalizeConfiguration(configuration, company);
-    return {
-      ...(result ?? initialConfiguratorState(company)),
-      ...normalized,
-      ...nextConfiguratorQuestion(normalized.configuration, result ?? undefined),
-      revision: row.revision,
-      usage: {
-        ...initialConfiguratorState(company).usage,
-        ...((row.usage as Partial<ConfiguratorState['usage']>) ?? result?.usage),
-      },
-    };
+    return configuratorStateFrom(row, company, sources);
   }
   async function agendaContext(
     actor: Actor,
@@ -139,12 +147,12 @@ export function registerConfiguratorRoutes(
   app.get(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
     if (!actor) return;
-    const result = state(
-      await input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
-      actor.tenant.name,
-    );
+    const [row, sources] = await Promise.all([
+      input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
+      savedAssistant(actor),
+    ]);
     timing(request, reply, 'database');
-    return result;
+    return state(row, actor.tenant.name, sources);
   });
   app.delete(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
@@ -157,10 +165,11 @@ export function registerConfiguratorRoutes(
       parsed.data.expectedRevision,
     );
     if (!result) return reply.code(409).send({ error: 'configurator_conflict' });
-    return state(
-      await input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
-      actor.tenant.name,
-    );
+    const [row, sources] = await Promise.all([
+      input.database.getConfiguratorSession(actor.authSubject, actor.tenant.id),
+      savedAssistant(actor),
+    ]);
+    return state(row, actor.tenant.name, sources);
   });
   app.post(endpoint + '/messages', async (request, reply) => {
     const actor = await owner(request, reply);
@@ -190,8 +199,11 @@ export function registerConfiguratorRoutes(
       });
     const signal = AbortSignal.timeout(30_000);
     try {
-      const previous = state(reserved.current, actor.tenant.name);
-      const { agenda, settings: currentSettings } = await agendaContext(actor);
+      const [sources, { agenda, settings: currentSettings }] = await Promise.all([
+        savedAssistant(actor),
+        agendaContext(actor),
+      ]);
+      const previous = state(reserved.current, actor.tenant.name, sources);
       const result = await Promise.race([
         runMeteredAiCall({
           database: input.database,
