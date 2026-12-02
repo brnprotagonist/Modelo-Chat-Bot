@@ -74,10 +74,9 @@ withDb('configurator starts from the saved assistant and preserves it', () => {
          'Atenda de forma objetiva.',$2::jsonb,'seed-published-owner')`,
       [publishedTenant, JSON.stringify(completeCompanyConfiguration)],
     );
-    await pool.query(
-      `INSERT INTO assistant_profile_active(tenant_id,version) VALUES ($1,1)`,
-      [publishedTenant],
-    );
+    await pool.query(`INSERT INTO assistant_profile_active(tenant_id,version) VALUES ($1,1)`, [
+      publishedTenant,
+    ]);
     // The saved draft is the source when no profile was published yet.
     await pool.query(
       `INSERT INTO assistant_drafts
@@ -157,6 +156,7 @@ withDb('configurator starts from the saved assistant and preserves it', () => {
         configuration: configurationSchema.parse({
           ...empty,
           commercialPolicy: fullCommercialPolicy,
+          pendingFields: [],
         }),
         reply: 'Anotei as condições de desconto, parcelamento e sinal.',
         updatedFields: ['commercialPolicy'],

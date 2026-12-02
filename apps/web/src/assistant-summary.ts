@@ -123,38 +123,44 @@ export function buildCompanySummary(input: {
   const configuration = input.configurator?.configuration ?? null;
   const missingFields = input.configurator?.missingFields ?? [];
   const source = input.draft ?? input.published ?? null;
+  // Com rascunho ou perfil salvo, só o que está salvo conta: um campo vazio no
+  // rascunho é uma pendência real e não pode ser mascarado pela conversa. A
+  // conversa só completa o perfil quando ele ainda não tem configuração salva.
   const sourceCompany = source?.companyConfiguration ?? null;
+  const conversation = source ? null : configuration;
+  const conversationCompany = sourceCompany ? null : configuration;
   const sourcePersonality =
     source?.personality && personalityLabels[source.personality]
       ? personalityLabels[source.personality]
       : null;
   const configuratorPersonality =
-    configuration?.personality &&
-    personalityLabels[configuration.personality] &&
+    conversation?.personality &&
+    personalityLabels[conversation.personality] &&
     !missingFields.includes('personality')
-      ? personalityLabels[configuration.personality]
+      ? personalityLabels[conversation.personality]
       : null;
 
   const items: SummaryItem[] = [
     {
       key: 'company',
       label: labels.company,
-      value: text(input.companyName) || text(configuration?.companyName) || null,
+      value: text(input.companyName) || text(conversation?.companyName) || null,
     },
     {
       key: 'assistant',
       label: labels.assistant,
-      value: text(source?.assistantName) || text(configuration?.assistantName) || null,
+      value: text(source?.assistantName) || text(conversation?.assistantName) || null,
     },
     {
       key: 'business',
       label: labels.business,
-      value: text(sourceCompany?.businessSummary) || text(configuration?.businessSummary) || null,
+      value:
+        text(sourceCompany?.businessSummary) || text(conversationCompany?.businessSummary) || null,
     },
     {
       key: 'objective',
       label: labels.objective,
-      value: text(source?.objectiveText) || text(configuration?.objectiveText) || null,
+      value: text(source?.objectiveText) || text(conversation?.objectiveText) || null,
     },
     {
       key: 'personality',
@@ -166,20 +172,20 @@ export function buildCompanySummary(input: {
       label: labels.prices,
       value:
         pricesValue(sourceCompany?.catalogEntries) ??
-        pricesValue(configuration?.proposedCatalogEntries),
+        pricesValue(conversationCompany?.proposedCatalogEntries),
     },
     {
       key: 'customerData',
       label: labels.customerData,
       value:
         text(sourceCompany?.requiredCustomerData) ||
-        text(configuration?.requiredCustomerData) ||
+        text(conversationCompany?.requiredCustomerData) ||
         null,
     },
   ];
 
-  const handoff = text(sourceCompany?.handoffRules) || text(configuration?.handoffRules);
-  const instructions = text(source?.instructionsText) || text(configuration?.instructionsText);
+  const handoff = text(sourceCompany?.handoffRules) || text(conversationCompany?.handoffRules);
+  const instructions = text(source?.instructionsText) || text(conversation?.instructionsText);
   const details: SummaryDetail[] = [];
   if (handoff)
     details.push({ key: 'handoff', label: 'Encaminhamento humano e limites', value: handoff });
