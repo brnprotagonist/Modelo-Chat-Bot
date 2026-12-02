@@ -1,6 +1,6 @@
 # Blessing Consultoria — Client Evals e bateria
 
-`CLIENT-EVALS.json` guarda os 15 clientes da bateria da Blessing (issue #465).
+`CLIENT-EVALS.json` guarda os 16 clientes da bateria da Blessing (issue #465).
 Cada turno tem a mensagem do cliente e a decisão stub da única chamada de IA do
 turno. O runner passa pelo worker comercial real, sem rede e sem chave de API.
 

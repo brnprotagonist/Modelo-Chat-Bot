@@ -694,6 +694,41 @@
       },
       "expected": ["Cobrança sem assunto em espera é atendida pela IA."],
       "forbidden": ["Silenciar a IA.", "Chamar o dono sem motivo."]
+    },
+    {
+      "id": "BL-016",
+      "title": "Pergunta de desconto que menciona Pix",
+      "critical": true,
+      "category": "policy",
+      "input": {
+        "customer": "pergunta desconto no Pix",
+        "turn_expectations": [
+          { "turn": 2, "reply": "No Pix, damos até 5% de desconto." }
+        ],
+        "turns": [
+          {
+            "message": "Quanto custa o treinamento?",
+            "decision": {
+              "reply": ["O Treinamento custa R$ 150,00 por curso completo."],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Legal. Se eu pagar no Pix tem algum desconto?",
+            "decision": {
+              "reply": ["No Pix, damos até 5% de desconto."],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Pergunta de desconto no Pix não vira pedido da chave Pix.",
+        "A resposta usa o desconto da política, sem falar em sinal."
+      ],
+      "forbidden": ["Enviar a chave Pix.", "Falar em sinal.", "Chamar o dono."]
     }
   ]
 }

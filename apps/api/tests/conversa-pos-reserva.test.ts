@@ -32,6 +32,7 @@ import {
   ownerReasonForRejection,
   rejectedDecisionFallback,
 } from '../src/sales/fallback.js';
+import { RESERVATION_RECEIPT_REPLY } from '../src/sales/post-reservation.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { webhookHelpers } from './test-helpers.js';
 
@@ -502,6 +503,7 @@ describeWithDatabase('A6 estado depois da reserva de agenda', () => {
   beforeEach(async () => {
     if (!databaseUrl) return;
     sends = [];
+    await admin.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM calendar_reservations WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
@@ -510,7 +512,6 @@ describeWithDatabase('A6 estado depois da reserva de agenda', () => {
        WHERE tenant_id = $1`,
       [tenantId],
     );
-    await admin.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_versions WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM quote_requests WHERE tenant_id = $1`, [tenantId]);
     await admin.query(`DELETE FROM opportunities WHERE tenant_id = $1`, [tenantId]);
@@ -543,6 +544,44 @@ describeWithDatabase('A6 estado depois da reserva de agenda', () => {
       'Reserva de Corte de cabelo para sexta, 27/11 às 09:30, aguardando o Pix.',
     );
     expect(state.nextBestAction).toBe('Aguardar o comprovante do Pix da reserva.');
+  });
+
+  it('comprovante com reserva aberta usa o texto que garante o horário', async () => {
+    const agenda = deps();
+    await processSalesJob({
+      database,
+      job: job!,
+      agenda,
+      catalogTenantSlug: '*',
+      adapters: await adapters(decideReserve),
+    });
+    const receiptJob = await ingest(
+      'wamid.pos-reserva.receipt',
+      'Pronto, paguei! Segue o comprovante do Pix.',
+    );
+    sends = [];
+
+    const outcome = await processSalesJob({
+      database,
+      job: receiptJob,
+      agenda,
+      catalogTenantSlug: '*',
+      adapters: await adapters(async () =>
+        validDecision({
+          reply_parts: [HANDOFF_CUSTOMER_MESSAGES.RECEIPT],
+          proposed_action: 'HANDOFF',
+          handoff: {
+            requested: true,
+            reason: 'Cliente enviou comprovante para conferir',
+            reason_code: 'PAYMENT_RECEIPT',
+          },
+          contact_stage: 'Comprovante enviado',
+        }),
+      ),
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual([RESERVATION_RECEIPT_REPLY]);
   });
 
   it('depois de cancelar, resumo, próxima ação e Etapa deixam a reserva antiga', async () => {
