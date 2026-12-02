@@ -195,8 +195,8 @@ describeWithDatabase('quote approval tracer', () => {
   }
 
   async function resolveOpenHandoff(conversationId: string) {
-    // Simula a ação humana que resolve a Pendência e a janela de 15 minutos:
-    // o teste não espera relógio real para exercitar a volta da IA.
+    // Simula a ação humana que resolve a Pendência sem passar pelo Painel: o
+    // teste só precisa do estado resultante para a IA seguir o atendimento.
     await pool.query(
       `UPDATE actionable_pendencies
        SET status = 'RESOLVED', closed_at = now(), next_notification_at = now()
@@ -397,7 +397,8 @@ describeWithDatabase('quote approval tracer', () => {
     expect(conversation.statusCode).toBe(200);
     expect(conversation.json()).toEqual(
       expect.objectContaining({
-        controlState: 'HUMAN_ACTIVE',
+        // Enviar o orçamento resolve a Pendência sem calar a IA (#461).
+        controlState: 'AI_ACTIVE',
         messages: expect.arrayContaining([
           expect.objectContaining({ direction: 'OUTBOUND', body: quoteSends[0]!.body }),
         ]),
@@ -570,17 +571,15 @@ describeWithDatabase('quote approval tracer', () => {
     ).toBe(200);
 
     let originalRequestId = '';
-    let originalConversationId = '';
     await waitFor(async () => {
       const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
       const item = center
         .json()
         .quotesAwaitingValue.items.find(
-          (candidate: { contact: { whatsappUserId: string }; conversationId: string }) =>
+          (candidate: { contact: { whatsappUserId: string } }) =>
             candidate.contact.whatsappUserId === from,
         );
       originalRequestId = item?.id ?? '';
-      originalConversationId = item?.conversationId ?? '';
       return Boolean(originalRequestId);
     });
 
@@ -591,8 +590,7 @@ describeWithDatabase('quote approval tracer', () => {
       payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
     });
     expect(approved.statusCode).toBe(201);
-    // O orçamento enviado reinicia os 15 minutos de silêncio antes da volta.
-    await resolveOpenHandoff(originalConversationId);
+    // O envio do orçamento não inicia silêncio: a IA segue a venda na hora.
 
     // Time travel only the fixture; the behavior under test remains HTTP -> engine -> Action Center.
     await pool.query(
@@ -832,8 +830,13 @@ describeWithDatabase('quote approval tracer', () => {
       [tenantId, conversationId],
     );
     expect(openQuotePendencies.rowCount).toBe(0);
-
-    await resolveOpenHandoff(conversationId);
+    // Sem silêncio de 15 minutos: a conversa já está com a IA para a próxima
+    // mensagem ser respondida na hora, sem esperar relógio (#461).
+    const control = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
 
     expect(
       (

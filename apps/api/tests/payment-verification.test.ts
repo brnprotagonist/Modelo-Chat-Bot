@@ -3,12 +3,7 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapRobinsonOwner } from '@pulso/database/bootstrap-pilot';
-import {
-  configureWhatsAppIntegration,
-  createDatabase,
-  migrate,
-  publishPlaybookVersion,
-} from '@pulso/database';
+import { configureWhatsAppIntegration, migrate, publishPlaybookVersion } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
@@ -293,19 +288,13 @@ describeWithDatabase('payment verification tracer', () => {
       },
     });
     expect(approval.statusCode).toBe(201);
-    // O orçamento enviado é ação humana que resolve a Pendência: a IA fica em
-    // silêncio por 15 minutos. O teste avança a janela para exercitar a volta.
-    await pool.query(
-      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
-       WHERE tenant_id = $1 AND id = $2`,
+    // O envio do orçamento resolve a Pendência sem calar a IA (#461): a conversa
+    // segue AI_ACTIVE para o comprovante ser processado na hora.
+    const control = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
       [tenantId, conversationId],
     );
-    const database = createDatabase(databaseUrl!);
-    try {
-      await database.resumeResolvedHandoffs();
-    } finally {
-      await database.close();
-    }
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
     return { daniel, conversationId };
   }
 

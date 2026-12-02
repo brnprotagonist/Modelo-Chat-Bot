@@ -1371,12 +1371,19 @@ export function createDatabase(
           [tenantId, requestId],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        await closeActionablePendencies(client, {
-          tenantId,
-          status: 'RESOLVED',
-          kind: 'QUOTE_REQUEST',
-          targetId: requestId,
-        });
+        // Aprovar o orçamento resolve a Pendência sem iniciar o silêncio de 15
+        // minutos que closeActionablePendencies aplicaria a uma ação humana
+        // (#461): o dono respondeu o valor e a IA segue a venda na hora. Se a
+        // conversa já estava em HUMAN_ACTIVE por uma mensagem humana ou um
+        // Assumir conversa, esse estado é preservado intacto.
+        await client.query(
+          `UPDATE actionable_pendencies
+           SET status = 'RESOLVED', closed_at = now(), next_notification_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind = 'QUOTE_REQUEST' AND target_id = $2`,
+          [tenantId, requestId],
+        );
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -1454,12 +1461,10 @@ export function createDatabase(
           [tenantId, requestId],
         );
         await client.query(`SELECT set_config('app.worker', '', true)`);
-        // O orçamento é uma ação humana que resolveu a Pendência; a IA volta
-        // 15 minutos depois desta ação.
-        await recordHumanHandoffAction(client, {
-          tenantId,
-          conversationId: row.conversation_id,
-        });
+        // O envio do orçamento não inicia o silêncio de 15 minutos: o dono
+        // respondeu o assunto em espera e a IA segue a venda na hora (#461). Se
+        // a conversa já estava em HUMAN_ACTIVE por uma mensagem humana ou um
+        // Assumir conversa, esse estado é preservado intacto.
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
