@@ -346,7 +346,9 @@ function agendaFor(input: {
           start: reservation.startsAt,
           end: reservation.endsAt,
         })),
-      getOpenReservationForConversation: async (conversationId) =>
+      // A assinatura real recebe (tenantId, conversationId); usar o primeiro
+      // argumento como conversa escondia a reserva aberta do reagendamento.
+      getOpenReservationForConversation: async (_tenantId, conversationId) =>
         reservations.get(conversationId) ?? null,
     },
     availability: {
