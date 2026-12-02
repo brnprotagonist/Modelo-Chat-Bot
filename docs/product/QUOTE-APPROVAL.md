@@ -108,7 +108,7 @@ Com o mínimo completo, a IA propõe o Handoff `UNCATALOGUED_QUOTE` e preenche `
 
 O cliente recebe a mensagem fixa do orçamento **uma única vez por solicitação**. Depois disso, cobranças do assunto em espera usam a mensagem fixa de espera, no máximo uma a cada 30 minutos.
 
-Quando o dono aprova o valor, o envio do orçamento resolve a pendência. A partir daí o valor aprovado é o preço escrito pelo dono naquela conversa: o Context Pack entrega `approved_quote` e a IA repete exatamente esse valor e essas condições, seguindo a venda com Pix e agenda. Nenhum outro valor pode ser dito antes ou depois da aprovação.
+Quando o dono aprova o valor, o envio do orçamento resolve a pendência. A observação opcional do pop-up (`note`) acompanha o valor e é enviada ao cliente como condição do orçamento aprovado. A partir daí o valor aprovado é o preço escrito pelo dono naquela conversa: o Context Pack entrega `approved_quote` e a IA repete exatamente esse valor e essas condições, seguindo a venda com Pix e agenda. Nenhum outro valor pode ser dito antes ou depois da aprovação.
 
 ## Ação A — ADM informa somente o valor
 

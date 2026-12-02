@@ -815,12 +815,23 @@ describeWithDatabase('quote approval tracer', () => {
       payload: {
         valueType: 'FINAL',
         amountCents: 200_000,
-        conditions: 'Entrada de 50% no Pix e o restante na entrega.',
+        // Observação opcional do pop-up de orçamento (#463): vai ao cliente como
+        // condição do orçamento aprovado.
+        note: 'Entrada de 50% no Pix e o restante na entrega.',
       },
     });
     expect(approved.statusCode).toBe(201);
     await waitFor(() => quoteSends.length === 1);
     expect(quoteSends[0]!.body).toMatch(/R\$\s*2\.000,00/);
+    expect(quoteSends[0]!.body).toContain('Entrada de 50% no Pix e o restante na entrega.');
+    // A aprovação resolve a Pendência de orçamento: o dono não a vê mais aberta.
+    const openQuotePendencies = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2
+         AND kind = 'QUOTE_REQUEST' AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(openQuotePendencies.rowCount).toBe(0);
 
     await resolveOpenHandoff(conversationId);
 
