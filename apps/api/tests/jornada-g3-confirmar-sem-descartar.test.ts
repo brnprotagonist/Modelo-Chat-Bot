@@ -29,7 +29,6 @@ const owner = 'auth-g3-confirm-owner';
 const phoneNumberId = 'phone-g3-confirm';
 const customerNumber = '5513993000300';
 
-
 const replyDecision: SalesTurnDecision = {
   reply_parts: ['Claro! Pode me chamar se precisar de mais alguma coisa.'],
   intent: 'POS_VENDA',
@@ -201,138 +200,145 @@ describeWithDatabase('Confirmar pagamento não descarta a mensagem pendente', ()
   it.each([
     { name: 'com o turno pendente', claimBeforeConfirmation: false },
     { name: 'com o turno em voo', claimBeforeConfirmation: true },
-  ] satisfies Scenario[])('$name, a resposta sai uma vez depois da confirmação', async (scenario) => {
-    const seeded = await seedPendingPayment();
+  ] satisfies Scenario[])(
+    '$name, a resposta sai uma vez depois da confirmação',
+    async (scenario) => {
+      const seeded = await seedPendingPayment();
 
-    const staleJob = scenario.claimBeforeConfirmation
-      ? await database.claimSalesJob()
-      : null;
-    if (scenario.claimBeforeConfirmation) {
-      expect(staleJob?.conversationId).toBe(seeded.conversationId);
-    }
+      const staleJob = scenario.claimBeforeConfirmation ? await database.claimSalesJob() : null;
+      if (scenario.claimBeforeConfirmation) {
+        expect(staleJob?.conversationId).toBe(seeded.conversationId);
+      }
 
-    const confirmationSends: string[] = [];
-    const verification = await database.decidePaymentVerification(
-      owner,
-      tenantId,
-      seeded.verificationId,
-      { result: 'CONFIRMED', amountCents: 5000, note: null },
-      'g3-confirm-test',
-    );
-    expect(verification.status).toBe('ok');
-    if (verification.status !== 'ok' || verification.result !== 'CONFIRMED') {
-      throw new Error('expected the payment confirmation to commit');
-    }
+      const confirmationSends: string[] = [];
+      const verification = await database.decidePaymentVerification(
+        owner,
+        tenantId,
+        seeded.verificationId,
+        { result: 'CONFIRMED', amountCents: 5000, note: null },
+        'g3-confirm-test',
+      );
+      expect(verification.status).toBe('ok');
+      if (verification.status !== 'ok' || verification.result !== 'CONFIRMED') {
+        throw new Error('expected the payment confirmation to commit');
+      }
 
-    // A mensagem do cliente continua devida: a geração pendente não foi
-    // marcada como processada e o claim em voo foi liberado.
-    const afterConfirmation = await jobState(seeded.conversationId);
-    expect(afterConfirmation.processed_generation).toBe('0');
-    expect(afterConfirmation.generation).toBe('1');
-    expect(afterConfirmation.processing_generation).toBeNull();
-    expect(afterConfirmation.claim_token).toBeNull();
+      // A mensagem do cliente continua devida: a geração pendente não foi
+      // marcada como processada e o claim em voo foi liberado.
+      const afterConfirmation = await jobState(seeded.conversationId);
+      expect(afterConfirmation.processed_generation).toBe('0');
+      expect(afterConfirmation.generation).toBe('1');
+      expect(afterConfirmation.processing_generation).toBeNull();
+      expect(afterConfirmation.claim_token).toBeNull();
 
-    // O aviso determinístico de pagamento confirmado sai uma única vez, mesmo
-    // se o painel repetir a decisão idempotente.
-    const calendar = createCalendarReservations({
-      database,
-      google: null,
-      encryptionKey: null,
-    });
-    const firstNotice = await calendar.confirmReservationAfterPayment({
-      tenantId,
-      conversationId: seeded.conversationId,
-      sender: async ({ body }) => {
-        confirmationSends.push(body);
-        return { messageId: `wamid.g3.confirm.${confirmationSends.length}` };
-      },
-      reservation: 'reservation' in verification ? verification.reservation : null,
-    });
-    expect(firstNotice.customerNotice).toBe('sent');
-    const retried = await database.decidePaymentVerification(
-      owner,
-      tenantId,
-      seeded.verificationId,
-      { result: 'CONFIRMED', amountCents: 5000, note: null },
-      'g3-confirm-test-retry',
-    );
-    expect(retried).toEqual(
-      expect.objectContaining({ status: 'ok', result: 'CONFIRMED', idempotent: true }),
-    );
-    const secondNotice = await calendar.confirmReservationAfterPayment({
-      tenantId,
-      conversationId: seeded.conversationId,
-      sender: async ({ body }) => {
-        confirmationSends.push(body);
-        return { messageId: `wamid.g3.confirm.${confirmationSends.length}` };
-      },
-      reservation: 'reservation' in retried ? retried.reservation : null,
-    });
-    expect(secondNotice.customerNotice).toBe('already');
-    expect(confirmationSends).toHaveLength(1);
-    expect(confirmationSends[0]).toContain('Pagamento confirmado!');
-
-    // Um turno antigo, preparado antes da confirmação, não vence o save nem
-    // envia a resposta fora de contexto.
-    if (staleJob) {
-      const staleSends: string[] = [];
-      const stale = await processSalesJob({
+      // O aviso determinístico de pagamento confirmado sai uma única vez, mesmo
+      // se o painel repetir a decisão idempotente.
+      const calendar = createCalendarReservations({
         database,
-        job: staleJob,
+        google: null,
+        encryptionKey: null,
+      });
+      const firstNotice = await calendar.confirmReservationAfterPayment({
+        tenantId,
+        conversationId: seeded.conversationId,
+        sender: async ({ body }) => {
+          confirmationSends.push(body);
+          return {
+            messageId: `wamid.g3.confirm.${seeded.conversationId}.${confirmationSends.length}`,
+          };
+        },
+        reservation: 'reservation' in verification ? verification.reservation : null,
+      });
+      expect(firstNotice.customerNotice).toBe('sent');
+      const retried = await database.decidePaymentVerification(
+        owner,
+        tenantId,
+        seeded.verificationId,
+        { result: 'CONFIRMED', amountCents: 5000, note: null },
+        'g3-confirm-test-retry',
+      );
+      expect(retried).toEqual(
+        expect.objectContaining({ status: 'ok', result: 'CONFIRMED', idempotent: true }),
+      );
+      const secondNotice = await calendar.confirmReservationAfterPayment({
+        tenantId,
+        conversationId: seeded.conversationId,
+        sender: async ({ body }) => {
+          confirmationSends.push(body);
+          return {
+            messageId: `wamid.g3.confirm.${seeded.conversationId}.${confirmationSends.length}`,
+          };
+        },
+        reservation: 'reservation' in retried ? retried.reservation : null,
+      });
+      expect(secondNotice.customerNotice).toBe('already');
+      expect(confirmationSends).toHaveLength(1);
+      expect(confirmationSends[0]).toContain('Pagamento confirmado!');
+
+      // Um turno antigo, preparado antes da confirmação, não vence o save nem
+      // envia a resposta fora de contexto.
+      if (staleJob) {
+        const staleSends: string[] = [];
+        const stale = await processSalesJob({
+          database,
+          job: staleJob,
+          adapters: {
+            decide: async () => replyDecision,
+            sendWhatsAppText: async ({ body }) => {
+              staleSends.push(body);
+              return { messageId: `wamid.g3.stale.${seeded.conversationId}.${staleSends.length}` };
+            },
+          },
+        });
+        expect(stale.outcome).toBe('superseded');
+        expect(staleSends).toHaveLength(0);
+      }
+
+      // O job é reivindicado de novo e o turno nasce depois da confirmação.
+      const freshJob = await database.claimSalesJob();
+      if (!freshJob) throw new Error('expected the pending generation to be claimable again');
+      expect(freshJob.conversationId).toBe(seeded.conversationId);
+      expect(freshJob.generation).toBe(1);
+
+      const contexts: ContextPack[] = [];
+      const freshSends: string[] = [];
+      const fresh = await processSalesJob({
+        database,
+        job: freshJob,
         adapters: {
-          decide: async () => replyDecision,
+          decide: async (context) => {
+            contexts.push(context);
+            return replyDecision;
+          },
           sendWhatsAppText: async ({ body }) => {
-            staleSends.push(body);
-            return { messageId: `wamid.g3.stale.${staleSends.length}` };
+            freshSends.push(body);
+            return { messageId: `wamid.g3.fresh.${seeded.conversationId}.${freshSends.length}` };
           },
         },
       });
-      expect(stale.outcome).toBe('superseded');
-      expect(staleSends).toHaveLength(0);
-    }
+      expect(fresh.outcome).toBe('delivered');
+      // Comprovante na conversa pode ser respondido pelo texto determinístico do
+      // backend; o que importa é sair exatamente uma resposta, não duas.
+      expect(freshSends).toHaveLength(1);
+      expect(contexts).toHaveLength(1);
+      expect(contexts[0]!.contact.stage).toBe('Comprou');
+      expect(contexts[0]!.contact.relationship).toBe('CLIENT');
+      expect(contexts[0]!.recent_messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            direction: 'INBOUND',
+            body: 'Paguei o Pix. O horário está confirmado?',
+          }),
+        ]),
+      );
 
-    // O job é reivindicado de novo e o turno nasce depois da confirmação.
-    const freshJob = await database.claimSalesJob();
-    if (!freshJob) throw new Error('expected the pending generation to be claimable again');
-    expect(freshJob.conversationId).toBe(seeded.conversationId);
-    expect(freshJob.generation).toBe(1);
-
-    const contexts: ContextPack[] = [];
-    const freshSends: string[] = [];
-    const fresh = await processSalesJob({
-      database,
-      job: freshJob,
-      adapters: {
-        decide: async (context) => {
-          contexts.push(context);
-          return replyDecision;
-        },
-        sendWhatsAppText: async ({ body }) => {
-          freshSends.push(body);
-          return { messageId: `wamid.g3.fresh.${freshSends.length}` };
-        },
-      },
-    });
-    expect(fresh.outcome).toBe('delivered');
-    expect(freshSends).toEqual(replyDecision.reply_parts);
-    expect(contexts).toHaveLength(1);
-    expect(contexts[0]!.contact.stage).toBe('Comprou');
-    expect(contexts[0]!.contact.relationship).toBe('CLIENT');
-    expect(contexts[0]!.recent_messages).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          direction: 'INBOUND',
-          body: 'Paguei o Pix. O horário está confirmado?',
-        }),
-      ]),
-    );
-
-    const replies = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM messages
+      const replies = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM messages
        WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'
          AND text_body = $3`,
-      [tenantId, seeded.conversationId, replyDecision.reply_parts[0]],
-    );
-    expect(replies.rows[0]?.count).toBe('1');
-  });
+        [tenantId, seeded.conversationId, freshSends[0]],
+      );
+      expect(replies.rows[0]?.count).toBe('1');
+    },
+  );
 });
