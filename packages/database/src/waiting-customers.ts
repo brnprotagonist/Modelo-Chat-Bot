@@ -170,6 +170,8 @@ async function assertAttend(client: PoolClient, authSubject: string, tenantId: s
 type LockedPendency = {
   id: string;
   kind: string;
+  target_type: string;
+  target_id: string;
   reason_code: string | null;
   conversation_id: string | null;
   phone_number_id: string | null;
@@ -226,6 +228,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           opened_at: Date;
           conversation_id: string;
           scope_snapshot: unknown;
+          payment_verification_id: string | null;
           expected_amount_cents: string | null;
           quote_amount_cents: string | null;
           display_name: string | null;
@@ -236,6 +239,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                   actionable_pendencies.target_id, actionable_pendencies.reason_code,
                   actionable_pendencies.opened_at, actionable_pendencies.conversation_id,
                   quotes.scope_snapshot,
+                  payments.id AS payment_verification_id,
                   payments.expected_amount_cents::text AS expected_amount_cents,
                   latest_version.amount_cents::text AS quote_amount_cents,
                   contacts.display_name, contacts.whatsapp_user_id,
@@ -307,6 +311,12 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
             };
           }
           if (row.kind === 'PAYMENT_VERIFICATION') {
+            // Só uma verificação real tem `Confirmar pagamento` e `Pagamento
+            // não identificado`. O comprovante sem orçamento nem reserva abre
+            // a Pendência na conversa, sem valor para confirmar: o item é
+            // respondido pelo pop-up e nunca usa o id da conversa como id de
+            // verificação (revisão R1).
+            const verificationId = row.payment_verification_id;
             return {
               id: row.id,
               kind: 'PAYMENT_VERIFICATION' as const,
@@ -316,11 +326,13 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
               openedAt: row.opened_at,
               reasonCode: row.reason_code,
               quote: null,
-              payment: {
-                verificationId: row.target_id,
-                amountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
-                notIdentifiedMessage: defaultPaymentText,
-              },
+              payment: verificationId
+                ? {
+                    verificationId,
+                    amountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
+                    notIdentifiedMessage: defaultPaymentText,
+                  }
+                : null,
               requestText,
               policyLimit: null,
             };
@@ -367,6 +379,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           }
           const locked = await client.query<LockedPendency>(
             `SELECT actionable_pendencies.id, actionable_pendencies.kind,
+                    actionable_pendencies.target_type, actionable_pendencies.target_id,
                     actionable_pendencies.reason_code,
                     actionable_pendencies.conversation_id,
                     conversations.phone_number_id, contacts.whatsapp_user_id
@@ -387,11 +400,27 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           if (!row.conversation_id || !row.phone_number_id || !row.whatsapp_user_id) {
             return { status: 'conflict' as const };
           }
+          // Comprovante sem orçamento nem reserva: a Pendência aponta para a
+          // conversa e é resolvida pela resposta do dono, nunca pelo botão de
+          // pagamento (que exigiria uma verificação com valor).
+          const receiptWithoutTarget =
+            row.kind === 'PAYMENT_VERIFICATION' &&
+            row.target_type === 'CONVERSATION' &&
+            row.target_id === row.conversation_id;
+          if (receiptWithoutTarget) {
+            const allowed = await hasPermission(
+              client,
+              { authSubject: input.authSubject, tenantId: input.tenantId, scope },
+              'APROVAR_PAGAMENTOS',
+            );
+            if (!allowed) return { status: 'forbidden' as const };
+          }
           if (input.kind === 'CONDITION') {
             if (row.kind !== 'HUMAN_REQUEST' || !isPolicyException(row.reason_code)) {
               return { status: 'not_found' as const };
             }
           } else if (
+            !receiptWithoutTarget &&
             row.kind !== 'UNANSWERED_QUESTION' &&
             !(row.kind === 'CRITICAL_BLOCK' && isKnowledgeReason(row.reason_code))
           ) {
@@ -479,8 +508,8 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           if (!(await assertAttend(client, input.authSubject, input.tenantId))) {
             return { status: 'forbidden' as const };
           }
-          const pendency = await client.query<{ conversation_id: string | null }>(
-            `SELECT conversation_id FROM actionable_pendencies
+          const pendency = await client.query<{ conversation_id: string | null; kind: string }>(
+            `SELECT conversation_id, kind FROM actionable_pendencies
              WHERE tenant_id = $1 AND id = $2`,
             [input.tenantId, input.pendencyId],
           );
@@ -542,7 +571,9 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
               ? input.message === CONDITION_ACCEPTED_MESSAGE
                 ? 'WAITING_CONDITION_ACCEPTED'
                 : 'WAITING_CONDITION_REFUSED'
-              : 'WAITING_QUESTION_ANSWERED';
+              : pendency.rows[0]?.kind === 'PAYMENT_VERIFICATION'
+                ? 'WAITING_RECEIPT_ANSWERED'
+                : 'WAITING_QUESTION_ANSWERED';
           await client.query(
             `INSERT INTO audit_events (
                tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id

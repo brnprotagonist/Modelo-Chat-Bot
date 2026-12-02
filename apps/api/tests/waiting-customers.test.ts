@@ -466,4 +466,80 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     });
     expect(crossTenant.statusCode).toBe(404);
   });
+
+  it('resolve comprovante sem orçamento pela resposta do dono e não confunde conversa com verificação (#R1)', async () => {
+    const base = await seedConversation(tenant, phoneA, 'receipt');
+    await admin.query(
+      `UPDATE messages SET text_body = $3 WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenant, base.conversationId, 'Segue o comprovante do Pix'],
+    );
+    const pendency = await admin.query<{ id: string }>(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code, opened_at
+       ) VALUES ($1, 'PAYMENT_VERIFICATION', $2, 'CONVERSATION', $3, $3,
+         'APROVAR_PAGAMENTOS', 'COMPROVANTE_SEM_ORCAMENTO', now() - interval '4 minutes')
+       RETURNING id`,
+      [tenant, `waiting-receipt-${base.conversationId}`, base.conversationId],
+    );
+    const pendencyId = pendency.rows[0]!.id;
+
+    // A lista não inventa valor nem usa o id da conversa como verificação.
+    const list = await owner.inject(app, { method: 'GET', url: '/api/waiting-customers' });
+    expect(list.statusCode, list.body).toBe(200);
+    const item = (list.json().items as Array<{ id: string; kind: string; payment: unknown }>).find(
+      (candidate) => candidate.id === pendencyId,
+    )!;
+    expect(item).toMatchObject({ kind: 'PAYMENT_VERIFICATION', payment: null });
+
+    // O id da conversa não é um id de verificação: a rota de pagamento não
+    // confirma nada e o botão nunca aparece sem valor.
+    const confirm = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${base.conversationId}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: { result: 'CONFIRMED', amountCents: 5000 },
+    });
+    expect(confirm.statusCode).toBe(404);
+
+    // O dono responde pelo pop-up; a Pendência resolve sem marcar Comprou.
+    const answer = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/waiting-customers/${pendencyId}/answer`,
+      headers: { 'content-type': 'application/json' },
+      payload: { message: 'Recebi o comprovante, obrigado! Vou conferir e te retorno.' },
+    });
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(sent.at(-1)).toEqual({
+      to: '5511988receipt',
+      body: 'Recebi o comprovante, obrigado! Vou conferir e te retorno.',
+    });
+
+    const resolved = await admin.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id = $1 AND id = $2',
+      [tenant, pendencyId],
+    );
+    expect(resolved.rows[0]?.status).toBe('RESOLVED');
+    const control = await admin.query<{ control_state: string }>(
+      'SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2',
+      [tenant, base.conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
+    const contact = await admin.query<{ stage: string }>(
+      'SELECT stage FROM contacts WHERE tenant_id = $1 AND id = $2',
+      [tenant, base.contactId],
+    );
+    expect(contact.rows[0]?.stage).not.toBe('Comprou');
+    const verifications = await admin.query(
+      'SELECT 1 FROM payment_verifications WHERE tenant_id = $1 AND conversation_id = $2',
+      [tenant, base.conversationId],
+    );
+    expect(verifications.rowCount).toBe(0);
+    const audit = await admin.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1 AND target_type = 'ACTIONABLE_PENDENCY' AND target_id = $2`,
+      [tenant, pendencyId],
+    );
+    expect(audit.rows).toEqual([{ action: 'WAITING_RECEIPT_ANSWERED' }]);
+  });
 });
