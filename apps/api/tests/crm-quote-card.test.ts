@@ -18,6 +18,7 @@ const opportunityB = 'a3390000-0000-4000-8000-000000000008';
 const quoteToSend = 'a3390000-0000-4000-8000-000000000009';
 const quoteIsolation = 'a3390000-0000-4000-8000-00000000000a';
 const quoteOtherTenant = 'a3390000-0000-4000-8000-00000000000b';
+const quoteHumanSilence = 'a3390000-0000-4000-8000-00000000000c';
 const phoneNumberId = 'phone-ticket-339';
 
 const facts = [
@@ -106,6 +107,7 @@ withDatabase('CRM card Aguardando orçamento', () => {
        VALUES
        ($1,$2,'wamid.quote339.a1','INBOUND','text','Quero orçamento do sofá',now()),
        ($1,$2,'wamid.quote339.a2','INBOUND','text','E do sofá da sala?',now()),
+       ($1,$2,'wamid.quote339.a3','INBOUND','text','Quero o orçamento do sofá',now()),
        ($3,$4,'wamid.quote339.b1','INBOUND','text','Quero orçamento',now())`,
       [tenantA, conversationA, tenantB, conversationB],
     );
@@ -131,6 +133,7 @@ withDatabase('CRM card Aguardando orçamento', () => {
        VALUES
        ($1,$4,$5,$6,$7,'wamid.quote339.a1',$9::jsonb,$10),
        ($2,$4,$5,$6,$7,'wamid.quote339.a2',$9::jsonb,$10),
+       ($14,$4,$5,$6,$7,'wamid.quote339.a3',$9::jsonb,$10),
        ($3,$8,$11,$12,$13,'wamid.quote339.b1','{"facts":[],"updates":[]}'::jsonb,'other')`,
       [
         quoteToSend,
@@ -146,14 +149,25 @@ withDatabase('CRM card Aguardando orçamento', () => {
         contactB,
         conversationB,
         opportunityB,
+        quoteHumanSilence,
       ],
     );
     await pool.query(
       `INSERT INTO actionable_pendencies(tenant_id,kind,dedupe_key,target_type,target_id,conversation_id,required_permission)
        VALUES
        ($1,'QUOTE_REQUEST',$2,'QUOTE_REQUEST',$3,$4,'APROVAR_REJEITAR_ORCAMENTOS'),
-       ($1,'QUOTE_REQUEST',$5,'QUOTE_REQUEST',$6,$4,'APROVAR_REJEITAR_ORCAMENTOS')`,
-      [tenantA, quoteToSend, quoteToSend, conversationA, quoteIsolation, quoteIsolation],
+       ($1,'QUOTE_REQUEST',$5,'QUOTE_REQUEST',$6,$4,'APROVAR_REJEITAR_ORCAMENTOS'),
+       ($1,'QUOTE_REQUEST',$7,'QUOTE_REQUEST',$8,$4,'APROVAR_REJEITAR_ORCAMENTOS')`,
+      [
+        tenantA,
+        quoteToSend,
+        quoteToSend,
+        conversationA,
+        quoteIsolation,
+        quoteIsolation,
+        quoteHumanSilence,
+        quoteHumanSilence,
+      ],
     );
     auth = await startFakeNeonAuth();
     app = await buildApp({
@@ -337,7 +351,8 @@ withDatabase('CRM card Aguardando orçamento', () => {
       'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
       [tenantA, conversationA],
     );
-    expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+    // O envio do orçamento resolve a Pendência sem calar a IA (#461).
+    expect(conversation.rows[0]?.control_state).toBe('AI_ACTIVE');
 
     const after = await crmQuotes('auth-quote-owner');
     expect(after.json().items.some((quote: { id: string }) => quote.id === quoteToSend)).toBe(
@@ -371,5 +386,39 @@ withDatabase('CRM card Aguardando orçamento', () => {
       [tenantA, quoteIsolation],
     );
     expect(versions.rows[0]?.count).toBe(1);
+  });
+
+  it('mantém o silêncio de uma ação humana já ativa quando o orçamento é enviado', async () => {
+    // Uma mensagem real do dono (ou Assumir conversa) põe a conversa em
+    // HUMAN_ACTIVE; o envio do orçamento não devolve o controle para a IA.
+    const humanActionAt = new Date(Date.now() - 2 * 60 * 1000);
+    await pool.query(
+      `UPDATE conversations
+       SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_ACTIVITY',
+           control_updated_at = $3, updated_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, conversationA, humanActionAt],
+    );
+
+    const sent = await sendQuote('auth-quote-owner', quoteHumanSilence, {
+      valueType: 'FINAL',
+      amountCents: 150_000,
+    });
+    expect(sent.statusCode).toBe(201);
+
+    const conversation = await pool.query<{
+      control_state: string;
+      control_mode: string;
+      control_updated_at: Date;
+    }>(
+      `SELECT control_state, control_mode, control_updated_at
+       FROM conversations WHERE tenant_id=$1 AND id=$2`,
+      [tenantA, conversationA],
+    );
+    expect(conversation.rows[0]).toEqual(
+      expect.objectContaining({ control_state: 'HUMAN_ACTIVE', control_mode: 'HUMAN_ACTIVITY' }),
+    );
+    // O envio não reinicia nem encerra a janela aberta pela ação humana.
+    expect(conversation.rows[0]?.control_updated_at.getTime()).toBe(humanActionAt.getTime());
   });
 });
