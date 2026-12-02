@@ -1,4 +1,4 @@
-import type { ContactStage } from '@pulso/database';
+import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
@@ -71,16 +71,6 @@ export function customerRecentlyRequestedPix(context: ContextPack): boolean {
 
 class SchemaRejectedDecisionError extends RejectedDecisionError {}
 
-class StyleRejectedDecisionError extends RejectedDecisionError {
-  constructor(
-    message: string,
-    readonly warnings: readonly string[],
-    readonly decision: SalesTurnDecision,
-  ) {
-    super(message);
-  }
-}
-
 const runtimeBlockingStyleWarnings = new Set([
   'internal_jargon',
   'corporate_language',
@@ -125,14 +115,198 @@ export function sanitizeOwnerSummary(input: unknown): string | undefined {
 }
 
 /**
- * Única mensagem ao cliente quando a IA abre uma Pendência de Handoff.
- *
- * A decisão do Brian em 2026-11-12 vale para HUMAN_REQUEST, KNOWLEDGE_GAP e
- * KNOWLEDGE_CONFLICT: o cliente é avisado de que a equipe foi notificada, a IA
- * fica silenciosa e a Pendência só é resolvida pela resposta do dono no app
- * depois da coexistência. O texto não promete prazo, preço ou condição.
+ * Mensagens fixas ao cliente dos motivos fechados (decisão do Brian em
+ * 01/12/2026). O texto do modelo é substituído por estas mensagens: o cliente
+ * nunca recebe "avisei a equipe" fora destes casos e o dono sempre vê o mesmo
+ * encaminhamento para o mesmo motivo.
  */
-export const HANDOFF_CUSTOMER_NOTICE = 'Avisei a equipe, alguém vai te responder por aqui.';
+export const HANDOFF_CUSTOMER_MESSAGES = {
+  /** Pessoa, reclamação ou reembolso. */
+  PERSON: 'Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve.',
+  /** Condição fora da política comercial. */
+  CONDITION: 'Vou avaliar essa condição e já te retorno.',
+  /** Orçamento de algo que o catálogo não cobre. */
+  QUOTE: 'Um momento, vou avaliar com a equipe e já te retorno com o valor.',
+  /** Pergunta que a IA não sabe responder. */
+  QUESTION: 'Essa eu vou confirmar e já te falo.',
+  /** Comprovante para conferir fora de uma reserva: acusa sem citar a equipe (#462). */
+  RECEIPT: 'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
+} as const;
+
+/** Fala fixa por motivo fechado; `null` para motivo ausente ou desconhecido. */
+export function handoffCustomerMessage(reasonCode: string | null | undefined): string | null {
+  switch (reasonCode) {
+    case 'CUSTOMER_ASKED_PERSON':
+    case 'COMPLAINT_OR_REFUND':
+    case 'PAID_RESCHEDULE_OR_CANCEL':
+      return HANDOFF_CUSTOMER_MESSAGES.PERSON;
+    case 'COMMERCIAL_POLICY_EXCEPTION':
+      return HANDOFF_CUSTOMER_MESSAGES.CONDITION;
+    case 'UNCATALOGUED_QUOTE':
+      return HANDOFF_CUSTOMER_MESSAGES.QUOTE;
+    case 'UNANSWERED_QUESTION':
+      return HANDOFF_CUSTOMER_MESSAGES.QUESTION;
+    case 'PAYMENT_RECEIPT':
+      return HANDOFF_CUSTOMER_MESSAGES.RECEIPT;
+    default:
+      return null;
+  }
+}
+
+/** O modelo pediu Handoff por um motivo fora da lista fechada (vira venda). */
+export class UnrecognizedHandoffReasonError extends RejectedDecisionError {}
+
+/**
+ * Leitura determinística da política comercial em uma resposta. Um desconto,
+ * parcelamento ou sinal dentro do que o dono configurou passa; acima (ou
+ * quando a pergunta foi respondida com "não"), o turno vira Handoff por
+ * condição fora da política. Sem política no Context Pack, todo valor de
+ * desconto, parcela ou sinal está fora.
+ */
+export function analyzeCommercialPolicyReply(
+  replyText: string,
+  policy: ContextPack['commercial_policy'],
+): {
+  violation: 'discount' | 'installments' | 'deposit' | null;
+  approved: boolean;
+  cleanedReply: string;
+} {
+  const normalized = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const ranges: Array<[number, number]> = [];
+  let violation: 'discount' | 'installments' | 'deposit' | null = null;
+  const window = (index: number, length: number) =>
+    normalized.slice(Math.max(0, index - 48), Math.min(normalized.length, index + length + 32));
+  const discount = policy?.discount ?? null;
+  const installments = policy?.installments ?? null;
+  const deposit = policy?.deposit ?? null;
+
+  for (const match of normalized.matchAll(/(\d{1,3})\s*%/g)) {
+    const index = match.index ?? 0;
+    const percent = Number(match[1]);
+    if (!Number.isInteger(percent)) continue;
+    const near = window(index, match[0].length);
+    const depositClaim = /\b(?:sinal|entrada)\b/.test(near);
+    const discountClaim = /\bdesconto\b|\boff\b|\bpix\b|\ba\s*vista\b/.test(near);
+    if (depositClaim) {
+      if (!deposit?.required || deposit.percent === null || deposit.percent !== percent) {
+        violation = 'deposit';
+        break;
+      }
+      ranges.push([index, index + match[0].length]);
+      continue;
+    }
+    if (discountClaim) {
+      if (
+        !discount?.offered ||
+        discount.maxPercentPix === null ||
+        percent > discount.maxPercentPix
+      ) {
+        violation = 'discount';
+        break;
+      }
+      ranges.push([index, index + match[0].length]);
+    }
+  }
+
+  if (!violation) {
+    for (const match of normalized.matchAll(/(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b)/g)) {
+      const count = Number(match[1]);
+      // "1x" é pagamento à vista, não parcelamento.
+      if (count < 2) continue;
+      if (
+        !installments?.offered ||
+        installments.maxInstallments === null ||
+        count > installments.maxInstallments
+      ) {
+        violation = 'installments';
+        break;
+      }
+      ranges.push([match.index ?? 0, (match.index ?? 0) + match[0].length]);
+    }
+  }
+
+  if (violation) return { violation, approved: false, cleanedReply: replyText };
+  if (ranges.length === 0) return { violation: null, approved: false, cleanedReply: replyText };
+
+  let cleanedReply = '';
+  let cursor = 0;
+  for (const [start, end] of ranges.sort((left, right) => left[0] - right[0])) {
+    cleanedReply += replyText.slice(cursor, start) + ' ';
+    cursor = end;
+  }
+  cleanedReply += replyText.slice(cursor);
+  return {
+    violation: null,
+    approved: true,
+    // As palavras que acompanham o valor aprovado não são um novo valor.
+    cleanedReply: cleanedReply.replace(/\b(?:desconto|parcelamento|parcelas?)\b/gi, ' '),
+  };
+}
+
+/** A resposta prometeu condição fora da política: mensagem fixa + Pendência. */
+export function commercialPolicyExceptionDecision(decision: SalesTurnDecision): SalesTurnDecision {
+  return {
+    ...decision,
+    reply_parts: [HANDOFF_CUSTOMER_MESSAGES.CONDITION],
+    proposed_action: 'HANDOFF',
+    knowledge_status: 'SUFFICIENT',
+    handoff: {
+      requested: true,
+      reason: 'Condição fora da política comercial',
+      reason_code: 'COMMERCIAL_POLICY_EXCEPTION',
+    },
+    agendaAction: undefined,
+  };
+}
+
+/**
+ * Mensagem fixa de espera por assunto (#459). Uma cobrança do cliente sobre o
+ * assunto em espera nunca é respondida pelo modelo: o backend envia este texto
+ * uma vez a cada 30 minutos.
+ */
+export const PENDING_SUBJECT_WAITING_MESSAGES: Record<PendingSubject, string> = {
+  orçamento: 'Ainda estou cuidando do seu orçamento, já te retorno!',
+  condição: 'Ainda estou avaliando a condição que você pediu, já te retorno!',
+  comprovante: 'Ainda estou conferindo seu comprovante, já te retorno!',
+  atendimento: 'Ainda estou cuidando do seu pedido, já te retorno!',
+  pergunta: 'Ainda estou cuidando do seu pedido, já te retorno!',
+};
+
+export function waitingMessageForSubject(subject: PendingSubject): string {
+  return PENDING_SUBJECT_WAITING_MESSAGES[subject];
+}
+
+/**
+ * Resumo organizado do orçamento para o dono, montado somente com os campos
+ * estruturados do turno. O modelo não escreve este texto: nada é inferido.
+ */
+export function quoteRequestSummary(decision: SalesTurnDecision): string | null {
+  const quote = decision.quote_request;
+  if (!quote) return null;
+  const parts = [quote.item.trim()];
+  if (quote.quantity) parts.push(`quantidade ${quote.quantity.trim()}`);
+  if (quote.measurements) parts.push(quote.measurements.trim());
+  if (quote.photo_received) parts.push('foto enviada');
+  if (quote.desired_date) parts.push(`para ${quote.desired_date.trim()}`);
+  return [...new Set(parts.filter(Boolean))].join(' · ');
+}
+
+/** `true` quando o turno é a mensagem fixa de espera de algum assunto. */
+export function isWaitingMessageReply(replyParts: readonly string[]): boolean {
+  if (replyParts.length !== 1) return false;
+  return Object.values(PENDING_SUBJECT_WAITING_MESSAGES).includes(replyParts[0]!);
+}
+
+/** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
+function withWaitingReply(decision: SalesTurnDecision, text: string): SalesTurnDecision {
+  return {
+    ...decision,
+    reply_parts: [text],
+    proposed_action: 'REPLY_ONLY',
+    handoff: { requested: false, reason: null, reason_code: null },
+    agendaAction: undefined,
+  };
+}
 
 function softenColdTechnicalLanguage(value: string): string {
   return value
@@ -218,11 +392,15 @@ function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDec
     ...decision,
     reply_parts: decision.reply_parts.map(softenColdTechnicalLanguage),
   };
-  if (softened.proposed_action === 'HANDOFF') {
-    // Qualquer Handoff abre uma Pendência que silencia a conversa. O cliente
-    // recebe uma única mensagem curta avisando que a equipe foi notificada; a
-    // mensagem do modelo é substituída para o aviso ser sempre o mesmo.
-    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_NOTICE] };
+  // Um Handoff fechado usa a mensagem fixa do motivo; os estilos são reparados
+  // e enviados, nunca viram aviso genérico.
+  const closedMessage = handoffCustomerMessage(decision.handoff.reason_code);
+  if (softened.proposed_action === 'HANDOFF' && closedMessage) {
+    return { ...softened, reply_parts: [closedMessage] };
+  }
+  // Conhecimento bloqueante é a pergunta que a IA não sabe responder.
+  if (softened.proposed_action === 'HANDOFF' && decision.knowledge_status !== 'SUFFICIENT') {
+    return { ...softened, reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUESTION] };
   }
   return rebalanceReplyParts(softened);
 }
@@ -260,8 +438,12 @@ const commercialValuePattern =
   /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
 
 // A fixed advertised catalog price is different from a negotiated quote.
-function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextPack): boolean {
-  if (/desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
+function usesOnlyOwnerApprovedCatalogPrices(
+  replyText: string,
+  context: ContextPack,
+  policyValuesApproved = false,
+): boolean {
+  if (!policyValuesApproved && /desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
   const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
   const matches = [...replyText.matchAll(prices)];
   if (!matches.length) return false;
@@ -325,17 +507,53 @@ function usesOnlyOwnerApprovedCatalogPrices(replyText: string, context: ContextP
   });
 }
 
+/**
+ * Um valor de orçamento só pode ser repetido quando o dono o aprovou e enviou
+ * nesta conversa: o valor precisa bater exatamente com `approved_quote` e as
+ * condições precisam vir do texto aprovado, sem nenhum outro valor comercial.
+ */
+export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPack): boolean {
+  const quote = context.approved_quote;
+  if (!quote || !Number.isSafeInteger(quote.amountCents) || quote.amountCents <= 0) return false;
+  let remainder = replyText;
+  if (quote.conditions) {
+    const index = remainder.indexOf(quote.conditions);
+    if (index >= 0) {
+      remainder =
+        remainder.slice(0, index) + ' ' + remainder.slice(index + quote.conditions.length);
+    }
+  }
+  const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
+  let matched = 0;
+  let unknown = false;
+  remainder = remainder.replace(prices, (match, reais, reaisWords) => {
+    const raw = String(reais ?? reaisWords ?? '')
+      .replace(/\./g, '')
+      .replace(',', '.');
+    if (Math.round(Number(raw) * 100) === quote.amountCents) {
+      matched += 1;
+      return ' ';
+    }
+    unknown = true;
+    return match;
+  });
+  if (unknown || matched === 0) return false;
+  return !commercialValuePattern.test(
+    remainder.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+  );
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(input);
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 
-  const decision = repairStyleDeterministically({
+  let decision = repairStyleDeterministically({
     ...parsed.data,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
-  const replyText = decision.reply_parts.join('\n');
-  const normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  let replyText = decision.reply_parts.join('\n');
+  let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   const allowedSources = new Set([
     `playbook:${context.playbook.version}`,
@@ -346,9 +564,55 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       'AI decision cited a knowledge source outside the Context Pack',
     );
   }
+  // Cobrança do assunto em espera: o backend responde com a espera fixa do
+  // assunto mais antigo. O texto do modelo é descartado e nenhuma nova
+  // Pendência nasce deste turno (#459).
+  const openPendencyWaiting =
+    context.open_pendencies && context.open_pendencies.length > 0
+      ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
+      : null;
+  if (openPendencyWaiting && decision.chasing_pending_subject === true) {
+    return withWaitingReply(decision, openPendencyWaiting);
+  }
+  // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
+  // espera, um novo pedido de orçamento vira a espera fixa, que é limitada a uma
+  // mensagem a cada 30 minutos. O Handoff continua para o backend atualizar o
+  // escopo (o cliente pode ter corrigido medidas).
+  const quoteAlreadyPending = (context.open_pendencies ?? []).some(
+    (pendency) => pendency.subject === 'orçamento',
+  );
+  if (
+    quoteAlreadyPending &&
+    decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
+    decision.proposed_action === 'HANDOFF'
+  ) {
+    decision = {
+      ...decision,
+      reply_parts: [waitingMessageForSubject('orçamento')],
+      agendaAction: undefined,
+    };
+    replyText = decision.reply_parts.join('\n');
+    normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  }
   const handoffAction = decision.proposed_action === 'HANDOFF';
   if (handoffAction !== decision.handoff.requested) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
+  }
+  // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por
+  // uma resposta de venda determinística, sem Pendência (#458). O conflito de
+  // conhecimento bloqueante é a exceção: não é motivo comercial e já tem o
+  // próprio caminho crítico.
+  if (
+    handoffAction &&
+    decision.knowledge_status === 'SUFFICIENT' &&
+    !handoffCustomerMessage(decision.handoff.reason_code) &&
+    // A ação de agenda é validada contra a oferta do backend; quando ela exige
+    // uma pessoa, o motivo é remarcar ou cancelar depois de pago.
+    !decision.agendaAction
+  ) {
+    throw new UnrecognizedHandoffReasonError(
+      'AI proposed a handoff reason outside the closed list',
+    );
   }
 
   // Com agenda no Context Pack, uma agendaAction é validada contra a oferta do
@@ -361,6 +625,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
     };
   }
+  // Política comercial: a resposta pode repetir exatamente desconto,
+  // parcelamento e sinal do Meu Assistente. Acima disso (ou quando a resposta
+  // foi "não"), o turno vira Handoff por condição fora da política, com a
+  // mensagem fixa ao cliente e a Pendência do dono. Nenhuma segunda inferência.
+  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
+  if (policyOffer.violation) {
+    return commercialPolicyExceptionDecision(decision);
+  }
   // Currency spelling is not authorization. Every detected value still needs
   // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
@@ -369,10 +641,19 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
   }
 
-  const hasCommercialValue = commercialValuePattern.test(normalizedReply);
+  const commercialReplyText = policyOffer.cleanedReply;
+  const hasCommercialValue = commercialValuePattern.test(
+    commercialReplyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+  );
   const hasValidatedCatalogPrice =
-    hasCommercialValue && usesOnlyOwnerApprovedCatalogPrices(replyText, context);
-  if (hasCommercialValue && !hasValidatedCatalogPrice) {
+    hasCommercialValue &&
+    usesOnlyOwnerApprovedCatalogPrices(commercialReplyText, context, policyOffer.approved);
+  // O valor de um orçamento que o dono aprovou nesta conversa pode ser repetido;
+  // qualquer outro valor continua barrado (#461).
+  const repeatsOwnerApprovedQuote =
+    hasCommercialValue && usesOnlyOwnerApprovedQuote(commercialReplyText, context);
+  if (hasCommercialValue && !hasValidatedCatalogPrice && !repeatsOwnerApprovedQuote) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
   }
 
@@ -384,6 +665,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       normalizedReply,
     )
   ) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
   }
 
@@ -392,14 +674,25 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const unsupportedCommitment =
     /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
   if (unsupportedCommitment.test(normalizedReply)) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError(
       'AI reply attempted an unapproved warranty, deadline or availability commitment',
     );
   }
 
+  // Aprovar, reembolsar, remarcar ou cancelar é decisão do dono. Com um assunto
+  // em espera, o modelo nunca promete isso: o cliente recebe a espera fixa
+  // (#459). O guard não julga o pedido nem muda a Pendência do turno.
+  const pendingSubjectDecision =
+    /\b(?:aprov(?:ad[oa]|o|ei|ar)|autoriz(?:ad[oa]|o)|liber(?:ad[oa]|o)|reembols\w+|estorn\w+|remarc\w+|reagend\w+|cancel(?:ad[oa]|o|ei|ar|amento))\b/i;
+  if (openPendencyWaiting && pendingSubjectDecision.test(normalizedReply)) {
+    return withWaitingReply(decision, openPendencyWaiting);
+  }
+
   // Um horário na resposta precisa existir na oferta do backend; com ação de
   // agenda o texto é substituído pelo template, então o guard só vale sem ação.
   if (!decision.agendaAction && mentionsUnavailableTime(replyText, context)) {
+    if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
 
@@ -430,6 +723,29 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   const lastCustomerMessage =
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
+  // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
+  // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
+  styleWarningsFor(
+    decision,
+    lastCustomerMessage,
+    hasValidatedCatalogPrice || repeatsOwnerApprovedQuote,
+  );
+
+  return {
+    ...decision,
+    memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
+  };
+}
+
+/**
+ * Códigos de estilo que o turno apresentou depois do reparo determinístico.
+ * São registrados no log e nunca recusam a resposta (issue #457).
+ */
+export function styleWarningsFor(
+  decision: SalesTurnDecision,
+  lastCustomerMessage: string,
+  hasValidatedCatalogPrice: boolean,
+): string[] {
   const styleWarnings: string[] = [
     ...conversationStyleWarnings(decision.reply_parts, lastCustomerMessage).filter(
       (warning) =>
@@ -441,32 +757,18 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (decision.reply_parts.length > 2) {
     styleWarnings.push('too_many_reply_parts');
   }
-  if (handoffAction && decision.reply_parts.length !== 1) {
+  if (decision.proposed_action === 'HANDOFF' && decision.reply_parts.length !== 1) {
     styleWarnings.push('handoff_must_be_one_short_message');
   }
   if (
-    handoffAction &&
+    decision.proposed_action === 'HANDOFF' &&
     /\b(?:pode|consegue)\s+(?:assumir|atender|organizar|responder|trabalhar|entender|manter)\b/i.test(
-      replyText,
+      decision.reply_parts.join('\n'),
     )
   ) {
     styleWarnings.push('handoff_repeated_product_pitch');
   }
-  if (styleWarnings.length > 0) {
-    throw new StyleRejectedDecisionError(
-      `AI reply failed conversation style guardrails: ${styleWarnings.join(', ')}`,
-      styleWarnings,
-      {
-        ...decision,
-        memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
-      },
-    );
-  }
-
-  return {
-    ...decision,
-    memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
-  };
+  return styleWarnings;
 }
 
 export async function acceptSalesDecision(
@@ -474,17 +776,24 @@ export async function acceptSalesDecision(
   context: ContextPack,
 ): Promise<{ decision: SalesTurnDecision; styleWarnings: readonly string[] | null }> {
   const rawDecision = await decide(context);
-  try {
-    return {
-      decision: validateSalesDecision(rawDecision, context),
-      styleWarnings: null,
-    };
-  } catch (error) {
-    if (!(error instanceof StyleRejectedDecisionError)) throw error;
-    throw new StyleRejectedDecisionError(
-      `AI reply still failed style guardrails after deterministic repair: ${error.warnings.join(', ')}`,
-      error.warnings,
-      error.decision,
-    );
-  }
+  const decision = validateSalesDecision(rawDecision, context);
+  const lastCustomerMessage =
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
+      ?.body ?? '';
+  const replyText = decision.reply_parts.join('\n');
+  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
+  const hasValidatedCatalogPrice =
+    commercialValuePattern.test(
+      policyOffer.cleanedReply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+    ) &&
+    usesOnlyOwnerApprovedCatalogPrices(policyOffer.cleanedReply, context, policyOffer.approved);
+  const warnings = styleWarningsFor(
+    decision,
+    lastCustomerMessage,
+    hasValidatedCatalogPrice || usesOnlyOwnerApprovedQuote(policyOffer.cleanedReply, context),
+  );
+  return {
+    decision,
+    styleWarnings: warnings.length > 0 ? warnings : null,
+  };
 }

@@ -22,7 +22,7 @@ import { timeAgo } from './relative-time.js';
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
   ConfiguratorConfiguration,
-  'businessSummary' | 'pricingPolicy' | 'requiredCustomerData' | 'handoffRules'
+  'businessSummary' | 'pricingPolicy' | 'requiredCustomerData' | 'handoffRules' | 'commercialPolicy'
 > & {
   catalogEntries: ConfiguratorConfiguration['proposedCatalogEntries'];
   configuratorRevision?: number | null;
@@ -36,6 +36,7 @@ function companyProposal(
     pricingPolicy: config.pricingPolicy,
     requiredCustomerData: config.requiredCustomerData,
     handoffRules: config.handoffRules,
+    commercialPolicy: config.commercialPolicy ?? null,
     catalogEntries: config.proposedCatalogEntries,
     configuratorRevision: sourceRevision,
   };
@@ -91,6 +92,7 @@ type AssistantSettings = {
   publishedVersion?: number;
   publishedHistory?: PublishedProfile[];
   suggestions?: GuidanceSuggestion[];
+  missingAssistantQuestions?: string[];
   capabilities?: { simulation: boolean; publishing: boolean; configurator?: boolean };
 };
 
@@ -272,6 +274,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         configuratorState?.configuration.requiredCustomerData ??
         '',
       handoffRules: previous?.handoffRules ?? configuratorState?.configuration.handoffRules ?? '',
+      commercialPolicy:
+        previous?.commercialPolicy ?? configuratorState?.configuration.commercialPolicy ?? null,
       configuratorRevision: configurationRevision,
       catalogEntries: entries,
     }));
@@ -472,7 +476,10 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         }
         return;
       }
-      const result = (await response.json()) as { draft: AssistantDraft };
+      const result = (await response.json()) as {
+        draft: AssistantDraft;
+        missingAssistantQuestions?: string[];
+      };
       if (!current()) return;
       setRevision(result.draft.revision);
       manualTouched.current = false;
@@ -481,7 +488,15 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       setObjectiveText(result.draft.objectiveText);
       setInstructionsText(result.draft.instructionsText ?? '');
       setCompanyConfiguration(result.draft.companyConfiguration ?? null);
-      setSettings((previous) => (previous ? { ...previous, draft: result.draft } : previous));
+      setSettings((previous) =>
+        previous
+          ? {
+              ...previous,
+              draft: result.draft,
+              missingAssistantQuestions: result.missingAssistantQuestions ?? [],
+            }
+          : previous,
+      );
       setReviewed(null);
       setPublishApproved(false);
       setSaveFailed(false);
@@ -652,6 +667,25 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       });
       if (!current()) return;
       if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as {
+          error?: string;
+          missing?: string[];
+        } | null;
+        if (failure?.error === 'assistant_incomplete') {
+          setSettings((previous) =>
+            previous
+              ? {
+                  ...previous,
+                  missingAssistantQuestions:
+                    failure.missing ?? previous.missingAssistantQuestions ?? [],
+                }
+              : previous,
+          );
+          setPublicationMessage(
+            'Responda as perguntas obrigatórias do Meu Assistente antes de publicar.',
+          );
+          return;
+        }
         setPublicationMessage(
           response.status === 409
             ? 'Versão alterada em outra sessão. Recarregue antes de publicar.'
@@ -954,7 +988,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         publishing ||
         publicationUnconfirmed ||
         loading ||
-        conflicted
+        conflicted ||
+        (settings.missingAssistantQuestions?.length ?? 0) > 0
       }
       onClick={() => void submitPublication('publish')}
     >
@@ -978,6 +1013,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       objectiveText={objectiveText}
       instructionsText={instructionsText}
       gaps={summary.missingCount}
+      missingQuestions={settings.missingAssistantQuestions}
       published={draftIsPublished}
       publishing={publishing}
       publishedVersion={settings.publishedVersion ?? null}

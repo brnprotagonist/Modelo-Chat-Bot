@@ -59,6 +59,22 @@ No Meu Assistente, o dono informa o site da empresa e usa `Estudar site`. O assi
 
 O rascunho recebe os campos encontrados com a marca `Vindo do site`. Preços e prazos do site aparecem como `Confirme este preço` até o dono aprovar. A IA continua usando só o Playbook ou o catálogo publicado.
 
+## Meu Assistente obrigatório e portão de ativação
+
+Arquivos: `apps/api/src/assistant-configurator.ts`, `apps/api/src/assistant-company.ts`, `packages/database/src/setup-assistant.ts`, `apps/web/src/assistant-configurator.tsx`, `apps/web/src/assistant-publish-review.tsx` e `apps/web/src/setup-assistant.tsx`.
+
+O Meu Assistente tem três perguntas obrigatórias de política comercial:
+
+- `Você dá desconto?` — não, ou sim até X% à vista no Pix;
+- `Parcela?` — não, ou sim até N vezes no cartão, com ou sem juros;
+- `Pede sinal ou entrada?` — não, ou sim, X%.
+
+As respostas ficam na configuração da empresa (`company_configuration`, jsonb), no bloco `commercialPolicy`: `discount { offered, maxPercentPix }`, `installments { offered, maxInstallments, withInterest }` e `deposit { required, percent }`. Cada bloco começa `null` (pergunta em aberto). Desconto e sinal aceitam percentual inteiro de 1 a 100; parcelamento aceita de 2 a 24 vezes. A conversa do Meu Assistente preenche a política com a mesma chamada de IA que já configura a empresa, inclusive numa frase como “dou 5% no Pix e parcelo em 3x”.
+
+A IA só liga e o perfil só publica com **todas** as perguntas obrigatórias respondidas: identidade, negócio, objetivo, preços, dados do cliente, encaminhamento humano e as três da política. O portão vale para todas as empresas. A API recusa ligar a IA e publicar com `409 assistant_incomplete` e a lista `missing` das perguntas abertas (`missingMandatoryAssistantQuestions`, em `packages/database/src/setup-assistant.ts`). O painel mostra a lista onde ficam os botões de ligar e publicar, e cada item leva à pergunta no Meu Assistente. A publicação só é recusada para o perfil novo; restaurar uma versão anterior continua permitido.
+
+O portão não pausa a IA em operação sozinho: a pausa no worker é uma tarefa separada. A política comercial também ainda não entra no Context Pack; isso é tarefa separada.
+
 
 ## Estados
 

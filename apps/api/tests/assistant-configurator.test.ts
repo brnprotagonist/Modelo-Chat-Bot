@@ -162,6 +162,11 @@ describe('configurator proposals are untrusted configuration', () => {
       requiredCustomerData: 'Nome e cidade.',
       handoffRules: 'Chamar humano para preço; não prometer prazo.',
       pricingPolicy: 'QUOTE_REQUIRED',
+      commercialPolicy: {
+        discount: { offered: true, maxPercentPix: 5 },
+        installments: { offered: true, maxInstallments: 3, withInterest: true },
+        deposit: { required: false, percent: null },
+      },
       pendingFields: [],
     };
     const next = applyConfiguratorResult(
@@ -202,6 +207,11 @@ describe('configurator proposals are untrusted configuration', () => {
     ];
     state.configuration.pendingFields = nextQuestion ? ['identity'] : [];
     state.configuration.assistantName = nextQuestion ? '' : 'Lia';
+    state.configuration.commercialPolicy = {
+      discount: { offered: false, maxPercentPix: null },
+      installments: { offered: false, maxInstallments: null, withInterest: null },
+      deposit: { required: false, percent: null },
+    };
     const next = applyConfiguratorResult(
       state,
       'Lia',
@@ -224,6 +234,11 @@ describe('configurator proposals are untrusted configuration', () => {
     // Leaves only the requested requirement missing so a provider proposal for it is accepted.
     function onlyPending(key: (typeof requirementKeys)[number]) {
       const base = initialConfiguratorState('Empresa A');
+      const policy = {
+        discount: { offered: true, maxPercentPix: 5 },
+        installments: { offered: true, maxInstallments: 3, withInterest: true },
+        deposit: { required: false, percent: null },
+      } as const;
       const answered = {
         assistantName: 'Lia',
         businessSummary: 'Tapeçaria residencial.',
@@ -231,6 +246,7 @@ describe('configurator proposals are untrusted configuration', () => {
         requiredCustomerData: 'Nome e bairro.',
         handoffRules: 'Chamar uma pessoa para preço e prazo.',
         pricingPolicy: 'QUOTE_REQUIRED',
+        commercialPolicy: policy,
       } as const;
       const blanked = {
         identity: { assistantName: '' },
@@ -240,6 +256,9 @@ describe('configurator proposals are untrusted configuration', () => {
         pricing: { pricingPolicy: 'PENDING' },
         customerData: { requiredCustomerData: '' },
         handoff: { handoffRules: '' },
+        discount: { commercialPolicy: { ...policy, discount: null } },
+        installments: { commercialPolicy: { ...policy, installments: null } },
+        deposit: { commercialPolicy: { ...policy, deposit: null } },
       }[key];
       return configurationSchema.parse({
         ...base.configuration,
@@ -292,15 +311,18 @@ describe('configurator proposals are untrusted configuration', () => {
       expect(requirementExamples[key].trim().length).toBeGreaterThan(2);
       expect(requirementExamples[key].length).toBeLessThanOrEqual(500);
     });
-    it.each(['pricing', 'handoff'] as const)('labels the %s example as an example', (key) => {
-      expect(requirementExamples[key]).toMatch(/^Exemplo: /);
-      expect(configuratorExample(key, 'Cada caso é orçado na visita.')).toBe(
-        'Exemplo: Cada caso é orçado na visita.',
-      );
-      expect(configuratorExample(key, 'Exemplo: cobramos por visita.')).toBe(
-        'Exemplo: cobramos por visita.',
-      );
-    });
+    it.each(['pricing', 'handoff', 'discount', 'installments', 'deposit'] as const)(
+      'labels the %s example as an example',
+      (key) => {
+        expect(requirementExamples[key]).toMatch(/^Exemplo: /);
+        expect(configuratorExample(key, 'Cada caso é orçado na visita.')).toBe(
+          'Exemplo: Cada caso é orçado na visita.',
+        );
+        expect(configuratorExample(key, 'Exemplo: cobramos por visita.')).toBe(
+          'Exemplo: cobramos por visita.',
+        );
+      },
+    );
     it.each(['identity', 'business', 'objective', 'personality', 'customerData'] as const)(
       'does not label the %s answer as a decision example',
       (key) => {
@@ -345,6 +367,11 @@ describe('configurator proposals are untrusted configuration', () => {
         requiredCustomerData: 'Nome e cidade.',
         handoffRules: 'Chamar humano para preço; não prometer prazo.',
         pricingPolicy: 'QUOTE_REQUIRED' as const,
+        commercialPolicy: {
+          discount: { offered: false, maxPercentPix: null },
+          installments: { offered: false, maxInstallments: null, withInterest: null },
+          deposit: { required: false, percent: null },
+        },
         pendingFields: [],
       };
       const next = nextConfiguratorQuestion(configuration, {
@@ -356,6 +383,76 @@ describe('configurator proposals are untrusted configuration', () => {
       expect(next.nextRequirement).toBeNull();
       expect(next.nextExample).toBeNull();
     });
+  });
+  it('fills discount 5% and 3 installments from the conversational answer', () => {
+    const state = initialConfiguratorState('Empresa A');
+    const configuration = configurationSchema.parse({
+      ...state.configuration,
+      commercialPolicy: {
+        ...state.configuration.commercialPolicy,
+        discount: { offered: true, maxPercentPix: 5 },
+        installments: { offered: true, maxInstallments: 3, withInterest: null },
+      },
+      pendingFields: state.configuration.pendingFields.filter(
+        (key) => key !== 'discount' && key !== 'installments',
+      ),
+    });
+    const next = applyConfiguratorResult(
+      state,
+      'dou 5% no Pix e parcelo em 3x',
+      {
+        output: {
+          configuration,
+          reply: 'Anotei o desconto e o parcelamento.',
+          nextQuestion: null,
+          nextRequirement: null,
+          updatedFields: ['commercialPolicy'],
+        },
+        inputTokens: 10,
+        outputTokens: 10,
+      },
+      'Empresa A',
+    );
+    expect(next.configuration.commercialPolicy).toMatchObject({
+      discount: { offered: true, maxPercentPix: 5 },
+      installments: { offered: true, maxInstallments: 3 },
+    });
+    expect(next.missingFields).not.toContain('discount');
+    expect(next.missingFields).not.toContain('installments');
+    expect(next.nextQuestion).not.toBe('Você dá desconto?');
+    expect(next.nextQuestion).not.toBe('Parcela?');
+  });
+  it('rejects commercial policy values outside the allowed ranges', () => {
+    const base = initialConfiguratorState('Empresa A').configuration;
+    for (const commercialPolicy of [
+      {
+        discount: { offered: true, maxPercentPix: 0 },
+        installments: null,
+        deposit: null,
+      },
+      {
+        discount: null,
+        installments: { offered: true, maxInstallments: 1, withInterest: false },
+        deposit: null,
+      },
+      {
+        discount: null,
+        installments: { offered: true, maxInstallments: 25, withInterest: false },
+        deposit: null,
+      },
+      {
+        discount: null,
+        installments: null,
+        deposit: { required: true, percent: 0 },
+      },
+      {
+        discount: { offered: false, maxPercentPix: 5 },
+        installments: null,
+        deposit: null,
+      },
+    ]) {
+      expect(configurationSchema.safeParse({ ...base, commercialPolicy }).success).toBe(false);
+    }
   });
   it('uses isolated credentials/model independently of the sales model', () => {
     const env = parseConfiguratorEnv({
@@ -371,7 +468,7 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(state.messages[0]?.content).toContain('preços');
     expect(state.messages[0]?.content).not.toContain('Como quer chamar');
     expect(state.configuration.companyName).toBe('Empresa A');
-    expect(state.missingFields).toHaveLength(7);
+    expect(state.missingFields).toHaveLength(10);
   });
   it.each(['Qual nome prefere?', 'Agora escolha o tom do assistente.'])(
     'keeps the next question on the company brief when the provider skips ahead: %s',
@@ -415,7 +512,7 @@ describe('configurator proposals are untrusted configuration', () => {
       companyFieldsReviewed: ['business', 'objective', 'pricing', 'customerData', 'handoff'],
     });
     expect(companyBriefComplete(configuration)).toBe(true);
-    expect(normalizeConfiguration(configuration, 'Empresa A').missingFields).toHaveLength(7);
+    expect(normalizeConfiguration(configuration, 'Empresa A').missingFields).toHaveLength(10);
     expect(
       configurationSchema.safeParse({ ...configuration, companyFieldsReviewed: ['publish'] })
         .success,
@@ -434,7 +531,7 @@ describe('configurator proposals are untrusted configuration', () => {
       { ...initial.configuration, pendingFields: [] },
       'Empresa A',
     );
-    expect(normalized.missingFields).toHaveLength(6);
+    expect(normalized.missingFields).toHaveLength(9);
     expect(normalized.readiness).toBe('incomplete');
   });
 

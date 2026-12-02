@@ -43,6 +43,32 @@ const motorRules = [
   'contact.stage é a Etapa atual do contato. Preencha contact_stage com a Etapa resultante deste turno: Em atendimento na conversa ativa sem orçamento em jogo, Aguardando orçamento quando o cliente pediu um valor que depende de pessoa, Orçamento enviado quando o orçamento já foi apresentado, Aguardando pagamento quando o cliente aceitou, Comprovante enviado quando há comprovante a verificar, Sem interesse somente após recusa clara da compra e Novo apenas sem atendimento. Nunca use Comprou: pagamento confirmado só existe pelo botão Confirmar pagamento. Nenhuma Etapa autoriza silêncio; se o contato estava em Comprou ou Sem interesse e volta com interesse, use Em atendimento.',
 ];
 
+/**
+ * Regra do Motor quando existe assunto em espera (#459): a IA continua
+ * atendendo, mas nunca decide nem promete nada sobre o que o dono está
+ * resolvendo.
+ */
+export const OPEN_PENDENCY_MOTOR_RULE =
+  'open_pendencies lista assuntos em espera com o dono (orçamento, condição, comprovante, atendimento ou pergunta) e desde quando. Nunca decida, prometa, aprove, recuse, remeta ou confirme nada sobre um assunto em open_pendencies; ele depende de uma pessoa. Continue respondendo normalmente todo o resto: dúvidas, catálogo, horários, reserva e demais serviços. Quando o cliente cobrar apenas o assunto em espera, marque chasing_pending_subject como true e deixe o backend responder com a mensagem fixa de espera.';
+
+/**
+ * Regras do orçamento fora do catálogo (#461). A coleta acontece antes do
+ * Handoff, o aviso sai uma vez e o valor aprovado pelo dono é a única fonte de
+ * preço depois do envio.
+ */
+export const QUOTE_COLLECTION_MOTOR_RULE =
+  'Para orçamento de algo que o catálogo não cobre, colete o mínimo antes de levar ao dono: o que é, quantidade, medidas ou foto e a data desejada. Pergunte só um dado por turno, o mais útil, e nunca repita um dado que o cliente já respondeu na conversa ou mandou por foto. Com o mínimo completo (o que é, quantidade e medidas ou foto; a data é opcional se ele preferir não informar), use proposed_action HANDOFF com handoff.requested true e handoff.reason_code UNCATALOGUED_QUOTE, preencha quote_request com os dados coletados e não escreva o aviso ao cliente: o backend envia uma única vez. Nunca informe, estime ou prometa o valor do orçamento.';
+
+export const APPROVED_QUOTE_MOTOR_RULE =
+  'approved_quote é o orçamento que o dono aprovou e já enviou nesta conversa. É a única fonte de valor de orçamento: repita exatamente amountCents formatado em reais e as conditions aprovadas quando o cliente perguntar ou quando for cobrar, e siga a venda normalmente com pagamento Pix e agenda. Nunca crie, estime, arredonde ou negocie outro valor nem mude as condições. Se o valor já venceu, não o repita: avise que vai confirmar de novo com uma pessoa.';
+
+/**
+ * Regra do Motor quando a empresa respondeu a política comercial no Meu
+ * Assistente. O Context Pack entrega os valores exatos; a IA aplica só eles.
+ */
+export const COMMERCIAL_POLICY_MOTOR_RULE =
+  'commercial_policy é a política comercial publicada pelo proprietário e a única fonte de desconto, parcelamento e sinal. Aplique exatamente o configurado, sem pedir autorização a uma pessoa: se discount.offered for true, ofereça no máximo discount.maxPercentPix por cento de desconto somente no Pix à vista; se offered for false, não ofereça desconto. Se installments.offered for true, ofereça até installments.maxInstallments parcelas no cartão, com juros quando withInterest for true e sem juros quando for false; se offered for false, não ofereça parcelamento. Se deposit.required for true, peça deposit.percent por cento de sinal; se required for false, não peça sinal. Nunca ofereça desconto, parcela ou sinal acima ou diferente do configurado nem invente valores. Se o cliente pedir uma condição acima da política, use proposed_action HANDOFF com handoff.requested true e handoff.reason_code COMMERCIAL_POLICY_EXCEPTION.';
+
 const assistantTones = {
   FRIENDLY_CLOSE:
     'Simpático e próximo: caloroso e pessoal, em linguagem cotidiana, com no máximo 1 emoji quando o momento for leve',
@@ -210,6 +236,7 @@ export function buildContextPack(input: {
   opportunitySummary: string | null;
   contactMemory?: Array<{ key: string; value: string }>;
   quoteState?: QuoteContextState | null;
+  approvedQuote?: ContextPack['approved_quote'];
   paymentPix?: {
     label: string;
     keyType: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
@@ -284,6 +311,14 @@ export function buildContextPack(input: {
       ? null
       : companyConfigurationSchema.parse(input.companyConfiguration);
   const preview = input.configurationSource === 'DRAFT_PREVIEW';
+  const configuredPolicy = companyConfiguration?.commercialPolicy ?? null;
+  // Pergunta em aberto não entra no Context Pack: sem nenhuma das três
+  // respostas, o portão do Meu Assistente já pausa a IA.
+  const commercialPolicy =
+    configuredPolicy &&
+    (configuredPolicy.discount || configuredPolicy.installments || configuredPolicy.deposit)
+      ? configuredPolicy
+      : null;
   const catalog = companyConfiguration?.catalogEntries ?? input.approvedCatalog ?? [];
   const catalogFacts = catalog.map((entry) => {
     const price =
@@ -339,8 +374,13 @@ export function buildContextPack(input: {
           ]
         : []),
       // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
+      QUOTE_COLLECTION_MOTOR_RULE,
+      // O simulador e o WhatsApp recebem as mesmas regras do perfil publicado.
       ...(input.assistantProfile ? assistantProfileRules(input.assistantProfile.personality) : []),
+      ...(input.approvedQuote ? [APPROVED_QUOTE_MOTOR_RULE] : []),
+      ...(commercialPolicy ? [COMMERCIAL_POLICY_MOTOR_RULE] : []),
     ],
+    ...(commercialPolicy ? { commercial_policy: commercialPolicy } : {}),
     ...(companyConfiguration
       ? {
           company_configuration: {
@@ -429,6 +469,8 @@ export function buildContextPack(input: {
     })),
     missing_required_fields: [],
     quote_state: freshFirstContact ? null : (input.quoteState ?? null),
+    approved_quote: freshFirstContact ? null : (input.approvedQuote ?? null),
+    open_pendencies: [],
     payment: {
       pix: input.paymentPix
         ? {

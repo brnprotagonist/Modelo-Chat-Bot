@@ -319,9 +319,15 @@ describeWithDatabase('Kapso channel webhook and history import', () => {
       `SELECT direction FROM messages WHERE external_message_id = 'wamid.echo.1'`,
     );
     expect(messages.rows).toEqual([{ direction: 'OUTBOUND' }]);
-    const jobs = await pool.query(`SELECT 1 FROM conversation_jobs WHERE tenant_id = $1`, [
-      tenantMeta,
-    ]);
+    // O eco não abre atendimento. Outros testes desta suíte já podem ter
+    // enfileirado um turno noutra conversa do mesmo tenant.
+    const jobs = await pool.query(
+      `SELECT 1 FROM conversation_jobs j
+       JOIN conversations c ON c.tenant_id = j.tenant_id AND c.id = j.conversation_id
+       JOIN contacts ON contacts.tenant_id = c.tenant_id AND contacts.id = c.contact_id
+       WHERE j.tenant_id = $1 AND contacts.whatsapp_user_id = '5513990000099'`,
+      [tenantMeta],
+    );
     expect(jobs.rowCount).toBe(0);
   });
 

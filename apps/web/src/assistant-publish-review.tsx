@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import type { Item } from './assistant-catalog.js';
+import { MissingAssistantQuestions } from './assistant-configurator.js';
 import { Icon, type IconName } from './ui/index.js';
 import './assistant-publish-review.css';
 
@@ -71,6 +72,8 @@ export type PublishReviewProps = {
   objectiveText: string;
   instructionsText: string;
   gaps: number;
+  /** Perguntas obrigatórias do Meu Assistente ainda em aberto. */
+  missingQuestions?: readonly string[];
   published: boolean;
   publishing: boolean;
   publishedVersion: number | null;
@@ -214,6 +217,7 @@ export function PublishReview(props: PublishReviewProps) {
           }
         />
       </ol>
+      <MissingAssistantQuestions keys={props.missingQuestions ?? []} />
       {props.canEdit ? (
         <label className="publish-consent">
           <input

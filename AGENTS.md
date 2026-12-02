@@ -35,7 +35,7 @@ Decisões, restrições, preferências do Brian e fatos operacionais datados fic
 - isolamento absoluto entre tenants;
 - autorização no backend para toda ação sensível;
 - idempotência de webhooks e ações críticas;
-- IA silenciosa enquanto uma pendência de Handoff está aberta;
+- uma pendência em espera nunca cala a IA: só o assunto em espera fica com o dono, a IA nunca decide nem promete esse assunto e continua atendendo o resto;
 - nenhuma Etapa silencia a IA;
 - preço, desconto, prazo, disponibilidade e condição vêm só do Playbook ou do catálogo publicado;
 - a IA repete o valor de um orçamento enviado pelo painel e, depois da coexistência, um preço que o dono escreveu no app naquela conversa; ela nunca cria um valor novo;

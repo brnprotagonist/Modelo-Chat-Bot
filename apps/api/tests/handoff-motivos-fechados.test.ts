@@ -1,0 +1,390 @@
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { configureWhatsAppIntegration, migrate, OPEN_HANDOFF_PENDENCY_SQL } from '@pulso/database';
+import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import {
+  acceptSalesDecision,
+  HANDOFF_CUSTOMER_MESSAGES,
+  quoteRequestSummary,
+  RejectedDecisionError,
+  validateSalesDecision,
+  waitingMessageForSubject,
+} from '../src/sales/decision.js';
+import { rejectedDecisionFallback, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
+import type { ClaimedSalesJob } from '@pulso/database';
+
+/**
+ * Issues #457 e #458: estilo nunca vira Handoff; Handoff só por motivo fechado,
+ * com mensagem fixa e Pendência do tipo certo.
+ */
+
+const job = {
+  id: randomUUID(),
+  tenantId: 'a6300000-0000-4000-8000-000000000777',
+  conversationId: randomUUID(),
+  phoneNumberId: 'w-fechados',
+  latestExternalMessageId: 'wamid.fechados.1',
+  generation: 1,
+} as unknown as ClaimedSalesJob;
+
+function context(overrides: Partial<ContextPack> = {}): ContextPack {
+  return {
+    tenant: { id: job.tenantId, name: 'Empresa Fechada' },
+    contact: { name: null, relationship: 'FIRST_CONTACT', stage: 'Em atendimento' },
+    motor_rules: [],
+    playbook: { version: '1.0', runtime_content: 'Treinamento NR-17 para equipes.' },
+    contact_memory: [],
+    approved_sources: [],
+    opportunity_summary: null,
+    session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },
+    entry_route: null,
+    recent_messages: [
+      {
+        direction: 'INBOUND',
+        body: 'Oi',
+        sent_at: new Date().toISOString(),
+        interaction: null,
+        media: null,
+      },
+    ],
+    missing_required_fields: [],
+    quote_state: null,
+    payment: { pix: null },
+    handoff_state: 'AI_ACTIVE',
+    ...overrides,
+  };
+}
+
+function decision(
+  overrides: Partial<SalesTurnDecision> & {
+    handoff?: Partial<SalesTurnDecision['handoff']>;
+  } = {},
+): SalesTurnDecision {
+  const { handoff: handoffOverride, ...rest } = overrides;
+  return {
+    reply_parts: ['Oi! Tudo bem? Me conta o que você precisa'],
+    intent: 'GREETING',
+    commercial_stage: 'Em atendimento',
+    temperature: 'MORNO',
+    signals: [],
+    classification_reason: 'Cliente cumprimentou.',
+    objection: null,
+    facts_learned: [],
+    media_observations: [],
+    knowledge_sources_used: ['playbook:1.0'],
+    knowledge_status: 'SUFFICIENT',
+    missing_required_fields: [],
+    next_best_action: 'Continuar a conversa.',
+    proposed_action: 'REPLY_ONLY',
+    memory_updates: [],
+    opportunity_updates: [],
+    ...rest,
+    handoff: { requested: false, reason: null, ...handoffOverride },
+  };
+}
+
+describe('estilo nunca vira Handoff (#457)', () => {
+  it.each(['period_heavy_bubble', 'high_customer_repetition'])(
+    'envia a resposta reparada com %s, sem Pendência e sem Handoff',
+    async (warning) => {
+      const reply =
+        warning === 'period_heavy_bubble'
+          ? 'Poxa, entendo. A gente olha com calma. Me manda uma foto. Aí eu vejo pra você.'
+          : 'Tenho uma transportadora com doze funcionarios e preciso de um treinamento de seguranca do trabalho para a equipe';
+      let calls = 0;
+      const customerBody =
+        warning === 'high_customer_repetition'
+          ? 'Tenho uma transportadora com doze funcionarios e preciso de treinamento de seguranca do trabalho'
+          : 'Oi, tudo bem?';
+      const accepted = await acceptSalesDecision(
+        async () => {
+          calls += 1;
+          return decision({ reply_parts: [reply] });
+        },
+        context({
+          recent_messages: [
+            {
+              direction: 'INBOUND',
+              body: customerBody,
+              sent_at: new Date().toISOString(),
+              interaction: null,
+              media: null,
+            },
+          ],
+        }),
+      );
+
+      expect(calls).toBe(1);
+      expect(accepted.decision.proposed_action).toBe('REPLY_ONLY');
+      expect(accepted.styleWarnings).toContain(warning);
+      expect(handoffPendencyForDecision(accepted.decision, job)).toBeNull();
+      expect(accepted.decision.reply_parts.length).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it('não exporta mais o aviso genérico que o cliente recebia', async () => {
+    const decisionModule = await import('../src/sales/decision.js');
+    expect('HANDOFF_CUSTOMER_NOTICE' in decisionModule).toBe(false);
+  });
+
+  it('continua barrando preço inventado', () => {
+    expect(() =>
+      validateSalesDecision(decision({ reply_parts: ['Fica R$ 500,00.'] }), context()),
+    ).toThrow(RejectedDecisionError);
+    expect(rejectedDecisionFallback(context()).proposed_action).not.toBe('HANDOFF');
+  });
+});
+
+describe('Handoff só por motivos fechados (#458)', () => {
+  it.each([
+    [
+      'CUSTOMER_ASKED_PERSON',
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      'HUMAN_REQUEST',
+      'Cliente pediu para falar com uma pessoa',
+    ],
+    [
+      'COMPLAINT_OR_REFUND',
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      'HUMAN_REQUEST',
+      'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
+    ],
+    [
+      'PAID_RESCHEDULE_OR_CANCEL',
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      'HUMAN_REQUEST',
+      'Cliente quer remarcar ou cancelar depois do pagamento',
+    ],
+    [
+      'COMMERCIAL_POLICY_EXCEPTION',
+      HANDOFF_CUSTOMER_MESSAGES.CONDITION,
+      'HUMAN_REQUEST',
+      'Condição fora da política comercial',
+    ],
+    [
+      'UNANSWERED_QUESTION',
+      HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      'UNANSWERED_QUESTION',
+      'Pergunta sem resposta',
+    ],
+  ] as const)(
+    'motivo %s usa a mensagem e a Pendência fixas',
+    (reasonCode, message, kind, reason) => {
+      const accepted = validateSalesDecision(
+        decision({
+          proposed_action: 'HANDOFF',
+          reply_parts: ['texto livre do modelo'],
+          handoff: {
+            requested: true,
+            reason: 'motivo do dono',
+            reason_code: reasonCode,
+          },
+        }),
+        context(),
+      );
+
+      expect(accepted.reply_parts).toEqual([message]);
+      expect(handoffPendencyForDecision(accepted, job)).toMatchObject({
+        kind,
+        reasonCode: reason,
+      });
+    },
+  );
+
+  it('comprovante usa o texto do fluxo do Pix e o orçamento fora do catálogo a fila de orçamento', () => {
+    const receipt = validateSalesDecision(
+      decision({
+        proposed_action: 'HANDOFF',
+        reply_parts: ['texto livre'],
+        handoff: { requested: true, reason: 'comprovante', reason_code: 'PAYMENT_RECEIPT' },
+      }),
+      context(),
+    );
+    expect(receipt.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.RECEIPT]);
+    // Sem alvo do fluxo do Pix, a conferência do comprovante é a Pendência do
+    // turno; com o registro da mensagem, ela não duplica.
+    expect(handoffPendencyForDecision(receipt, job)).toMatchObject({
+      kind: 'PAYMENT_VERIFICATION',
+      reasonCode: 'Cliente enviou comprovante para conferir',
+      requiredPermission: 'APROVAR_PAGAMENTOS',
+    });
+    expect(
+      handoffPendencyForDecision(receipt, job, undefined, { paymentVerificationOpened: true }),
+    ).toBeNull();
+
+    const quote = validateSalesDecision(
+      decision({
+        proposed_action: 'HANDOFF',
+        reply_parts: ['texto livre'],
+        handoff: { requested: true, reason: 'orçamento', reason_code: 'UNCATALOGUED_QUOTE' },
+      }),
+      context(),
+    );
+    expect(quote.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    // O orçamento abre QUOTE_REQUEST pelo fluxo do orçamento.
+    expect(handoffPendencyForDecision(quote, job)).toBeNull();
+  });
+
+  it('só repete o valor de um orçamento depois que o dono aprova (#461)', () => {
+    const approved = context({
+      approved_quote: {
+        amountCents: 200_000,
+        conditions: 'Entrada de 50% no Pix e o restante na entrega.',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+    });
+    const withValue = (text: string) =>
+      decision({
+        reply_parts: [text],
+        proposed_action: 'REPLY_ONLY',
+      });
+
+    expect(
+      validateSalesDecision(
+        withValue('Consegui confirmar: o valor final fica em R$ 2.000,00.'),
+        approved,
+      ).reply_parts,
+    ).toEqual(['Consegui confirmar: o valor final fica em R$ 2.000,00.']);
+
+    // Um valor inventado continua barrado, mesmo com um orçamento aprovado.
+    expect(() =>
+      validateSalesDecision(withValue('O valor final fica em R$ 1.800,00.'), approved),
+    ).toThrow(RejectedDecisionError);
+    // Sem orçamento aprovado nesta conversa, o mesmo valor também é barrado.
+    expect(() =>
+      validateSalesDecision(withValue('O valor final fica em R$ 2.000,00.'), context()),
+    ).toThrow(RejectedDecisionError);
+  });
+
+  it('monta o resumo do orçamento e não repete o aviso com o assunto em espera (#461)', () => {
+    const quote = decision({
+      proposed_action: 'HANDOFF',
+      reply_parts: ['texto livre'],
+      handoff: { requested: true, reason: 'orçamento', reason_code: 'UNCATALOGUED_QUOTE' },
+      quote_request: {
+        item: 'Reforma de sofá 3 lugares',
+        quantity: '1',
+        measurements: '2,10 m',
+        photo_received: true,
+        desired_date: '10/12',
+      },
+    });
+    expect(quoteRequestSummary(quote)).toBe(
+      'Reforma de sofá 3 lugares · quantidade 1 · 2,10 m · foto enviada · para 10/12',
+    );
+
+    const pending = context({
+      open_pendencies: [{ subject: 'orçamento', since: new Date().toISOString() }],
+    });
+    const repeated = validateSalesDecision(quote, pending);
+    expect(repeated.reply_parts).toEqual([waitingMessageForSubject('orçamento')]);
+    expect(repeated.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
+  });
+
+  it('pergunta sem resposta continua leve mesmo com knowledge_status GAP', () => {
+    const unanswered = validateSalesDecision(
+      decision({
+        proposed_action: 'HANDOFF',
+        reply_parts: ['texto livre'],
+        knowledge_status: 'GAP',
+        handoff: {
+          requested: true,
+          reason: 'pergunta sem resposta',
+          reason_code: 'UNANSWERED_QUESTION',
+        },
+      }),
+      context(),
+    );
+
+    expect(unanswered.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
+    expect(handoffPendencyForDecision(unanswered, job)).toMatchObject({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: 'Pergunta sem resposta',
+    });
+  });
+
+  it('Handoff fora da lista vira resposta de venda, sem Pendência', () => {
+    const fallback = rejectedDecisionFallback(
+      context({
+        recent_messages: [
+          {
+            direction: 'INBOUND',
+            body: 'Meu nome é Bryan',
+            sent_at: new Date().toISOString(),
+            interaction: null,
+            media: null,
+          },
+        ],
+      }),
+    );
+
+    expect(fallback.proposed_action).toBe('REPLY_ONLY');
+    expect(fallback.handoff.requested).toBe(false);
+    expect(fallback.reply_parts).toEqual([SALES_FALLBACK_REPLY]);
+    expect(handoffPendencyForDecision(fallback, job)).toBeNull();
+  });
+});
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
+
+describeWithDatabase('Pendência leve não cala a IA (#458)', () => {
+  const tenantId = 'a6300000-0000-4000-8000-000000000778';
+  const contactId = randomUUID();
+  const conversationId = randomUUID();
+  let pool: Pool;
+
+  beforeAll(async () => {
+    await migrate(databaseUrl!);
+    pool = new Pool({ connectionString: databaseUrl });
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'w-fechados-leve', 'W Fechados Leve', true)
+       ON CONFLICT (id) DO NOTHING`,
+      [tenantId],
+    );
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, $2, '5511999990777', 'Cliente Leve')`,
+      [contactId, tenantId],
+    );
+    await configureWhatsAppIntegration(databaseUrl!, {
+      tenantId,
+      phoneNumberId: 'w-fechados',
+    });
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id)
+       VALUES ($1, $2, $3, 'w-fechados')`,
+      [conversationId, tenantId, contactId],
+    );
+  });
+
+  afterAll(async () => {
+    await pool?.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
+    await pool?.end();
+  });
+
+  it('mantém a IA ativa com a Pendência de pergunta sem resposta aberta', async () => {
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'UNANSWERED_QUESTION', $2::text, 'CONVERSATION', $2::uuid, $2::uuid, 'ASSUMIR_CHAT', 'Pergunta sem resposta')`,
+      [tenantId, conversationId],
+    );
+
+    // A Pendência leve não entra na regra que silencia a conversa.
+    const result = await pool.query<{ silences: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM actionable_pendencies
+         WHERE tenant_id = $1 AND conversation_id = $2 AND ${OPEN_HANDOFF_PENDENCY_SQL}
+       ) AS silences`,
+      [tenantId, conversationId],
+    );
+    expect(result.rows[0]?.silences).toBe(false);
+    expect(OPEN_HANDOFF_PENDENCY_SQL).not.toContain(`kind = 'UNANSWERED_QUESTION'`);
+    expect(OPEN_HANDOFF_PENDENCY_SQL).toContain(`kind <> 'UNANSWERED_QUESTION'`);
+  });
+});

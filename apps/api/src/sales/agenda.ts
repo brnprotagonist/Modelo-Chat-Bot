@@ -362,6 +362,7 @@ export const SALES_AGENDA_MOTOR_RULES = [
   'Quando o cliente pedir outro dia ou período ("amanhã de manhã", "sexta", "dia 3"), offeredSlots já foi calculado para esse dia ou período. Ofereça esses labels e nunca diga que a agenda só tem horário hoje.',
   'O preço do agendamento é agenda.services[].price, o valor integral do catálogo publicado. Não aplique desconto nem condição fora do catálogo.',
   'Quando o cliente aceitar um horário oferecido, preencha agendaAction com type reserve, o catalogItemId do serviço e slotStart copiado exatamente de offeredSlots[].start. Antes do pagamento você pode usar type cancel ou type reschedule para a reserva aberta em agenda.openReservation.',
+  'Quando contact.stage for Comprovante enviado, o comprovante pausou o prazo da reserva: o horário continua garantido e a confirmação final depende do dono.',
   'Se a reserva aberta estiver CONFIRMADA, não cancele nem reagende: chame uma pessoa. O comprovante sozinho nunca confirma pagamento.',
 ];
 
@@ -533,19 +534,22 @@ function servicePrice(agenda: SalesAgendaContext, catalogItemId: string): string
   return agenda.services.find((item) => item.catalogItemId === catalogItemId)?.price ?? null;
 }
 
-/** Template único da reserva: WhatsApp, simulador e replay usam este texto. */
+/**
+ * Template único da reserva: WhatsApp, simulador e replay usam este texto. O
+ * cliente sente a compra concluída, e o prazo aparece como segurança do
+ * horário, não como ameaça de cancelamento (#462).
+ */
 export function agendaReserveReplyParts(input: {
   agenda: SalesAgendaContext;
   catalogItemId: string;
   label: string;
 }): string[] {
   const price = servicePrice(input.agenda, input.catalogItemId);
-  const first = `Reservei ${agendaServiceName(input.agenda, input.catalogItemId)} para ${input.label}.${
-    price ? ` O valor é ${price}.` : ''
-  }`;
+  const payment = price
+    ? `Faça o Pix de ${price} para a chave ${input.agenda.pixKey}.`
+    : `Faça o Pix para a chave ${input.agenda.pixKey}.`;
   return [
-    first,
-    `Para confirmar, faça o Pix para a chave ${input.agenda.pixKey}. Se o Pix não for confirmado em até ${input.agenda.pixHoldMinutes} minutos, a reserva é cancelada.`,
+    `Perfeito, reservei ${input.label}! ${payment} A reserva fica segura por ${input.agenda.pixHoldMinutes} minutos.`,
   ];
 }
 
@@ -561,17 +565,21 @@ export function agendaCancelReplyParts(input: {
 
 /**
  * Template único do reagendamento: nomeia a troca e repete a instrução de Pix
- * da reserva. A instrução vai em uma frase só para não juntar dois pontos
- * finais na mesma bolha, o que o estilo do Motor recusa.
+ * da reserva com o mesmo prazo seguro do template principal (#462).
  */
 export function agendaRescheduleReplyParts(input: {
   agenda: SalesAgendaContext;
+  catalogItemId: string;
   fromLabel: string;
   toLabel: string;
 }): string[] {
+  const price = servicePrice(input.agenda, input.catalogItemId);
+  const payment = price
+    ? `Faça o Pix de ${price} para a chave ${input.agenda.pixKey}.`
+    : `Faça o Pix para a chave ${input.agenda.pixKey}.`;
   return [
     `Troquei sua reserva de ${input.fromLabel} para ${input.toLabel}.`,
-    `Para confirmar, faça o Pix para a chave ${input.agenda.pixKey} em até ${input.agenda.pixHoldMinutes} minutos, senão a reserva é cancelada.`,
+    `${payment} A reserva fica segura por ${input.agenda.pixHoldMinutes} minutos.`,
   ];
 }
 
@@ -711,7 +719,12 @@ export async function applyAgendaAction(
   return {
     kind: 'reserved',
     replyParts: replacing
-      ? agendaRescheduleReplyParts({ agenda, fromLabel: replacing.label, toLabel })
+      ? agendaRescheduleReplyParts({
+          agenda,
+          catalogItemId: action.catalogItemId,
+          fromLabel: replacing.label,
+          toLabel,
+        })
       : agendaReserveReplyParts({
           agenda,
           catalogItemId: action.catalogItemId,

@@ -10,7 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
 
@@ -38,7 +38,11 @@ const handoffDecision: SalesTurnDecision = {
   missing_required_fields: [],
   next_best_action: 'Equipe deve assumir a conversa.',
   proposed_action: 'HANDOFF',
-  handoff: { requested: true, reason: 'Cliente pediu atendimento humano.' },
+  handoff: {
+    requested: true,
+    reason_code: 'CUSTOMER_ASKED_PERSON',
+    reason: 'Cliente pediu atendimento humano.',
+  },
   memory_updates: [],
   opportunity_updates: [],
 };
@@ -139,7 +143,7 @@ describeWithDatabase('handoff silencioso', () => {
     await pool.end();
   });
 
-  it('silences while the Pendência is open, resumes 15 minutes after the human action, and reminds every 30 minutes', async () => {
+  it('keeps the AI answering with the Pendência open, reminds every 30 minutes, and resumes 15 minutes after the human action', async () => {
     const sends: string[] = [];
     const notifications: Omit<NotificationDispatch, 'attemptId' | 'reasonCode'>[] = [];
     let turn = 0;
@@ -170,9 +174,9 @@ describeWithDatabase('handoff silencioso', () => {
           .statusCode,
       ).toBe(200);
       await waitFor(() => sends.length === 1);
-      expect(sends[0]).toBe(HANDOFF_CUSTOMER_NOTICE);
+      expect(sends[0]).toBe(HANDOFF_CUSTOMER_MESSAGES.PERSON);
 
-      // O aviso sai antes de a conversa entrar em Handoff: espere o silêncio.
+      // O aviso sai e a Pendência abre; a Pendência aberta não cala a IA (#459).
       const readConversation = () =>
         pool.query<{ id: string; control_state: string }>(
           `SELECT conversations.id, conversations.control_state
@@ -182,13 +186,22 @@ describeWithDatabase('handoff silencioso', () => {
            WHERE conversations.tenant_id = $1 AND contacts.whatsapp_user_id = $2`,
           [tenantId, contactPhone],
         );
-      await waitFor(
-        async () => (await readConversation()).rows[0]?.control_state === 'HUMAN_ACTIVE',
-      );
+      await waitFor(async () => (await readConversation()).rows[0]?.control_state === 'AI_ACTIVE');
       const conversation = await readConversation();
       const conversationId = conversation.rows[0]!.id;
-      expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+      expect(conversation.rows[0]?.control_state).toBe('AI_ACTIVE');
+      await expect(database.conversationSilence(tenantId, conversationId)).resolves.toEqual({
+        silent: false,
+      });
 
+      await waitFor(async () => {
+        const open = await pool.query(
+          `SELECT 1 FROM actionable_pendencies
+           WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+          [tenantId, conversationId],
+        );
+        return open.rowCount === 1;
+      });
       const pendency = await pool.query<{ id: string }>(
         `SELECT id FROM actionable_pendencies
          WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
@@ -211,18 +224,23 @@ describeWithDatabase('handoff silencioso', () => {
       expect(Number(cadence.rows[0]?.remaining_ms)).toBeGreaterThan(29 * 60 * 1_000);
       expect(await database.claimNotificationDispatches()).toEqual([]);
 
-      // Nova mensagem do cliente durante a Pendência aberta não gera resposta.
+      // Nova mensagem do cliente com a Pendência aberta continua recebendo resposta.
       expect(
         (await postWebhook(app, payload('wamid.338.2', 'Alguém aí?', '1725006002'))).statusCode,
       ).toBe(200);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(sends).toHaveLength(1);
+      await waitFor(() => sends.length === 2);
+      expect(sends[1]).toBe(replyDecision.reply_parts[0]);
 
       await expect(
         database.takeoverConversation('auth-notify-owner', tenantId, conversationId),
       ).resolves.toEqual(expect.objectContaining({ controlState: 'HUMAN_ACTIVE' }));
 
-      // Ainda dentro dos 15 minutos após a ação humana.
+      // Assumir conversa explícito não volta sozinho.
+      await pool.query(
+        `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+         WHERE id = $1`,
+        [conversationId],
+      );
       await expect(database.resumeResolvedHandoffs()).resolves.toBe(0);
       const stillSilent = await pool.query<{ control_state: string }>(
         'SELECT control_state FROM conversations WHERE id = $1',
@@ -230,20 +248,20 @@ describeWithDatabase('handoff silencioso', () => {
       );
       expect(stillSilent.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
 
-      await pool.query(
-        `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
-         WHERE id = $1`,
-        [conversationId],
-      );
-      await expect(database.resumeResolvedHandoffs()).resolves.toBe(1);
-      await waitFor(() => sends.length === 2);
-      expect(sends[1]).toBe(replyDecision.reply_parts[0]);
+      await expect(
+        database.returnConversationToAi('auth-notify-owner', tenantId, conversationId),
+      ).resolves.toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
 
       const resumed = await pool.query<{ control_state: string }>(
         'SELECT control_state FROM conversations WHERE id = $1',
         [conversationId],
       );
       expect(resumed.rows[0]?.control_state).toBe('AI_ACTIVE');
+
+      // Devolver para a IA responde a mensagem que ficou sem resposta durante o
+      // silêncio. O turno termina aqui para a próxima conversa começar limpa.
+      await waitFor(() => sends.length === 3);
+      expect(sends[2]).toBe(replyDecision.reply_parts[0]);
     } finally {
       await database.close();
       await app.close();
@@ -259,7 +277,7 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Vou chamar uma pessoa da equipe para continuar com você por aqui.'],
       } satisfies SalesTurnDecision,
       pendencyKind: 'HUMAN_REQUEST',
-      reasonCode: 'Cliente pediu atendimento humano.',
+      reasonCode: 'Cliente pediu para falar com uma pessoa',
     },
     {
       label: 'KNOWLEDGE_GAP',
@@ -269,7 +287,11 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Essa informação eu preciso confirmar antes de te orientar.'],
         knowledge_status: 'GAP',
         next_best_action: 'Responsável humano deve confirmar a informação ausente.',
-        handoff: { requested: true, reason: 'Lacuna de conhecimento.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Lacuna de conhecimento.',
+        },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_GAP',
@@ -282,17 +304,22 @@ describeWithDatabase('handoff silencioso', () => {
         reply_parts: ['Preciso confirmar com o responsável qual informação vale.'],
         knowledge_status: 'CONFLICT',
         next_best_action: 'Responsável humano deve resolver o conflito de fontes.',
-        handoff: { requested: true, reason: 'Conflito de conhecimento.' },
+        handoff: {
+          requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Conflito de conhecimento.',
+        },
       } satisfies SalesTurnDecision,
       pendencyKind: 'CRITICAL_BLOCK',
       reasonCode: 'KNOWLEDGE_CONFLICT',
     },
   ])(
-    'sends one team-notified message for $label and stays silent on reply, retry and reminder',
+    'sends one team-notified message for $label and keeps answering the next turn',
     async ({ from, decision, pendencyKind, reasonCode }) => {
       const sends: string[] = [];
       const notifications: Omit<NotificationDispatch, 'attemptId' | 'reasonCode'>[] = [];
       let decideCalls = 0;
+      let turn = 0;
       const app = await buildApp({
         databaseUrl: databaseUrl!,
         neonAuthBaseUrl: authServer.baseUrl,
@@ -303,7 +330,8 @@ describeWithDatabase('handoff silencioso', () => {
         salesAdapters: {
           decide: async () => {
             decideCalls += 1;
-            return decision;
+            turn += 1;
+            return turn === 1 ? decision : replyDecision;
           },
           sendWhatsAppText: async ({ body }) => {
             sends.push(body);
@@ -326,11 +354,10 @@ describeWithDatabase('handoff silencioso', () => {
           ).statusCode,
         ).toBe(200);
         await waitFor(() => sends.length === 1);
-        expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+        expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
         expect(decideCalls).toBe(1);
 
-        // O aviso sai antes de a conversa entrar em Handoff (worker.ts,
-        // processSalesJob): espere o silêncio em vez de lê-lo uma vez só.
+        // A Pendência aberta não cala a IA (#459).
         const readConversation = () =>
           pool.query<{ id: string; control_state: string }>(
             `SELECT conversations.id, conversations.control_state
@@ -341,11 +368,19 @@ describeWithDatabase('handoff silencioso', () => {
             [tenantId, from],
           );
         await waitFor(
-          async () => (await readConversation()).rows[0]?.control_state === 'HUMAN_ACTIVE',
+          async () => (await readConversation()).rows[0]?.control_state === 'AI_ACTIVE',
         );
         const conversation = await readConversation();
         const conversationId = conversation.rows[0]!.id;
-        expect(conversation.rows[0]?.control_state).toBe('HUMAN_ACTIVE');
+        expect(conversation.rows[0]?.control_state).toBe('AI_ACTIVE');
+        await waitFor(async () => {
+          const open = await pool.query(
+            `SELECT 1 FROM actionable_pendencies
+             WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+            [tenantId, conversationId],
+          );
+          return open.rowCount === 1;
+        });
         const pendency = await pool.query<{ id: string; kind: string; reason_code: string }>(
           `SELECT id, kind, reason_code FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
@@ -362,7 +397,7 @@ describeWithDatabase('handoff silencioso', () => {
             ).length === 2,
         );
 
-        // Nova mensagem do cliente durante a Pendência aberta não gera resposta.
+        // A próxima mensagem do cliente recebe resposta da IA, não silêncio.
         expect(
           (
             await postWebhook(
@@ -371,9 +406,9 @@ describeWithDatabase('handoff silencioso', () => {
             )
           ).statusCode,
         ).toBe(200);
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        expect(sends).toHaveLength(1);
-        expect(decideCalls).toBe(1);
+        await waitFor(() => sends.length === 2);
+        expect(sends[1]).toBe(replyDecision.reply_parts[0]);
+        expect(decideCalls).toBe(2);
 
         // Lembrete ao dono não gera mensagem ao cliente.
         await forceNotificationDue(pendencyId);
@@ -383,7 +418,7 @@ describeWithDatabase('handoff silencioso', () => {
               (item) => item.pendencyId === pendencyId && item.attemptNumber === 2,
             ).length === 2,
         );
-        expect(sends).toHaveLength(1);
+        expect(sends).toHaveLength(2);
 
         // Retry do job já entregue reusa a decisão salva e não reenvia o aviso.
         await pool.query(
@@ -401,8 +436,8 @@ describeWithDatabase('handoff silencioso', () => {
           );
           return retried.rows[0]?.processed === true;
         });
-        expect(sends).toHaveLength(1);
-        expect(decideCalls).toBe(1);
+        expect(sends).toHaveLength(2);
+        expect(decideCalls).toBe(2);
       } finally {
         await app.close();
       }

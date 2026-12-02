@@ -1,8 +1,16 @@
 import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './sales/contracts.js';
-import { acceptSalesDecision, RejectedDecisionError } from './sales/decision.js';
+import {
+  acceptSalesDecision,
+  handoffCustomerMessage,
+  RejectedDecisionError,
+} from './sales/decision.js';
 import { rejectedDecisionFallback } from './sales/fallback.js';
+import {
+  receiptReservationOwnerState,
+  RESERVATION_RECEIPT_REPLY,
+} from './sales/post-reservation.js';
 import { buildSalesRoundContext } from './sales/round.js';
 import {
   createSimulationAgenda,
@@ -14,8 +22,9 @@ export type SimulationDecider = Pick<SalesExternalAdapters, 'decide' | 'model'>;
 
 /**
  * O que o WhatsApp faria neste turno e o dono não vê na conversa de teste:
- * a IA pararia por Handoff, ou o comprovante entraria na conferência humana.
- * Fala com o dono, nunca com o cliente, e não é enviada a ninguém.
+ * a IA passa o assunto para o dono por um motivo fechado, ou o comprovante
+ * entraria na conferência humana. Fala com o dono, nunca com o cliente, e não
+ * é enviada a ninguém.
  */
 export type SimulationNotice = { kind: 'HANDOFF' | 'PAYMENT'; text: string };
 
@@ -48,7 +57,7 @@ function simulationNotices(
   // `handoff.requested`; a validação mantém os dois em sincronia.
   if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) {
     const reason = decision.handoff.reason?.trim() || HANDOFF_NOTICE_DEFAULT_REASON;
-    notices.push({ kind: 'HANDOFF', text: `Aqui a IA pararia e avisaria a equipe: ${reason}` });
+    notices.push({ kind: 'HANDOFF', text: `Aqui a IA passa o assunto para você: ${reason}` });
   }
   const lastInbound = [...messages].reverse().find((message) => message.role === 'user');
   if (lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
@@ -180,7 +189,35 @@ export async function simulateAssistantTurn(
       }),
     ]);
     let decision = result.decision;
-    if (context.agenda && decision.agendaAction && simulationAgenda) {
+    const lastInbound = [...input.messages].reverse().find((message) => message.role === 'user');
+    const openReservation =
+      context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
+        ? context.agenda.openReservation
+        : null;
+    // O comprovante de uma reserva aberta recebe o mesmo texto fixo do
+    // WhatsApp e não aplica ação de agenda: o prazo fica pausado até o dono
+    // decidir (#462).
+    if (openReservation && lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
+      const serviceName =
+        context.agenda?.services.find(
+          (item) => item.catalogItemId === openReservation.catalogItemId,
+        )?.name ?? 'seu serviço';
+      const state = receiptReservationOwnerState({
+        serviceName,
+        label: openReservation.label,
+      });
+      decision = {
+        ...decision,
+        reply_parts: [RESERVATION_RECEIPT_REPLY],
+        intent: 'PAYMENT',
+        contact_stage: state.contact_stage,
+        owner_summary: state.owner_summary,
+        next_best_action: state.next_best_action,
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null, reason_code: null },
+        agendaAction: undefined,
+      };
+    } else if (context.agenda && decision.agendaAction && simulationAgenda) {
       const applied = await simulationAgenda.applyAction({
         tenantId: input.tenant.id,
         agenda: context.agenda,
@@ -189,11 +226,17 @@ export async function simulateAssistantTurn(
         customerName: null,
       });
       if (applied.kind === 'handoff') {
+        // Cancelar ou remarcar depois de pago usa a mesma mensagem fixa do
+        // WhatsApp; o simulador nunca mostra o aviso genérico de Handoff.
         decision = {
           ...decision,
-          reply_parts: ['Avisei a equipe, alguém vai te responder por aqui.'],
+          reply_parts: [handoffCustomerMessage('PAID_RESCHEDULE_OR_CANCEL')!],
           proposed_action: 'HANDOFF',
-          handoff: { requested: true, reason: applied.reason },
+          handoff: {
+            requested: true,
+            reason: applied.reason,
+            reason_code: 'PAID_RESCHEDULE_OR_CANCEL',
+          },
           agendaAction: undefined,
         };
       } else if (applied.kind !== 'none') {

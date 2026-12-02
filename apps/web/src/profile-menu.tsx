@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
 import { firstStepsReopenEvent } from './first-steps.js';
+import { notificationsHash } from './notifications-client.js';
 import { tourReplayEvent } from './tour.js';
 
 export const myAccountHash = '#minha-conta';
@@ -100,6 +101,17 @@ export function ProfileMenu({
             }}
           >
             Minha conta
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="secondary"
+            onClick={() => {
+              window.location.hash = notificationsHash;
+              setOpen(false);
+            }}
+          >
+            Ativar notificações
           </button>
           <button
             type="button"

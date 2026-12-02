@@ -4,6 +4,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
 import type { ContactStage } from './contact-stage.js';
+import { claimWaitingMessage } from './handoff.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
@@ -100,6 +101,12 @@ export type SalesContextData = {
   contactMemory: KeyValue[];
   quoteState: {
     status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
+  } | null;
+  /** Último orçamento aprovado e ainda válido desta conversa (#461). */
+  approvedQuote?: {
+    amountCents: number;
+    conditions: string | null;
+    expiresAt: string;
   } | null;
   paymentPix: {
     label: string;
@@ -301,6 +308,68 @@ async function releaseSupersededSalesClaim(
        AND claim_token = $3`,
     [job.id, job.generation, job.claimToken],
   );
+}
+
+/** Sentinela interna: a espera já saiu e a decisão deste turno não deve ser gravada. */
+class WaitingMessageThrottledError extends Error {
+  constructor() {
+    super('Waiting message already sent recently');
+    this.name = 'WaitingMessageThrottledError';
+  }
+}
+
+/**
+ * Grava a decisão no job reivindicado. Só vence a corrida quando a geração
+ * ainda é a do claim: um inbound mais novo invalida o turno e a decisão não é
+ * gravada.
+ */
+async function saveSalesDecisionRow(
+  client: PoolClient,
+  job: ClaimedSalesJob,
+  decision: unknown,
+  crmEnabled: boolean,
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE conversation_jobs
+     SET decision = $3::jsonb,
+         decision_generation = $2,
+         send_state = 'NONE',
+         sent_reply_parts = 0,
+         last_error = NULL,
+         updated_at = now()
+     WHERE id = $1
+       AND generation = $2
+       AND processing_generation = $2
+       AND claim_token = $4`,
+    [job.id, job.generation, JSON.stringify(decision), job.claimToken],
+  );
+  if (result.rowCount !== 1) {
+    await releaseSupersededSalesClaim(client, job);
+    return false;
+  }
+  if (crmEnabled) {
+    await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+    // The accepted decision and its CRM work are committed together. Retrying
+    // this outbox never calls the model or sends another WhatsApp message.
+    await client.query(
+      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+       SELECT v.tenant_id,v.contact_id,$3,$4,$5,
+         jsonb_strip_nulls(jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned','proposed_action',$6::jsonb->'proposed_action','handoff',$6::jsonb->'handoff','missing_required_fields',$6::jsonb->'missing_required_fields')),jsonb_build_object('configurationRevision',s.revision)
+       FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
+       WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
+         AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
+       ON CONFLICT(tenant_id,event_key) DO NOTHING`,
+      [
+        job.tenantId,
+        job.conversationId,
+        job.id,
+        job.generation,
+        job.id + ':' + job.generation,
+        JSON.stringify(decision),
+      ],
+    );
+  }
+  return true;
 }
 
 /**
@@ -614,6 +683,26 @@ export function createSalesStore(pool: Pool) {
           .join('\n');
         if (!paymentEvidencePattern.test(paymentEvidence)) return null;
 
+        // O comprovante pausa o prazo da reserva provisória da conversa: ela
+        // fica segura até o dono decidir, mesmo depois do `hold_expires_at`
+        // original (#462). Repetir o comprovante mantém a pausa original.
+        await client.query(
+          `UPDATE calendar_reservations
+           SET hold_paused_at = COALESCE(hold_paused_at, now()), updated_at = now()
+           WHERE id = (
+             SELECT id
+             FROM calendar_reservations
+             WHERE tenant_id = $1
+               AND conversation_id = $2
+               AND status = 'AGUARDANDO_PIX'
+               AND payment_confirmed_at IS NULL
+               AND (hold_expires_at > now() OR hold_paused_at IS NOT NULL)
+             ORDER BY created_at DESC
+             LIMIT 1
+           )`,
+          [job.tenantId, job.conversationId],
+        );
+
         const closeContext = await client.query<{
           contact_id: string;
           opportunity_id: string;
@@ -679,7 +768,7 @@ export function createSalesStore(pool: Pool) {
                WHERE reservations.tenant_id = $1
                  AND reservations.conversation_id = $2
                  AND reservations.status = 'AGUARDANDO_PIX'
-                 AND reservations.hold_expires_at > now()
+                 AND (reservations.hold_expires_at > now() OR reservations.hold_paused_at IS NOT NULL)
                ORDER BY reservations.created_at DESC
                LIMIT 1`,
               [job.tenantId, job.conversationId],
@@ -763,6 +852,11 @@ export function createSalesStore(pool: Pool) {
           opportunity_started_at: Date | null;
           quote_status:
             'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED' | null;
+          approved_quote: {
+            amountCents: number;
+            conditions: string | null;
+            expiresAt: string;
+          } | null;
         }>(
           `SELECT tenants.name AS tenant_name,
                   tenants.slug AS tenant_slug,
@@ -831,7 +925,25 @@ export function createSalesStore(pool: Pool) {
                       AND quote_requests.opportunity_id = opportunities.id
                     ORDER BY quote_requests.created_at DESC
                     LIMIT 1
-                  ) AS quote_status
+                  ) AS quote_status,
+                  (
+                    SELECT jsonb_build_object(
+                      'amountCents', versions.amount_cents,
+                      'conditions', versions.conditions,
+                      'expiresAt', versions.expires_at
+                    )
+                    FROM quote_requests
+                    JOIN quote_versions AS versions
+                      ON versions.tenant_id = quote_requests.tenant_id
+                     AND versions.quote_request_id = quote_requests.id
+                    WHERE quote_requests.tenant_id = conversations.tenant_id
+                      AND quote_requests.opportunity_id = opportunities.id
+                      AND quote_requests.status = 'SENT'
+                      AND versions.send_state = 'SENT'
+                      AND versions.expires_at > now()
+                    ORDER BY versions.presented_at DESC
+                    LIMIT 1
+                  ) AS approved_quote
            FROM conversations
            JOIN tenants ON tenants.id = conversations.tenant_id
            JOIN contacts
@@ -985,6 +1097,13 @@ export function createSalesStore(pool: Pool) {
           reentryAfterIdle: row.reentry_after_idle,
           playbookChangedSinceOpportunityStarted: row.playbook_changed_since_opportunity_started,
           quoteState: row.quote_status ? { status: row.quote_status } : null,
+          approvedQuote: row.approved_quote
+            ? {
+                amountCents: Number(row.approved_quote.amountCents),
+                conditions: row.approved_quote.conditions,
+                expiresAt: row.approved_quote.expiresAt,
+              }
+            : null,
           paymentPix: payment.rows[0]
             ? {
                 label: payment.rows[0].label,
@@ -1149,7 +1268,12 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
-    async ensureQuoteRequest(job: ClaimedSalesJob, opportunityId: string): Promise<string | null> {
+    async ensureQuoteRequest(
+      job: ClaimedSalesJob,
+      opportunityId: string,
+      reasonCode?: string,
+      summary?: string,
+    ): Promise<string | null> {
       return transactions.asWorker('sales', null, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
         const opportunity = await client.query<{
@@ -1164,7 +1288,10 @@ export function createSalesStore(pool: Pool) {
         );
         const row = opportunity.rows[0];
         if (!row) return null;
-        const scope = quoteScopeSnapshot(row.summary);
+        const scope = {
+          ...quoteScopeSnapshot(row.summary),
+          ...(summary ? { summary } : {}),
+        };
         const fingerprint = quoteScopeFingerprint(row.summary);
 
         const expired = await client.query<{ id: string }>(
@@ -1221,6 +1348,15 @@ export function createSalesStore(pool: Pool) {
           [job.tenantId, opportunityId, fingerprint],
         );
         if (existing.rows[0]?.status === 'PENDING') {
+          if (summary) {
+            await client.query(
+              `UPDATE quote_requests
+               SET scope_snapshot = scope_snapshot || jsonb_build_object('summary', $3::text),
+                   updated_at = now()
+               WHERE tenant_id = $1 AND id = $2`,
+              [job.tenantId, existing.rows[0].id, summary],
+            );
+          }
           await ensureActionablePendency(client, {
             tenantId: job.tenantId,
             kind: 'QUOTE_REQUEST',
@@ -1229,6 +1365,7 @@ export function createSalesStore(pool: Pool) {
             targetId: existing.rows[0].id,
             conversationId: job.conversationId,
             requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+            reasonCode: reasonCode ?? null,
           });
           return existing.rows[0].id;
         }
@@ -1270,6 +1407,7 @@ export function createSalesStore(pool: Pool) {
           targetId: requestId,
           conversationId: job.conversationId,
           requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+          reasonCode: reasonCode ?? null,
         });
         return requestId;
       });
@@ -1280,49 +1418,42 @@ export function createSalesStore(pool: Pool) {
       decision: unknown,
       crmEnabled = false,
     ): Promise<boolean> {
-      return transactions.asWorker('sales', null, async (client) => {
-        const result = await client.query(
-          `UPDATE conversation_jobs
-           SET decision = $3::jsonb,
-               decision_generation = $2,
-               send_state = 'NONE',
-               sent_reply_parts = 0,
-               last_error = NULL,
-               updated_at = now()
-           WHERE id = $1
-             AND generation = $2
-             AND processing_generation = $2
-             AND claim_token = $4`,
-          [job.id, job.generation, JSON.stringify(decision), job.claimToken],
-        );
-        if (result.rowCount === 1) {
-          if (crmEnabled) {
-            await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
-            // The accepted decision and its CRM work are committed together. Retrying
-            // this outbox never calls the model or sends another WhatsApp message.
-            await client.query(
-              `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
-               SELECT v.tenant_id,v.contact_id,$3,$4,$5,
-                 jsonb_strip_nulls(jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned','proposed_action',$6::jsonb->'proposed_action','handoff',$6::jsonb->'handoff','missing_required_fields',$6::jsonb->'missing_required_fields')),jsonb_build_object('configurationRevision',s.revision)
-               FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
-               WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
-                 AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
-               ON CONFLICT(tenant_id,event_key) DO NOTHING`,
-              [
-                job.tenantId,
-                job.conversationId,
-                job.id,
-                job.generation,
-                job.id + ':' + job.generation,
-                JSON.stringify(decision),
-              ],
-            );
+      return transactions.asWorker('sales', null, (client) =>
+        saveSalesDecisionRow(client, job, decision, crmEnabled),
+      );
+    },
+
+    /**
+     * Grava a decisão e reserva a mensagem fixa de espera na mesma transação.
+     *
+     * A reserva só é consumida quando a decisão vence a corrida com um inbound
+     * mais novo. Antes, o turno reservava a espera e depois perdia o save: a
+     * geração nova não conseguia falar por 30 minutos e as duas mensagens do
+     * cliente ficavam sem resposta (revisão R1).
+     */
+    async saveWaitingMessageDecision(
+      job: ClaimedSalesJob,
+      decision: unknown,
+      crmEnabled = false,
+    ): Promise<'saved' | 'superseded' | 'throttled'> {
+      try {
+        return await transactions.asWorker('sales', null, async (client) => {
+          if (!(await saveSalesDecisionRow(client, job, decision, crmEnabled))) {
+            return 'superseded' as const;
           }
-          return true;
-        }
-        await releaseSupersededSalesClaim(client, job);
-        return false;
-      });
+          const claimed = await claimWaitingMessage(client, {
+            tenantId: job.tenantId,
+            conversationId: job.conversationId,
+          });
+          // Fora da janela de 30 minutos, a decisão não é gravada: o rollback
+          // devolve o job como estava e nenhuma mensagem de espera fica devida.
+          if (!claimed) throw new WaitingMessageThrottledError();
+          return 'saved' as const;
+        });
+      } catch (error) {
+        if (error instanceof WaitingMessageThrottledError) return 'throttled';
+        throw error;
+      }
     },
 
     settleSalesJob,

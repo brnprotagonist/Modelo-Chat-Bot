@@ -34,6 +34,17 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+import { createWaitingCustomersStore } from './waiting-customers.js';
+export {
+  CONDITION_ACCEPTED_MESSAGE,
+  CONDITION_REFUSED_MESSAGE,
+  type WaitingCustomerAnswerKind,
+  type WaitingCustomerCompleteResult,
+  type WaitingCustomerItem,
+  type WaitingCustomerKind,
+  type WaitingCustomerReserveResult,
+  type WaitingCustomersList,
+} from './waiting-customers.js';
 import { createKapsoAccountStore } from './kapso-accounts.js';
 import { createKapsoConnectionStore } from './kapso-connection.js';
 import { createWhatsAppConnectionFailureStore } from './whatsapp-connection-failures.js';
@@ -130,7 +141,17 @@ export type {
 } from './google-calendar-settings.js';
 import { createBillingStore } from './billing.js';
 import { createSetupAssistantStore } from './setup-assistant.js';
-export type { EnableAiRefusal, SetupFacts, SetupProgress, SetupStep } from './setup-assistant.js';
+export type {
+  AssistantQuestionKey,
+  EnableAiRefusal,
+  SetupFacts,
+  SetupProgress,
+  SetupStep,
+} from './setup-assistant.js';
+export {
+  mandatoryAssistantQuestionKeys,
+  missingMandatoryAssistantQuestions,
+} from './setup-assistant.js';
 export type {
   BillingAccess,
   BillingSubscriptionSummary,
@@ -153,15 +174,17 @@ export type {
   KapsoCustomerCreation,
 } from './kapso-accounts.js';
 import {
+  claimWaitingMessage,
   HANDOFF_RESUME_DELAY_MS,
   holdConversationForHuman,
   markConversationAiActive,
   OPEN_HANDOFF_PENDENCY_SQL,
   readConversationSilence,
+  readOpenPendencies,
   recordHumanHandoffAction,
-  syncHandoffFromOpenPendencies as synchronizeHandoff,
   takeoverHandoff,
 } from './handoff.js';
+export { OPEN_HANDOFF_PENDENCY_SQL } from './handoff.js';
 export {
   CONTACT_STAGES,
   ContactStageNotFoundError,
@@ -171,6 +194,7 @@ export {
 } from './contact-stage.js';
 export type { ContactStage } from './contact-stage.js';
 export type {
+  CommercialPolicy,
   CompanyCatalogEntry,
   CompanyConfiguration,
   AssistantDraftInput,
@@ -178,14 +202,16 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
+export { WAITING_MESSAGE_INTERVAL_MS } from './handoff.js';
 export type { ConversationSilence } from './handoff.js';
-export type { HandoffTarget } from './handoff.js';
+export type { HandoffTarget, OpenPendency, PendingSubject } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
 import {
   closeActionablePendencies,
   createNotificationStore,
   ensureActionablePendency,
 } from './notifications.js';
+import { createPushSubscriptionStore } from './push-subscriptions.js';
 import {
   createSalesStore,
   enqueueConversationJob,
@@ -380,6 +406,7 @@ export function createDatabase(
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
   const notifications = createNotificationStore(pool);
+  const pushSubscriptions = createPushSubscriptionStore(tenantTransaction);
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
@@ -391,6 +418,7 @@ export function createDatabase(
   const crm = createCrmStore(tenantTransaction);
   const contactStage = createContactStageStore(tenantTransaction);
   const paymentCard = createPaymentCardStore(tenantTransaction);
+  const waitingCustomers = createWaitingCustomersStore(tenantTransaction);
   const configurator = createConfiguratorStore(tenantTransaction);
   const aiUsage = createAiUsageStore(tenantTransaction);
   const kapsoAccounts = createKapsoAccountStore(pool);
@@ -410,11 +438,11 @@ export function createDatabase(
   const calendarReservations = createCalendarReservationsStore(pool);
 
   /**
-   * Devolve à IA as conversas em Handoff já resolvidas.
+   * Devolve à IA as conversas na janela de 15 minutos de uma ação humana.
    *
-   * Só volta quando não resta Pendência acionável aberta e passaram
-   * `inactivityMs` desde a última ação humana. A mensagem do cliente recebida
-   * durante o silêncio entra na fila junto com a volta.
+   * Um Assumir conversa explícito (`HUMAN_TAKEOVER`) só volta por Devolver
+   * para a IA. Pendência aberta não bloqueia a volta (#459): a mensagem do
+   * cliente recebida durante o silêncio entra na fila junto com a volta.
    */
   async function resumeResolvedHandoffs(
     inactivityMs = HANDOFF_RESUME_DELAY_MS,
@@ -441,13 +469,8 @@ export function createDatabase(
            LIMIT 1
          ) AS latest_inbound ON true
          WHERE conversations.control_state = 'HUMAN_ACTIVE'
+           AND conversations.control_mode = 'HUMAN_ACTIVITY'
            AND conversations.control_updated_at <= now() - ($1 * interval '1 millisecond')
-           AND NOT EXISTS (
-             SELECT 1 FROM actionable_pendencies
-             WHERE actionable_pendencies.tenant_id = conversations.tenant_id
-               AND actionable_pendencies.conversation_id = conversations.id
-               AND ${OPEN_HANDOFF_PENDENCY_SQL}
-           )
            AND NOT EXISTS (
              SELECT 1 FROM human_message_attempts
              WHERE human_message_attempts.tenant_id = conversations.tenant_id
@@ -648,19 +671,9 @@ export function createDatabase(
               ],
             );
           }
-          let handoffActive = conversation.rows[0]!.control_state !== 'AI_ACTIVE';
-          if (salesReady) {
-            // Uma Pendência acionável aberta coloca a conversa em Handoff antes
-            // de qualquer novo job: a IA não responde enquanto ninguém age.
-            // O módulo grava sob o worker `sales`, o único com UPDATE na conversa.
-            await client.query(`SELECT set_config('app.worker', 'sales', true)`);
-            handoffActive =
-              (await synchronizeHandoff(client, {
-                tenantId,
-                conversationId: conversation.rows[0]!.id,
-              })) || handoffActive;
-            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-          }
+          const handoffActive = conversation.rows[0]!.control_state !== 'AI_ACTIVE';
+          // Pendência aberta não cria Handoff (#459): só `control_state`
+          // silencia, e o job segue para o worker comercial normalmente.
           if (
             salesReady &&
             !handoffActive &&
@@ -1246,6 +1259,7 @@ export function createDatabase(
             opportunityId: row.opportunity_id,
             contact: { name: row.display_name, whatsappUserId: row.whatsapp_user_id },
             scope: row.scope_snapshot,
+            summary: (row.scope_snapshot as { summary?: string } | null)?.summary ?? null,
             createdAt: row.created_at,
             versions: versions.rows.map((version) => ({
               version: version.version,
@@ -1357,12 +1371,19 @@ export function createDatabase(
           [tenantId, requestId],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        await closeActionablePendencies(client, {
-          tenantId,
-          status: 'RESOLVED',
-          kind: 'QUOTE_REQUEST',
-          targetId: requestId,
-        });
+        // Aprovar o orçamento resolve a Pendência sem iniciar o silêncio de 15
+        // minutos que closeActionablePendencies aplicaria a uma ação humana
+        // (#461): o dono respondeu o valor e a IA segue a venda na hora. Se a
+        // conversa já estava em HUMAN_ACTIVE por uma mensagem humana ou um
+        // Assumir conversa, esse estado é preservado intacto.
+        await client.query(
+          `UPDATE actionable_pendencies
+           SET status = 'RESOLVED', closed_at = now(), next_notification_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind = 'QUOTE_REQUEST' AND target_id = $2`,
+          [tenantId, requestId],
+        );
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -1440,12 +1461,10 @@ export function createDatabase(
           [tenantId, requestId],
         );
         await client.query(`SELECT set_config('app.worker', '', true)`);
-        // O orçamento é uma ação humana que resolveu a Pendência; a IA volta
-        // 15 minutos depois desta ação.
-        await recordHumanHandoffAction(client, {
-          tenantId,
-          conversationId: row.conversation_id,
-        });
+        // O envio do orçamento não inicia o silêncio de 15 minutos: o dono
+        // respondeu o assunto em espera e a IA segue a venda na hora (#461). Se
+        // a conversa já estava em HUMAN_ACTIVE por uma mensagem humana ou um
+        // Assumir conversa, esse estado é preservado intacto.
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -2078,9 +2097,8 @@ export function createDatabase(
       return resumeResolvedHandoffs(HANDOFF_RESUME_DELAY_MS, limit);
     },
     /**
-     * Quando fecha a próxima janela de 15 minutos de um Handoff ainda em
-     * contagem. Conversas com a janela já vencida, mas presas por uma
-     * Pendência ou envio em curso, não entram: elas voltam na varredura.
+     * Quando fecha a próxima janela de 15 minutos de uma ação humana.
+     * Conversas assumidas por uma pessoa não voltam sozinhas.
      */
     async nextHandoffResumeAt(): Promise<Date | null> {
       return tenantTransaction.asWorker('lifecycle', null, async (client) => {
@@ -2088,16 +2106,23 @@ export function createDatabase(
           `SELECT MIN(control_updated_at) + ($1 * interval '1 millisecond') AS resume_at
            FROM conversations
            WHERE control_state = 'HUMAN_ACTIVE'
+             AND control_mode = 'HUMAN_ACTIVITY'
              AND control_updated_at > now() - ($1 * interval '1 millisecond')`,
           [HANDOFF_RESUME_DELAY_MS],
         );
         return result.rows[0]?.resume_at ?? null;
       });
     },
-    /** Fecha o silêncio quando uma Pendência acionável está aberta. */
-    async syncHandoffFromOpenPendencies(tenantId: string, conversationId: string) {
+    /** Pendências abertas da conversa, para o Context Pack e a espera (#459). */
+    async openPendencies(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
-        synchronizeHandoff(client, { tenantId, conversationId }),
+        readOpenPendencies(client, { tenantId, conversationId }),
+      );
+    },
+    /** Reserva a mensagem fixa de espera: uma por conversa a cada 30 minutos. */
+    async claimWaitingMessage(tenantId: string, conversationId: string) {
+      return tenantTransaction.asWorker('sales', tenantId, (client) =>
+        claimWaitingMessage(client, { tenantId, conversationId }),
       );
     },
     /**
@@ -2114,8 +2139,9 @@ export function createDatabase(
     /**
      * Leitura do controle da conversa antes de a IA falar.
      *
-     * O worker comercial não infere nem age enquanto uma pessoa controla a
-     * conversa (`HUMAN_ACTIVE`) ou existe Pendência de Handoff aberta.
+     * Só uma pessoa no controle (`HUMAN_ACTIVE`) silencia a IA: a janela de 15
+     * minutos depois de uma ação humana ou um Assumir conversa explícito.
+     * Pendência aberta não cala mais a IA (#459).
      */
     async conversationSilence(tenantId: string, conversationId: string) {
       return tenantTransaction.asWorker('sales', tenantId, (client) =>
@@ -2296,6 +2322,7 @@ export function createDatabase(
     ...invitations,
     ...sales,
     ...notifications,
+    ...pushSubscriptions,
     ...media,
     ...privacy,
     ...metrics,
@@ -2306,6 +2333,7 @@ export function createDatabase(
     ...crm,
     ...contactStage,
     ...paymentCard,
+    ...waitingCustomers,
     ...configurator,
     ...aiUsage,
     async close() {
@@ -2378,7 +2406,18 @@ export type {
   SalesJobSettlement,
 } from './sales.js';
 
-export type { NotificationDispatch } from './notifications.js';
+export type {
+  ActionablePendencyKind,
+  NotificationDispatch,
+  PushNotificationDispatch,
+  PushRecipient,
+} from './notifications.js';
+export {
+  PUSH_ATTEND_PERMISSION,
+  PushSubscriptionForbiddenError,
+  type PushSubscriptionInput,
+  type PushSubscriptionView,
+} from './push-subscriptions.js';
 export type {
   InvitationDeliveryStatus,
   InvitationManager,

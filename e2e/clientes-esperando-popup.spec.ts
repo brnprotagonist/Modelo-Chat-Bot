@@ -1,0 +1,348 @@
+import { expect, test, type Page } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+
+test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
+
+const tenant = '60606060-6060-4060-8060-606060606060';
+const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3001';
+
+type Seeded = {
+  conversationId: string;
+  contactId: string;
+  pendencyId: string;
+  quoteRequestId?: string;
+};
+
+type Kind = 'HUMAN_REQUEST' | 'UNANSWERED_QUESTION' | 'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION';
+
+async function seed(
+  pool: Pool,
+  input: { kind: Kind; name: string; text: string; minutesAgo: number; summary?: string },
+): Promise<Seeded> {
+  const suffix = randomUUID().slice(0, 6);
+  const contactId = randomUUID();
+  const conversationId = randomUUID();
+  const phone = `5513977${suffix}`;
+  await pool.query(
+    `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+     VALUES ($1, $2, $3, $4, 'Em atendimento')`,
+    [contactId, tenant, phone, input.name],
+  );
+  await pool.query(
+    `INSERT INTO conversations (
+       id, tenant_id, contact_id, phone_number_id, control_state, control_mode
+     ) VALUES ($1, $2, $3, 'phone-robinson-e2e', 'AI_ACTIVE', 'AI')`,
+    [conversationId, tenant, contactId],
+  );
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type, text_body,
+       sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', $4, now() - ($5 * interval '1 minute'),
+       now() - ($5 * interval '1 minute'))`,
+    [tenant, conversationId, `wamid.popup.in.${suffix}`, input.text, input.minutesAgo],
+  );
+  let targetId = conversationId;
+  let quoteRequestId: string | undefined;
+  if (input.kind === 'QUOTE_REQUEST') {
+    const scope = {
+      facts: [
+        { key: 'item', value: input.summary ?? 'Sofá 3 lugares' },
+        { key: 'medidas', value: '2,10 m' },
+      ],
+      updates: [],
+    };
+    const opportunityId = randomUUID();
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary
+       ) VALUES ($1, $2, $3, $4, 'OFFER', 'QUENTE', '[]', '[]', 'Orçamento pedido',
+         'Enviar valor', 'REQUEST_QUOTE', $5::jsonb)`,
+      [opportunityId, tenant, conversationId, contactId, JSON.stringify(scope)],
+    );
+    const quote = await pool.query<{ id: string }>(
+      `INSERT INTO quote_requests (
+         id, tenant_id, contact_id, conversation_id, opportunity_id,
+         source_external_message_id, scope_snapshot, scope_fingerprint, status, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'PENDING',
+         now() - ($9 * interval '1 minute'))
+       RETURNING id`,
+      [
+        randomUUID(),
+        tenant,
+        contactId,
+        conversationId,
+        opportunityId,
+        `wamid.popup.in.${suffix}`,
+        JSON.stringify(scope),
+        createHash('sha256').update(JSON.stringify(scope)).digest('hex'),
+        input.minutesAgo,
+      ],
+    );
+    quoteRequestId = quote.rows[0]!.id;
+    targetId = quoteRequestId;
+  }
+  const pendency = await pool.query<{ id: string }>(
+    `INSERT INTO actionable_pendencies (
+       tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+       required_permission, reason_code, opened_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+       now() - ($9 * interval '1 minute'))
+     RETURNING id`,
+    [
+      tenant,
+      input.kind,
+      `popup-${suffix}`,
+      input.kind === 'QUOTE_REQUEST' ? 'QUOTE_REQUEST' : 'CONVERSATION',
+      targetId,
+      conversationId,
+      input.kind === 'QUOTE_REQUEST'
+        ? 'APROVAR_REJEITAR_ORCAMENTOS'
+        : input.kind === 'PAYMENT_VERIFICATION'
+          ? 'APROVAR_PAGAMENTOS'
+          : 'ASSUMIR_CHAT',
+      input.kind === 'QUOTE_REQUEST'
+        ? 'Orçamento fora do catálogo'
+        : input.kind === 'PAYMENT_VERIFICATION'
+          ? 'COMPROVANTE_SEM_ORCAMENTO'
+          : input.kind === 'UNANSWERED_QUESTION'
+            ? 'Pergunta sem resposta'
+            : 'Cliente pediu para falar com uma pessoa',
+      input.minutesAgo,
+    ],
+  );
+  return { conversationId, contactId, pendencyId: pendency.rows[0]!.id, quoteRequestId };
+}
+
+async function cleanup(pool: Pool, seeded: Seeded) {
+  await pool.query('DELETE FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2', [
+    tenant,
+    seeded.pendencyId,
+  ]);
+  if (seeded.quoteRequestId) {
+    await pool.query('DELETE FROM quote_versions WHERE tenant_id=$1 AND quote_request_id=$2', [
+      tenant,
+      seeded.quoteRequestId,
+    ]);
+    await pool.query('DELETE FROM quote_requests WHERE tenant_id=$1 AND id=$2', [
+      tenant,
+      seeded.quoteRequestId,
+    ]);
+  }
+  await pool.query('DELETE FROM opportunities WHERE tenant_id=$1 AND conversation_id=$2', [
+    tenant,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM messages WHERE tenant_id=$1 AND conversation_id=$2', [
+    tenant,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM contacts WHERE tenant_id=$1 AND id=$2', [tenant, seeded.contactId]);
+}
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+}
+
+async function sentMessages() {
+  const response = await fetch(`${API_URL}/__e2e/sent-messages`);
+  return (await response.json()) as Array<{ to: string; body: string }>;
+}
+
+async function expectNoOverflow(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+}
+
+test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do orçamento', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const oldest = await seed(pool, {
+    kind: 'HUMAN_REQUEST',
+    name: 'Talita Reclamação',
+    text: 'Quero falar com uma pessoa.',
+    minutesAgo: 12,
+  });
+  const question = await seed(pool, {
+    kind: 'UNANSWERED_QUESTION',
+    name: 'Brian Pergunta',
+    text: 'Vocês trabalham com couro legítimo?',
+    minutesAgo: 5,
+  });
+  const quote = await seed(pool, {
+    kind: 'QUOTE_REQUEST',
+    name: 'Bryan Orçamento',
+    text: 'Quero orçamento para reformar o sofá.',
+    minutesAgo: 2,
+    summary: 'Sofá 3 lugares',
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(popup).toBeVisible();
+    const items = popup.getByTestId('waiting-customer-item');
+    await expect(items).toHaveCount(3);
+
+    // Ordem: o mais antigo primeiro.
+    await expect(items.nth(0)).toContainText('Talita Reclamação');
+    await expect(items.nth(0)).toContainText('quer falar com você');
+    await expect(items.nth(1)).toContainText('Brian Pergunta');
+    await expect(items.nth(1)).toContainText('perguntou: “Vocês trabalham com couro legítimo?”');
+    await expect(items.nth(2)).toContainText('Bryan Orçamento');
+    await expect(items.nth(2)).toContainText('aguarda o valor de Sofá 3 lugares');
+    await expect(items.nth(2)).toContainText('há 2 min');
+
+    const line = items.filter({ hasText: 'Bryan Orçamento' });
+    await line.getByLabel('Valor (R$)').fill('1.500,00');
+    await line.getByLabel('Observação').fill('Inclui retirada');
+    await line.getByRole('button', { name: 'Enviar valor' }).click();
+
+    await expect(items).toHaveCount(2);
+    await expect(popup).not.toContainText('Bryan Orçamento');
+    await expect.poll(async () => (await sentMessages()).length).toBeGreaterThan(0);
+    const sent = (await sentMessages()).find((message) =>
+      message.body.includes('valor final fica em'),
+    );
+    expect(sent?.body.replace(/\u00a0/g, ' ')).toContain('R$ 1.500,00');
+    expect(sent?.body).toContain('Inclui retirada');
+
+    const state = await pool.query<{ status: string }>(
+      'SELECT status FROM quote_requests WHERE tenant_id=$1 AND id=$2',
+      [tenant, quote.quoteRequestId],
+    );
+    expect(state.rows[0]?.status).toBe('SENT');
+
+    // O item some para todos: uma nova abertura do painel não o mostra.
+    await page.reload();
+    const reopened = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByTestId('waiting-customer-item')).toHaveCount(2);
+    await expect(reopened).not.toContainText('Bryan Orçamento');
+  } finally {
+    await cleanup(pool, oldest);
+    await cleanup(pool, question);
+    await cleanup(pool, quote);
+    await pool.end();
+  }
+});
+
+test('abre no celular, destaca a conversa do aviso e responde a pergunta', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const waiting = await seed(pool, {
+    kind: 'UNANSWERED_QUESTION',
+    name: 'Joana Celular',
+    text: 'Vocês entregam no sábado?',
+    minutesAgo: 4,
+  });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?conversa=${waiting.conversationId}`);
+    await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page.locator('.app-header')).toBeVisible();
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(popup).toBeVisible();
+    const item = popup.getByTestId('waiting-customer-item');
+    await expect(item).toHaveCount(1);
+    await expect(item).toHaveAttribute('aria-current', 'true');
+    await expectNoOverflow(page);
+
+    await item.getByLabel('Resposta').fill('Entregamos sim, no sábado até as 12h.');
+    await item.getByLabel('Salvar no Meu Assistente').check();
+    await item.getByRole('button', { name: 'Enviar resposta' }).click();
+
+    await expect(item).toHaveCount(0);
+    await expect(popup).toBeHidden();
+    await expectNoOverflow(page);
+    await expect
+      .poll(async () =>
+        (await sentMessages()).some(
+          (message) => message.body === 'Entregamos sim, no sábado até as 12h.',
+        ),
+      )
+      .toBe(true);
+
+    const pendency = await pool.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2',
+      [tenant, waiting.pendencyId],
+    );
+    expect(pendency.rows[0]?.status).toBe('RESOLVED');
+    const control = await pool.query<{ control_state: string }>(
+      'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
+      [tenant, waiting.conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
+  } finally {
+    await cleanup(pool, waiting);
+    await pool.end();
+  }
+});
+
+test('comprovante sem orçamento não confirma pagamento e resolve pela resposta do dono', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const receipt = await seed(pool, {
+    kind: 'PAYMENT_VERIFICATION',
+    name: 'Clara Comprovante',
+    text: 'Paguei, segue o comprovante.',
+    minutesAgo: 6,
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(popup).toBeVisible();
+    const item = popup
+      .getByTestId('waiting-customer-item')
+      .filter({ hasText: 'Clara Comprovante' });
+    await expect(item).toContainText('enviou um comprovante para conferir');
+    await expect(item).not.toContainText('R$ 0,00');
+    await expect(item.getByRole('button', { name: 'Confirmar pagamento' })).toHaveCount(0);
+    await expect(item.getByRole('button', { name: 'Pagamento não identificado' })).toHaveCount(0);
+
+    const answer = 'Recebi o comprovante, obrigado! Vou conferir e te retorno.';
+    await item.getByLabel('Resposta').fill(answer);
+    await item.getByRole('button', { name: 'Enviar resposta' }).click();
+
+    await expect(item).toHaveCount(0);
+    await expect
+      .poll(async () => (await sentMessages()).some((message) => message.body === answer))
+      .toBe(true);
+
+    const pendency = await pool.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2',
+      [tenant, receipt.pendencyId],
+    );
+    expect(pendency.rows[0]?.status).toBe('RESOLVED');
+    const control = await pool.query<{ control_state: string }>(
+      'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
+      [tenant, receipt.conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
+    const verifications = await pool.query(
+      'SELECT 1 FROM payment_verifications WHERE tenant_id=$1 AND conversation_id=$2',
+      [tenant, receipt.conversationId],
+    );
+    expect(verifications.rowCount).toBe(0);
+  } finally {
+    await cleanup(pool, receipt);
+    await pool.end();
+  }
+});

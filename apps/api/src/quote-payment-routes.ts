@@ -12,6 +12,8 @@ const quoteApprovalSchema = z
     valueType: z.enum(['ESTIMATE', 'FINAL']),
     amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     conditions: z.string().trim().min(1).max(2_000).nullable().optional(),
+    /** Observação opcional do dono no pop-up de orçamento (#463). */
+    note: z.string().trim().min(1).max(2_000).nullable().optional(),
   })
   .strict();
 const paymentDecisionSchema = z
@@ -93,7 +95,13 @@ export function registerQuotePaymentRoutes(
       handle: async ({ request, reply, actor, params, body }) => {
         if (!sender) throw new TenantRouteError(503, { error: 'whatsapp_sender_unavailable' });
         const requestId = (params as { requestId: string }).requestId;
-        const approval = { ...body, conditions: body.conditions ?? null };
+        // `note` é a observação do pop-up; vale como condição do orçamento
+        // quando `conditions` não vier explicitamente.
+        const approval = {
+          valueType: body.valueType,
+          amountCents: body.amountCents,
+          conditions: body.conditions ?? body.note ?? null,
+        };
         const result = await sendApprovedQuote({
           database,
           sender,

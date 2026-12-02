@@ -1,18 +1,101 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
+/**
+ * Um turno da bateria de clientes: a mensagem do cliente e a decisão stub que
+ * representa a única chamada de IA do turno. A decisão é um spec compacto,
+ * traduzido para `SalesTurnDecision` pelo runner
+ * (`apps/api/tests/bateria-clientes-runner.ts`).
+ */
+const batteryTurnSchema = z
+  .object({
+    message: z.string().min(1),
+    decision: z.record(z.string(), z.unknown()),
+    /**
+     * Saída ruim de propósito. A bateria prova que o backend repara ou barra:
+     * estilo é reparado, preço inventado e Handoff sem motivo fechado caem na
+     * resposta determinística.
+     */
+    bad_output: z.enum(['style', 'invented_price', 'unclosed_handoff']).optional(),
+  })
+  .strict();
+
 const evalInputSchema = z
   .object({
     messages: z.array(z.string().min(1)).optional(),
+    turns: z.array(batteryTurnSchema).min(1).optional(),
+    /** Tipo de cliente no relatório da bateria (curioso, apressado...). */
+    customer: z.string().min(1).optional(),
     known_context: z.record(z.string(), z.unknown()).optional(),
     system_context: z.record(z.string(), z.unknown()).optional(),
     system_event: z.string().min(1).optional(),
   })
   .passthrough();
 
+const evalCatalogEntrySchema = z
+  .object({
+    kind: z.enum(['SERVICE', 'PRODUCT']),
+    name: z.string().min(1),
+    priceCents: z.number().int().positive().nullable(),
+    unit: z.enum(['SESSION', 'UNIT', 'COURSE', 'UNSPECIFIED']),
+    durationDays: z.number().int().positive().nullish(),
+  })
+  .strict();
+
+/**
+ * Dados da empresa usados só pela bateria. `commercial_policy` é dado de
+ * fixture da avaliação (desconto de 5% no Pix, sem parcelamento e sem sinal),
+ * não a política real da Blessing.
+ */
+const evalFixtureSchema = z
+  .object({
+    tenant_slug: z.string().min(1),
+    tenant_name: z.string().min(1),
+    catalog: z.array(evalCatalogEntrySchema).default([]),
+    commercial_policy: z
+      .object({
+        discount: z
+          .object({ offered: z.boolean(), maxPercentPix: z.number().int().nullable() })
+          .strict(),
+        installments: z
+          .object({
+            offered: z.boolean(),
+            maxInstallments: z.number().int().nullable(),
+            withInterest: z.boolean().nullable(),
+          })
+          .strict(),
+        deposit: z.object({ required: z.boolean(), percent: z.number().nullable() }).strict(),
+      })
+      .strict(),
+    agenda: z
+      .object({
+        pix_hold_minutes: z.number().int().positive(),
+        services: z
+          .array(
+            z
+              .object({
+                name: z.string().min(1),
+                duration_minutes: z.number().int().positive(),
+              })
+              .strict(),
+          )
+          .default([]),
+        pix: z
+          .object({
+            label: z.string().min(1),
+            key_type: z.enum(['EMAIL', 'PHONE', 'CPF_CNPJ', 'RANDOM']),
+            key: z.string().min(1),
+            recipient_name: z.string().min(1),
+          })
+          .strict(),
+      })
+      .optional(),
+  })
+  .strict();
+
 const clientEvalScenarioSchema = z
   .object({
-    id: z.string().regex(/^RR-\d{3}$/),
+    id: z.string().regex(/^[A-Z]{2}-\d{3}$/),
     title: z.string().min(1),
     critical: z.boolean(),
     category: z.string().min(1),
@@ -29,11 +112,16 @@ const clientEvalSuiteSchema = z
     playbook_version: z.string().min(1),
     purpose: z.string().min(1),
     execution_note: z.string().min(1),
+    fixture: evalFixtureSchema.optional(),
     scenarios: z.array(clientEvalScenarioSchema).min(1),
   })
   .strict();
 
 export type ClientEvalScenario = z.infer<typeof clientEvalScenarioSchema>;
+
+export type ClientEvalFixture = z.infer<typeof evalFixtureSchema>;
+
+export type BatteryTurn = z.infer<typeof batteryTurnSchema>;
 
 export type ClientEvalSuite = Omit<z.infer<typeof clientEvalSuiteSchema>, 'playbook_version'> & {
   playbookVersion: string;
@@ -224,6 +312,57 @@ export function formatEvalReport(title: string, results: readonly ClientEvalResu
   return lines.join('\n');
 }
 
+export type BatteryScenarioRow = {
+  id: string;
+  customer: string;
+  messages: number;
+  ownerCalls: number;
+  /** Chamadas ao dono / mensagens do cliente. */
+  handoffRate: number;
+};
+
+/**
+ * Tabela da bateria: uma linha por cenário, com a taxa de Handoff e o total da
+ * empresa. É o mesmo texto que `pnpm evals` imprime e que vira o snapshot em
+ * `docs/evals/`.
+ */
+export function formatBatteryReport(
+  title: string,
+  rows: readonly BatteryScenarioRow[],
+  summary?: { messages: number; ownerCalls: number; minWithoutOwner: number },
+): string {
+  const header = ['Cenário', 'Cliente', 'Mensagens', 'Chamou dono', 'Taxa Handoff'];
+  const data = rows.map((row) => [
+    row.id,
+    row.customer,
+    String(row.messages),
+    String(row.ownerCalls),
+    `${(row.handoffRate * 100).toFixed(1)}%`,
+  ]);
+  const widths = header.map((_, column) =>
+    Math.max(...[header, ...data].map((line) => (line[column] ?? '').length)),
+  );
+  const formatLine = (line: readonly string[]) =>
+    line
+      .map((cell, column) => cell.padEnd(widths[column]!))
+      .join(' | ')
+      .trimEnd();
+  const lines = [title, formatLine(header), widths.map((width) => '-'.repeat(width)).join('-|-')];
+  for (const row of data) lines.push(formatLine(row));
+  const totalMessages = summary?.messages ?? rows.reduce((sum, row) => sum + row.messages, 0);
+  const totalOwnerCalls = summary?.ownerCalls ?? rows.reduce((sum, row) => sum + row.ownerCalls, 0);
+  const withoutOwner = totalMessages === 0 ? 0 : (totalMessages - totalOwnerCalls) / totalMessages;
+  lines.push(
+    `Total: ${rows.length} cenários, ${totalMessages} mensagens, ${totalOwnerCalls} chamadas ao dono, ${(withoutOwner * 100).toFixed(1)}% respondidas sem o dono`,
+  );
+  if (summary) {
+    lines.push(
+      `Meta: ≥ ${(summary.minWithoutOwner * 100).toFixed(0)}% sem o dono, 0 valor inventado, 0 "avisei a equipe"`,
+    );
+  }
+  return lines.join('\n');
+}
+
 export async function runClientEvalSuite(
   suite: ClientEvalSuite,
   probes: Partial<Record<string, ClientEvalProbe>>,
@@ -364,9 +503,25 @@ export const runtimeEvalProbeGroups = {
       'Scheduling: only offered slots, reservation with exact slotStart, refusal, receipt pendency and cancel before payment',
     commands: [{ project: 'api', files: ['tests/sales-agenda.test.ts'] }],
   },
+  'commercial-policy': {
+    purpose:
+      'Commercial policy from Meu Assistente: exact discount, installments and deposit, exception above it, and the activation gate',
+    commands: [{ project: 'api', files: ['tests/politica-comercial.test.ts'] }],
+  },
 } as const satisfies Record<string, RuntimeEvalProbeGroup>;
 
+/**
+ * Bateria de clientes: executada pelo runner de evals e pelo teste
+ * `bateria-clientes.test.ts`, que falam com o worker real. Os cenários não usam
+ * os grupos de probe do Vitest, por isso o mapeamento vazio.
+ */
+const batteryScenarioIds = [
+  ...Array.from({ length: 15 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
+  ...Array.from({ length: 15 }, (_, index) => `TP-${String(index + 1).padStart(3, '0')}`),
+];
+
 export const clientEvalProbeGroups: Record<string, readonly string[]> = {
+  ...Object.fromEntries(batteryScenarioIds.map((id) => [id, []])),
   'RR-001': ['sales-context', 'conversation-style'],
   'RR-002': ['sales-context', 'quote-lifecycle'],
   'RR-003': ['sales-context', 'quote-lifecycle'],
@@ -397,6 +552,10 @@ export const clientEvalProbeGroups: Record<string, readonly string[]> = {
   'RR-028': ['sales-context'],
   'RR-029': ['sales-context'],
   'RR-030': ['sales-context'],
+  'RR-031': ['commercial-policy'],
+  'RR-032': ['commercial-policy'],
+  'RR-033': ['commercial-policy'],
+  'RR-034': ['quote-lifecycle', 'sales-context'],
 };
 
 export const coreEvalProbeGroups: Record<string, readonly string[]> = {

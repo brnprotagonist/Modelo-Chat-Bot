@@ -259,7 +259,7 @@ function ProtectedMediaPreview({
 /**
  * Traduz o estado de controle do backend para o texto do painel (#385).
  *
- * - Pendência de Handoff aberta: a IA está em silêncio e o dono responde pelo
+ * - Pendência de Handoff aberta: a IA segue atendendo o resto e o dono responde pelo
  *   WhatsApp Business.
  * - `HUMAN_ACTIVE` sem pendência: o dono está atendendo e a IA volta 15
  *   minutos depois da última ação humana.
@@ -304,7 +304,7 @@ function stateCopy(state: ConversationStateView, gate?: AiGate | null) {
   if (state.kind === 'pendencia') {
     return {
       title: 'Pendência aberta · responda pelo WhatsApp',
-      text: 'A IA está em silêncio. Responda pelo app do WhatsApp Business.',
+      text: 'A IA segue atendendo o resto; este assunto espera você. Responda pelo app do WhatsApp Business.',
       side:
         state.waitingMinutes <= 0
           ? 'Aguardando você agora'

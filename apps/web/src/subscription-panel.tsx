@@ -65,18 +65,21 @@ export type TrialSummary = {
 
 /**
  * Portão real da IA, do mesmo backend que silencia o worker: cobrança
- * (`subscriptionAllowsAi`, calculado com o teste grátis) e `ai_enabled`.
+ * (`subscriptionAllowsAi`, calculado com o teste grátis), `ai_enabled` e as
+ * perguntas obrigatórias do Meu Assistente.
  */
-export type AiPauseReason = 'trial_expired' | 'subscription_paused' | 'ai_disabled';
+export type AiPauseReason =
+  'trial_expired' | 'subscription_paused' | 'ai_disabled' | 'assistant_incomplete';
 
 export type AiGate = { paused: false } | { paused: true; reason: AiPauseReason };
 
 export const aiGateActive: AiGate = { paused: false };
 
-/** Rótulo único do estado da IA quando a cobrança ou `ai_enabled` a silencia. */
+/** Rótulo único do estado da IA quando a cobrança, `ai_enabled` ou o Meu Assistente a silencia. */
 export function aiGateText(gate: AiGate | null | undefined): string | null {
   if (gate?.paused !== true) return null;
   if (gate.reason === 'ai_disabled') return 'IA desligada';
+  if (gate.reason === 'assistant_incomplete') return 'IA pausada: complete o Meu Assistente';
   return gate.reason === 'trial_expired'
     ? 'IA pausada · teste grátis vencido'
     : 'IA pausada · assinatura pausada';
@@ -88,6 +91,9 @@ export function aiGateHint(gate: AiGate | null | undefined): string | null {
   if (gate.reason === 'ai_disabled') {
     return 'Ligue a IA em Meu Assistente para ela voltar a responder o WhatsApp.';
   }
+  if (gate.reason === 'assistant_incomplete') {
+    return 'Responda as perguntas em Meu Assistente para a IA voltar a responder o WhatsApp.';
+  }
   return 'A IA volta a responder quando a assinatura estiver em dia. O WhatsApp continua conectado.';
 }
 
@@ -97,6 +103,8 @@ type AiGateProgress = {
     subscriptionAllowsAi?: boolean;
     trial?: { expired?: boolean };
   };
+  /** Perguntas obrigatórias em aberto: o worker pausa a IA por elas. */
+  missingAssistantQuestions?: string[];
 };
 
 /**
@@ -108,6 +116,9 @@ export function readAiGate(progress: AiGateProgress | null | undefined): AiGate 
   const facts = progress?.facts;
   if (!facts || typeof facts.subscriptionAllowsAi !== 'boolean') return null;
   if (facts.aiEnabled === false) return { paused: true, reason: 'ai_disabled' };
+  if ((progress?.missingAssistantQuestions?.length ?? 0) > 0) {
+    return { paused: true, reason: 'assistant_incomplete' };
+  }
   if (facts.subscriptionAllowsAi) return aiGateActive;
   return {
     paused: true,

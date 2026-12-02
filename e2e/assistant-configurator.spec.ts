@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import {
+  e2eCompleteCompanyConfiguration,
+  publishSharedAssistantConfiguration,
+} from './assistant-company.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
@@ -10,44 +14,18 @@ let publishedIntegratedProfile = false;
 test.afterAll(async () => {
   if (!publishedIntegratedProfile || !process.env.TEST_DATABASE_URL) return;
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  const client = await pool.connect();
   try {
     // Publicar perfil com catálogo integrado bloqueia, por contrato, a publicação
     // isolada do catálogo. Este arquivo divide o tenant com os cenários de
-    // company-profile: grava uma versão nova sem configuração integrada e ativa
-    // essa versão, sem repetir números já usados no histórico.
-    await client.query('BEGIN');
-    await client.query(
-      `WITH active AS (
-         SELECT p.* FROM assistant_profile_active a
-         JOIN assistant_profile_versions p ON p.tenant_id=a.tenant_id AND p.version=a.version
-         WHERE a.tenant_id = $1
-       ), next AS (
-         SELECT COALESCE(max(version), 0) + 1 AS version
-         FROM assistant_profile_versions WHERE tenant_id = $1
-       )
-       INSERT INTO assistant_profile_versions
-         (tenant_id, version, draft_revision, assistant_name, personality, objective_text,
-          instructions_text, company_configuration, published_by_auth_subject)
-       SELECT $1, next.version, active.draft_revision, active.assistant_name,
-              active.personality, active.objective_text, active.instructions_text,
-              NULL, active.published_by_auth_subject
-       FROM active, next`,
-      [sharedTenantId],
+    // company-profile, que limpam a configuração antes de publicar o catálogo
+    // sozinho. Aqui a versão nova volta com a configuração completa: o portão do
+    // Meu Assistente pausa a IA para as specs seguintes quando ela falta.
+    await publishSharedAssistantConfiguration(
+      pool,
+      sharedTenantId,
+      e2eCompleteCompanyConfiguration,
     );
-    await client.query(
-      `UPDATE assistant_profile_active
-       SET version = (SELECT max(version) FROM assistant_profile_versions WHERE tenant_id = $1),
-           activated_at = now()
-       WHERE tenant_id = $1`,
-      [sharedTenantId],
-    );
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
   } finally {
-    client.release();
     await pool.end();
   }
 });
@@ -669,6 +647,11 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     catalogEntries: [
       { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
     ],
+    commercialPolicy: {
+      discount: { offered: false, maxPercentPix: null },
+      installments: { offered: false, maxInstallments: null, withInterest: null },
+      deposit: { required: false, percent: null },
+    },
   };
   const saved = await page.request.put(settingsEndpoint, {
     data: {

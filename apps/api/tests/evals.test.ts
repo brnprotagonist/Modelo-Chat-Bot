@@ -9,19 +9,43 @@ import {
   runtimeEvalProbeGroups,
 } from '../src/evals.js';
 
-const clientEvalUrl = new URL(
-  '../../../docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json',
-  import.meta.url,
-);
+const clientEvalUrls = [
+  new URL('../../../docs/clients/blessing-consultoria/CLIENT-EVALS.json', import.meta.url),
+  new URL('../../../docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json', import.meta.url),
+] as const;
+
+async function loadAllSuites() {
+  return Promise.all(clientEvalUrls.map((url) => loadClientEvalSuite(url)));
+}
 
 describe('Sales Dojo eval runner', () => {
-  it('loads the canonical Robinson & Robinson Client Eval suite', async () => {
-    const suite = await loadClientEvalSuite(clientEvalUrl);
+  it('loads every canonical Client Eval suite with the same shape as its file', async () => {
+    const [blessing, tapecaria] = await loadAllSuites();
 
-    expect(suite.client).toBe('Robinson & Robinson Tapeçaria');
-    expect(suite.playbookVersion).toBe('0.4');
-    expect(suite.scenarios).toHaveLength(30);
-    expect(suite.scenarios.filter((scenario) => scenario.critical)).toHaveLength(26);
+    expect(blessing?.client).toBe('Blessing Consultoria');
+    expect(blessing?.scenarios.length).toBeGreaterThanOrEqual(15);
+    expect(blessing?.scenarios.every((scenario) => scenario.input.turns?.length)).toBe(true);
+    expect(blessing?.scenarios.some((scenario) => scenario.critical)).toBe(true);
+
+    expect(tapecaria?.client).toBe('Robinson & Robinson Tapeçaria');
+    expect(tapecaria?.playbookVersion).toBe('0.4');
+    // A bateria da tapeçaria convive com os Client Evals canônicos (RR).
+    const tapecariaBattery = tapecaria?.scenarios.filter(
+      (scenario) => scenario.input.turns?.length,
+    );
+    expect(tapecariaBattery?.length).toBe(blessing?.scenarios.length);
+    expect(tapecaria?.scenarios.some((scenario) => scenario.input.messages?.length)).toBe(true);
+  });
+
+  it('uses a two-letter suite prefix and a three-digit scenario id', async () => {
+    const suites = await loadAllSuites();
+    const ids = suites.flatMap((suite) => suite.scenarios.map((scenario) => scenario.id));
+
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^[A-Z]{2}-\d{3}$/);
+    expect(ids).toContain('BL-001');
+    expect(ids).toContain('TP-001');
+    expect(ids).toContain('RR-034');
   });
 
   it('prefers a dedicated eval database over the ordinary test database', () => {
@@ -37,10 +61,9 @@ describe('Sales Dojo eval runner', () => {
   });
 
   it('maps every canonical Client Eval and every required Core Eval to real runtime probes', async () => {
-    const suite = await loadClientEvalSuite(clientEvalUrl);
-    expect(Object.keys(clientEvalProbeGroups).sort()).toEqual(
-      suite.scenarios.map((scenario) => scenario.id).sort(),
-    );
+    const suites = await loadAllSuites();
+    const scenarioIds = suites.flatMap((suite) => suite.scenarios.map((scenario) => scenario.id));
+    expect(Object.keys(clientEvalProbeGroups).sort()).toEqual([...scenarioIds].sort());
     expect(Object.keys(coreEvalProbeGroups).sort()).toEqual(
       [
         'conversation-style',
@@ -74,7 +97,7 @@ describe('Sales Dojo eval runner', () => {
   });
 
   it('reports scenario outcome and redacts probe errors', async () => {
-    const suite = await loadClientEvalSuite(clientEvalUrl);
+    const suite = (await loadAllSuites())[1]!;
     const target = {
       ...suite,
       scenarios: [suite.scenarios.find((scenario) => scenario.id === 'RR-002')!],
@@ -94,13 +117,21 @@ describe('Sales Dojo eval runner', () => {
   });
 
   it('treats an uncovered critical Client Eval as a blocking failure', async () => {
-    const suite = await loadClientEvalSuite(clientEvalUrl);
-    const report = await runClientEvalSuite(suite, {});
+    const suites = await loadAllSuites();
+    for (const suite of suites) {
+      const report = await runClientEvalSuite(suite, {});
 
-    expect(report.results).toHaveLength(30);
-    expect(report.results.filter((result) => !result.passed)).toHaveLength(30);
-    expect(report.blockingFailures).toHaveLength(26);
-    expect(report.blockingFailures[0]).toEqual(
+      expect(report.results).toHaveLength(suite.scenarios.length);
+      expect(report.results.filter((result) => !result.passed)).toHaveLength(
+        suite.scenarios.length,
+      );
+      expect(report.blockingFailures).toHaveLength(
+        suite.scenarios.filter((scenario) => scenario.critical).length,
+      );
+    }
+    const [blessing] = suites;
+    const blessingReport = await runClientEvalSuite(blessing!, {});
+    expect(blessingReport.blockingFailures[0]).toEqual(
       expect.objectContaining({
         passed: false,
         critical: true,

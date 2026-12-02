@@ -860,6 +860,12 @@
   justify-self: start;
 }
 
+.crm-receipt-hint {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
 /* ---------- configuração ---------- */
 
 .crm .crm-configuration {

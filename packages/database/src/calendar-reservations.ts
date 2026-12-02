@@ -5,7 +5,9 @@ import { createTenantTransaction } from './tenant-transaction.js';
 /**
  * Reserva da agenda da Pulso (#440). A provisória fica `AGUARDANDO_PIX` e
  * bloqueia a vaga até `hold_expires_at`; só `CONFIRMADA` ocupa a vaga depois
- * disso. O evento no Google é opcional nesta camada.
+ * disso. O comprovante recebido pausa o prazo em `hold_paused_at`: a reserva
+ * fica segura até a decisão do dono (#462). O evento no Google é opcional nesta
+ * camada.
  */
 export type CalendarReservationStatus = 'AGUARDANDO_PIX' | 'CONFIRMADA' | 'EXPIRADA' | 'CANCELADA';
 
@@ -76,6 +78,7 @@ type ReservationRow = {
   ends_at: Date;
   status: CalendarReservationStatus;
   hold_expires_at: Date;
+  hold_paused_at: Date | null;
   google_event_id: string | null;
   google_event_removed_at: Date | null;
   idempotency_key: string;
@@ -93,20 +96,22 @@ type ReservationRow = {
 };
 
 const RESERVATION_COLUMNS = `id, tenant_id, conversation_id, catalog_item_id, service_name,
-  customer_name, starts_at, ends_at, status, hold_expires_at, google_event_id,
+  customer_name, starts_at, ends_at, status, hold_expires_at, hold_paused_at, google_event_id,
   google_event_removed_at, idempotency_key, cancel_reason, created_at, updated_at,
   confirmed_at, expired_at, cancelled_at, customer_notified_at,
   customer_notice_skipped_reason, customer_confirmed_notified_at,
   google_event_confirmed_at, payment_confirmed_at`;
 
 /**
- * Vaga ocupada: confirmada, provisória dentro do prazo do Pix ou paga em
- * qualquer estado elegível. O pagamento confirmado prende a vaga até a
- * varredura terminar a confirmação no Google (#442).
+ * Vaga ocupada: confirmada, provisória dentro do prazo do Pix, pausada por um
+ * comprovante ou paga em qualquer estado elegível. O pagamento confirmado
+ * prende a vaga até a varredura terminar a confirmação no Google (#442). O
+ * comprovante pausa o prazo, então a vaga continua presa mesmo depois do
+ * `hold_expires_at` original (#462).
  */
 const ACTIVE_RESERVATION_PREDICATE = `(
   status = 'CONFIRMADA'
-  OR (status = 'AGUARDANDO_PIX' AND hold_expires_at > now())
+  OR (status = 'AGUARDANDO_PIX' AND (hold_expires_at > now() OR hold_paused_at IS NOT NULL))
   OR (payment_confirmed_at IS NOT NULL AND status IN ('AGUARDANDO_PIX', 'EXPIRADA'))
 )`;
 
@@ -224,11 +229,14 @@ async function confirmReservationForPaymentTx(
     return { outcome: 'not_found' as const };
   }
 
-  if (row.status === 'AGUARDANDO_PIX' && row.hold_expires_at.getTime() > Date.now()) {
+  // Um comprovante pausou o prazo: a vaga está segura até a decisão do dono,
+  // mesmo que o `hold_expires_at` original já tenha passado (#462).
+  const holdProtected = row.hold_expires_at.getTime() > Date.now() || row.hold_paused_at !== null;
+  if (row.status === 'AGUARDANDO_PIX' && holdProtected) {
     const confirmed = await client.query<ReservationRow>(
       `UPDATE calendar_reservations
        SET status = 'CONFIRMADA', confirmed_at = now(), payment_confirmed_at = now(),
-           updated_at = now(), google_event_confirmed_at = NULL
+           hold_paused_at = NULL, updated_at = now(), google_event_confirmed_at = NULL
        WHERE tenant_id = $1 AND id = $2
        RETURNING ${RESERVATION_COLUMNS}`,
       [tenantId, row.id],
@@ -267,7 +275,7 @@ async function confirmReservationForPaymentTx(
     const confirmed = await client.query<ReservationRow>(
       `UPDATE calendar_reservations
        SET status = 'CONFIRMADA', confirmed_at = now(), payment_confirmed_at = now(),
-           updated_at = now(), google_event_confirmed_at = NULL
+           hold_paused_at = NULL, updated_at = now(), google_event_confirmed_at = NULL
        WHERE tenant_id = $1 AND id = $2
        RETURNING ${RESERVATION_COLUMNS}`,
       [tenantId, row.id],
@@ -452,6 +460,7 @@ export function createCalendarReservationsStore(pool: Pool) {
              FROM calendar_reservations
              WHERE status = 'AGUARDANDO_PIX'
                AND hold_expires_at <= now()
+               AND hold_paused_at IS NULL
                AND payment_confirmed_at IS NULL
              ORDER BY hold_expires_at
              FOR UPDATE SKIP LOCKED
@@ -726,8 +735,8 @@ export function createCalendarReservationsStore(pool: Pool) {
         }
         const restored = await client.query<ReservationRow>(
           `UPDATE calendar_reservations
-           SET status = 'CONFIRMADA', confirmed_at = now(), updated_at = now(),
-               google_event_confirmed_at = NULL
+           SET status = 'CONFIRMADA', confirmed_at = now(), hold_paused_at = NULL,
+               updated_at = now(), google_event_confirmed_at = NULL
            WHERE tenant_id = $1 AND id = $2
            RETURNING ${RESERVATION_COLUMNS}`,
           [tenantId, row.id],

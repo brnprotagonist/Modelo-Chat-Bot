@@ -25,7 +25,8 @@ const baseDecision = {
   missing_required_fields: [],
   next_best_action: 'Entender a necessidade.',
   proposed_action: 'REPLY_ONLY' as const,
-  handoff: { requested: false, reason: null },
+  chasing_pending_subject: false,
+  handoff: { requested: false, reason: null, reason_code: null },
   memory_updates: [],
   opportunity_updates: [],
 };

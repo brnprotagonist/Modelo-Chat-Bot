@@ -58,7 +58,11 @@ async function seedAgendaFixture() {
   startsAt.setUTCHours(14, 0, 0, 0);
   const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
   const payments = [
-    { ...paid, status: 'AGUARDANDO_PIX', holdExpiresAt: startsAt },
+    {
+      ...paid,
+      status: 'AGUARDANDO_PIX',
+      holdExpiresAt: new Date(Date.now() + 5 * 60_000),
+    },
     { ...busy, status: 'EXPIRADA', holdExpiresAt: new Date(Date.now() - 60 * 60_000) },
   ];
 
@@ -78,6 +82,13 @@ async function seedAgendaFixture() {
        SET refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
            disconnected_at = NULL`,
       [tenantId, encryptSecret('e2e-google-refresh-token', googleKey)],
+    );
+    await pool.query(
+      `INSERT INTO tenant_payment_methods (
+         tenant_id, label, pix_key_type, pix_key, recipient_name, is_default, is_active
+       ) VALUES ($1, 'Pix e2e', 'EMAIL', 'pix@e2e.test', 'Empresa E2E', true, true)
+       ON CONFLICT (tenant_id, pix_key) DO NOTHING`,
+      [tenantId],
     );
 
     for (const payment of payments) {
@@ -144,25 +155,6 @@ async function seedAgendaFixture() {
         [tenantId, payment.quoteRequestId],
       );
       await pool.query(
-        `INSERT INTO payment_verifications (
-           id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
-           quote_version, source_external_message_id, receipt_received_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now())
-         ON CONFLICT (id) DO UPDATE SET
-           status = 'PENDING_VERIFICATION',
-           receipt_received_at = EXCLUDED.receipt_received_at,
-           updated_at = EXCLUDED.updated_at`,
-        [
-          payment.verificationId,
-          tenantId,
-          payment.contactId,
-          payment.conversationId,
-          payment.opportunityId,
-          payment.quoteRequestId,
-          payment.externalMessageId,
-        ],
-      );
-      await pool.query(
         `INSERT INTO calendar_reservations (
            id, tenant_id, conversation_id, catalog_item_id, service_name, customer_name,
            starts_at, ends_at, status, hold_expires_at, idempotency_key,
@@ -174,6 +166,7 @@ async function seedAgendaFixture() {
          ON CONFLICT (id) DO UPDATE SET
            status = EXCLUDED.status,
            hold_expires_at = EXCLUDED.hold_expires_at,
+           hold_paused_at = NULL,
            google_event_id = EXCLUDED.google_event_id,
            cancel_reason = EXCLUDED.cancel_reason,
            expired_at = EXCLUDED.expired_at,
@@ -195,6 +188,28 @@ async function seedAgendaFixture() {
           payment.status === 'EXPIRADA' ? 'reservation_expired' : null,
           payment.status === 'EXPIRADA' ? new Date() : null,
           null,
+        ],
+      );
+      await pool.query(
+        `INSERT INTO payment_verifications (
+           id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
+           quote_version, calendar_reservation_id, source_external_message_id,
+           receipt_received_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, now(), now())
+         ON CONFLICT (id) DO UPDATE SET
+           status = 'PENDING_VERIFICATION',
+           calendar_reservation_id = EXCLUDED.calendar_reservation_id,
+           receipt_received_at = EXCLUDED.receipt_received_at,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          payment.verificationId,
+          tenantId,
+          payment.contactId,
+          payment.conversationId,
+          payment.opportunityId,
+          payment.quoteRequestId,
+          payment.reservationId,
+          payment.externalMessageId,
         ],
       );
     }
@@ -247,13 +262,13 @@ async function cleanupAgendaFixture() {
         [conversations],
       );
       await client.query(
+        `DELETE FROM payment_verifications WHERE conversation_id = ANY($1::uuid[])`,
+        [conversations],
+      );
+      await client.query(
         `DELETE FROM calendar_reservations
          WHERE tenant_id = $1 AND conversation_id = ANY($2::uuid[])`,
         [tenantId, conversations],
-      );
-      await client.query(
-        'DELETE FROM payment_verifications WHERE conversation_id = ANY($1::uuid[])',
-        [conversations],
       );
       await client.query(
         `DELETE FROM quote_versions
@@ -299,6 +314,7 @@ async function cleanupAgendaFixture() {
         tenantId,
       ]);
       await client.query('DELETE FROM google_calendar_settings WHERE tenant_id = $1', [tenantId]);
+      await client.query('DELETE FROM tenant_payment_methods WHERE tenant_id = $1', [tenantId]);
       await client.query('DELETE FROM tenant_google_calendar_connections WHERE tenant_id = $1', [
         tenantId,
       ]);
@@ -338,8 +354,20 @@ async function reservation(page: Page, id: string) {
     status: string;
     customer_confirmed_notified_at: string | null;
     google_event_id: string | null;
+    hold_expires_at: string;
+    hold_paused_at: string | null;
   }>;
   return rows.find((row) => row.id === id);
+}
+
+async function sentMessages(page: Page) {
+  const response = await page.request.get('http://localhost:3001/__e2e/sent-messages');
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as Array<{ to: string; body: string; sentAt: string }>;
+}
+
+function normalized(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 async function calendarEvents(page: Page) {
@@ -388,6 +416,49 @@ test('Confirmar pagamento confirma a reserva, o evento e avisa o cliente uma vez
 
   const confirmed = await reservation(page, paid.reservationId);
   expect(confirmed?.google_event_id).toBe(`${paid.reservationId.replaceAll('-', '')}r`);
+
+  await expect
+    .poll(async () => {
+      const messages = await sentMessages(page);
+      return [...messages].reverse().find((message) => message.to === paid.phone)?.body;
+    })
+    .toContain('Pagamento confirmado! Corte agenda agendado para');
+});
+
+test('Pagamento não identificado envia o texto fixo e devolve 30 minutos à reserva', async ({
+  page,
+}) => {
+  await openCrm(page);
+
+  const receipt = page.locator('[aria-label="Comprovante de Cliente Agenda Pago"]');
+  await expect(receipt).toBeVisible({ timeout: 10_000 });
+  await receipt.getByRole('button', { name: 'Pagamento não identificado', exact: true }).click();
+  await receipt.getByLabel('Motivo obrigatório').fill('Pix não localizado na conta da empresa.');
+
+  const expected =
+    'Ainda não localizamos seu Pix de R$ 90,00. Pode conferir se foi para a chave pix@e2e.test? Se já enviou, me manda o comprovante de novo.';
+  await expect
+    .poll(async () => normalized(await receipt.getByLabel('Mensagem para o cliente').inputValue()))
+    .toBe(normalized(expected));
+
+  await receipt.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+  await expect(
+    page.getByText('Mensagem enviada. O contato foi para Aguardando pagamento.', { exact: true }),
+  ).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const messages = await sentMessages(page);
+      return normalized(
+        [...messages].reverse().find((message) => message.to === paid.phone)?.body ?? '',
+      );
+    })
+    .toBe(normalized(expected));
+
+  const resumed = await reservation(page, paid.reservationId);
+  expect(resumed?.status).toBe('AGUARDANDO_PIX');
+  expect(resumed?.hold_paused_at).toBeNull();
+  expect(new Date(resumed!.hold_expires_at).getTime()).toBeGreaterThan(Date.now() + 29 * 60_000);
 });
 
 test('Confirmar pagamento fora do prazo e com a vaga ocupada avisa o dono', async ({ page }) => {

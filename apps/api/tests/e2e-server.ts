@@ -87,7 +87,14 @@ const googleCalendarFetch: GoogleCalendarFetch = async (url, init) => {
   throw new Error(`unexpected Google call in e2e: ${url}`);
 };
 
+const e2eCommercialPolicy = {
+  discount: { offered: true, maxPercentPix: 5 },
+  installments: { offered: true, maxInstallments: 3, withInterest: false },
+  deposit: { required: false, percent: null },
+};
+
 let messageSequence = 0;
+const sentMessages: Array<{ to: string; body: string; sentAt: string }> = [];
 const capturedInvitations: InvitationEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
@@ -156,6 +163,7 @@ const app = await buildApp({
                   ...(message.startsWith('Encaminhar:')
                     ? {
                         handoffRules: state.configuration.handoffRules + '\n' + message,
+                        commercialPolicy: e2eCommercialPolicy,
                         companyFieldsReviewed: [
                           'business',
                           'objective',
@@ -164,6 +172,19 @@ const app = await buildApp({
                           'handoff',
                         ],
                         pendingFields: ['personality'],
+                      }
+                    : {}),
+                  ...(message.includes('parcelo em 3x')
+                    ? {
+                        commercialPolicy: {
+                          ...state.configuration.commercialPolicy,
+                          discount: { offered: true, maxPercentPix: 5 },
+                          installments: {
+                            offered: true,
+                            maxInstallments: 3,
+                            withInterest: null,
+                          },
+                        },
                       }
                     : {}),
                   ...(message.startsWith('Alinhamento empresarial:')
@@ -178,6 +199,7 @@ const app = await buildApp({
                         requiredCustomerData: 'Nome, empresa e serviço desejado.',
                         handoffRules:
                           'Encaminhar apenas pedidos especiais ou serviços fora do catálogo. Não inventar preço ou disponibilidade.',
+                        commercialPolicy: e2eCommercialPolicy,
                         proposedCatalogEntries: [
                           {
                             kind: 'SERVICE',
@@ -231,6 +253,7 @@ const app = await buildApp({
                   'proposedCatalogEntries',
                   'requiredCustomerData',
                   'handoffRules',
+                  'commercialPolicy',
                 ],
                 nextQuestion: message.startsWith('Alinhamento empresarial:')
                   ? null
@@ -332,7 +355,10 @@ const app = await buildApp({
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
   metaAppSecret: process.env.META_APP_SECRET ?? 'e2e-meta-app-secret',
   metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? 'e2e-meta-verify-token',
-  whatsappSender: async () => ({ messageId: `wamid.e2e.human.${++messageSequence}` }),
+  whatsappSender: async (input) => {
+    sentMessages.push({ to: input.to, body: input.body, sentAt: new Date().toISOString() });
+    return { messageId: `wamid.e2e.human.${++messageSequence}` };
+  },
   invitationEmailAdapter: {
     async sendInvitation(message) {
       capturedInvitations.push(message);
@@ -358,13 +384,17 @@ app.get('/__e2e/reservations', async () => {
     status: string;
     customer_confirmed_notified_at: Date | null;
     google_event_id: string | null;
+    hold_expires_at: Date;
+    hold_paused_at: Date | null;
   }>(
-    `SELECT id, status, customer_confirmed_notified_at, google_event_id
+    `SELECT id, status, customer_confirmed_notified_at, google_event_id,
+            hold_expires_at, hold_paused_at
      FROM calendar_reservations
      WHERE tenant_id = '60606060-6060-4060-8060-606060606060'`,
   );
   return result.rows;
 });
+app.get('/__e2e/sent-messages', async () => sentMessages);
 app.get('/__e2e/calendar-events', async () =>
   [...googleEvents.entries()].map(([id, event]) => ({ id, ...event })),
 );

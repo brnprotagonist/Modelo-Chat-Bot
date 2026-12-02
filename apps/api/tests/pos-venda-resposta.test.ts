@@ -8,7 +8,7 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import type { ContextPack } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { postSaleFallbackDecision } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 
@@ -78,7 +78,7 @@ describe('fallback determinístico pós-venda', () => {
     expect(decision).not.toBeNull();
     expect(decision!.proposed_action).toBe('HANDOFF');
     expect(decision!.handoff.requested).toBe(true);
-    expect(decision!.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision!.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     // Sem preço, prazo ou condição: só o aviso e a Pendência de conhecimento.
     expect(decision!.reply_parts.join(' ')).not.toMatch(/R\$|\d+\s*(?:dias|horas)|grátis/i);
     expect(decision!.knowledge_status).toBe('GAP');
@@ -91,7 +91,7 @@ describe('fallback determinístico pós-venda', () => {
         agenda: confirmedAgenda(),
       }),
     );
-    expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision?.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
   });
 
   it('não interfere numa conversa que não é pós-venda', () => {
@@ -180,12 +180,71 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     const pendency = await pool.query<{ kind: string; reason_code: string }>(
       `SELECT kind, reason_code FROM actionable_pendencies
        WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
       [tenantId, conversationId],
     );
-    expect(pendency.rows).toEqual([{ kind: 'CRITICAL_BLOCK', reason_code: 'KNOWLEDGE_GAP' }]);
+    // A pergunta sem resposta é Pendência leve: o cliente ouve a confirmação e
+    // a IA continua a venda na próxima mensagem (#458).
+    expect(pendency.rows).toEqual([
+      { kind: 'UNANSWERED_QUESTION', reason_code: 'Pergunta sem resposta' },
+    ]);
+
+    // Próxima mensagem do cliente com a Pendência leve ainda aberta: a IA
+    // responde de novo. Se a Pendência silenciasse, o worker devolveria
+    // `without_send` e nada seria enviado.
+    const nextExternalMessageId = `wamid.${conversationId}.next`;
+    await pool.query(
+      `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction)
+       VALUES ($1, $2, $3, 'text', 'Beleza, vou levar então. Obrigado!', now(), 'INBOUND')`,
+      [tenantId, conversationId, nextExternalMessageId],
+    );
+    await pool.query(
+      `UPDATE conversation_jobs
+       SET latest_external_message_id = $3, generation = 2, processed_generation = 1,
+           processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+           send_state = 'NONE', available_at = now(), retry_count = 0, updated_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversationId, nextExternalMessageId],
+    );
+    const nextJob = await database.claimSalesJob();
+    if (!nextJob) throw new Error('expected the follow-up job to be claimable');
+    const nextOutcome = await processSalesJob({
+      database,
+      job: nextJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => ({
+          reply_parts: ['Isso, pode levar seu documento sim'],
+          intent: 'POST_SALE',
+          commercial_stage: 'Em atendimento',
+          contact_stage: 'Em atendimento',
+          temperature: 'MORNO',
+          signals: [],
+          classification_reason: 'Cliente confirmou que vai levar o documento.',
+          objection: null,
+          facts_learned: [],
+          media_observations: [],
+          knowledge_sources_used: ['playbook:1.0'],
+          knowledge_status: 'SUFFICIENT',
+          missing_required_fields: [],
+          next_best_action: 'Aguardar o dia da reserva.',
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: false, reason: null },
+          memory_updates: [],
+          opportunity_updates: [],
+        }),
+        sendWhatsAppText: async ({ body }: { body: string }) => {
+          sends.push(body);
+          return { messageId: `wamid.w2a.${sends.length}` };
+        },
+      },
+    });
+
+    expect(nextOutcome.outcome).toBe('delivered');
+    expect(sends).toHaveLength(2);
+    expect(sends[1]).toBe('Isso, pode levar seu documento sim');
   });
 });

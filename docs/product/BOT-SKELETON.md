@@ -199,7 +199,7 @@ bot coleta dados mínimos
 → bot apresenta e continua a venda
 ```
 
-O ADM também pode decidir o orçamento pelo card do CRM. Enquanto a pendência está aberta, a IA fica silenciosa. Ela volta 15 minutos depois da última ação humana que resolveu a pendência, e cada ação humana reinicia essa janela. Sem ação humana, o dono recebe um lembrete a cada 30 minutos.
+O ADM também pode decidir o orçamento pelo card do CRM. Enquanto a pendência está aberta, o assunto do orçamento fica com o dono e a IA nunca decide nem promete esse valor; ela continua atendendo o resto da conversa. Depois de uma ação humana, a IA fica 15 minutos calada e cada ação humana reinicia essa janela. Um **Assumir conversa** explícito dura até **Devolver para a IA**. Sem ação humana, o dono recebe um lembrete a cada 30 minutos.
 
 Cada Playbook decide qual modo vale para cada serviço.
 
@@ -216,6 +216,12 @@ Encerrar a sessão por inatividade não muda a Etapa, não apaga memória válid
 ### 1.14 Handoff humano
 
 O esqueleto sabe parar e entregar a conversa quando houver regra para isso.
+
+A IA só leva um assunto ao dono por motivos fechados, e cada motivo tem uma mensagem fixa ao cliente: pedido para falar com uma pessoa, condição fora da política comercial, reclamação/reembolso/ameaça de cancelar, remarcar ou cancelar depois de pago, comprovante para conferir, orçamento fora do catálogo e pergunta que a IA não sabe responder.
+
+A resposta do turno tem um `reason_code` com o motivo. Motivo ausente ou fora da lista é trocado por uma resposta de venda determinística, sem Pendência. Estilo nunca vira Handoff: a resposta reparada é enviada e o código de estilo fica no log.
+
+A Pendência **Pergunta sem resposta** é leve. Nenhuma Pendência aberta cala a IA: o assunto dela fica com o dono e a IA responde o resto. Quando o cliente cobra só o assunto em espera, o backend envia a mensagem fixa de espera no máximo uma vez a cada 30 minutos.
 
 Enquanto humano estiver atendendo, a IA não responde simultaneamente.
 

@@ -121,7 +121,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       },
     }));
     const initial = await app.inject({ url: endpoint, headers: owner });
-    expect(initial.json().missingFields).toHaveLength(7);
+    expect(initial.json().missingFields).toHaveLength(10);
     const response = await post(initial.json().revision);
     expect(response.statusCode).toBe(200);
     expect(response.headers['server-timing']).toMatch(
@@ -453,8 +453,20 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       payload: {
         assistantName: 'Lia',
         personality: 'FRIENDLY_CLOSE',
-        objectiveText: 'PENDENTE: definir o objetivo do atendimento.',
+        objectiveText: 'Entender o pedido e conduzir o atendimento.',
         instructionsText: '',
+        companyConfiguration: {
+          businessSummary: 'Empresa de treinamentos.',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'Nome e cidade.',
+          handoffRules: 'Chamar uma pessoa para condições especiais.',
+          catalogEntries: [],
+          commercialPolicy: {
+            discount: { offered: false, maxPercentPix: null },
+            installments: { offered: false, maxInstallments: null, withInterest: null },
+            deposit: { required: false, percent: null },
+          },
+        },
         revision: 0,
       },
     });
@@ -491,6 +503,52 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
         })
       ).statusCode,
     ).toBe(200);
+  });
+  it('refuses publication while a mandatory Meu Assistente question is open', async () => {
+    const current = (
+      await app.inject({ url: '/api/settings/assistant', headers: owner })
+    ).json() as { draft: { revision: number } | null; publishedVersion: number };
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/settings/assistant',
+      headers: owner,
+      payload: {
+        assistantName: 'Lia',
+        personality: 'FRIENDLY_CLOSE',
+        objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
+        instructionsText: '',
+        companyConfiguration: {
+          businessSummary: '',
+          pricingPolicy: 'QUOTE_REQUIRED',
+          requiredCustomerData: 'Nome.',
+          handoffRules: 'Chamar uma pessoa para condições especiais.',
+          catalogEntries: [],
+          commercialPolicy: { discount: null, installments: null, deposit: null },
+        },
+        revision: current.draft?.revision ?? 0,
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const state = (await app.inject({ url: endpoint, headers: owner })).json() as {
+      revision: number;
+    };
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/settings/assistant/publish',
+      headers: { ...owner, 'content-type': 'application/json' },
+      payload: {
+        expectedVersion: current.publishedVersion,
+        draftRevision: saved.json().draft.revision,
+        confirmed: true,
+        configuratorRevision: state.revision,
+        reviewedMissingFields: true,
+      },
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({
+      error: 'assistant_incomplete',
+      missing: ['business', 'discount', 'installments', 'deposit'],
+    });
   });
 
   it('blocks configurator text at the monthly ceiling without calling its provider', async () => {

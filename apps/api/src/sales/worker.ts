@@ -1,6 +1,7 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
 import {
   APP_REPLY_PAUSE_REASON,
+  missingMandatoryAssistantQuestions,
   type ClaimedSalesJob,
   type createDatabase,
   type SalesJobSettlement,
@@ -25,11 +26,17 @@ import {
   acceptSalesDecision,
   AgendaTimeRejectedError,
   contactStageForDecision,
-  HANDOFF_CUSTOMER_NOTICE,
+  handoffCustomerMessage,
+  isWaitingMessageReply,
+  quoteRequestSummary,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
-import { postSaleFallbackDecision, rejectedDecisionFallback } from './fallback.js';
+import {
+  postSaleFallbackDecision,
+  receiptVerificationDecision,
+  rejectedDecisionFallback,
+} from './fallback.js';
 import { handoffPendencyForDecision, openHandoffPendency } from './handoff.js';
 import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
 import { deliverReservationExpiryNotice } from './reservation-notice.js';
@@ -58,6 +65,12 @@ export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
  */
 export const HUMAN_CONTROL_SKIP_REASON = 'Conversation is controlled by a person';
 
+/**
+ * Motivo gravado em `conversation_jobs.last_error` quando o turno é pulado
+ * porque o Meu Assistente ainda tem pergunta obrigatória em aberto.
+ */
+export const ASSISTANT_INCOMPLETE_SKIP_REASON = 'ASSISTANT_INCOMPLETE';
+
 function salesLogBase(job: ClaimedSalesJob) {
   return {
     entryPoint: 'sales_worker',
@@ -75,32 +88,36 @@ function salesLogBase(job: ClaimedSalesJob) {
  *
  * É o trabalho que continua com uma pessoa no controle da conversa. Não chama
  * o modelo de vendas nem aplica ação de agenda; devolve o desfecho de falha ou
- * `null` quando o registro terminou.
+ * o id da verificação aberta (ou `null` quando o comprovante não tinha alvo).
  */
 async function recordInboundEvidence(
   database: Database,
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
-): Promise<SalesJobOutcome | null> {
+): Promise<{ failure: SalesJobOutcome } | { verificationId: string | null }> {
   try {
     await processPendingMediaForSalesJob(database, mediaAdapters, job);
   } catch (error) {
-    if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    if (error instanceof AiUsageLimitError) return { failure: { outcome: 'ai_limit' } };
     return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Media processing failed',
+      failure: {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Media processing failed',
+      },
     };
   }
 
   try {
-    await database.ensurePaymentVerificationForIncoming(job);
+    const verificationId = await database.ensurePaymentVerificationForIncoming(job);
+    return { verificationId };
   } catch (error) {
     return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+      failure: {
+        outcome: 'retry',
+        reason: error instanceof Error ? error.message : 'Payment verification creation failed',
+      },
     };
   }
-  return null;
 }
 
 export type SalesJobOutcome =
@@ -181,15 +198,6 @@ export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOut
   const outcome = await runSalesJob(input);
   input.onSettling?.();
   await settleSalesJob(input.database, input.job, outcome);
-  // A resposta que originou a Pendência sai primeiro; só depois a conversa
-  // entra em Handoff. `retry` e `send_settled` ainda podem continuar a mesma
-  // resposta, então não silenciam: a próxima mensagem do cliente sincroniza.
-  if (outcome.outcome !== 'retry' && outcome.outcome !== 'send_settled') {
-    await input.database.syncHandoffFromOpenPendencies(
-      input.job.tenantId,
-      input.job.conversationId,
-    );
-  }
   return outcome;
 }
 
@@ -292,12 +300,14 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
-  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) ou uma Pendência de
-  // Handoff aberta silencia a fala da IA: o modelo não é chamado, nenhuma ação
-  // de agenda é aplicada e nenhuma resposta sai. O registro do que o cliente
-  // enviou continua: a mídia é processada e um comprovante ainda abre a
-  // verificação para o dono conferir. A mensagem já está registrada; a rodada
-  // volta quando o controle voltar para a IA.
+  // Uma pessoa no controle da conversa (HUMAN_ACTIVE) silencia a fala da IA:
+  // a janela de 15 minutos depois de uma ação humana ou um Assumir conversa
+  // explícito. Pendência aberta não cala mais a IA (#459): o assunto em espera
+  // fica com o dono e a IA continua atendendo o resto. O modelo não é chamado,
+  // nenhuma ação de agenda é aplicada e nenhuma resposta sai. O registro do que
+  // o cliente enviou continua: a mídia é processada e um comprovante ainda abre
+  // a verificação para o dono conferir. A rodada volta quando o controle voltar
+  // para a IA.
   let silence: Awaited<ReturnType<Database['conversationSilence']>>;
   try {
     silence = await database.conversationSilence(job.tenantId, job.conversationId);
@@ -316,8 +326,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       },
       'sales turn silenced while a person controls the conversation',
     );
-    const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
-    if (evidenceFailure) return evidenceFailure;
+    const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+    if ('failure' in evidence) return evidence.failure;
     return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
   }
 
@@ -361,7 +371,45 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             ),
         }
       : {}),
+    loadOpenPendencies: () => database.openPendencies(job.tenantId, job.conversationId),
   });
+
+  // Portão do Meu Assistente (decisão de 01/12/2026): a IA não liga no
+  // WhatsApp enquanto qualquer pergunta obrigatória estiver em aberto. Os
+  // mesmos fatos que a IA receberia (perfil publicado + configuração) decidem
+  // o portão; sem perfil, todas as perguntas estão em aberto. O turno não
+  // chama o modelo, não envia nada e o inbound fica registrado. A rodada volta
+  // sozinha na próxima mensagem depois que o dono completa o Meu Assistente.
+  // Leitura própria, fora da rodada: a mídia do turno é processada depois e a
+  // rodada precisa enxergar o contexto já atualizado (o cache do round é o
+  // snapshot que a decisão e a entrega leem). O portão só precisa do nome e do
+  // perfil publicado.
+  let gateData: Awaited<ReturnType<Database['loadSalesContextData']>>;
+  try {
+    gateData = await database.loadSalesContextData(job);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Assistant gate read failed',
+    };
+  }
+  const missingAssistantQuestions = missingMandatoryAssistantQuestions({
+    companyName: gateData.tenant.name,
+    assistantName: gateData.profile?.name ?? null,
+    objectiveText: gateData.profile?.objective_text ?? null,
+    configuration: gateData.profile?.companyConfiguration ?? null,
+  });
+  if (missingAssistantQuestions.length > 0) {
+    logger?.info(
+      {
+        event: 'sales_turn_paused_incomplete_assistant',
+        ...salesLogBase(job),
+        missingAssistantQuestions,
+      },
+      'sales turn paused while Meu Assistente is incomplete',
+    );
+    return { outcome: 'without_send', reason: ASSISTANT_INCOMPLETE_SKIP_REASON };
+  }
 
   // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
   // determinístico, sai uma vez e não abre Handoff nem chama a IA.
@@ -450,8 +498,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  const evidenceFailure = await recordInboundEvidence(database, mediaAdapters, job);
-  if (evidenceFailure) return evidenceFailure;
+  const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+  if ('failure' in evidence) return evidence.failure;
+  /** A verificação de pagamento já nasceu no registro da mensagem. */
+  const paymentVerificationOpened = evidence.verificationId !== null;
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
@@ -518,6 +568,11 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       }
       const decisionDurationMs = Math.round(performance.now() - decisionStartedAt);
       decision = accepted.decision;
+      // Comprovante sem orçamento enviado nem reserva aguardando Pix é sempre
+      // conferência humana: o texto do modelo não chega ao cliente e o dono
+      // recebe a Pendência de pagamento. Com um alvo do fluxo do Pix, a decisão
+      // do modelo é mantida e o registro da mensagem abre a verificação.
+      decision = receiptVerificationDecision(context) ?? decision;
       if (accepted.styleWarnings) {
         logger?.warn(
           {
@@ -564,11 +619,17 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           action: decision.agendaAction,
         });
         if (agendaResult.kind === 'handoff') {
+          // Cancelar ou remarcar depois de pago é motivo fechado: o cliente
+          // recebe a mensagem fixa e o dono, a Pendência.
           decision = {
             ...decision,
-            reply_parts: [HANDOFF_CUSTOMER_NOTICE],
+            reply_parts: [handoffCustomerMessage('PAID_RESCHEDULE_OR_CANCEL')!],
             proposed_action: 'HANDOFF',
-            handoff: { requested: true, reason: agendaResult.reason },
+            handoff: {
+              requested: true,
+              reason: agendaResult.reason,
+              reason_code: 'PAID_RESCHEDULE_OR_CANCEL',
+            },
             agendaAction: undefined,
           };
         } else if (agendaResult.kind === 'cancelled') {
@@ -615,7 +676,26 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           );
         }
       }
-      if (!(await database.saveSalesDecision(job, decision, crmEnabled))) {
+      // A mensagem fixa de espera é reservada na mesma transação que grava a
+      // decisão: só consome a janela de 30 minutos o turno que realmente vence
+      // a corrida. Se um inbound mais novo superou este turno, nada é gravado e
+      // a geração nova ainda pode responder (revisão R1).
+      const saved = isWaitingMessageReply(decision.reply_parts)
+        ? await database.saveWaitingMessageDecision(job, decision, crmEnabled)
+        : (await database.saveSalesDecision(job, decision, crmEnabled))
+          ? ('saved' as const)
+          : ('superseded' as const);
+      if (saved === 'throttled') {
+        logger?.info(
+          {
+            event: 'sales_waiting_message_throttled',
+            ...salesLogBase(job),
+          },
+          'waiting message suppressed inside the 30 minute window',
+        );
+        return { outcome: 'without_send', reason: 'Waiting message already sent recently' };
+      }
+      if (saved === 'superseded') {
         return { outcome: 'superseded' };
       }
       logger?.info(
@@ -678,7 +758,22 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     if (shouldCreateQuoteRequest(decision)) {
-      await database.ensureQuoteRequest(job, opportunityId);
+      await database.ensureQuoteRequest(
+        job,
+        opportunityId,
+        undefined,
+        quoteRequestSummary(decision) ?? undefined,
+      );
+    } else if (decision.handoff.reason_code === 'UNCATALOGUED_QUOTE') {
+      // Orçamento fora do catálogo é motivo fechado: o pedido entra na fila de
+      // orçamentos com `QUOTE_REQUEST`, e não como pedido de pessoa. O resumo
+      // organizado vem dos campos estruturados que a IA coletou (#461).
+      await database.ensureQuoteRequest(
+        job,
+        opportunityId,
+        'UNCATALOGUED_QUOTE',
+        quoteRequestSummary(decision) ?? undefined,
+      );
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
@@ -712,7 +807,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context, error);
+        decision = rejectedDecisionFallback(context);
         handoffRejection = error;
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };
@@ -743,8 +838,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // O Handoff só silencia depois que o aviso ao cliente saiu. Se o envio falhar
   // ou for recusado, a liquidação já gravou o erro (retry, incerteza ou
   // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
-  const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection);
+  const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection, {
+    paymentVerificationOpened,
+  });
   const deliveryData = await round.data();
+  // Todas as partes desta geração já saíram: um retry não reenvia nada e o job
+  // precisa fechar em vez de ficar preso sem `processed_generation`.
+  if (sentReplyParts >= decision.reply_parts.length) {
+    return { outcome: 'without_send', reason: 'Reply already delivered for this generation' };
+  }
   const delivered = await deliverSalesMessages({
     database,
     adapters,

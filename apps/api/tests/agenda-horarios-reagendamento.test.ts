@@ -490,7 +490,7 @@ describe('confirmação do reagendamento', () => {
     expect(result.kind).toBe('reserved');
     if (result.kind !== 'reserved') return;
     expect(result.replyParts[0]).toBe(
-      `Reservei Treinamento para sexta, 27/11 às 09:00. O valor é ${formatAgendaPrice(15000)}.`,
+      `Perfeito, reservei sexta, 27/11 às 09:00! Faça o Pix de ${formatAgendaPrice(15000)} para a chave pix@empresa.test. A reserva fica segura por 30 minutos.`,
     );
   });
 });

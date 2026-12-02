@@ -4,6 +4,7 @@ import { createDatabase, migrate, type ClaimedSalesJob } from '@pulso/database';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const tenantA = 'a2000000-0000-4000-8000-000000000001';
 const tenantB = 'b2000000-0000-4000-8000-000000000002';
@@ -204,6 +205,13 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
         [tenantId],
       );
     }
+    await admin.query(
+      `INSERT INTO tenant_payment_methods (
+         tenant_id, label, pix_key_type, pix_key, recipient_name, is_default, is_active
+       ) VALUES ($1, 'Pix da empresa', 'EMAIL', 'pix@t2.test', 'Empresa T2 A', true, true)
+       ON CONFLICT (tenant_id, pix_key) DO NOTHING`,
+      [tenantA],
+    );
   });
 
   beforeEach(async () => {
@@ -488,5 +496,108 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
       status: 'PENDING_VERIFICATION',
       expected_amount_cents: null,
     });
+  });
+
+  it('pausa a expiração quando o comprovante chega e a varredura não expira a reserva', async () => {
+    const reservationId = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+
+    await expect(database.ensurePaymentVerificationForIncoming(jobA)).resolves.toEqual(
+      expect.any(String),
+    );
+    const paused = await admin.query<{ hold_paused_at: Date | null }>(
+      `SELECT hold_paused_at FROM calendar_reservations WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, reservationId],
+    );
+    expect(paused.rows[0]!.hold_paused_at).toBeInstanceOf(Date);
+
+    // O prazo original passa; a pausa do comprovante impede a expiração.
+    await admin.query(
+      `UPDATE calendar_reservations SET hold_expires_at = now() - interval '1 minute'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, reservationId],
+    );
+    await expect(database.claimExpiredReservations(10)).resolves.toEqual([]);
+    const stillHeld = await admin.query<{ status: string }>(
+      `SELECT status FROM calendar_reservations WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, reservationId],
+    );
+    expect(stillHeld.rows[0]!.status).toBe('AGUARDANDO_PIX');
+
+    // Um segundo comprovante mantém a mesma pausa e a vaga segue segura.
+    await expect(database.ensurePaymentVerificationForIncoming(jobA)).resolves.toEqual(
+      expect.any(String),
+    );
+    await expect(database.claimExpiredReservations(10)).resolves.toEqual([]);
+  });
+
+  it('Pagamento não identificado envia o texto fixo, devolve 30 minutos e depois expira', async () => {
+    const reservationId = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+    const verificationId = (await database.ensurePaymentVerificationForIncoming(jobA))!;
+
+    const text = await database.getPaymentNotIdentifiedText(
+      ownerA,
+      tenantA,
+      verificationId,
+      'Texto revisado pelo dono.',
+    );
+    expect(text).toEqual({
+      status: 'ok',
+      message: `Ainda não localizamos seu Pix de ${money.format(150)}. Pode conferir se foi para a chave pix@t2.test? Se já enviou, me manda o comprovante de novo.`,
+    });
+    if (text.status !== 'ok') throw new Error('expected the fixed text');
+    expect(text.message).not.toContain('equipe');
+
+    const cards = await database.listPaymentCards(ownerA, tenantA);
+    expect(cards.items[0]!.notIdentifiedMessage).toBe(text.message);
+
+    const prepared = await database.preparePaymentNotIdentified(
+      ownerA,
+      tenantA,
+      verificationId,
+      'Pix não localizado na conta da empresa.',
+      text.message,
+    );
+    expect(prepared.status).toBe('ok');
+    await expect(
+      database.completePaymentNotIdentified(
+        ownerA,
+        tenantA,
+        verificationId,
+        'wamid.t2.not-identified',
+        text.message,
+      ),
+    ).resolves.toEqual({ status: 'ok' });
+
+    const resumed = await admin.query<{
+      status: string;
+      hold_paused_at: Date | null;
+      hold_expires_at: Date;
+    }>(
+      `SELECT status, hold_paused_at, hold_expires_at
+       FROM calendar_reservations WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, reservationId],
+    );
+    expect(resumed.rows[0]!.status).toBe('AGUARDANDO_PIX');
+    expect(resumed.rows[0]!.hold_paused_at).toBeNull();
+    expect(resumed.rows[0]!.hold_expires_at.getTime()).toBeGreaterThan(Date.now() + 29 * 60_000);
+    expect(resumed.rows[0]!.hold_expires_at.getTime()).toBeLessThanOrEqual(
+      Date.now() + 31 * 60_000,
+    );
+
+    // Sem novidade, o prazo de 30 minutos vence e a varredura expira a reserva.
+    await admin.query(
+      `UPDATE calendar_reservations SET hold_expires_at = now() - interval '1 minute'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantA, reservationId],
+    );
+    await expect(database.claimExpiredReservations(10)).resolves.toMatchObject([
+      { id: reservationId, status: 'EXPIRADA' },
+    ]);
   });
 });

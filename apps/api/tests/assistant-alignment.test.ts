@@ -31,6 +31,11 @@ const company = companyConfigurationSchema.parse({
       scope: 'Curso completo para funcionários da empresa.',
     },
   ],
+  commercialPolicy: {
+    discount: { offered: true, maxPercentPix: 5 },
+    installments: { offered: true, maxInstallments: 3, withInterest: false },
+    deposit: { required: false, percent: null },
+  },
 });
 const profile = {
   assistantName: 'Blessing',

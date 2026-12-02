@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { recordHumanHandoffAction } from '../src/handoff.js';
+import { recordHumanHandoffAction, takeoverHandoff } from '../src/handoff.js';
 import { createDatabase, migrate } from '../src/index.js';
 import { createTenantTransaction } from '../src/tenant-transaction.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
@@ -109,33 +109,48 @@ describeWithDatabase('handoff', () => {
     return result.rows[0]?.control_state;
   }
 
-  it('silences only the tenant with an open Pendência', async () => {
+  it('keeps the AI active with an open Pendência and silences only the tenant with a takeover', async () => {
     await openPendency(tenantA, conversationA, 'handoff-a');
 
-    await expect(database.syncHandoffFromOpenPendencies(tenantA, conversationA)).resolves.toBe(
-      true,
+    // Pendência aberta não cala a IA (#459).
+    await expect(database.conversationSilence(tenantA, conversationA)).resolves.toEqual({
+      silent: false,
+    });
+    expect(await controlState(conversationA)).toBe('AI_ACTIVE');
+    expect(await controlState(conversationB)).toBe('AI_ACTIVE');
+
+    // Um tenant não consegue assumir a conversa de outro.
+    await createTenantTransaction(rls).asWorker('sales', tenantB, (client) =>
+      takeoverHandoff(client, {
+        tenantId: tenantA,
+        conversationId: conversationB,
+        ownerAuthSubject: 'auth-handoff-b',
+      }),
     );
+    expect(await controlState(conversationB)).toBe('AI_ACTIVE');
+
+    await createTenantTransaction(rls).asWorker('sales', tenantA, (client) =>
+      takeoverHandoff(client, {
+        tenantId: tenantA,
+        conversationId: conversationA,
+        ownerAuthSubject: 'auth-handoff-a',
+      }),
+    );
+    await expect(database.conversationSilence(tenantA, conversationA)).resolves.toEqual({
+      silent: true,
+      reason: 'HUMAN_ACTIVE',
+    });
     expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
-    expect(await controlState(conversationB)).toBe('AI_ACTIVE');
 
-    // Um tenant não consegue silenciar a conversa de outro.
-    await expect(database.syncHandoffFromOpenPendencies(tenantA, conversationB)).resolves.toBe(
-      false,
-    );
-    expect(await controlState(conversationB)).toBe('AI_ACTIVE');
-
-    // A ação humana reinicia a janela apenas na conversa do tenant certo.
-    await createTenantTransaction(rls).asWorker('notifications', tenantA, (client) =>
+    // Uma mensagem humana não rebaixa o takeover explícito.
+    await createTenantTransaction(rls).asWorker('sales', tenantA, (client) =>
       recordHumanHandoffAction(client, { tenantId: tenantA, conversationId: conversationA }),
-    );
-    await createTenantTransaction(rls).asWorker('notifications', tenantB, (client) =>
-      recordHumanHandoffAction(client, { tenantId: tenantA, conversationId: conversationB }),
     );
     expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
     expect(await controlState(conversationB)).toBe('AI_ACTIVE');
   });
 
-  it('resumes only after the last Pendência resolves and the silence window passes', async () => {
+  it('resumes the human activity window even with an open Pendência and keeps a takeover', async () => {
     await admin.query(
       `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at)
        VALUES ($1, $2, 'handoff-waiting-a', 'text', 'Ainda estou aqui', now())
@@ -143,45 +158,23 @@ describeWithDatabase('handoff', () => {
        DO UPDATE SET sent_at = now(), received_at = now()`,
       [tenantA, conversationA],
     );
+    await openPendency(tenantA, conversationA, 'handoff-a');
+    await admin.query(
+      `UPDATE conversations
+       SET control_state = 'AI_ACTIVE', control_mode = 'AI', human_owner_auth_subject = NULL
+       WHERE id = $1`,
+      [conversationA],
+    );
+    await createTenantTransaction(rls).asWorker('sales', tenantA, (client) =>
+      recordHumanHandoffAction(client, { tenantId: tenantA, conversationId: conversationA }),
+    );
     await admin.query(
       `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
        WHERE id = $1`,
       [conversationA],
     );
 
-    // Pendência ainda aberta: não volta para a IA.
-    await database.resumeResolvedHandoffs();
-    expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
-
-    await admin.query(
-      `UPDATE actionable_pendencies SET status = 'RESOLVED', closed_at = now()
-       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
-      [tenantA, conversationA],
-    );
-    await admin.query(
-      `UPDATE conversations SET control_updated_at = now()
-       WHERE id = $1`,
-      [conversationA],
-    );
-
-    // Resolvida agora: a janela de 15 minutos ainda não passou.
-    await expect(database.resumeResolvedHandoffs()).resolves.toBe(0);
-    expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
-    // O worker acorda quando a janela fecha, sem varrer a cada minuto.
-    const windowEnd = Date.now() + 15 * 60_000;
-    const resumeAt = await database.nextHandoffResumeAt();
-    expect(resumeAt).not.toBeNull();
-    expect(resumeAt!.getTime()).toBeLessThanOrEqual(windowEnd + 5_000);
-    expect(resumeAt!.getTime()).toBeGreaterThan(Date.now());
-
-    await admin.query(
-      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
-       WHERE id = $1`,
-      [conversationA],
-    );
-    // Janela vencida não vira horário no passado: o worker não entra em laço.
-    const staleResumeAt = await database.nextHandoffResumeAt();
-    if (staleResumeAt) expect(staleResumeAt.getTime()).toBeGreaterThan(Date.now());
+    // A Pendência continua aberta e a janela venceu: a IA volta mesmo assim.
     await expect(database.resumeResolvedHandoffs()).resolves.toBe(1);
     expect(await controlState(conversationA)).toBe('AI_ACTIVE');
     expect(await controlState(conversationB)).toBe('AI_ACTIVE');
@@ -192,6 +185,24 @@ describeWithDatabase('handoff', () => {
       [tenantA, conversationA],
     );
     expect(job.rows[0]?.latest_external_message_id).toBe('handoff-waiting-a');
+
+    // Assumir conversa explícito não volta sozinho: só Devolver para a IA.
+    await createTenantTransaction(rls).asWorker('sales', tenantA, (client) =>
+      takeoverHandoff(client, {
+        tenantId: tenantA,
+        conversationId: conversationA,
+        ownerAuthSubject: 'auth-handoff-a',
+      }),
+    );
+    await admin.query(
+      `UPDATE conversations SET control_updated_at = now() - interval '16 minutes'
+       WHERE id = $1`,
+      [conversationA],
+    );
+    await expect(database.resumeResolvedHandoffs()).resolves.toBe(0);
+    expect(await controlState(conversationA)).toBe('HUMAN_ACTIVE');
+    const resumeAt = await database.nextHandoffResumeAt();
+    expect(resumeAt).toBeNull();
   });
 
   it('resumes a Comprou conversation after Confirmar pagamento instead of keeping a legacy HUMAN_ACTIVE', async () => {
@@ -207,7 +218,8 @@ describeWithDatabase('handoff', () => {
     await admin.query(`UPDATE contacts SET stage = 'Comprou' WHERE id = $1`, [contactA]);
     await admin.query(
       `UPDATE conversations
-       SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = 'auth-handoff-a',
+       SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_ACTIVITY',
+           human_owner_auth_subject = 'auth-handoff-a',
            control_updated_at = now() - interval '16 minutes'
        WHERE id = $1`,
       [conversationA],

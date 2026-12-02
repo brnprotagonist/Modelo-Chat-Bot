@@ -6,7 +6,7 @@ import {
   simulateAssistant,
   simulateAssistantTurn,
 } from '../src/assistant-simulation.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -90,17 +90,18 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
         proposed_action: 'HANDOFF',
         handoff: {
           requested: true,
+          reason_code: 'CUSTOMER_ASKED_PERSON',
           reason: 'Cliente pediu atendimento humano sobre um caso especial.',
         },
       }),
     );
 
     // O cliente vê o mesmo aviso único do WhatsApp; o dono vê o que aconteceria.
-    expect(result.replyParts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(result.replyParts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     expect(result.notices).toEqual([
       {
         kind: 'HANDOFF',
-        text: 'Aqui a IA pararia e avisaria a equipe: Cliente pediu atendimento humano sobre um caso especial.',
+        text: 'Aqui a IA passa o assunto para você: Cliente pediu atendimento humano sobre um caso especial.',
       },
     ]);
     expect(await count('actionable_pendencies')).toBe(before);
@@ -111,7 +112,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     const result = await simulate('paguei, segue o comprovante', async () =>
       decision({
         reply_parts: [
-          'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+          'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
         ],
         intent: 'PAYMENT',
         commercial_stage: 'CLOSING',
@@ -119,7 +120,7 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     );
 
     expect(result.replyParts).toEqual([
-      'Recebi o comprovante! Vou passar pra equipe conferir e já te confirmo por aqui',
+      'Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.',
     ]);
     expect(result.notices).toEqual([{ kind: 'PAYMENT', text: SIMULATION_PAYMENT_NOTICE }]);
     expect(await count('payment_verifications')).toBe(before);

@@ -1,6 +1,6 @@
-import type { AiUsageMeasurement } from '@pulso/database';
+import type { AiUsageMeasurement, PendingSubject } from '@pulso/database';
 import { z } from 'zod';
-import type { CompanyConfiguration } from '../assistant-company.js';
+import type { CommercialPolicy, CompanyConfiguration } from '../assistant-company.js';
 
 const entryButtonSchema = z
   .object({
@@ -70,6 +70,47 @@ export const AI_CONTACT_STAGES = [
   'Sem interesse',
 ] as const;
 
+/**
+ * Motivos fechados de Handoff (decisão do Brian em 01/12/2026). O modelo só
+ * leva um assunto ao dono por um destes motivos; qualquer outro pedido de
+ * Handoff vira resposta de venda determinística, sem Pendência.
+ */
+export const HANDOFF_REASON_CODES = [
+  /** Cliente pede para falar com uma pessoa. */
+  'CUSTOMER_ASKED_PERSON',
+  /** Condição fora da política comercial: desconto, parcelamento, sinal. */
+  'COMMERCIAL_POLICY_EXCEPTION',
+  /** Reclamação, reembolso ou ameaça de cancelar. */
+  'COMPLAINT_OR_REFUND',
+  /** Remarcar ou cancelar depois do pagamento. */
+  'PAID_RESCHEDULE_OR_CANCEL',
+  /** Comprovante para conferir. */
+  'PAYMENT_RECEIPT',
+  /** Orçamento de algo que o catálogo não cobre. */
+  'UNCATALOGUED_QUOTE',
+  /** Pergunta que a IA não sabe responder: Pendência leve, não cala a IA. */
+  'UNANSWERED_QUESTION',
+] as const;
+
+export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
+
+/**
+ * Dados mínimos coletados antes do orçamento fora do catálogo. A IA pergunta um
+ * por turno e repete o que o cliente já respondeu; o backend monta o resumo do
+ * orçamento só a partir daqui, sem inferir nada (#461).
+ */
+export const quoteRequestSchema = z
+  .object({
+    item: z.string().trim().min(1).max(160),
+    quantity: z.string().trim().min(1).max(80).nullable(),
+    measurements: z.string().trim().min(1).max(80).nullable(),
+    photo_received: z.boolean(),
+    desired_date: z.string().trim().min(1).max(80).nullable(),
+  })
+  .strict();
+
+export type QuoteRequestDetails = z.infer<typeof quoteRequestSchema>;
+
 export const salesTurnDecisionSchema = z
   .object({
     reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
@@ -93,10 +134,30 @@ export const salesTurnDecisionSchema = z
     missing_required_fields: z.array(z.string().max(160)).max(20),
     next_best_action: z.string().min(1).max(1_000),
     proposed_action: z.enum(['REPLY_ONLY', 'REQUEST_QUOTE', 'HANDOFF', 'NONE']),
+    /**
+     * O cliente está apenas cobrando o assunto em espera ("e aí?", "alguém
+     * pode me responder?", o valor do orçamento pendente). Com Pendência
+     * aberta, o backend troca a resposta pela mensagem fixa de espera (#459).
+     * Opcional para decisões antigas continuarem válidas.
+     */
+    chasing_pending_subject: z.boolean().optional(),
+    /**
+     * Dados do orçamento fora do catálogo coletados na conversa. `null`/ausente
+     * quando o turno não pede orçamento; o resumo do dono é montado a partir
+     * destes campos, nunca do texto livre do modelo (#461).
+     */
+    quote_request: quoteRequestSchema.nullable().optional(),
     handoff: z
       .object({
         requested: z.boolean(),
+        /** Motivo legível para o dono; nunca é enviado ao cliente. */
         reason: z.string().max(1_000).nullable(),
+        /**
+         * Motivo fechado deste Handoff. Ausente em decisões antigas e quando o
+         * modelo propõe um motivo fora da lista: o backend troca a resposta por
+         * uma resposta de venda, sem Pendência.
+         */
+        reason_code: z.string().trim().max(120).nullable().optional(),
       })
       .strict(),
     /**
@@ -136,6 +197,13 @@ export type QuoteContextState = {
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'REVALIDATION_REQUIRED' | 'CANCELLED';
 };
 
+export type ApprovedQuote = {
+  amountCents: number;
+  conditions: string | null;
+  /** Fim da validade da proposta; depois dele o valor não é repetido. */
+  expiresAt: string | null;
+};
+
 export type SalesAgendaSlot = { start: string; label: string };
 
 export type SalesAgendaService = {
@@ -168,6 +236,12 @@ export type AgendaAction = NonNullable<z.infer<typeof salesTurnDecisionSchema>['
 
 export type ContextPack = {
   crm_fields?: Array<{ key: string; name: string; type: 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' }>;
+  /**
+   * Política comercial respondida no Meu Assistente (desconto, parcelamento e
+   * sinal). É a única fonte de desconto e condição de pagamento da IA: acima
+   * dela, o turno vira Handoff por condição fora da política.
+   */
+  commercial_policy?: CommercialPolicy;
   company_configuration?: Omit<CompanyConfiguration, 'catalogEntries'> & {
     source: 'OWNER_DRAFT_UNAPPROVED' | 'OWNER_PUBLISHED';
   };
@@ -224,6 +298,18 @@ export type ContextPack = {
   }>;
   missing_required_fields: string[];
   quote_state: QuoteContextState | null;
+  /**
+   * Orçamento que o dono aprovou e já foi enviado nesta conversa. É a única
+   * fonte de um valor de orçamento: a IA repete este valor e estas condições,
+   * nunca cria outro (#461).
+   */
+  approved_quote?: ApprovedQuote | null;
+  /**
+   * Assuntos em espera com o dono: a IA nunca decide nem promete nada sobre
+   * eles, mas continua atendendo todo o resto (#459). Vazio quando não há
+   * Pendência aberta.
+   */
+  open_pendencies?: Array<{ subject: PendingSubject; since: string }>;
   /**
    * Agenda do Google. Só existe quando a empresa tem Google conectado, serviços
    * de agenda e preço fixo no catálogo publicado; os horários são sempre

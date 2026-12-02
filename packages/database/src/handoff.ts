@@ -1,53 +1,90 @@
 import type { PoolClient } from 'pg';
 
 /**
- * Handoff: único dono de `conversations.control_state`.
+ * Handoff: unico dono de `conversations.control_state`.
  *
- * Uma Pendência acionável aberta mantém a conversa em `HUMAN_ACTIVE`: a IA não
- * envia nada. Quando a última Pendência é resolvida por uma ação humana, a
- * conversa continua em `HUMAN_ACTIVE` por `HANDOFF_RESUME_DELAY_MS` e só então
- * volta para `AI_ACTIVE`. Cada nova ação humana reinicia a contagem.
+ * Uma Pendencia acionavel aberta NAO cala mais a IA (#459): so o assunto dela
+ * fica com o dono, o resto do atendimento continua. A conversa fica em
+ * `HUMAN_ACTIVE` apenas em dois casos: `HUMAN_ACTIVITY`, a janela de
+ * `HANDOFF_RESUME_DELAY_MS` depois de uma acao humana (painel ou app do
+ * WhatsApp), e `HUMAN_TAKEOVER`, quando alguem assume a conversa ate Devolver
+ * para a IA. A janela de atividade volta sozinha; o takeover so volta por uma
+ * pessoa.
  */
 export const HANDOFF_RESUME_DELAY_MS = 15 * 60 * 1_000;
 
-/** Intervalo entre lembretes ao dono enquanto a Pendência segue aberta. */
+/** Intervalo entre lembretes ao dono enquanto a Pendencia segue aberta. */
 export const HANDOFF_REMINDER_INTERVAL_MS = 30 * 60 * 1_000;
+
+/** Uma mensagem fixa de espera por conversa a cada 30 minutos (#459). */
+export const WAITING_MESSAGE_INTERVAL_MS = 30 * 60 * 1_000;
 
 export type HandoffTarget = {
   tenantId: string;
   conversationId: string;
 };
 
+/** Assunto em espera: o que o dono resolve e a IA nunca decide. */
+export type PendingSubject =
+  'or\u00e7amento' | 'condi\u00e7\u00e3o' | 'comprovante' | 'atendimento' | 'pergunta';
+
 /**
- * Uma Pendência que conta como Handoff.
+ * Assunto de uma Pendencia acionavel aberta. O orcamento e o comprovante tem
+ * tipos proprios; os demais motivos fechados de Handoff caem em condicao,
+ * pergunta ou atendimento.
+ */
+export const PENDING_SUBJECT_SQL = `CASE
+  WHEN actionable_pendencies.kind = 'QUOTE_REQUEST' THEN 'or\u00e7amento'
+  WHEN actionable_pendencies.kind = 'PAYMENT_VERIFICATION' THEN 'comprovante'
+  WHEN actionable_pendencies.kind = 'UNANSWERED_QUESTION' THEN 'pergunta'
+  WHEN actionable_pendencies.reason_code IN (
+    'COMMERCIAL_POLICY_EXCEPTION', 'COMMERCIAL_CONDITION'
+  ) THEN 'condi\u00e7\u00e3o'
+  ELSE 'atendimento'
+END`;
+
+export type OpenPendency = {
+  subject: PendingSubject;
+  since: Date;
+};
+
+/**
+ * Uma Pendencia que conta como Handoff.
  *
- * Bloqueios operacionais da própria IA — limite de uso, falha de envio,
- * decisão rejeitada — alertam o dono mas não transferem o controle da
- * conversa: a IA continua atendendo. Só conhecimento bloqueante é Handoff,
- * porque depende de uma resposta humana ao cliente. O lembrete de todos eles
- * segue a cadência normal.
+ * Bloqueios operacionais da propria IA - limite de uso, falha de envio,
+ * decisao rejeitada - alertam o dono mas nao transferem o controle da
+ * conversa: a IA continua atendendo. So conhecimento bloqueante e Handoff,
+ * porque depende de uma resposta humana ao cliente. `UNANSWERED_QUESTION` e a
+ * Pendencia leve "Pergunta sem resposta": avisa o dono e a IA continua a venda.
+ * O lembrete de todos eles segue a cadencia normal. Nenhuma delas silencia a
+ * IA; o filtro serve ao painel e ao Context Pack.
  */
 export const OPEN_HANDOFF_PENDENCY_SQL = `status = 'OPEN'
+  AND kind <> 'UNANSWERED_QUESTION'
   AND (
     kind <> 'CRITICAL_BLOCK'
     OR reason_code IN ('KNOWLEDGE_CONFLICT', 'KNOWLEDGE_GAP')
   )`;
 
-/** A pessoa assume a conversa para agir na Pendência. */
+/** A pessoa assume a conversa para agir na Pendencia. So volta por Devolver. */
 export async function takeoverHandoff(
   client: PoolClient,
   input: HandoffTarget & { ownerAuthSubject: string | null },
 ): Promise<void> {
   await client.query(
     `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = $3,
+     SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_TAKEOVER',
+         human_owner_auth_subject = $3,
          control_updated_at = now(), updated_at = now()
      WHERE tenant_id = $1 AND id = $2`,
     [input.tenantId, input.conversationId, input.ownerAuthSubject],
   );
 }
 
-/** Ação humana que resolve ou retoma a Pendência e reinicia os 15 minutos. */
+/**
+ * Acao humana que reinicia os 15 minutos. Um takeover explicito continua
+ * valendo ate Devolver para a IA: a acao humana nao rebaixa o controle.
+ */
 export async function recordHumanHandoffAction(
   client: PoolClient,
   input: HandoffTarget & { ownerAuthSubject?: string | null },
@@ -55,6 +92,10 @@ export async function recordHumanHandoffAction(
   await client.query(
     `UPDATE conversations
      SET control_state = 'HUMAN_ACTIVE',
+         control_mode = CASE
+           WHEN control_mode = 'HUMAN_TAKEOVER' THEN 'HUMAN_TAKEOVER'
+           ELSE 'HUMAN_ACTIVITY'
+         END,
          human_owner_auth_subject = COALESCE($3, human_owner_auth_subject),
          control_updated_at = now(), updated_at = now()
      WHERE tenant_id = $1 AND id = $2`,
@@ -63,11 +104,12 @@ export async function recordHumanHandoffAction(
 }
 
 /**
- * Silencia a conversa quando a Pendência de Handoff não pôde ser aberta.
+ * Silencia a conversa quando a Pendencia de Handoff nao pode ser aberta.
  *
- * O aviso ao cliente já saiu: continuar `AI_ACTIVE` faria a IA falar depois de
- * prometer uma pessoa. Sem Pendência não há alerta para o dono, então o erro
- * fica em `conversation_jobs.last_error`, que o worker e o painel já leem.
+ * O aviso ao cliente ja saiu: continuar `AI_ACTIVE` faria a IA falar depois de
+ * prometer uma pessoa. Sem Pendencia nao ha alerta para o dono, entao o erro
+ * fica em `conversation_jobs.last_error`, que o worker e o painel ja leem. A
+ * janela de 15 minutos devolve a conversa a IA sem depender de Pendencia.
  */
 export async function holdConversationForHuman(
   client: PoolClient,
@@ -75,7 +117,8 @@ export async function holdConversationForHuman(
 ): Promise<void> {
   await client.query(
     `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
+     SET control_state = 'HUMAN_ACTIVE', control_mode = 'HUMAN_ACTIVITY',
+         human_owner_auth_subject = NULL,
          control_updated_at = now(), updated_at = now()
      WHERE tenant_id = $1 AND id = $2`,
     [input.tenantId, input.conversationId],
@@ -95,7 +138,8 @@ export async function markConversationAiActive(
 ): Promise<boolean> {
   const updated = await client.query(
     `UPDATE conversations
-     SET control_state = 'AI_ACTIVE', human_owner_auth_subject = NULL,
+     SET control_state = 'AI_ACTIVE', control_mode = 'AI',
+         human_owner_auth_subject = NULL,
          control_updated_at = now(), updated_at = now()
      WHERE tenant_id = $1 AND id = $2 AND control_state = 'HUMAN_ACTIVE'`,
     [target.tenantId, target.conversationId],
@@ -104,68 +148,73 @@ export async function markConversationAiActive(
 }
 
 /**
- * Sincroniza o silêncio com as Pendências acionáveis abertas.
- *
- * É a integração usada pelo webhook e pelo worker comercial: se existe
- * Pendência aberta na conversa, a IA fica em silêncio. Devolve `true` quando a
- * conversa está silenciada. Nunca toca outro tenant.
- */
-export async function syncHandoffFromOpenPendencies(
-  client: PoolClient,
-  target: HandoffTarget,
-): Promise<boolean> {
-  const updated = await client.query(
-    `UPDATE conversations
-     SET control_state = 'HUMAN_ACTIVE', human_owner_auth_subject = NULL,
-         control_updated_at = now(), updated_at = now()
-     WHERE tenant_id = $1 AND id = $2 AND control_state = 'AI_ACTIVE'
-       AND EXISTS (
-         SELECT 1 FROM actionable_pendencies
-         WHERE actionable_pendencies.tenant_id = $1
-           AND actionable_pendencies.conversation_id = $2
-           AND ${OPEN_HANDOFF_PENDENCY_SQL}
-       )`,
-    [target.tenantId, target.conversationId],
-  );
-  return updated.rowCount === 1;
-}
-
-/**
  * Se a IA pode falar nesta conversa agora.
  *
- * `control_state` é a verdade do controle; uma Pendência de Handoff ainda
- * aberta também conta como silêncio, mesmo quando o estado sincronizado está
- * atrasado por uma corrida entre webhook, painel e worker. O worker comercial
- * lê isto antes de qualquer inferência.
+ * So o controle humano silencia: a janela de 15 minutos depois de uma acao
+ * humana ou um Assumir conversa explicito. Pendencia aberta nao cala a IA; o
+ * assunto dela e protegido pelo Context Pack e pelo guard de resposta.
  */
-export type ConversationSilence =
-  { silent: false } | { silent: true; reason: 'HUMAN_ACTIVE' | 'OPEN_HANDOFF_PENDENCY' };
+export type ConversationSilence = { silent: false } | { silent: true; reason: 'HUMAN_ACTIVE' };
 
 export async function readConversationSilence(
   client: PoolClient,
   target: HandoffTarget,
 ): Promise<ConversationSilence> {
-  const result = await client.query<{
-    control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
-    open_handoff: boolean;
-  }>(
-    `SELECT conversations.control_state,
-            EXISTS (
-              SELECT 1
-              FROM actionable_pendencies
-              WHERE actionable_pendencies.tenant_id = conversations.tenant_id
-                AND actionable_pendencies.conversation_id = conversations.id
-                AND ${OPEN_HANDOFF_PENDENCY_SQL}
-            ) AS open_handoff
+  const result = await client.query<{ control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE' }>(
+    `SELECT conversations.control_state
      FROM conversations
      WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
     [target.tenantId, target.conversationId],
   );
   const row = result.rows[0];
-  // Conversa fora do alcance do worker não fala: silêncio é o desfecho seguro.
+  // Conversa fora do alcance do worker nao fala: silencio e o desfecho seguro.
   if (!row || row.control_state !== 'AI_ACTIVE') {
     return { silent: true, reason: 'HUMAN_ACTIVE' };
   }
-  if (row.open_handoff) return { silent: true, reason: 'OPEN_HANDOFF_PENDENCY' };
   return { silent: false };
+}
+
+/**
+ * Pendencias abertas da conversa, do assunto mais antigo para o mais novo.
+ * Alimenta `open_pendencies` no Context Pack e a mensagem fixa de espera.
+ */
+export async function readOpenPendencies(
+  client: PoolClient,
+  target: HandoffTarget,
+): Promise<OpenPendency[]> {
+  const result = await client.query<{ subject: PendingSubject; since: Date }>(
+    `SELECT ${PENDING_SUBJECT_SQL} AS subject, actionable_pendencies.opened_at AS since
+     FROM actionable_pendencies
+     WHERE actionable_pendencies.tenant_id = $1
+       AND actionable_pendencies.conversation_id = $2
+       AND actionable_pendencies.status = 'OPEN'
+     ORDER BY actionable_pendencies.opened_at`,
+    [target.tenantId, target.conversationId],
+  );
+  return result.rows;
+}
+
+/**
+ * Reserva a mensagem fixa de espera do turno.
+ *
+ * Devolve `true` uma vez a cada `WAITING_MESSAGE_INTERVAL_MS` por conversa. A
+ * reserva e atomica: dois turnos simultaneos nunca enviam duas mensagens de
+ * espera no mesmo intervalo. Com o controle humano ativo nao ha mensagem.
+ */
+export async function claimWaitingMessage(
+  client: PoolClient,
+  target: HandoffTarget,
+): Promise<boolean> {
+  const claimed = await client.query(
+    `UPDATE conversations
+     SET last_waiting_message_at = now(), updated_at = now()
+     WHERE tenant_id = $1 AND id = $2
+       AND control_state = 'AI_ACTIVE'
+       AND (
+         last_waiting_message_at IS NULL
+         OR last_waiting_message_at <= now() - ($3 * interval '1 millisecond')
+       )`,
+    [target.tenantId, target.conversationId, WAITING_MESSAGE_INTERVAL_MS],
+  );
+  return claimed.rowCount === 1;
 }

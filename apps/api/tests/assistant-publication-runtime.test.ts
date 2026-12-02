@@ -10,7 +10,7 @@ import {
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
-import { createWaitFor, webhookHelpers } from './test-helpers.js';
+import { createWaitFor, seedCompleteAssistant, webhookHelpers } from './test-helpers.js';
 
 /**
  * Prova o caminho publicar → webhook → worker de vendas.
@@ -77,6 +77,11 @@ function draft(input: {
       catalogEntries: [
         { kind: 'SERVICE', name: input.service, priceCents: input.priceCents, unit: 'UNIT' },
       ],
+      commercialPolicy: {
+        discount: { offered: false, maxPercentPix: null },
+        installments: { offered: false, maxInstallments: null, withInterest: null },
+        deposit: { required: false, percent: null },
+      },
     },
     revision: input.revision,
   };
@@ -245,6 +250,9 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
       ($3,'assistant-publication-332-c','Empresa C',true)`,
       [tenantA, tenantB, tenantC],
     );
+    // A Empresa B já responde com o Meu Assistente completo; o cenário prova
+    // que ela não recebe nada da configuração publicada pela Empresa A.
+    await seedCompleteAssistant(pool, tenantB);
     await pool.query(
       `INSERT INTO memberships (tenant_id,auth_subject,role) VALUES
       ($1,'auth-assistant-owner','OWNER'),
@@ -352,15 +360,17 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
       id: 'wamid.332.b.before',
     });
     expect(beforePublishing.tenant.id).toBe(tenantB);
-    expect(beforePublishing.assistant_profile).toBeUndefined();
-    expect(beforePublishing.company_configuration).toBeUndefined();
+    // O portão do Meu Assistente só libera a IA com o perfil publicado; a
+    // Empresa B tem o próprio perfil e nunca o da Empresa A.
+    expect(beforePublishing.assistant_profile?.name).toBe('Assistente');
+    expect(beforePublishing.company_configuration).toBeDefined();
     expect(beforePublishing.approved_catalog).toEqual([]);
     expect(beforePublishing.playbook.runtime_content).not.toContain(aV1.name);
     expect(beforePublishing.playbook.runtime_content).not.toContain(aV2.name);
     expect(beforePublishing.playbook.runtime_content).not.toContain(aV1.service);
     expect(beforePublishing.playbook.runtime_content).not.toContain(priceLabel(aV1.priceCents));
 
-    await publish(ownerB, 0, await saveDraft(ownerB, draft({ ...bV1, revision: 0 })));
+    await publish(ownerB, 1, await saveDraft(ownerB, draft({ ...bV1, revision: 0 })));
     const afterPublishing = await sendInbound({
       phoneNumberId: phoneB,
       from: '5513991110337',

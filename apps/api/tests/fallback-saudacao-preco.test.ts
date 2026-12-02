@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { conversationStyleWarnings } from '../src/evals.js';
 import type { ContextPack } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_NOTICE } from '../src/sales/decision.js';
+import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
 
 type InboundMessage = ContextPack['recent_messages'][number];
@@ -81,7 +81,7 @@ describe('fallback determinístico da saudação', () => {
     expect(decision.handoff).toEqual({ requested: false, reason: null });
     expect(decision.reply_parts).toHaveLength(1);
     expect(decision.reply_parts[0]).toContain('Tudo bem');
-    expect(decision.reply_parts[0]).not.toBe(HANDOFF_CUSTOMER_NOTICE);
+    expect(decision.reply_parts[0]).not.toBe(HANDOFF_CUSTOMER_MESSAGES.PERSON);
     expect(decision.contact_stage).toBe('Em atendimento');
     expect(conversationStyleWarnings(decision.reply_parts, 'Oi, tudo bem?')).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe('fallback determinístico da saudação', () => {
       const decision = rejectedDecisionFallback(context({ recent_messages: [inbound(body)] }));
       expect(decision.proposed_action, body).toBe('REPLY_ONLY');
       expect(decision.intent, body).toBe('GREETING');
-      expect(decision.reply_parts[0], body).not.toBe(HANDOFF_CUSTOMER_NOTICE);
+      expect(decision.reply_parts[0], body).not.toBe(HANDOFF_CUSTOMER_MESSAGES.PERSON);
     }
   });
 
@@ -99,7 +99,7 @@ describe('fallback determinístico da saudação', () => {
     const decision = rejectedDecisionFallback(
       context({ recent_messages: [inbound('Oi, queria saber do treinamento de vocês')] }),
     );
-    expect(decision.proposed_action).toBe('HANDOFF');
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
   });
 });
 
@@ -152,14 +152,14 @@ describe('fallback determinístico do preço publicado', () => {
     );
 
     expect(decision.proposed_action).toBe('HANDOFF');
-    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
   });
 
   it('continua mandando para Handoff pedido de desconto ou parcelamento', () => {
     for (const body of ['Tem desconto no treinamento?', 'Quanto custa? Dá pra parcelar?']) {
       const decision = rejectedDecisionFallback(context({ recent_messages: [inbound(body)] }));
       expect(decision.proposed_action, body).toBe('HANDOFF');
-      expect(decision.reply_parts, body).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+      expect(decision.reply_parts, body).toEqual([HANDOFF_CUSTOMER_MESSAGES.CONDITION]);
     }
   });
 });
@@ -179,8 +179,8 @@ describe('fallback determinístico do comprovante', () => {
     expect(decision.contact_stage).toBe('Comprovante enviado');
     expect(decision.reply_parts).toHaveLength(1);
     const reply = decision.reply_parts[0]!;
-    expect(reply).toContain('Recebi o comprovante');
-    expect(reply).toContain('equipe');
+    expect(reply).toContain('Recebi seu comprovante');
+    expect(reply).not.toContain('equipe');
     expect(reply).not.toMatch(
       /pagamento\s+(?:confirmado|recebido|aprovado|compensado)|recebemos\s+o\s+pagamento|pix\s+caiu|já\s+está\s+pago/i,
     );
@@ -205,7 +205,10 @@ describe('fallback determinístico do comprovante', () => {
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.intent).toBe('PAYMENT');
     expect(decision.handoff.requested).toBe(false);
-    expect(decision.reply_parts[0]).toContain('Recebi o comprovante');
+    expect(decision.reply_parts).toEqual([
+      'Recebi seu comprovante! Seu horário está garantido. Assim que o Pix cair, te mando a confirmação final.',
+    ]);
+    expect(decision.reply_parts.join(' ')).not.toContain('equipe');
   });
 
   it('sem orçamento enviado nem reserva aberta, comprovante sozinho continua no Handoff', () => {
@@ -214,6 +217,6 @@ describe('fallback determinístico do comprovante', () => {
     );
 
     expect(decision.proposed_action).toBe('HANDOFF');
-    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_NOTICE]);
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.RECEIPT]);
   });
 });

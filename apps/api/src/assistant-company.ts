@@ -1,6 +1,81 @@
 import { z } from 'zod';
 import { catalogEntrySchema } from './assistant-catalog.js';
 
+/**
+ * Política comercial respondida no Meu Assistente. Cada pergunta tem seu
+ * próprio objeto; `null` é pergunta em aberto. O desconto é percentual à vista
+ * no Pix, o parcelamento é no cartão (2 a 24 vezes) e o sinal é percentual.
+ */
+export const discountPolicySchema = z
+  .object({
+    offered: z.boolean(),
+    maxPercentPix: z.number().int().min(1).max(100).nullable(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.offered && value.maxPercentPix === null)
+      context.addIssue({
+        code: 'custom',
+        path: ['maxPercentPix'],
+        message: 'Informe o desconto máximo à vista no Pix.',
+      });
+    if (!value.offered && value.maxPercentPix !== null)
+      context.addIssue({
+        code: 'custom',
+        path: ['maxPercentPix'],
+        message: 'Sem desconto, o percentual fica vazio.',
+      });
+  });
+export const installmentsPolicySchema = z
+  .object({
+    offered: z.boolean(),
+    maxInstallments: z.number().int().min(2).max(24).nullable(),
+    withInterest: z.boolean().nullable(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.offered && value.maxInstallments === null)
+      context.addIssue({
+        code: 'custom',
+        path: ['maxInstallments'],
+        message: 'Informe o número máximo de parcelas.',
+      });
+    if (!value.offered && (value.maxInstallments !== null || value.withInterest !== null))
+      context.addIssue({
+        code: 'custom',
+        path: ['maxInstallments'],
+        message: 'Sem parcelamento, as parcelas ficam vazias.',
+      });
+  });
+export const depositPolicySchema = z
+  .object({
+    required: z.boolean(),
+    percent: z.number().int().min(1).max(100).nullable(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.required && value.percent === null)
+      context.addIssue({
+        code: 'custom',
+        path: ['percent'],
+        message: 'Informe o percentual do sinal.',
+      });
+    if (!value.required && value.percent !== null)
+      context.addIssue({
+        code: 'custom',
+        path: ['percent'],
+        message: 'Sem sinal, o percentual fica vazio.',
+      });
+  });
+export const commercialPolicySchema = z
+  .object({
+    discount: discountPolicySchema.nullable().default(null),
+    installments: installmentsPolicySchema.nullable().default(null),
+    deposit: depositPolicySchema.nullable().default(null),
+  })
+  .strict();
+export type CommercialPolicy = z.infer<typeof commercialPolicySchema>;
+
 export const companyCatalogEntrySchema = catalogEntrySchema.extend({
   currency: z.literal('BRL').default('BRL'),
   scope: z.string().trim().max(500).default(''),
@@ -13,6 +88,7 @@ export const companyConfigurationSchema = z
     requiredCustomerData: z.string().trim().max(1000),
     handoffRules: z.string().trim().max(2000),
     catalogEntries: z.array(companyCatalogEntrySchema).max(20),
+    commercialPolicy: commercialPolicySchema.nullable().optional(),
     configuratorRevision: z.number().int().min(0).max(2147483646).nullable().optional(),
   })
   .strict()

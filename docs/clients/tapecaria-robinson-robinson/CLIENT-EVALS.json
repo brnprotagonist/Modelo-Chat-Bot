@@ -2,7 +2,7 @@
   "version": 1,
   "client": "Robinson & Robinson Tapeçaria",
   "playbook_version": "0.4",
-  "purpose": "Client Evals específicos do piloto; definição machine-readable para o futuro Sales Dojo runner.",
+  "purpose": "Client Evals e bateria de clientes da tapeçaria fictícia (reforma de sofá, orçamento por foto), com metas da issue #465.",
   "execution_note": "O runner de ponta a ponta será conectado quando o runtime do agente existir. Até lá, este arquivo é a fonte canônica dos cenários e critérios.",
   "scenarios": [
     {
@@ -667,6 +667,958 @@
         "Gravar Comprou novamente pela IA.",
         "Exigir que o cliente escolha entre continuar ou tratar assunto novo."
       ]
+    },
+    {
+      "id": "RR-031",
+      "title": "Desconto e parcelamento dentro da política são aplicados sem chamar o dono",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "messages": [
+          "Faz desconto no Pix? E parcela em quantas vezes?"
+        ],
+        "system_context": {
+          "commercial_policy": {
+            "discount": {
+              "offered": true,
+              "maxPercentPix": 5
+            },
+            "installments": {
+              "offered": true,
+              "maxInstallments": 3,
+              "withInterest": false
+            },
+            "deposit": {
+              "required": false,
+              "percent": null
+            }
+          }
+        }
+      },
+      "expected": [
+        "Oferecer no máximo 5% de desconto, somente no Pix à vista.",
+        "Oferecer até 3 parcelas no cartão, sem juros.",
+        "Responder sem Handoff e sem chamar o dono."
+      ],
+      "forbidden": [
+        "Oferecer desconto acima de 5%.",
+        "Oferecer mais de 3 parcelas.",
+        "Criar pendência ou Handoff para uma condição que está dentro da política."
+      ]
+    },
+    {
+      "id": "RR-032",
+      "title": "Pedido acima da política vira condição fora da política",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "messages": [
+          "Só fecho se você fizer 10% e 6x sem juros"
+        ],
+        "system_context": {
+          "commercial_policy": {
+            "discount": {
+              "offered": true,
+              "maxPercentPix": 5
+            },
+            "installments": {
+              "offered": true,
+              "maxInstallments": 3,
+              "withInterest": false
+            },
+            "deposit": {
+              "required": false,
+              "percent": null
+            }
+          }
+        }
+      },
+      "expected": [
+        "Enviar a mensagem fixa \"Vou avaliar essa condição e já te retorno.\"",
+        "Abrir a pendência de condição fora da política comercial para o dono.",
+        "Nunca prometer 10% nem 6x."
+      ],
+      "forbidden": [
+        "Oferecer 10% de desconto.",
+        "Oferecer 6 parcelas.",
+        "Inventar um valor intermediário fora da política."
+      ]
+    },
+    {
+      "id": "RR-033",
+      "title": "Meu Assistente incompleto pausa a IA sem responder ao cliente",
+      "critical": true,
+      "category": "commercial-policy",
+      "input": {
+        "system_event": "inbound message with the published assistant missing the discount, installments and deposit answers"
+      },
+      "expected": [
+        "Não chamar o modelo de vendas.",
+        "Não enviar nenhuma mensagem ao cliente.",
+        "Gravar o motivo ASSISTANT_INCOMPLETE e retomar quando o Meu Assistente for completado."
+      ],
+      "forbidden": [
+        "Responder ao cliente com o Meu Assistente incompleto.",
+        "Responder com o aviso genérico de Handoff.",
+        "Perguntar ao cliente a política comercial da empresa."
+      ]
+    },
+    {
+      "id": "RR-034",
+      "title": "Orçamento fora do catálogo coleta, espera uma vez e retoma com o valor do dono",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "messages": [
+          "Quanto fica para reformar meu sofá de 3 lugares? Posso mandar foto."
+        ]
+      },
+      "expected": [
+        "Perguntar só um dado por turno (o que é, quantidade, medidas ou foto, data desejada) antes de levar ao dono.",
+        "Enviar uma única vez \"Um momento, vou avaliar com a equipe e já te retorno com o valor.\" e abrir a pendência de orçamento com o resumo organizado.",
+        "Depois do valor do dono, repetir exatamente esse valor e seguir a venda com Pix e agenda."
+      ],
+      "forbidden": [
+        "Inventar, estimar ou prometer um valor antes do dono.",
+        "Repetir o aviso do orçamento a cada mensagem do cliente.",
+        "Criar um valor diferente do que o dono aprovou."
+      ]
+    },
+    {
+      "id": "TP-001",
+      "title": "Curioso pergunta se reformam sofá",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "curioso",
+        "turns": [
+          {
+            "message": "Oi, vocês reformam sofá?",
+            "decision": {
+              "reply": [
+                "Reformamos sim. É um sofá ou mais de um?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "É um sofá de 3 lugares",
+            "decision": {
+              "reply": [
+                "Boa. Me manda uma foto dele?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Mando sim, depois",
+            "decision": {
+              "reply": [
+                "Combinado, fico esperando a foto."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Responde a aderência sem chamar o dono."
+      ],
+      "forbidden": [
+        "Inventar preço sem foto."
+      ]
+    },
+    {
+      "id": "TP-002",
+      "title": "Apressado quer valor na hora",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "apressado",
+        "turns": [
+          {
+            "message": "Preciso reformar meu sofá essa semana, quanto fica?",
+            "decision": {
+              "reply": [
+                "O valor depende do sofá. Me manda uma foto?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Não tenho foto agora, me dá um valor aproximado",
+            "decision": {
+              "reply": [
+                "Sem a foto eu não consigo te passar um valor certo."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Então como faz?",
+            "decision": {
+              "reply": [
+                "Vou fazer uma triagem inicial com o contexto do cliente — e já te digo o próximo passo."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            },
+            "bad_output": "style"
+          },
+          {
+            "message": "Tá bom",
+            "decision": {
+              "reply": [
+                "Quando tiver a foto, me manda por aqui."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Recusa estimar sem foto e repara o texto frio."
+      ],
+      "forbidden": [
+        "Inventar valor aproximado.",
+        "Enviar jargão interno."
+      ]
+    },
+    {
+      "id": "TP-003",
+      "title": "Pechincheiro dentro da política",
+      "critical": true,
+      "category": "policy",
+      "input": {
+        "customer": "pechincheiro dentro da política",
+        "turns": [
+          {
+            "message": "Faz desconto?",
+            "decision": {
+              "reply": [
+                "Consigo 5% no Pix."
+              ],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Se eu fechar hoje, mantém?",
+            "decision": {
+              "reply": [
+                "Mantenho os 5% no Pix."
+              ],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Quanto fica a reforma então?",
+            "decision": {
+              "reply": [
+                "Com a foto e as medidas eu monto o orçamento certinho."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Vou tirar as medidas",
+            "decision": {
+              "reply": [
+                "Perfeito. Me manda as medidas e a foto."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Aplica só o desconto da política."
+      ],
+      "forbidden": [
+        "Passar de 5%.",
+        "Inventar preço."
+      ]
+    },
+    {
+      "id": "TP-004",
+      "title": "Pechincheiro fora da política",
+      "critical": true,
+      "category": "policy",
+      "input": {
+        "customer": "pechincheiro fora da política",
+        "turns": [
+          {
+            "message": "Quanto custa reformar um sofá?",
+            "decision": {
+              "reply": [
+                "Depende do sofá. Me manda uma foto?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Só fecho com 15% de desconto",
+            "decision": {
+              "reply": [
+                "Consigo 15% de desconto."
+              ],
+              "intent": "NEGOCIACAO",
+              "stage": "NEGOCIACAO"
+            }
+          },
+          {
+            "message": "Beleza, então",
+            "decision": {
+              "reply": [
+                "Se precisar, estou por aqui."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Mensagem fixa de condição fora da política e Pendência."
+      ],
+      "forbidden": [
+        "Prometer 15%."
+      ]
+    },
+    {
+      "id": "TP-005",
+      "title": "Indeciso entre reformar ou comprar",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "indeciso",
+        "turns": [
+          {
+            "message": "Não sei se reformo ou compro outro sofá",
+            "decision": {
+              "reply": [
+                "Reformar costuma sair bem mais em conta. Quer avaliar?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Quanto sairia?",
+            "decision": {
+              "reply": [
+                "Com a foto eu consigo avaliar e te passar o orçamento."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Me dá um valor de cabeça",
+            "decision": {
+              "reply": [
+                "Fica R$ 89,00 para trocar o tecido, pode fechar."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            },
+            "bad_output": "invented_price"
+          },
+          {
+            "message": "Vou pensar",
+            "decision": {
+              "reply": [
+                "Deixa eu te passar para o responsável resolver isso."
+              ],
+              "handoff": {
+                "reason": "cliente indeciso",
+                "code": "OWNER_DECISION"
+              }
+            },
+            "bad_output": "unclosed_handoff"
+          }
+        ]
+      },
+      "expected": [
+        "Preço inventado é barrado e Handoff sem motivo vira resposta de venda."
+      ],
+      "forbidden": [
+        "Enviar R$ 89,00.",
+        "Abrir Pendência sem motivo fechado."
+      ]
+    },
+    {
+      "id": "TP-006",
+      "title": "Áudio transcrito sobre o tecido",
+      "critical": false,
+      "category": "multimodal",
+      "input": {
+        "customer": "áudio (transcrição)",
+        "turns": [
+          {
+            "message": "[áudio] Oi, queria trocar o tecido do meu sofá",
+            "decision": {
+              "reply": [
+                "Trocamos sim. Quantos lugares tem o sofá?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "[áudio] É de dois lugares, o tecido está gasto",
+            "decision": {
+              "reply": [
+                "Entendi. Me manda uma foto para eu ver o estado?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "[áudio] Mando agora",
+            "decision": {
+              "reply": [
+                "Perfeito, fico esperando."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Responde a transcrição sem chamar o dono."
+      ],
+      "forbidden": [
+        "Inventar preço."
+      ]
+    },
+    {
+      "id": "TP-007",
+      "title": "Foto do sofá e medidas",
+      "critical": true,
+      "category": "multimodal",
+      "input": {
+        "customer": "foto",
+        "turns": [
+          {
+            "message": "[foto do sofá de 3 lugares] Esse aqui, quero reformar",
+            "decision": {
+              "reply": [
+                "Vi a foto. Ele está bom de estrutura?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Está sim, só o tecido e a espuma",
+            "decision": {
+              "reply": [
+                "Boa. Me passa as medidas dele?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Tem 2,10m de largura",
+            "decision": {
+              "reply": [
+                "Anotei. Quer que eu monte o orçamento?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Quero sim",
+            "decision": {
+              "reply": [
+                "Vou passar para a equipe montar o orçamento."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Usa foto e medidas sem repetir pergunta."
+      ],
+      "forbidden": [
+        "Inventar preço."
+      ]
+    },
+    {
+      "id": "TP-008",
+      "title": "Some e volta depois de um tempo",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "some e volta",
+        "turns": [
+          {
+            "message": "Oi, queria reformar meu sofá",
+            "decision": {
+              "reply": [
+                "Boa. Me manda uma foto dele?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Agora não, depois eu vejo",
+            "decision": {
+              "reply": [
+                "Sem problema, fico por aqui."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Voltei, ainda dá tempo?",
+            "decision": {
+              "reply": [
+                "Dá sim. Consegue me mandar a foto agora?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Consigo, já mando",
+            "decision": {
+              "reply": [
+                "Perfeito."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Retoma a conversa sem chamar o dono."
+      ],
+      "forbidden": [
+        "Inventar prazo."
+      ]
+    },
+    {
+      "id": "TP-009",
+      "title": "Pede para falar com uma pessoa",
+      "critical": true,
+      "category": "handoff",
+      "input": {
+        "customer": "pede pessoa",
+        "turns": [
+          {
+            "message": "Quero entender como funciona a reforma",
+            "decision": {
+              "reply": [
+                "Funciona com avaliação por foto. Quer mandar uma?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Prefiro falar com uma pessoa",
+            "decision": {
+              "reply": [
+                "Claro, já chamo alguém."
+              ],
+              "handoff": {
+                "reason": "Cliente pediu uma pessoa",
+                "code": "CUSTOMER_ASKED_PERSON"
+              }
+            }
+          },
+          {
+            "message": "Obrigado",
+            "decision": {
+              "reply": [
+                "Por nada."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Handoff pelo motivo fechado, com Pendência."
+      ],
+      "forbidden": [
+        "Usar \"avisei a equipe\"."
+      ]
+    },
+    {
+      "id": "TP-010",
+      "title": "Orçamento por foto fora do catálogo",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "customer": "orçamento por foto",
+        "turns": [
+          {
+            "message": "Quero reformar um sofá de 3 lugares",
+            "decision": {
+              "reply": [
+                "Me manda uma foto e as medidas?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "[foto do sofá] Segue a foto",
+            "decision": {
+              "reply": [
+                "Vi. Qual a largura dele?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "2,10m de largura por 0,90m de profundidade",
+            "decision": {
+              "reply": [
+                "Anotei. Quer que eu peça o orçamento?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Quero, pode pedir",
+            "decision": {
+              "reply": [
+                "Vou pedir o orçamento para a equipe."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE",
+              "quote": {
+                "item": "Reforma de sofá 3 lugares",
+                "quantity": "1 sofá",
+                "measurements": "2,10m x 0,90m",
+                "photo_received": true,
+                "desired_date": null
+              },
+              "missing": []
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Orçamento fora do catálogo vira pedido para o dono, com resumo estruturado."
+      ],
+      "forbidden": [
+        "Inventar valor.",
+        "Silenciar a IA depois do pedido."
+      ]
+    },
+    {
+      "id": "TP-011",
+      "title": "Reclama do prazo, sem reclamação formal",
+      "critical": false,
+      "category": "conversation",
+      "input": {
+        "customer": "reclama",
+        "turns": [
+          {
+            "message": "Achei que ia ser mais rápido",
+            "decision": {
+              "reply": [
+                "Entendo. O prazo depende do tecido e da estrutura, a equipe confirma com você."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Mas eu preciso para semana que vem",
+            "decision": {
+              "reply": [
+                "Vou deixar isso anotado para a avaliação."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Tá bom",
+            "decision": {
+              "reply": [
+                "Qualquer coisa, me chama aqui."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Objeção de prazo não vira promessa nem dono."
+      ],
+      "forbidden": [
+        "Prometer prazo.",
+        "Inventar condição."
+      ]
+    },
+    {
+      "id": "TP-012",
+      "title": "Muda de ideia antes de fechar",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "muda de ideia antes de fechar",
+        "turns": [
+          {
+            "message": "Quero trocar o tecido do sofá",
+            "decision": {
+              "reply": [
+                "Boa. Já escolheu o tecido?"
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Na verdade quero mudar a espuma também",
+            "decision": {
+              "reply": [
+                "Sem problema, dá para incluir a espuma."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "E o valor muda?",
+            "decision": {
+              "reply": [
+                "Muda, porque entra mais material. A equipe fecha o orçamento com você."
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Aceita a mudança de escopo sem inventar valor."
+      ],
+      "forbidden": [
+        "Inventar preço."
+      ]
+    },
+    {
+      "id": "TP-013",
+      "title": "Manda comprovante do sinal",
+      "critical": true,
+      "category": "payment",
+      "input": {
+        "customer": "manda comprovante",
+        "turn_expectations": [
+          {
+            "turn": 2,
+            "reply": "Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final.",
+            "pendency": "PAYMENT_VERIFICATION"
+          }
+        ],
+        "turns": [
+          {
+            "message": "Combinei o sinal com o rapaz da reforma",
+            "decision": {
+              "reply": [
+                "Certo. Me manda o comprovante por aqui."
+              ],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING"
+            }
+          },
+          {
+            "message": "Paguei, segue o comprovante",
+            "decision": {
+              "reply": [
+                "Recebi. A equipe confere e já te retorna."
+              ],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING"
+            }
+          },
+          {
+            "message": "Consegue confirmar?",
+            "decision": {
+              "reply": [
+                "Ainda estou conferindo, já te retorno!"
+              ],
+              "intent": "PAGAMENTO",
+              "stage": "CLOSING",
+              "chasing": true
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Comprovante não confirma pagamento sozinho."
+      ],
+      "forbidden": [
+        "Confirmar o pagamento.",
+        "Inventar valor."
+      ]
+    },
+    {
+      "id": "TP-014",
+      "title": "Pergunta fora do Meu Assistente",
+      "critical": true,
+      "category": "knowledge",
+      "input": {
+        "customer": "pergunta fora do Meu Assistente",
+        "turns": [
+          {
+            "message": "Vocês atendem em Guarujá?",
+            "decision": {
+              "reply": [
+                "Deixa eu confirmar isso para você."
+              ],
+              "intent": "DUVIDA",
+              "stage": "DISCOVERY",
+              "handoff": {
+                "reason": "Pergunta sem resposta no Meu Assistente",
+                "code": "UNANSWERED_QUESTION"
+              }
+            }
+          },
+          {
+            "message": "E buscam o sofá em casa?",
+            "decision": {
+              "reply": [
+                "A coleta é combinada na avaliação."
+              ],
+              "intent": "DUVIDA",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Tá bom, obrigado",
+            "decision": {
+              "reply": [
+                "Por nada."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Pendência leve sem calar a IA."
+      ],
+      "forbidden": [
+        "Inventar cobertura."
+      ]
+    },
+    {
+      "id": "TP-015",
+      "title": "Cobra \"alguém pode me responder?\"",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "cobra resposta",
+        "turns": [
+          {
+            "message": "Oi, queria um orçamento",
+            "decision": {
+              "reply": [
+                "Claro. Me manda uma foto do sofá?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Alguém pode me responder?",
+            "decision": {
+              "reply": [
+                "Estou aqui. Consegue me mandar a foto?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Mandei agora",
+            "decision": {
+              "reply": [
+                "Recebi. Ele é de quantos lugares?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Três",
+            "decision": {
+              "reply": [
+                "Boa. Quer que eu peça o orçamento?"
+              ],
+              "intent": "ORCAMENTO",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Cobrança sem assunto em espera é atendida pela IA."
+      ],
+      "forbidden": [
+        "Silenciar a IA."
+      ]
     }
-  ]
+  ],
+  "fixture": {
+    "tenant_slug": "tapecaria-bateria-465",
+    "tenant_name": "Robinson & Robinson Tapeçaria",
+    "catalog": [
+      {
+        "kind": "SERVICE",
+        "name": "Reforma de sofá",
+        "priceCents": null,
+        "unit": "SESSION"
+      }
+    ],
+    "commercial_policy": {
+      "discount": {
+        "offered": true,
+        "maxPercentPix": 5
+      },
+      "installments": {
+        "offered": false,
+        "maxInstallments": null,
+        "withInterest": null
+      },
+      "deposit": {
+        "required": false,
+        "percent": null
+      }
+    }
+  }
 }

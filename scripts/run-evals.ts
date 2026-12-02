@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { Pool } from 'pg';
+import { createDatabase, migrate } from '@pulso/database';
 import {
   clientEvalProbeGroups,
   coreEvalProbeGroups,
@@ -13,13 +15,22 @@ import {
   type ClientEvalResult,
   type RuntimeEvalProject,
 } from '../apps/api/src/evals.js';
+import { runBatterySuite } from '../apps/api/tests/bateria-clientes-runner.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const vitestCli = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
-const clientEvalUrl = new URL(
-  '../docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json',
-  import.meta.url,
-);
+const clientSuites = [
+  {
+    url: new URL('../docs/clients/blessing-consultoria/CLIENT-EVALS.json', import.meta.url),
+    tenantId: 'b1e55100-0000-4000-8000-000000004650',
+    phoneNumberId: 'phone-bateria-blessing-465',
+  },
+  {
+    url: new URL('../docs/clients/tapecaria-robinson-robinson/CLIENT-EVALS.json', import.meta.url),
+    tenantId: 'b1e55100-0000-4000-8000-000000004651',
+    phoneNumberId: 'phone-bateria-tapecaria-465',
+  },
+] as const;
 
 const evalDatabaseUrl = resolveEvalDatabaseUrl(process.env);
 if (!evalDatabaseUrl) {
@@ -93,7 +104,7 @@ function parseProjectResults(
       continue;
     }
     for (const assertion of result.assertionResults ?? []) {
-      const scenarioId = assertion.fullName.match(/\bRR-\d{3}\b/)?.[0];
+      const scenarioId = assertion.fullName.match(/\b[A-Z]{2}-\d{3}\b/)?.[0];
       if (!scenarioId) continue;
       scenarios.set(
         scenarioId,
@@ -191,30 +202,77 @@ function outcomeForGroups(groups: readonly string[], files: Map<string, ProbeRes
       };
 }
 
-const suite = await loadClientEvalSuite(clientEvalUrl);
+const suites = await Promise.all(clientSuites.map((target) => loadClientEvalSuite(target.url)));
 const projectResults = mergeProjectResults(
   runProject('api', selectedFiles('api')),
   runProject('database', selectedFiles('database')),
 );
 const fileResults = projectResults.files;
 
-const probes: Record<string, ClientEvalProbe> = {};
-for (const scenario of suite.scenarios) {
-  const groups = clientEvalProbeGroups[scenario.id];
-  if (!groups) continue;
-  probes[scenario.id] = async () => {
-    const grouped = outcomeForGroups(groups, fileResults);
-    if (!scenario.input.messages?.length) return grouped;
-    const canonical = projectResults.scenarios.get(scenario.id);
-    if (!canonical)
-      return { passed: false, reason: 'canonical scenario runtime assertion was not reported' };
-    if (!canonical.passed) return canonical;
-    return grouped.passed
-      ? { passed: true, reason: `${canonical.reason}; ${grouped.reason}` }
-      : grouped;
-  };
+// A bateria de clientes roda no worker real, com uma decisão stub por turno.
+// Ela é executada aqui para que o relatório de Handoff apareça na saída de
+// `pnpm evals`; o teste `bateria-clientes.test.ts` cobre as mesmas metas em
+// `pnpm test`.
+const pool = new Pool({ connectionString: evalDatabaseUrl });
+await migrate(evalDatabaseUrl);
+const database = createDatabase(evalDatabaseUrl);
+const batteries = [];
+const batteryScenarioResults = new Map<string, { passed: boolean; reason: string }>();
+try {
+  for (const [index, suite] of suites.entries()) {
+    const target = clientSuites[index]!;
+    const battery = await runBatterySuite({
+      pool,
+      database,
+      databaseUrl: evalDatabaseUrl,
+      suite,
+      tenantId: target.tenantId,
+      phoneNumberId: target.phoneNumberId,
+    });
+    batteries.push(battery);
+    for (const scenario of battery.scenarios) {
+      batteryScenarioResults.set(scenario.id, {
+        passed: scenario.passed,
+        reason: `${scenario.reason}; ${battery.reason}`,
+      });
+    }
+  }
+} finally {
+  await database.close();
+  await pool.end();
 }
-const clientReport = await runClientEvalSuite(suite, probes);
+
+const clientReports = [];
+for (const suite of suites) {
+  const probes: Record<string, ClientEvalProbe> = {};
+  for (const scenario of suite.scenarios) {
+    const groups = clientEvalProbeGroups[scenario.id];
+    if (!groups) continue;
+    if (scenario.input.turns?.length) {
+      probes[scenario.id] = async () =>
+        batteryScenarioResults.get(scenario.id) ?? {
+          passed: false,
+          reason: 'battery scenario result was not reported',
+        };
+      continue;
+    }
+    probes[scenario.id] = async () => {
+      const grouped = outcomeForGroups(groups, fileResults);
+      if (!scenario.input.messages?.length) return grouped;
+      const canonical = projectResults.scenarios.get(scenario.id);
+      if (!canonical)
+        return { passed: false, reason: 'canonical scenario runtime assertion was not reported' };
+      if (!canonical.passed) return canonical;
+      return grouped.passed
+        ? { passed: true, reason: `${canonical.reason}; ${grouped.reason}` }
+        : grouped;
+    };
+  }
+  clientReports.push({
+    suite,
+    report: await runClientEvalSuite(suite, probes),
+  });
+}
 
 const coreResults: ClientEvalResult[] = Object.entries(coreEvalProbeGroups).map(
   ([name, groups]) => ({
@@ -226,13 +284,31 @@ const coreResults: ClientEvalResult[] = Object.entries(coreEvalProbeGroups).map(
 );
 
 console.log(formatEvalReport('Core Evals', coreResults));
-console.log('');
-console.log(
-  formatEvalReport(
-    `Client Evals — ${suite.client} / Playbook ${suite.playbookVersion}`,
-    clientReport.results,
-  ),
-);
+for (const { suite, report } of clientReports) {
+  console.log('');
+  console.log(
+    formatEvalReport(
+      `Client Evals — ${suite.client} / Playbook ${suite.playbookVersion}`,
+      report.results,
+    ),
+  );
+}
+for (const battery of batteries) {
+  console.log('');
+  console.log(battery.report);
+}
 
 const coreFailures = coreResults.filter((result) => !result.passed);
-if (coreFailures.length > 0 || clientReport.blockingFailures.length > 0) process.exitCode = 1;
+const clientFailures = clientReports.flatMap((report) => report.report.blockingFailures);
+const batteryFailures = batteries.filter((battery) => !battery.passed);
+for (const battery of batteryFailures) {
+  console.error(`BATERIA FALHOU — ${battery.suite.client}: ${battery.reason}`);
+}
+if (coreFailures.length > 0 || clientFailures.length > 0 || batteryFailures.length > 0) {
+  process.exitCode = 1;
+  console.error(
+    `Evals failed: ${coreFailures.length} core, ${clientFailures.length} client, ${batteryFailures.length} battery`,
+  );
+} else {
+  console.log('\nEvals: PASS — Core Evals, Client Evals e as duas baterias dentro das metas');
+}

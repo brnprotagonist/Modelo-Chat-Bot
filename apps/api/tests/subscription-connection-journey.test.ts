@@ -652,10 +652,15 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
         instructionsText: 'Fale em nome da Padaria Jornada.',
         companyConfiguration: {
           businessSummary: 'Padaria de bairro que entrega pão fresco no mesmo dia.',
-          pricingPolicy: 'PENDING',
+          pricingPolicy: 'QUOTE_REQUIRED',
           requiredCustomerData: 'Endereço de entrega.',
           handoffRules: 'Chamar uma pessoa quando o cliente pedir outro valor.',
           catalogEntries: [],
+          commercialPolicy: {
+            discount: { offered: false, maxPercentPix: null },
+            installments: { offered: false, maxInstallments: null, withInterest: null },
+            deposit: { required: false, percent: null },
+          },
         },
         revision: 0,
       },

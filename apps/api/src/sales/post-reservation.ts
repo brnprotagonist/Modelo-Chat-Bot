@@ -73,3 +73,26 @@ export function heldReservationOwnerState(input: {
     contact_stage: 'Aguardando pagamento',
   };
 }
+
+/** Texto fixo do comprovante de uma reserva: o prazo para e o horário fica seguro (#462). */
+export const RESERVATION_RECEIPT_REPLY =
+  'Recebi seu comprovante! Seu horário está garantido. Assim que o Pix cair, te mando a confirmação final.';
+
+/**
+ * Comprovante recebido de uma reserva provisória: o horário continua preso até
+ * a decisão do dono e nenhuma Etapa de pagamento vira `Comprou`.
+ */
+export function receiptReservationOwnerState(input: {
+  serviceName: string;
+  label: string;
+}): ReservationOwnerState {
+  return {
+    owner_summary:
+      `Comprovante recebido para ${input.serviceName} em ${input.label}. A reserva fica segura até você conferir o Pix.`.slice(
+        0,
+        MAX_OWNER_SUMMARY_CHARS,
+      ),
+    next_best_action: 'Conferir o comprovante antes de confirmar o pagamento.',
+    contact_stage: 'Comprovante enviado',
+  };
+}
