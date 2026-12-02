@@ -806,6 +806,55 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(fourthSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
   });
 
+  it('não consome a espera quando um inbound mais novo supera o turno (#R1)', async () => {
+    const from = '5513997700029';
+    await ingest(from, 'wamid.worker-espera-race.1', 'Quais horários vocês atendem?');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openQuotePendency(conversationId);
+
+    const supersededJob = await claimJobFor(conversationId);
+    // O cliente escreve de novo enquanto o primeiro turno decide: a geração
+    // nova invalida o claim antigo antes de a decisão ser gravada.
+    await ingest(from, 'wamid.worker-espera-race.2', 'E o valor do orçamento?');
+
+    let supersededSends = 0;
+    const supersededOutcome = await processSalesJob({
+      database,
+      job: supersededJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ chasing_pending_subject: true, reply_parts: ['Já te falo.'] }),
+        sendWhatsAppText: async () => {
+          supersededSends += 1;
+          return { messageId: 'should-not-send-superseded' };
+        },
+      },
+    });
+    expect(supersededOutcome.outcome).toBe('superseded');
+    expect(supersededSends).toBe(0);
+
+    // O turno que perdeu a corrida não pode ter gasto a janela de 30 minutos:
+    // o turno novo ainda responde com a espera fixa.
+    const currentJob = await claimJobFor(conversationId);
+    const currentSends: string[] = [];
+    const currentOutcome = await processSalesJob({
+      database,
+      job: currentJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({ chasing_pending_subject: true, reply_parts: ['Já te falo.'] }),
+        sendWhatsAppText: async ({ body }) => {
+          currentSends.push(body);
+          return { messageId: 'sent-waiting-current' };
+        },
+      },
+    });
+    expect(currentOutcome.outcome).toBe('delivered');
+    expect(currentSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
+  });
+
   it('bloqueia valor prometido com orçamento em espera e troca pela espera fixa (#459)', async () => {
     const from = '5513997700022';
     await ingest(from, 'wamid.worker-espera.11', 'Quanto fica o corte?');

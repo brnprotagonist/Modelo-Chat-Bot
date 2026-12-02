@@ -676,31 +676,26 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           );
         }
       }
-      if (isWaitingMessageReply(decision.reply_parts)) {
-        // Uma mensagem fixa de espera por conversa a cada 30 minutos. Dentro da
-        // janela o turno não envia nem cria nada; a cobrança fica registrada
-        // apenas no histórico do cliente.
-        let claimed: boolean;
-        try {
-          claimed = await database.claimWaitingMessage(job.tenantId, job.conversationId);
-        } catch (error) {
-          return {
-            outcome: 'retry',
-            reason: error instanceof Error ? error.message : 'Waiting message throttle failed',
-          };
-        }
-        if (!claimed) {
-          logger?.info(
-            {
-              event: 'sales_waiting_message_throttled',
-              ...salesLogBase(job),
-            },
-            'waiting message suppressed inside the 30 minute window',
-          );
-          return { outcome: 'without_send', reason: 'Waiting message already sent recently' };
-        }
+      // A mensagem fixa de espera é reservada na mesma transação que grava a
+      // decisão: só consome a janela de 30 minutos o turno que realmente vence
+      // a corrida. Se um inbound mais novo superou este turno, nada é gravado e
+      // a geração nova ainda pode responder (revisão R1).
+      const saved = isWaitingMessageReply(decision.reply_parts)
+        ? await database.saveWaitingMessageDecision(job, decision, crmEnabled)
+        : (await database.saveSalesDecision(job, decision, crmEnabled))
+          ? ('saved' as const)
+          : ('superseded' as const);
+      if (saved === 'throttled') {
+        logger?.info(
+          {
+            event: 'sales_waiting_message_throttled',
+            ...salesLogBase(job),
+          },
+          'waiting message suppressed inside the 30 minute window',
+        );
+        return { outcome: 'without_send', reason: 'Waiting message already sent recently' };
       }
-      if (!(await database.saveSalesDecision(job, decision, crmEnabled))) {
+      if (saved === 'superseded') {
         return { outcome: 'superseded' };
       }
       logger?.info(

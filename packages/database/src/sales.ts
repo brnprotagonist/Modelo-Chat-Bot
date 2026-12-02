@@ -4,6 +4,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
 import type { CompanyConfiguration } from './assistant.js';
 import type { ContactStage } from './contact-stage.js';
+import { claimWaitingMessage } from './handoff.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
@@ -307,6 +308,68 @@ async function releaseSupersededSalesClaim(
        AND claim_token = $3`,
     [job.id, job.generation, job.claimToken],
   );
+}
+
+/** Sentinela interna: a espera já saiu e a decisão deste turno não deve ser gravada. */
+class WaitingMessageThrottledError extends Error {
+  constructor() {
+    super('Waiting message already sent recently');
+    this.name = 'WaitingMessageThrottledError';
+  }
+}
+
+/**
+ * Grava a decisão no job reivindicado. Só vence a corrida quando a geração
+ * ainda é a do claim: um inbound mais novo invalida o turno e a decisão não é
+ * gravada.
+ */
+async function saveSalesDecisionRow(
+  client: PoolClient,
+  job: ClaimedSalesJob,
+  decision: unknown,
+  crmEnabled: boolean,
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE conversation_jobs
+     SET decision = $3::jsonb,
+         decision_generation = $2,
+         send_state = 'NONE',
+         sent_reply_parts = 0,
+         last_error = NULL,
+         updated_at = now()
+     WHERE id = $1
+       AND generation = $2
+       AND processing_generation = $2
+       AND claim_token = $4`,
+    [job.id, job.generation, JSON.stringify(decision), job.claimToken],
+  );
+  if (result.rowCount !== 1) {
+    await releaseSupersededSalesClaim(client, job);
+    return false;
+  }
+  if (crmEnabled) {
+    await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+    // The accepted decision and its CRM work are committed together. Retrying
+    // this outbox never calls the model or sends another WhatsApp message.
+    await client.query(
+      `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
+       SELECT v.tenant_id,v.contact_id,$3,$4,$5,
+         jsonb_strip_nulls(jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned','proposed_action',$6::jsonb->'proposed_action','handoff',$6::jsonb->'handoff','missing_required_fields',$6::jsonb->'missing_required_fields')),jsonb_build_object('configurationRevision',s.revision)
+       FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
+       WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
+         AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
+       ON CONFLICT(tenant_id,event_key) DO NOTHING`,
+      [
+        job.tenantId,
+        job.conversationId,
+        job.id,
+        job.generation,
+        job.id + ':' + job.generation,
+        JSON.stringify(decision),
+      ],
+    );
+  }
+  return true;
 }
 
 /**
@@ -1355,49 +1418,42 @@ export function createSalesStore(pool: Pool) {
       decision: unknown,
       crmEnabled = false,
     ): Promise<boolean> {
-      return transactions.asWorker('sales', null, async (client) => {
-        const result = await client.query(
-          `UPDATE conversation_jobs
-           SET decision = $3::jsonb,
-               decision_generation = $2,
-               send_state = 'NONE',
-               sent_reply_parts = 0,
-               last_error = NULL,
-               updated_at = now()
-           WHERE id = $1
-             AND generation = $2
-             AND processing_generation = $2
-             AND claim_token = $4`,
-          [job.id, job.generation, JSON.stringify(decision), job.claimToken],
-        );
-        if (result.rowCount === 1) {
-          if (crmEnabled) {
-            await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
-            // The accepted decision and its CRM work are committed together. Retrying
-            // this outbox never calls the model or sends another WhatsApp message.
-            await client.query(
-              `INSERT INTO crm_automation_events(tenant_id,contact_id,job_id,generation,event_key,decision,payload)
-               SELECT v.tenant_id,v.contact_id,$3,$4,$5,
-                 jsonb_strip_nulls(jsonb_build_object('commercial_stage',$6::jsonb->'commercial_stage','temperature',$6::jsonb->'temperature','facts_learned',$6::jsonb->'facts_learned','proposed_action',$6::jsonb->'proposed_action','handoff',$6::jsonb->'handoff','missing_required_fields',$6::jsonb->'missing_required_fields')),jsonb_build_object('configurationRevision',s.revision)
-               FROM conversations v JOIN crm_settings s ON s.tenant_id=v.tenant_id
-               WHERE v.tenant_id=$1 AND v.id=$2 AND v.control_state='AI_ACTIVE'
-                 AND (s.configuration->'automation'->>'tags'='true' OR s.configuration->'automation'->>'fields'='true' OR s.configuration->'automation'->>'stages'='true' OR s.configuration->'automation'->>'assignment'='true')
-               ON CONFLICT(tenant_id,event_key) DO NOTHING`,
-              [
-                job.tenantId,
-                job.conversationId,
-                job.id,
-                job.generation,
-                job.id + ':' + job.generation,
-                JSON.stringify(decision),
-              ],
-            );
+      return transactions.asWorker('sales', null, (client) =>
+        saveSalesDecisionRow(client, job, decision, crmEnabled),
+      );
+    },
+
+    /**
+     * Grava a decisão e reserva a mensagem fixa de espera na mesma transação.
+     *
+     * A reserva só é consumida quando a decisão vence a corrida com um inbound
+     * mais novo. Antes, o turno reservava a espera e depois perdia o save: a
+     * geração nova não conseguia falar por 30 minutos e as duas mensagens do
+     * cliente ficavam sem resposta (revisão R1).
+     */
+    async saveWaitingMessageDecision(
+      job: ClaimedSalesJob,
+      decision: unknown,
+      crmEnabled = false,
+    ): Promise<'saved' | 'superseded' | 'throttled'> {
+      try {
+        return await transactions.asWorker('sales', null, async (client) => {
+          if (!(await saveSalesDecisionRow(client, job, decision, crmEnabled))) {
+            return 'superseded' as const;
           }
-          return true;
-        }
-        await releaseSupersededSalesClaim(client, job);
-        return false;
-      });
+          const claimed = await claimWaitingMessage(client, {
+            tenantId: job.tenantId,
+            conversationId: job.conversationId,
+          });
+          // Fora da janela de 30 minutos, a decisão não é gravada: o rollback
+          // devolve o job como estava e nenhuma mensagem de espera fica devida.
+          if (!claimed) throw new WaitingMessageThrottledError();
+          return 'saved' as const;
+        });
+      } catch (error) {
+        if (error instanceof WaitingMessageThrottledError) return 'throttled';
+        throw error;
+      }
     },
 
     settleSalesJob,
