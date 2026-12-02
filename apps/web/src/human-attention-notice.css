@@ -22,15 +22,17 @@
 }
 
 .human-attention-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 10px;
   padding: 12px;
   border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
   border-radius: 12px;
   background: var(--red-soft);
+}
+
+.human-attention-item.is-highlighted {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 35%, transparent);
 }
 
 .human-attention-who {
@@ -42,18 +44,69 @@
 
 .human-attention-who span {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.85rem;
 }
 
 .human-attention-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 8px;
+  min-width: 0;
+}
+
+.human-attention-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.human-attention-form label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.human-attention-form input[type='text'],
+.human-attention-form textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.human-attention-form label:not(.human-attention-check) {
+  flex: 1 1 150px;
+}
+
+.human-attention-check {
+  display: flex !important;
+  flex: 1 1 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600 !important;
+}
+
+.human-attention-check input {
+  width: auto;
 }
 
 .human-attention-error {
-  margin: 12px 0 0;
+  margin: 0 0 12px;
   color: var(--red);
+  font-weight: 700;
+}
+
+.human-attention-notice {
+  margin: 0 0 12px;
+  color: var(--green-dark, var(--text));
   font-weight: 700;
 }
 
@@ -61,4 +114,25 @@
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+@media (max-width: 480px) {
+  .human-attention-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .human-attention-actions > button,
+  .human-attention-actions > .button {
+    width: 100%;
+  }
+
+  .human-attention-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .human-attention-form label:not(.human-attention-check) {
+    flex: 1 1 auto;
+  }
 }
