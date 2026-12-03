@@ -497,7 +497,7 @@ describeWithDatabase('payment verification tracer', () => {
         );
       expect(conversation).toEqual(
         expect.objectContaining({
-          controlState: 'HUMAN_ACTIVE',
+          controlState: 'AI_ACTIVE',
           contact: expect.objectContaining({ relationship: 'LEAD' }),
           opportunity: expect.objectContaining({ result: null }),
         }),
@@ -506,10 +506,27 @@ describeWithDatabase('payment verification tracer', () => {
     },
   );
 
-  it('confirms payment exactly once, converts the contact, updates revenue and starts the 15-minute human window', async () => {
+  it('confirms payment exactly once, converts the contact, updates revenue and closes only the payment Pendência', async () => {
     const app = await buildPaymentApp();
     const from = '5513995300004';
     const { daniel, payment } = await createPendingPayment(app, from, 4);
+    // Uma condição fora da política segue aberta na mesma conversa: confirmar o
+    // pagamento não pode fechar nem assumir este outro assunto (jornada real de
+    // 02/12/2026, achado B).
+    const otherPendency = await pool.query<{ id: string }>(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'HUMAN_REQUEST', $2, 'CONVERSATION', $3, $3,
+         'ASSUMIR_CHAT', 'Condição fora da política comercial')
+       RETURNING id`,
+      [tenantId, `payment-confirm-other-${payment.id}`, payment.conversationId],
+    );
+    const outboundBefore = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM messages
+       WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'`,
+      [tenantId, payment.conversationId],
+    );
 
     const baseline = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
     const baselineValue = baseline.json().confirmedValueCents as number;
@@ -599,11 +616,46 @@ describeWithDatabase('payment verification tracer', () => {
       );
     expect(conversation).toEqual(
       expect.objectContaining({
-        controlState: 'HUMAN_ACTIVE',
+        controlState: 'AI_ACTIVE',
         contact: expect.objectContaining({ relationship: 'CUSTOMER' }),
         opportunity: expect.objectContaining({ result: 'WON' }),
       }),
     );
+
+    const otherStillOpen = await pool.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id = $1 AND id = $2',
+      [tenantId, otherPendency.rows[0]!.id],
+    );
+    expect(otherStillOpen.rows[0]?.status).toBe('OPEN');
+    const paymentPendency = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'PAYMENT_VERIFICATION' AND target_id = $2`,
+      [tenantId, payment.id],
+    );
+    expect(paymentPendency.rows[0]?.status).toBe('RESOLVED');
+
+    // A dúvida pós-venda recebe um turno da IA, sem Devolver para a IA.
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket53.afterpay.4',
+            from,
+            'Obrigado! Precisa levar alguma coisa no dia?',
+            '1725005399',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(async () => {
+      const outbound = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM messages
+         WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'`,
+        [tenantId, payment.conversationId],
+      );
+      return Number(outbound.rows[0]?.count) > Number(outboundBefore.rows[0]?.count);
+    });
 
     const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
     expect(center.json().confirmedValueCents).toBe(baselineValue + 50_000);

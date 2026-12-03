@@ -838,8 +838,13 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // O Handoff só silencia depois que o aviso ao cliente saiu. Se o envio falhar
   // ou for recusado, a liquidação já gravou o erro (retry, incerteza ou
   // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
+  // O turno já abriu (ou manteve) o orçamento na fila do dono. A mesma mensagem
+  // não abre também uma Pendência de pergunta (achado D de 02/12/2026).
+  const quoteRequestOpened =
+    shouldCreateQuoteRequest(decision) || decision.handoff.reason_code === 'UNCATALOGUED_QUOTE';
   const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection, {
     paymentVerificationOpened,
+    quoteRequestOpened,
   });
   const deliveryData = await round.data();
   // Todas as partes desta geração já saíram: um retry não reenvia nada e o job

@@ -50,7 +50,7 @@ async function openConfigurator(page: Page, mobile = false) {
   return chat;
 }
 
-test('studio starts with the essential brief and keeps editors behind accessible panels', async ({
+test('studio resumes the saved assistant and keeps editors behind accessible panels', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
@@ -58,8 +58,10 @@ test('studio starts with the essential brief and keeps editors behind accessible
   const current = await (await page.request.get(endpoint)).json();
   await page.request.delete(endpoint, { data: { expectedRevision: current.revision } });
   const chat = await openConfigurator(page);
-  await expect(chat).toContainText('Vamos configurar sua empresa');
-  await expect(chat).toContainText('Preços fixos ou sob orçamento');
+  // Reiniciar a conversa preserva o rascunho salvo e retoma dele, sem reabrir a
+  // entrevista inicial nem apagar o assistente publicado.
+  await expect(chat).toContainText('Vamos revisar o assistente');
+  await expect(chat).not.toContainText('Vamos configurar sua empresa');
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
   await expect(
     page.locator('.assistant-services').locator('.service-list, .service-list-empty'),
@@ -95,7 +97,7 @@ test('studio starts with the essential brief and keeps editors behind accessible
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(page.locator('[aria-current="step"]')).toContainText('Personalização');
-  await expect(chat).toContainText('qual tom prefere');
+  await expect(chat).toContainText('Como prefere o jeito de conversar');
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({

@@ -95,6 +95,21 @@ function awaitsPayment(context: ContextPack): boolean {
   );
 }
 
+/** O cliente perguntou sobre desconto; nenhuma chave Pix foi pedida por isso. */
+const discountQuestionPattern = /\bdescont\w*|\bpromo\w*|\bcupo\w*|\babaix\w*|\bbarat\w*/;
+
+/**
+ * Resposta de desconto com a política do Meu Assistente. Sem política no
+ * Context Pack, o assunto continua no Handoff de condição comercial.
+ */
+function discountPolicyReply(context: ContextPack): string | null {
+  const discount = context.commercial_policy?.discount;
+  if (!discount) return null;
+  if (!discount.offered) return 'Não temos desconto.';
+  if (discount.maxPercentPix === null) return null;
+  return `No Pix, damos até ${discount.maxPercentPix}% de desconto.`;
+}
+
 function normalize(text: string) {
   return text
     .normalize('NFD')
@@ -552,10 +567,12 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   const source = `playbook:${context.playbook.version}`;
 
   if (customerRecentlyRequestedPix(context) && context.payment.pix) {
+    const depositRequired = context.commercial_policy?.deposit?.required === true;
+    const nextStep = depositRequired ? 'Quando fizer o sinal' : 'Quando fizer o Pix';
     return validateSalesDecision(
       {
         reply_parts: [
-          `Claro! A chave Pix é ${context.payment.pix.key}, em nome de ${context.payment.pix.recipient_name}. Quando fizer o sinal, me manda o comprovante por aqui`,
+          `Claro! A chave Pix é ${context.payment.pix.key}, em nome de ${context.payment.pix.recipient_name}. ${nextStep}, me manda o comprovante por aqui`,
         ],
         intent: 'PAYMENT',
         commercial_stage: 'CLOSING',
@@ -584,6 +601,24 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     .reverse()
     .find((message) => message.direction === 'INBOUND');
   const lastInbound = normalize(lastInboundMessage?.body ?? '');
+  // Pergunta de desconto é respondida pela política publicada, nunca pela
+  // chave Pix (jornada real de 02/12/2026, achado A).
+  if (discountQuestionPattern.test(lastInbound)) {
+    const reply = discountPolicyReply(context);
+    if (reply) {
+      const discountDecision = validatedFallbackReply(context, {
+        reply,
+        intent: 'NEGOCIACAO',
+        commercial_stage: 'NEGOCIACAO',
+        contact_stage: priceFallbackStage(context.contact.stage),
+        signals: ['cliente perguntou sobre desconto'],
+        classification_reason: 'Fallback determinístico com a política comercial publicada.',
+        source,
+        next_best_action: 'Aguardar a resposta do cliente sobre a política.',
+      });
+      if (discountDecision) return discountDecision;
+    }
+  }
   if (
     context.agenda &&
     offeredLabels(context.agenda).length > 0 &&

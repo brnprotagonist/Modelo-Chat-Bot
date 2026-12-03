@@ -66,6 +66,7 @@ test.describe('estudar o site da empresa', () => {
     await signIn(page);
     const current = await (await page.request.get(endpoint)).json();
     await page.request.delete(endpoint, { data: { expectedRevision: current.revision } });
+    const beforeConfigurator = await (await page.request.get(endpoint)).json();
     const beforeAssistant = await (
       await page.request.get('http://localhost:3001/api/settings/assistant')
     ).json();
@@ -125,12 +126,24 @@ test.describe('estudar o site da empresa', () => {
     expect(JSON.stringify(assistant.draft?.companyConfiguration ?? {})).not.toContain('R$ 150');
 
     const state = await (await page.request.get(endpoint)).json();
-    expect(state.configuration.pricingPolicy).not.toBe('FIXED');
-    expect(
-      state.configuration.proposedCatalogEntries.every(
-        (item: { priceCents: number | null }) => item.priceCents === null,
-      ),
-    ).toBe(true);
+    // O tenant compartilhado já tem assistente salvo: o estudo do site não pode
+    // trocar a política de preço do dono nem transformar preço do site em preço
+    // fixo. Entrada nova (vinda do site) continua sem valor até o dono aprovar.
+    expect(state.configuration.pricingPolicy).toBe(beforeConfigurator.configuration.pricingPolicy);
+    const ownerPrices = new Map(
+      (
+        beforeConfigurator.configuration.proposedCatalogEntries as Array<{
+          name: string;
+          priceCents: number | null;
+        }>
+      ).map((item) => [item.name, item.priceCents]),
+    );
+    for (const item of state.configuration.proposedCatalogEntries as Array<{
+      name: string;
+      priceCents: number | null;
+    }>) {
+      expect(item.priceCents).toBe(ownerPrices.get(item.name) ?? null);
+    }
     expect(state.site.host).toBe('127.0.0.1');
     expect(state.site.pagesRead).toBeGreaterThan(1);
 

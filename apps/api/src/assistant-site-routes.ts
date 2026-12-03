@@ -5,10 +5,8 @@ import { AiUsageLimitError, reportedUsage, runMeteredAiCall } from './ai-usage.j
 import {
   applySiteResult,
   CONFIGURATOR_MODEL,
-  configurationSchema,
-  initialConfiguratorState,
-  nextConfiguratorQuestion,
-  normalizeConfiguration,
+  configuratorStateFrom,
+  type ConfiguratorProfileSource,
   type ConfiguratorProvider,
   type ConfiguratorState,
 } from './assistant-configurator.js';
@@ -65,25 +63,27 @@ export function registerAssistantSiteRoutes(
     }
     return actor;
   }
+  async function savedAssistant(actor: Actor): Promise<{
+    draft: ConfiguratorProfileSource | null;
+    published: ConfiguratorProfileSource | null;
+  }> {
+    const [draft, published] = await Promise.all([
+      input.database.getAssistantDraft(actor.authSubject, actor.tenant.id),
+      input.database.getPublishedAssistantProfile(actor.authSubject, actor.tenant.id),
+    ]);
+    if (draft.status === 'forbidden' || published.status === 'forbidden')
+      throw new Error('configurator_forbidden');
+    return {
+      draft: draft.draft,
+      published: published.status === 'ok' ? published.profile : null,
+    };
+  }
   function state(
     row: { revision: number; session: unknown; usage?: Record<string, unknown> },
     company: string,
+    sources: Awaited<ReturnType<typeof savedAssistant>>,
   ): ConfiguratorState {
-    const result = row.session as ConfiguratorState | null;
-    const configuration = configurationSchema.parse(
-      result?.configuration ?? initialConfiguratorState(company).configuration,
-    );
-    const normalized = normalizeConfiguration(configuration, company);
-    return {
-      ...(result ?? initialConfiguratorState(company)),
-      ...normalized,
-      ...nextConfiguratorQuestion(normalized.configuration, result ?? undefined),
-      revision: row.revision,
-      usage: {
-        ...initialConfiguratorState(company).usage,
-        ...((row.usage as Partial<ConfiguratorState['usage']>) ?? result?.usage),
-      },
-    };
+    return configuratorStateFrom(row, company, sources);
   }
   app.post(endpoint, async (request, reply) => {
     const actor = await owner(request, reply);
@@ -120,7 +120,8 @@ export function registerAssistantSiteRoutes(
         signal,
         allowPrivateNetwork: input.allowPrivateNetwork === true,
       });
-      const previous = state(reserved.current, actor.tenant.name);
+      const sources = await savedAssistant(actor);
+      const previous = state(reserved.current, actor.tenant.name, sources);
       const result = await runMeteredAiCall({
         database: input.database,
         tenantId: actor.tenant.id,

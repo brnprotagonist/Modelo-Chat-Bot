@@ -178,7 +178,7 @@ export function handoffPendencyForDecision(
   decision: SalesTurnDecision,
   job: ClaimedSalesJob,
   rejection?: unknown,
-  options?: { paymentVerificationOpened?: boolean },
+  options?: { paymentVerificationOpened?: boolean; quoteRequestOpened?: boolean },
 ): HandoffPendency | null {
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
@@ -196,6 +196,15 @@ export function handoffPendencyForDecision(
     };
   }
   const closedReason = closedHandoffReason(decision);
+  // Uma Pendência por assunto: o orçamento fora do catálogo já abriu
+  // `QUOTE_REQUEST` neste turno; a mesma mensagem não abre também uma pergunta
+  // (jornada real de 02/12/2026, achado D).
+  if (
+    options?.quoteRequestOpened &&
+    (closedReason === 'UNANSWERED_QUESTION' || decision.knowledge_status === 'GAP')
+  ) {
+    return null;
+  }
   // Pergunta sem resposta é o motivo 7: Pendência leve, que avisa o dono e deixa
   // a IA continuar a venda, mesmo quando o modelo marcou knowledge_status GAP.
   if (closedReason === 'UNANSWERED_QUESTION') {
@@ -270,10 +279,27 @@ export type OpenHandoffPendencyResult =
  * o controle passa para uma pessoa e o motivo fica em `conversation_jobs`.
  */
 export async function openHandoffPendency(
-  database: Pick<Database, 'ensureActionablePendency' | 'holdConversationForHuman'>,
+  database: Pick<
+    Database,
+    'ensureActionablePendency' | 'hasOpenQuestionPendency' | 'holdConversationForHuman'
+  >,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
 ): Promise<OpenHandoffPendencyResult> {
+  // Um assunto de pergunta já em espera não abre uma segunda Pendência quando o
+  // cliente cobra ("alguém pode me responder?"). O dono já tem o item daquela
+  // conversa; uma pendência por assunto (achado D de 02/12/2026). Só outra
+  // pergunta suprime: pagamento, orçamento ou condição abertos não engolem uma
+  // pergunta nova que a IA não soube responder.
+  const questionPendency =
+    pendency.kind === 'UNANSWERED_QUESTION' ||
+    (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
+  if (questionPendency) {
+    const alreadyOpen = await database
+      .hasOpenQuestionPendency(job.tenantId, job.conversationId)
+      .catch(() => false);
+    if (alreadyOpen) return { status: 'opened' };
+  }
   const input = {
     tenantId: job.tenantId,
     kind: pendency.kind,

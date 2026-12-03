@@ -652,7 +652,38 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await signIn(page);
+  // O tenant compartilhado e o outro tenant do seed já têm assistente completo e
+  // publicado nas specs anteriores, e o perfil publicado completaria qualquer
+  // pergunta reaberta. Este cenário usa a empresa isolada de layout para provar o
+  // exemplo com uma pergunta em aberto, sem depender da ordem dos arquivos.
+  await signIn(page, 'layout-owner@example.test');
+  const settingsEndpoint = 'http://localhost:3001/api/settings/assistant';
+  const configuratorEndpoint = settingsEndpoint + '/configurator';
+  const session = await (await page.request.get(configuratorEndpoint)).json();
+  await page.request.delete(configuratorEndpoint, { data: { expectedRevision: session.revision } });
+  const current = await (await page.request.get(settingsEndpoint)).json();
+  const reopened = await page.request.put(settingsEndpoint, {
+    data: {
+      assistantName: current.draft?.assistantName ?? 'Lia Layout',
+      personality: current.draft?.personality ?? 'FRIENDLY_CLOSE',
+      objectiveText: current.draft?.objectiveText ?? 'Atender clientes e organizar orçamentos.',
+      instructionsText: current.draft?.instructionsText ?? '',
+      companyConfiguration: {
+        businessSummary: 'Tapeçaria residencial em São Paulo.',
+        pricingPolicy: 'QUOTE_REQUIRED',
+        requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+        handoffRules: 'Chamar uma pessoa para condições fora da política comercial.',
+        catalogEntries: [],
+        commercialPolicy: {
+          discount: null,
+          installments: { offered: false, maxInstallments: null, withInterest: null },
+          deposit: { required: false, percent: null },
+        },
+      },
+      revision: current.draft?.revision ?? 0,
+    },
+  });
+  expect(reopened.status()).toBe(200);
   await page.getByRole('link', { name: 'Assistente' }).click();
   const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
   await expect(chat).toBeVisible();

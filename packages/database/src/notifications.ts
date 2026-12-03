@@ -28,6 +28,10 @@ export type ActionablePendencyInput = {
    */
   rejectionRule?: string | null;
   rejectedText?: string | null;
+  /** Mensagem do cliente que abriu a Pendência; ausente usa a última inbound. */
+  requestText?: string | null;
+  /** Assunto curto da Pendência (ex.: item do orçamento), não a última mensagem. */
+  requestDetail?: string | null;
 };
 
 export type NotificationDispatch = {
@@ -78,12 +82,28 @@ export async function ensureActionablePendency(
   const result = await client.query<{ id: string }>(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-       required_permission, reason_code, rejection_rule, rejected_text
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       required_permission, reason_code, rejection_rule, rejected_text,
+       request_text, request_detail
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+       COALESCE($11, (
+         SELECT messages.text_body
+         FROM messages
+         WHERE messages.tenant_id = $1
+           AND messages.conversation_id = $6
+           AND messages.direction = 'INBOUND'
+           AND messages.text_body IS NOT NULL
+         ORDER BY messages.sent_at DESC
+         LIMIT 1
+       )),
+       $12
+     )
      ON CONFLICT (tenant_id, kind, dedupe_key) WHERE status = 'OPEN'
      DO UPDATE SET updated_at = now(),
        rejection_rule = COALESCE(EXCLUDED.rejection_rule, actionable_pendencies.rejection_rule),
-       rejected_text = COALESCE(EXCLUDED.rejected_text, actionable_pendencies.rejected_text)
+       rejected_text = COALESCE(EXCLUDED.rejected_text, actionable_pendencies.rejected_text),
+       request_text = COALESCE(actionable_pendencies.request_text, EXCLUDED.request_text),
+       request_detail = COALESCE(actionable_pendencies.request_detail, EXCLUDED.request_detail)
      RETURNING id`,
     [
       input.tenantId,
@@ -96,9 +116,35 @@ export async function ensureActionablePendency(
       input.reasonCode ?? null,
       input.rejectionRule ?? null,
       input.rejectedText ?? null,
+      input.requestText ?? null,
+      input.requestDetail ?? null,
     ],
   );
   return result.rows[0]!.id;
+}
+
+/**
+ * Existe uma pergunta já em espera nesta conversa? A supressão da cobrança olha
+ * só o assunto de pergunta (`UNANSWERED_QUESTION` ou `CRITICAL_BLOCK` de
+ * `KNOWLEDGE_GAP`): pagamento, orçamento e condição abertos não impedem uma
+ * pergunta nova de virar item do dono (achado D de 02/12/2026).
+ */
+export async function hasOpenQuestionPendency(
+  client: PoolClient,
+  tenantId: string,
+  conversationId: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM actionable_pendencies
+     WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'
+       AND (
+         kind = 'UNANSWERED_QUESTION'
+         OR (kind = 'CRITICAL_BLOCK' AND reason_code = 'KNOWLEDGE_GAP')
+       )
+     LIMIT 1`,
+    [tenantId, conversationId],
+  );
+  return Boolean(result.rowCount);
 }
 
 export async function closeActionablePendencies(
@@ -112,6 +158,12 @@ export async function closeActionablePendencies(
     reasonCodes?: string[];
     /** Só fecha Pendências abertas até este instante. */
     openedAtOrBefore?: Date;
+    /**
+     * `false` para ação de pagamento: confirmar ou não identificar um
+     * comprovante fecha só aquela Pendência e não inicia os 15 minutos de
+     * silêncio (jornada real de 02/12/2026, achado B).
+     */
+    startHumanWindow?: boolean;
   },
 ): Promise<void> {
   const closed = await client.query<{ conversation_id: string | null }>(
@@ -135,8 +187,9 @@ export async function closeActionablePendencies(
     ],
   );
   // A ação humana que resolveu a Pendência mantém a conversa em silêncio por
-  // 15 minutos. `REPLACED` é troca automática de escopo, não ação humana.
-  if (input.status === 'REPLACED') return;
+  // 15 minutos. `REPLACED` é troca automática de escopo, não ação humana; e a
+  // ação de pagamento nunca inicia a janela (achado B de 02/12/2026).
+  if (input.status === 'REPLACED' || input.startHumanWindow === false) return;
   const conversationIds = new Set(
     closed.rows
       .map((row) => row.conversation_id)
@@ -194,6 +247,13 @@ export function createNotificationStore(pool: Pool) {
       return withNotificationWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);
         return ensureActionablePendency(client, input);
+      });
+    },
+
+    async hasOpenQuestionPendency(tenantId: string, conversationId: string): Promise<boolean> {
+      return withNotificationWorker(pool, async (client) => {
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        return hasOpenQuestionPendency(client, tenantId, conversationId);
       });
     },
 

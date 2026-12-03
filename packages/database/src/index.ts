@@ -181,7 +181,6 @@ import {
   OPEN_HANDOFF_PENDENCY_SQL,
   readConversationSilence,
   readOpenPendencies,
-  recordHumanHandoffAction,
   takeoverHandoff,
 } from './handoff.js';
 export { OPEN_HANDOFF_PENDENCY_SQL } from './handoff.js';
@@ -1676,6 +1675,7 @@ export function createDatabase(
             status: 'RESOLVED',
             kind: 'PAYMENT_VERIFICATION',
             targetId: verificationId,
+            startHumanWindow: false,
           });
           return { status: 'ok' as const, result: input.result, idempotent: false };
         }
@@ -1727,24 +1727,54 @@ export function createDatabase(
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, row.contact_id],
         );
-        const canOwnConversation = await hasPermission(
-          client,
-          { authSubject, tenantId, scope },
-          'ASSUMIR_CHAT',
+        // Confirmar o pagamento é uma ação do assunto "comprovante": fecha só
+        // essa Pendência e não cala a IA. Os outros assuntos abertos continuam
+        // com o dono e a próxima mensagem do cliente recebe um turno normal
+        // (jornada real de 02/12/2026, achado B).
+        //
+        // A mensagem que ainda não foi respondida continua devida. Em vez de
+        // marcar a geração como processada (o que descartava a pergunta do
+        // cliente e anulava o claim em voo), só libera a reivindicação e apaga
+        // a decisão antiga: o job é reivindicado de novo e o turno é
+        // reconstruído depois da confirmação, já enxergando `Comprou` e a
+        // reserva confirmada (G3 da jornada real de 02/12/2026).
+        //
+        // A política de conversation_jobs é do worker comercial; troca o
+        // principal e restaura em seguida, como markReservationForConfirmedPayment.
+        const previousPrincipal = await client.query<{
+          worker: string | null;
+          tenant: string | null;
+        }>(
+          `SELECT current_setting('app.worker', true) AS worker,
+                  current_setting('app.tenant_id', true) AS tenant`,
         );
-        await recordHumanHandoffAction(client, {
-          tenantId,
-          conversationId: row.conversation_id,
-          ownerAuthSubject: canOwnConversation ? authSubject : null,
-        });
+        const previousWorker = previousPrincipal.rows[0]?.worker ?? '';
+        const previousTenant = previousPrincipal.rows[0]?.tenant ?? '';
         await client.query(
-          `UPDATE conversation_jobs
-           SET processed_generation = GREATEST(processed_generation, generation),
-               processing_generation = NULL, claim_token = NULL, lease_until = NULL,
-               last_error = 'Opportunity closed WON after payment confirmation', updated_at = now()
-           WHERE tenant_id = $1 AND conversation_id = $2 AND send_state <> 'SENDING'`,
-          [tenantId, row.conversation_id],
+          `SELECT set_config('app.worker', 'sales', true), set_config('app.tenant_id', $1, true)`,
+          [tenantId],
         );
+        try {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 decision = NULL, decision_generation = NULL,
+                 last_error = 'Payment confirmed: pending sales turn will be rebuilt',
+                 updated_at = now()
+             WHERE tenant_id = $1 AND conversation_id = $2
+               AND processed_generation < generation AND send_state <> 'SENDING'`,
+            [tenantId, row.conversation_id],
+          );
+        } finally {
+          // Se a transação já abortou, restaurar o principal também falha; o
+          // erro original é que precisa chegar à decisão de pagamento.
+          await client
+            .query(
+              `SELECT set_config('app.worker', $1, true), set_config('app.tenant_id', $2, true)`,
+              [previousWorker, previousTenant],
+            )
+            .catch(() => undefined);
+        }
         await client.query(
           `UPDATE payment_verifications
            SET status = 'CANCELLED', updated_at = now(),
@@ -1765,11 +1795,7 @@ export function createDatabase(
           status: 'RESOLVED',
           kind: 'PAYMENT_VERIFICATION',
           targetId: verificationId,
-        });
-        await closeActionablePendencies(client, {
-          tenantId,
-          status: 'ASSUMED',
-          conversationId: row.conversation_id,
+          startHumanWindow: false,
         });
         return {
           status: 'ok' as const,

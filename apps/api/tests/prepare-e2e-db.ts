@@ -8,6 +8,7 @@ if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required');
 const tenantId = '60606060-6060-4060-8060-606060606060';
 const otherTenantId = '60606060-6060-4060-8060-606060606061';
 const platformOwnedTenantId = '60606060-6060-4060-8060-606060606062';
+const layoutTenantId = '60606060-6060-4060-8060-606060606063';
 
 await migrate(databaseUrl);
 const pool = new Pool({ connectionString: databaseUrl });
@@ -72,6 +73,23 @@ await pool.query(
   `INSERT INTO memberships (tenant_id, auth_subject, role)
    VALUES ($1, 'auth-other', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
   [otherTenantId],
+);
+// Empresa isolada para cenários de layout do Meu Assistente que precisam de uma
+// pergunta obrigatória em aberto sem depender do perfil publicado de outro tenant.
+await pool.query(
+  `INSERT INTO admin_identities (auth_subject, email, display_name)
+   VALUES ('auth-layout-owner', 'layout-owner@example.test', 'Owner Layout')
+   ON CONFLICT (auth_subject) DO NOTHING`,
+);
+await pool.query(
+  `INSERT INTO tenants (id, slug, name)
+   VALUES ($1, 'layout-tenant-e2e', 'Empresa Layout E2E') ON CONFLICT (id) DO NOTHING`,
+  [layoutTenantId],
+);
+await pool.query(
+  `INSERT INTO memberships (tenant_id, auth_subject, role)
+   VALUES ($1, 'auth-layout-owner', 'OWNER') ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+  [layoutTenantId],
 );
 await pool.query(
   `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)

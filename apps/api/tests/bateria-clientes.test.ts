@@ -25,6 +25,7 @@ const suites = [
     url: new URL('../../../docs/clients/blessing-consultoria/CLIENT-EVALS.json', import.meta.url),
     tenantId: 'b1e55100-0000-4000-8000-000000004650',
     phoneNumberId: 'phone-bateria-blessing-465',
+    scenarios: 16,
   },
   {
     name: 'Robinson & Robinson Tapeçaria',
@@ -34,6 +35,7 @@ const suites = [
     ),
     tenantId: 'b1e55100-0000-4000-8000-000000004651',
     phoneNumberId: 'phone-bateria-tapecaria-465',
+    scenarios: 15,
   },
 ] as const;
 
@@ -99,8 +101,10 @@ describeWithDatabase('bateria de clientes (issue #465)', () => {
         phoneNumberId: target.phoneNumberId,
       });
       console.log(`\n${battery.report}\n`);
-      expect(suite.scenarios.filter((scenario) => scenario.input.turns?.length)).toHaveLength(15);
-      expect(battery.scenarios).toHaveLength(15);
+      expect(suite.scenarios.filter((scenario) => scenario.input.turns?.length)).toHaveLength(
+        target.scenarios,
+      );
+      expect(battery.scenarios).toHaveLength(target.scenarios);
       expectTargets(battery);
     }, 300_000);
   }

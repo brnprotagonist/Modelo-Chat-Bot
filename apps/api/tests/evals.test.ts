@@ -23,7 +23,7 @@ describe('Sales Dojo eval runner', () => {
     const [blessing, tapecaria] = await loadAllSuites();
 
     expect(blessing?.client).toBe('Blessing Consultoria');
-    expect(blessing?.scenarios.length).toBeGreaterThanOrEqual(15);
+    expect(blessing?.scenarios.length).toBe(16);
     expect(blessing?.scenarios.every((scenario) => scenario.input.turns?.length)).toBe(true);
     expect(blessing?.scenarios.some((scenario) => scenario.critical)).toBe(true);
 
@@ -33,7 +33,7 @@ describe('Sales Dojo eval runner', () => {
     const tapecariaBattery = tapecaria?.scenarios.filter(
       (scenario) => scenario.input.turns?.length,
     );
-    expect(tapecariaBattery?.length).toBe(blessing?.scenarios.length);
+    expect(tapecariaBattery?.length).toBe(15);
     expect(tapecaria?.scenarios.some((scenario) => scenario.input.messages?.length)).toBe(true);
   });
 
