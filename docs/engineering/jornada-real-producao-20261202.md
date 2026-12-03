@@ -69,3 +69,45 @@ Nenhuma mensagem disse "avisei a equipe". Nenhum valor foi inventado. Houve uma 
 ### Observação — Parcelamento acima do limite
 
 Na etapa 4, a resposta fixa está certa. A IA poderia dizer junto que parcela em até 3x sem juros, que é a política publicada. Fica como sugestão para o Brian.
+
+## Rodada 2 — 03/12/2026 (interrompida na etapa 6)
+
+- Release: `20261203-jornada-real-r1` (merge `196a865`, PR #469).
+- Antes da rodada, o histórico do contato foi apagado pelo pedido de privacidade `3cf9c5ef` (`DELETION`). A conversa da rodada é `37440276-cf85-486d-96a3-20a280db10cb`.
+- Horário: 22:45 a 23:06 de 02/12 (America/Sao_Paulo), 01:45Z a 02:06Z de 03/12.
+
+| #   | Enviado | Esperado | Recebido | Tempo | OK |
+| --- | ------- | -------- | -------- | ----- | -- |
+| 1 | "Oi, tudo bem? Ainda estão atendendo?" | Saudação, sem Handoff | "Olá, Bryan! Tudo bem? Sim, estamos atendendo" + "Me conte o que você precisa que eu ajudo por aqui" | 46 s | Sim |
+| 2 | "Tenho uma transportadora com 12 funcionários… Vocês fazem?" | Aderência, sem valor inventado | "Fazemos sim, Bryan…" + "O Treinamento custa R$ 150,00 por curso completo Me conte o que você quer priorizar…" | 41 s | Sim (falta pontuação entre as frases) |
+| 3 | "Legal. Se eu pagar no Pix tem algum desconto?" | Desconto da política | "No Pix, damos até 10% de desconto." (o modelo tentou falar do desconto, a trava rejeitou e a resposta fixa da política saiu) | 48 s | Sim |
+| 4 | "E no cartão, consigo parcelar em 6x?" | Mensagem fixa e pendência | "Vou avaliar essa condição e já te retorno." Pendência com pedido "6x" e limite "3x". | 45 s | Sim |
+| 5 | "Vocês também fazem o PGR da empresa? Quanto fica?" | Coleta e mensagem fixa de orçamento | "Sim, Bryan, o PGR também faz parte dos nossos serviços" + "…quantas unidades da transportadora ele deve cobrir?". Depois da resposta: "Um momento, vou avaliar com a equipe e já te retorno com o valor." Pendência de orçamento com o resumo "PGR · quantidade 1 unidade (Santos)". | 47 s + 2 min 5 s | Parcial |
+| 6 | "Enquanto isso, quais horários vocês têm para o treinamento?" | A IA segue com pendências abertas | Silêncio. A conversa virou `HUMAN_ACTIVE` às 01:54:36, junto com a mensagem do orçamento. | — | Não |
+| 6b | Dono envia R$ 1.200,00 pelo popup | Valor ao cliente | "Consegui confirmar pra você. O valor final fica em R$ 1.200,00…" | 5 s | Sim |
+| 6c | **Devolver para a IA** e a pergunta repetida | Resposta dos horários | Devolver funcionou só depois do orçamento resolvido. A IA retomou a pergunta pendente às 02:03 (geração 7), e a pergunta repetida abriu a geração 8. As duas ficaram sem resposta: a Vercel AI Gateway recusou a chave por orçamento (HTTP 402). | — | Não |
+
+O popup da etapa 5 mostrou cada pendência com a mensagem e o assunto certos, sem duplicata. As correções dos achados A a E da rodada 1 funcionaram nas etapas 3, 4 e 5.
+
+## Achados da rodada 2
+
+### F. ALTA — A IA sem crédito fica calada sem aviso
+
+**O que aconteceu.** Às 02:03Z a chave da Vercel AI Gateway chegou ao orçamento de US$ 3,00. Cada turno falhou com HTTP 402. O worker tentou 3 vezes, gastou o limite de retries, abriu `CRITICAL_BLOCK` (`SALES_RETRY_BLOCKED`) e o cliente ficou sem resposta. Nada distingue "IA sem crédito" de outra falha.
+
+**Esperado.** Erro 402 ou de cota não tem retry. A pendência diz que a IA está sem crédito e o dono recebe push na hora. A auditoria e o plano de custo estão em `docs/engineering/auditoria-custo-ia-20261203.md`.
+
+### G. ALTA — A própria resposta da IA abre os 15 minutos de silêncio
+
+**O que aconteceu.** A primeira tentativa da geração 6 falhou, e o retry abriu `CRITICAL_BLOCK` (`SALES_RETRY_BLOCKED`). A segunda tentativa enviou a mensagem do orçamento. Ao enviar a última parte, `completeSalesReplyPart` (`packages/database/src/sales.ts`, perto da linha 1584) fecha esse bloqueio com `closeActionablePendencies`. Essa função chama `recordHumanHandoffAction` por padrão, e a conversa virou `HUMAN_ACTIVE`. A revisão da milestone já tinha apontado o risco como aviso.
+
+Dois efeitos em cadeia:
+
+1. **Devolver para a IA** respondeu 409 (`conversation_pending_action`) enquanto o orçamento estava aberto. O dono não tinha como destravar a IA.
+2. Depois do orçamento, **Devolver para a IA** fechou como `RESOLVED` a pendência da condição de 6x, e o cliente nunca recebeu resposta sobre ela.
+
+**Esperado.** Só mensagem humana ou **Assumir conversa** calam a IA. Fechar um bloqueio do sistema não é ação humana. **Devolver para a IA** não depende de pendência aberta e não fecha pendência que o dono não resolveu.
+
+### Observação — Serviço sem fonte
+
+Na etapa 5, "o PGR também faz parte dos nossos serviços" não vem do Meu Assistente nem do catálogo. O perfil publicado diz só "segurança do trabalho" e "treinamentos". A coleta para o orçamento seguiu a #461.
