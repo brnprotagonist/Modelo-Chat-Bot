@@ -80,7 +80,7 @@ Quando a IA para de responder por um pedido de atendimento humano ou por falta d
 
 - uma faixa vermelha no topo de todas as telas, enquanto houver conversa em silêncio;
 - um pop-up a cada acesso ao painel e sempre que surgir uma conversa nova em silêncio;
-- em cada cliente, **Abrir conversa** e **Devolver para a IA**. Devolver resolve a Pendência, e a IA volta na hora.
+- em cada cliente, **Abrir conversa** e **Devolver para a IA**. Devolver fecha o pedido de humano que ele já responde e os bloqueios da própria IA; a IA volta na hora. Orçamento, pagamento e condição fora da política abertos continuam esperando a ação própria e não impedem a volta.
 
 No celular, a conversa abre em tela própria e tem botão de voltar.
 

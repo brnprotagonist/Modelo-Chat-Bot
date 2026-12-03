@@ -1581,6 +1581,10 @@ export function createSalesStore(pool: Pool) {
         );
         if (result.rowCount !== 1) return;
         if (isLast) {
+          // Fechar o bloqueio que a própria IA abriu não é ação humana: a
+          // resposta saiu e a conversa continua com a IA. Sem isso, o retry de
+          // uma tentativa que falhou calava a IA por 15 minutos logo depois de
+          // ela responder (achado G da jornada real de 02/12/2026).
           await closeActionablePendencies(client, {
             tenantId: job.tenantId,
             status: 'RESOLVED',
@@ -1592,6 +1596,7 @@ export function createSalesStore(pool: Pool) {
               'SALES_SEND_UNCERTAIN',
               'AI_USAGE_LIMIT',
             ],
+            startHumanWindow: false,
           });
         }
       });

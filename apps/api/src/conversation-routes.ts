@@ -66,7 +66,7 @@ export function registerConversationRoutes(
           throw new TenantRouteError(409, {
             error: 'conversation_pending_action',
             message:
-              'Resolva o orçamento ou o pagamento desta conversa antes de devolver para a IA.',
+              'O envio de um orçamento ficou incerto. Confira se a mensagem chegou ao cliente antes de devolver para a IA.',
           });
         if (result.status === 'conflict')
           throw new TenantRouteError(409, {
