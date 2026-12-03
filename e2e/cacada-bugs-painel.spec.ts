@@ -32,7 +32,10 @@ test('Conversas vira visão de uma coluna antes de espremer a conversa', async (
   await expect(pane(page, '.conv-pane-list')).toBeVisible();
   await expect(pane(page, '.conv-pane-chat')).toBeVisible();
   await expect(pane(page, '.conv-pane-details')).toBeVisible();
-  expect((await pane(page, '.conv-pane-chat').boundingBox())!.width).toBeGreaterThan(300);
+  // boundingBox() não espera: um re-render entre a checagem e a medição devolve null.
+  await expect
+    .poll(async () => (await pane(page, '.conv-pane-chat').boundingBox())?.width ?? 0)
+    .toBeGreaterThan(300);
 });
 
 test('o status do catálogo não encosta no primeiro campo', async ({ page }) => {
