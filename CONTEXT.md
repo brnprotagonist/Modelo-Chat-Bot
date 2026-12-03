@@ -218,7 +218,7 @@ A IA só leva um assunto ao dono por sete motivos fechados: pedido para falar co
 
 A Pendência **Pergunta sem resposta** é leve: avisa o dono e não cala a IA, que continua a venda na próxima mensagem do cliente. Nenhuma Pendência aberta cala a IA: o assunto dela entra em `open_pendencies` do Context Pack e a IA responde o resto. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
 
-A Pendência de conhecimento `KNOWLEDGE_CONFLICT` continua bloqueante. Ela é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento e pagamento abertos continuam com as próprias ações.
+A Pendência de conhecimento `KNOWLEDGE_CONFLICT` continua bloqueante. Ela é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento, pagamento e condição fora da política abertos continuam com as próprias ações; eles não bloqueiam a devolução e continuam abertos, porque devolver não define valor, não confirma dinheiro nem decide a condição.
 
 ## Pendência acionável
 
@@ -226,7 +226,7 @@ Situação que bloqueia o avanço do cliente porque depende de uma ação humana
 
 ## Pendência resolvida
 
-Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de _Pagamento não identificado_ enviada ou uma mensagem do dono pelo app depois da coexistência. Enquanto a pendência não for resolvida, o assunto continua com o dono; a IA não cala por isso e segue atendendo o resto.
+Pendência acionável encerrada por uma ação humana autorizada, como o orçamento enviado pelo card, o pagamento confirmado, a mensagem de _Pagamento não identificado_ enviada ou uma mensagem do dono pelo app depois da coexistência. Um bloqueio operacional da própria IA também pode ser encerrado pelo sistema quando deixa de valer, como o retry bloqueado depois que a resposta saiu; esse fechamento não é ação humana e não inicia os 15 minutos de silêncio. Enquanto a pendência não for resolvida, o assunto continua com o dono; a IA não cala por isso e segue atendendo o resto.
 
 ## Core Eval
 

@@ -135,6 +135,54 @@ test('devolve para a IA pelo detalhe e a lista muda sem recarregar a página', a
   }
 });
 
+test('devolve para a IA com orçamento aberto sem fechar o orçamento', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const seeded = await seedWaiting(pool);
+  // O orçamento espera o dono, mas não cala a IA: devolver coloca a conversa em
+  // AI_ACTIVE e o orçamento continua aberto com a ação própria (achado G da
+  // rodada 2, 02/12/2026).
+  await pool.query(
+    `INSERT INTO actionable_pendencies (
+       tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+       required_permission, reason_code, opened_at
+     ) VALUES ($1,'QUOTE_REQUEST',$2,'QUOTE_REQUEST',$3,$4,'APROVAR_REJEITAR_ORCAMENTOS',
+               NULL, now() - interval '3 minutes')`,
+    [tenant, `jornada-quote-${seeded.conversation}`, randomUUID(), seeded.conversation],
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openConversations(page);
+    await openConversation(page, seeded.name);
+
+    const chat = page.getByRole('region', { name: 'Conversa aberta' });
+    await chat.getByRole('button', { name: 'Devolver para a IA' }).click();
+
+    await expect
+      .poll(async () => {
+        const state = await pool.query<{ control_state: string }>(
+          'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
+          [tenant, seeded.conversation],
+        );
+        return state.rows[0]?.control_state;
+      })
+      .toBe('AI_ACTIVE');
+    await expect(chat.getByText('Resolva o orçamento')).toHaveCount(0);
+    await expect(page.getByTestId('conversation-state-title')).toContainText('Pendência aberta');
+    await expect(chat).toContainText('A IA segue atendendo o resto');
+
+    const quote = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id=$1 AND conversation_id=$2 AND kind='QUOTE_REQUEST'`,
+      [tenant, seeded.conversation],
+    );
+    expect(quote.rows).toEqual([{ status: 'OPEN' }]);
+  } finally {
+    await cleanup(pool, seeded);
+    await pool.end();
+  }
+});
+
 test('devolver para a IA também funciona com a pessoa atendendo, sem pendência', async ({
   page,
 }) => {

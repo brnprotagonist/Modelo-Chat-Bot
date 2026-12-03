@@ -353,10 +353,13 @@ async function stopPendingCommercialWork(
 
   await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
   for (const conversationId of conversationIds) {
+    // A exclusão aprovada é ação do sistema: fecha as Pendências da conversa
+    // sem iniciar os 15 minutos de silêncio.
     await closeActionablePendencies(client, {
       tenantId,
       status: 'RESOLVED',
       conversationId,
+      startHumanWindow: false,
     });
   }
   await client.query(`SELECT set_config('app.worker', 'lifecycle', true)`);

@@ -6,10 +6,14 @@ import { createDatabase, migrate } from '@pulso/database';
 /**
  * Achado #16 da jornada real de 01/12/2026: "Devolver para a IA" deixou a
  * conversa `AI_ACTIVE` com uma `SALES_RETRY_BLOCKED` aberta. Devolver é
- * explícito: fecha o pedido de humano e os bloqueios da própria IA da conversa
- * na mesma transação. Orçamento e pagamento abertos continuam bloqueando a
- * devolução, e o envio incerto de um orçamento também: `quote_versions` fica
- * `UNCERTAIN` e só uma pessoa confere se a mensagem chegou (revisão da W2b).
+ * explícito: fecha o pedido de humano que a devolução já responde e os
+ * bloqueios da própria IA da conversa na mesma transação.
+ *
+ * Achado G da jornada real de 02/12/2026: orçamento, pagamento e condição fora
+ * da política abertos não bloqueiam a devolução nem são resolvidos por ela. O
+ * assunto continua com o dono e a IA volta a atender o resto. Só um envio em
+ * curso e o envio incerto de um orçamento (`QUOTE_SEND_UNCERTAIN`) recusam a
+ * devolução: alguém precisa conferir se a mensagem chegou ao cliente.
  */
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -75,7 +79,7 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
 
   async function openPendency(
     conversationId: string,
-    kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'QUOTE_REQUEST',
+    kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | 'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION',
     reasonCode: string | null,
   ) {
     await pool.query(
@@ -171,19 +175,81 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
     ]);
   });
 
-  it('continua recusando enquanto o orçamento está aberto', async () => {
+  it('devolve com orçamento e pagamento abertos sem resolver o assunto', async () => {
     const conversationId = await openConversation('HUMAN_ACTIVE');
     await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
     await openPendency(conversationId, 'QUOTE_REQUEST', null);
+    await openPendency(conversationId, 'PAYMENT_VERIFICATION', null);
 
     const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
 
-    expect(returned).toEqual({ status: 'pending_action' });
-    expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    // O orçamento e o pagamento seguem com as próprias ações: devolver não
+    // define valor nem confirma dinheiro, e a IA continua atendendo o resto.
     expect(await pendencies(conversationId)).toEqual([
-      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
+      { kind: 'PAYMENT_VERIFICATION', reason_code: null, status: 'OPEN' },
       { kind: 'QUOTE_REQUEST', reason_code: null, status: 'OPEN' },
     ]);
+  });
+
+  it('mantém aberta a condição fora da política e fecha o pedido de humano simples', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'Cliente pediu para falar com uma pessoa');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'Condição fora da política comercial');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_DECISION_REJECTED');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    // O cliente pediu 6x e a política permite 3x: só o dono decide essa
+    // condição. Devolver resolve o pedido de humano e os bloqueios da IA, mas
+    // não fecha a condição que ainda espera resposta (achado G da rodada 2).
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_DECISION_REJECTED', status: 'RESOLVED' },
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'RESOLVED' },
+      {
+        kind: 'HUMAN_REQUEST',
+        reason_code: 'Cliente pediu para falar com uma pessoa',
+        status: 'RESOLVED',
+      },
+      {
+        kind: 'HUMAN_REQUEST',
+        reason_code: 'Condição fora da política comercial',
+        status: 'OPEN',
+      },
+    ]);
+  });
+
+  it('recusa a devolução enquanto uma mensagem humana ainda está sendo enviada', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await pool.query(
+      `INSERT INTO human_message_attempts (
+         tenant_id, conversation_id, idempotency_key, actor_auth_subject,
+         body_sha256, status
+       ) VALUES ($1, $2, $3, $4, $5, 'SENDING')`,
+      [tenantId, conversationId, randomUUID(), owner, 'a'.repeat(64)],
+    );
+
+    try {
+      const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+      expect(returned).toEqual({ status: 'conflict' });
+      expect(await controlState(conversationId)).toBe('HUMAN_ACTIVE');
+      expect(await pendencies(conversationId)).toEqual([
+        { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'OPEN' },
+      ]);
+    } finally {
+      await pool.query(
+        `DELETE FROM human_message_attempts
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [tenantId, conversationId],
+      );
+    }
   });
 
   it('recusa a devolução e preserva o sinal quando o envio do orçamento está incerto', async () => {
