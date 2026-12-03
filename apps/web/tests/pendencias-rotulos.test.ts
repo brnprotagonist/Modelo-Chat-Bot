@@ -18,6 +18,15 @@ describe('rótulos de pendência', () => {
     );
     expect(pendencyReasonLabel('HUMAN_REQUESTED')).toBe('Cliente pediu uma pessoa');
     expect(pendencyReasonLabel('AI_USAGE_LIMIT')).toBe('O limite de uso da IA foi atingido');
+    expect(pendencyReasonLabel('AI_PROVIDER_BUDGET')).toBe(
+      'A IA está sem crédito no provedor e parou de responder',
+    );
+    expect(pendencyDetail('AI_PROVIDER_BUDGET', 'CRITICAL_BLOCK')).toBe(
+      'Responda os clientes pelo WhatsApp até o crédito voltar.',
+    );
+    expect(pendencyTitle('AI_PROVIDER_BUDGET', 'CRITICAL_BLOCK')).toBe(
+      'A IA está sem crédito no provedor e parou de responder',
+    );
   });
 
   it('nunca devolve um código interno desconhecido', () => {

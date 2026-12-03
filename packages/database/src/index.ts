@@ -34,7 +34,7 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
-import { createWaitingCustomersStore } from './waiting-customers.js';
+import { createWaitingCustomersStore, isPolicyException } from './waiting-customers.js';
 export {
   CONDITION_ACCEPTED_MESSAGE,
   CONDITION_REFUSED_MESSAGE,
@@ -201,7 +201,11 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
-export { WAITING_MESSAGE_INTERVAL_MS } from './handoff.js';
+export {
+  POLICY_EXCEPTION_CODE,
+  POLICY_EXCEPTION_REASON_CODE,
+  WAITING_MESSAGE_INTERVAL_MS,
+} from './handoff.js';
 export type { ConversationSilence } from './handoff.js';
 export type { HandoffTarget, OpenPendency, PendingSubject } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
@@ -394,6 +398,7 @@ const RETURN_TO_AI_REASON_CODES = [
   'KNOWLEDGE_CONFLICT',
   'SALES_DECISION_REJECTED',
   'SALES_RETRY_BLOCKED',
+  'AI_PROVIDER_BUDGET',
 ];
 
 export function createDatabase(
@@ -1946,6 +1951,7 @@ export function createDatabase(
               tenantId,
               status: 'ASSUMED',
               conversationId,
+              startHumanWindow: true,
             });
             return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
           }
@@ -1994,17 +2000,23 @@ export function createDatabase(
           tenantId,
           status: 'ASSUMED',
           conversationId,
+          startHumanWindow: true,
         });
         return { status: 'ok' as const, controlState: 'HUMAN_ACTIVE' as const };
       });
     },
     /**
      * O dono devolve a conversa para a IA pelo painel: fecha o pedido de humano
-     * e os bloqueios da própria IA naquela conversa — lacuna ou conflito de
-     * conhecimento, decisão rejeitada, retry bloqueado — e a IA volta na hora,
-     * respondendo a última mensagem do cliente que ficou sem resposta.
-     * Orçamento e pagamento abertos continuam com as próprias ações, e o envio
-     * incerto de um orçamento também bloqueia a devolução.
+     * que a devolução já responde e os bloqueios da própria IA naquela conversa
+     * — lacuna ou conflito de conhecimento, decisão rejeitada, retry bloqueado —
+     * e a IA volta na hora, respondendo a última mensagem do cliente que ficou
+     * sem resposta.
+     *
+     * Orçamento, pagamento e condição fora da política abertos continuam com as
+     * próprias ações e permanecem abertos; eles não impedem a volta da IA
+     * (achado G da jornada real de 02/12/2026). Só o envio incerto de um
+     * orçamento bloqueia a devolução, porque alguém precisa conferir se a
+     * mensagem chegou ao cliente.
      */
     async returnConversationToAi(
       authSubject: string,
@@ -2046,22 +2058,22 @@ export function createDatabase(
         }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
-        // Orçamento e pagamento abertos continuam com as próprias ações: devolver
-        // a conversa não resolve valor nem confirma dinheiro. O envio incerto de
-        // um orçamento conta aqui: a versão fica `UNCERTAIN` e só uma pessoa
-        // confere se a mensagem chegou ao cliente.
-        const financialAction = await client.query(
+        // Só o envio incerto de um orçamento bloqueia a devolução: a versão fica
+        // `UNCERTAIN` e só uma pessoa confere se a mensagem chegou ao cliente.
+        // Orçamento e pagamento abertos continuam com as próprias ações, mas
+        // não calam a IA: o assunto segue com o dono e ela continua atendendo o
+        // resto (achado G da jornada real de 02/12/2026). O envio em curso é
+        // conferido abaixo, na política de `conversation_jobs`.
+        const quoteSendUncertain = await client.query(
           `SELECT 1 FROM actionable_pendencies
            WHERE tenant_id = $1 AND conversation_id = $2
              AND status = 'OPEN'
-             AND (
-               kind IN ('QUOTE_REQUEST', 'PAYMENT_VERIFICATION')
-               OR (kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN')
-             )
+             AND kind = 'CRITICAL_BLOCK'
+             AND reason_code = 'QUOTE_SEND_UNCERTAIN'
            LIMIT 1`,
           [tenantId, conversationId],
         );
-        if (financialAction.rowCount) return { status: 'pending_action' as const };
+        if (quoteSendUncertain.rowCount) return { status: 'pending_action' as const };
 
         await client.query(`SELECT set_config('app.worker', 'sales', true)`);
         const sending = await client.query(
@@ -2081,18 +2093,38 @@ export function createDatabase(
         // bloqueios que a própria IA abriu no turno — conhecimento, decisão
         // rejeitada e retry bloqueado. A lista é explícita: o envio incerto de
         // orçamento e a falha de entrega do WhatsApp não somem por engano.
-        await closeActionablePendencies(client, {
-          tenantId,
-          status: 'RESOLVED',
-          kind: 'HUMAN_REQUEST',
-          conversationId,
-        });
+        //
+        // A condição fora da política comercial é o único pedido de humano que
+        // fica aberto: o cliente espera uma decisão do dono, e devolver não é
+        // essa decisão (achado G da jornada real de 02/12/2026). A
+        // classificação é a mesma do pop-up "Clientes esperando você".
+        const openHumanRequests = await client.query<{ id: string; reason_code: string | null }>(
+          `SELECT id, reason_code FROM actionable_pendencies
+           WHERE tenant_id = $1 AND conversation_id = $2
+             AND status = 'OPEN' AND kind = 'HUMAN_REQUEST'
+           ORDER BY opened_at`,
+          [tenantId, conversationId],
+        );
+        const answeredHumanRequests = openHumanRequests.rows
+          .filter((pendency) => !isPolicyException(pendency.reason_code))
+          .map((pendency) => pendency.id);
+        if (answeredHumanRequests.length) {
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'HUMAN_REQUEST',
+            conversationId,
+            pendencyIds: answeredHumanRequests,
+            startHumanWindow: false,
+          });
+        }
         await closeActionablePendencies(client, {
           tenantId,
           status: 'RESOLVED',
           kind: 'CRITICAL_BLOCK',
           conversationId,
           reasonCodes: [...RETURN_TO_AI_REASON_CODES],
+          startHumanWindow: false,
         });
         await markConversationAiActive(client, { tenantId, conversationId });
         // Devolver é explícito: a pausa de 15 minutos de uma resposta recente

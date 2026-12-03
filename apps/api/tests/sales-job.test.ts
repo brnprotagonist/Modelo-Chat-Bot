@@ -341,6 +341,99 @@ describeWithDatabase('sales job interface', () => {
     }
   });
 
+  it('keeps the AI active when a retry opens the block and the next attempt sends', async () => {
+    const from = '5513992000006';
+    await ingestInbound(from, 'wamid.job.retry-silence', 'Quais horários vocês têm?');
+    const firstJob = await claimNextJob();
+
+    const firstDatabase = createDatabase(databaseUrl!);
+    try {
+      const first = await processSalesJob({
+        database: firstDatabase,
+        job: firstJob,
+        adapters: {
+          decide: async () => {
+            throw new Error('AI gateway unavailable');
+          },
+          sendWhatsAppText: async () => ({ messageId: 'should-not-send-after-retry' }),
+        },
+      });
+      expect(first).toEqual({ outcome: 'retry', reason: 'AI gateway unavailable' });
+    } finally {
+      await firstDatabase.close();
+    }
+
+    const blocked = await salesJobRow(firstJob.id);
+    expect(await openPendencyReasonCodes(blocked.conversation_id)).toEqual(['SALES_RETRY_BLOCKED']);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    try {
+      await pool.query(
+        `UPDATE conversation_jobs SET available_at = now() - interval '1 second' WHERE id = $1`,
+        [firstJob.id],
+      );
+    } finally {
+      await pool.end();
+    }
+
+    const secondDatabase = createDatabase(databaseUrl!);
+    try {
+      const secondJob = await secondDatabase.claimSalesJob();
+      if (!secondJob) throw new Error('expected the retried sales job');
+      const second = await processSalesJob({
+        database: secondDatabase,
+        job: secondJob,
+        adapters: {
+          decide: async () => validDecision,
+          sendWhatsAppText: async () => ({ messageId: 'wamid.job.retry-silence.reply' }),
+        },
+      });
+      expect(second).toEqual({ outcome: 'delivered', replyPartCount: 1 });
+    } finally {
+      await secondDatabase.close();
+    }
+
+    const check = new Pool({ connectionString: databaseUrl! });
+    try {
+      // A própria resposta da IA fechou o bloqueio do retry sem abrir os 15
+      // minutos de silêncio (achado G da jornada real de 02/12/2026).
+      const conversation = await check.query<{ control_state: string }>(
+        `SELECT control_state FROM conversations WHERE id = $1`,
+        [blocked.conversation_id],
+      );
+      expect(conversation.rows[0]?.control_state).toBe('AI_ACTIVE');
+      const block = await check.query<{ status: string }>(
+        `SELECT status FROM actionable_pendencies
+         WHERE tenant_id = $1 AND conversation_id = $2
+           AND kind = 'CRITICAL_BLOCK' AND reason_code = 'SALES_RETRY_BLOCKED'`,
+        [tenantId, blocked.conversation_id],
+      );
+      expect(block.rows).toEqual([{ status: 'RESOLVED' }]);
+    } finally {
+      await check.end();
+    }
+
+    // O próximo inbound continua com a IA: o job volta a ser reivindicável.
+    await ingestInbound(from, 'wamid.job.retry-silence.next', 'E o preço do treinamento?');
+    const nextJob = await claimNextJob();
+    expect(nextJob.conversationId).toBe(blocked.conversation_id);
+
+    const nextDatabase = createDatabase(databaseUrl!);
+    try {
+      const next = await processSalesJob({
+        database: nextDatabase,
+        job: nextJob,
+        adapters: {
+          decide: async () => validDecision,
+          sendWhatsAppText: async () => ({ messageId: 'wamid.job.retry-silence.next.reply' }),
+        },
+      });
+      expect(next).toEqual({ outcome: 'delivered', replyPartCount: 1 });
+    } finally {
+      await nextDatabase.close();
+    }
+  });
+
   it('retries the job when an incoming media message has no media adapters', async () => {
     await ingestInbound('5513992000004', 'wamid.job.media', 'Segue a foto do sofá');
     const pool = new Pool({ connectionString: databaseUrl! });

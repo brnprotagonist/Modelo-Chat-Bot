@@ -231,6 +231,8 @@ test('a grade de retenção não deixa célula sozinha em 1440 px', async ({ pag
   await signIn(page);
   await openProfile(page);
   await openTab(page, 'Privacidade');
+  // evaluateAll não espera: a grade precisa estar na tela antes da medição.
+  await expect(page.locator('.retention-grid > div')).toHaveCount(5);
 
   const rows = await page
     .locator('.retention-grid > div')

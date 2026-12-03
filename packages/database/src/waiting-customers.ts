@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { POLICY_EXCEPTION_CODE, POLICY_EXCEPTION_REASON_CODE } from './handoff.js';
 import type { ActorScope } from './principal.js';
 import { PUSH_ATTEND_PERMISSION } from './push-subscriptions.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
@@ -151,11 +152,20 @@ function requestedConditionFor(requestText: string | null): string | null {
   return null;
 }
 
-function isPolicyException(reasonCode: string | null): boolean {
+/**
+ * A condição fora da política comercial, reconhecida pelo mesmo critério do
+ * pop-up "Clientes esperando você": o código fechado ou a frase que o Handoff
+ * grava em `reason_code`. "Devolver para a IA" usa esta classificação para não
+ * fechar um assunto que ainda espera uma decisão do dono (achado G da jornada
+ * real de 02/12/2026).
+ */
+export function isPolicyException(reasonCode: string | null): boolean {
   if (!reasonCode) return false;
   return (
-    reasonCode === 'COMMERCIAL_POLICY_EXCEPTION' ||
-    reasonCode.toLocaleLowerCase('pt-BR').includes('condição fora')
+    reasonCode === POLICY_EXCEPTION_CODE ||
+    reasonCode
+      .toLocaleLowerCase('pt-BR')
+      .includes(POLICY_EXCEPTION_REASON_CODE.toLocaleLowerCase('pt-BR'))
   );
 }
 

@@ -13,6 +13,7 @@ const REASON_LABELS: Record<string, string> = {
   SALES_DECISION_REJECTED: 'A IA preparou uma resposta que não pôde ser enviada',
   SALES_SEND_UNCERTAIN: 'Não deu para confirmar se a mensagem da IA saiu',
   AI_USAGE_LIMIT: 'O limite de uso da IA foi atingido',
+  AI_PROVIDER_BUDGET: 'A IA está sem crédito no provedor e parou de responder',
   QUOTE_SEND_UNCERTAIN: 'Não deu para confirmar se o orçamento saiu',
   WHATSAPP_WINDOW_CLOSED: 'A janela de 24 horas do WhatsApp fechou',
   WHATSAPP_DELIVERY_FAILED: 'A mensagem não foi entregue no WhatsApp',
@@ -49,5 +50,10 @@ export function pendencyDetail(
   kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK',
 ): string {
   if (kind === 'HUMAN_REQUEST') return pendencyReasonLabel(reasonCode);
+  // Sem crédito no provedor, a ação é do dono pelo WhatsApp e não uma espera
+  // até alguém resolver a conversa.
+  if (reasonCode === 'AI_PROVIDER_BUDGET') {
+    return 'Responda os clientes pelo WhatsApp até o crédito voltar.';
+  }
   return 'A IA está em silêncio até você resolver a pendência.';
 }

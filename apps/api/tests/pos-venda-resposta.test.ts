@@ -8,6 +8,7 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import type { ContextPack } from '../src/sales/contracts.js';
+import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
 import { postSaleFallbackDecision } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
@@ -135,6 +136,35 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
     await database.close();
   });
 
+  /** Abre um contato pós-venda e devolve a conversa com o job já reivindicado. */
+  async function queuePostSaleTurn(whatsappUserId: string) {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    const externalMessageId = `wamid.${conversationId}`;
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+       VALUES ($1, $2, $3, 'Cliente Pós-venda', 'Comprou')`,
+      [contactId, tenantId, whatsappUserId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id) VALUES ($1, $2, $3, $4)`,
+      [conversationId, tenantId, contactId, phoneNumberId],
+    );
+    await pool.query(
+      `INSERT INTO messages (tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction)
+       VALUES ($1, $2, $3, 'text', $4, now(), 'INBOUND')`,
+      [tenantId, conversationId, externalMessageId, POST_SALE_QUESTION],
+    );
+    await pool.query(
+      `INSERT INTO conversation_jobs (id, tenant_id, conversation_id, phone_number_id, latest_external_message_id, generation)
+       VALUES ($1, $2, $3, $4, $5, 1)`,
+      [randomUUID(), tenantId, conversationId, phoneNumberId, externalMessageId],
+    );
+    const job = await database.claimSalesJob();
+    if (!job) throw new Error('expected a claimable job');
+    return { conversationId, job };
+  }
+
   it('entrega o aviso de Handoff quando o modelo falha no turno pós-venda', async () => {
     const contactId = randomUUID();
     const conversationId = randomUUID();
@@ -246,5 +276,68 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
     expect(nextOutcome.outcome).toBe('delivered');
     expect(sends).toHaveLength(2);
     expect(sends[1]).toBe('Isso, pode levar seu documento sim');
+  });
+
+  it('não fala com o cliente quando o provedor está sem orçamento no turno pós-venda', async () => {
+    const { conversationId, job } = await queuePostSaleTurn('5511988887001');
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        // Orçamento esgotado é bloqueio imediato: sem retry e sem mensagem ao
+        // cliente. O aviso de Handoff não pode mascarar a falha da plataforma.
+        decide: async () => {
+          throw new AiProviderUnavailableError('BUDGET');
+        },
+        sendWhatsAppText: async ({ body }: { body: string }) => {
+          sends.push(body);
+          return { messageId: `wamid.w2a.budget.${sends.length}` };
+        },
+      },
+    });
+
+    expect(outcome).toEqual({ outcome: 'ai_provider_budget' });
+    expect(sends).toEqual([]);
+    const pendencies = await pool.query<{ kind: string; reason_code: string }>(
+      `SELECT kind, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(pendencies.rows).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'AI_PROVIDER_BUDGET' },
+    ]);
+    // O bloqueio é do provedor, não do cliente: a conversa continua com a IA e
+    // nenhum Handoff foi aberto.
+    const control = await pool.query<{ control_state: string }>(
+      `SELECT control_state FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
+  });
+
+  it('entrega o aviso de Handoff quando o provedor só limita a taxa no turno pós-venda', async () => {
+    const { job } = await queuePostSaleTurn('5511988887002');
+    const sends: string[] = [];
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        // Um 429 persistente segue o retry normal; o turno pós-venda não pode
+        // terminar em silêncio, então o aviso de Handoff sai como antes (#13).
+        decide: async () => {
+          throw new AiProviderUnavailableError('RATE_LIMIT');
+        },
+        sendWhatsAppText: async ({ body }: { body: string }) => {
+          sends.push(body);
+          return { messageId: `wamid.w2a.rate-limit.${sends.length}` };
+        },
+      },
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
   });
 });

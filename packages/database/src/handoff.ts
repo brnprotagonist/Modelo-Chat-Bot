@@ -29,16 +29,31 @@ export type PendingSubject =
   'or\u00e7amento' | 'condi\u00e7\u00e3o' | 'comprovante' | 'atendimento' | 'pergunta';
 
 /**
+ * Frase que o Handoff grava em `actionable_pendencies.reason_code` quando a
+ * condicao pedida esta fora da politica comercial. E o mesmo texto que o
+ * painel "Clientes esperando voce" classifica como excecao de politica
+ * (`isPolicyException`), por isso a constante e unica.
+ */
+export const POLICY_EXCEPTION_REASON_CODE = 'Condi\u00e7\u00e3o fora da pol\u00edtica comercial';
+
+/** Código fechado do motivo, aceito onde linhas antigas ainda o guardam. */
+export const POLICY_EXCEPTION_CODE = 'COMMERCIAL_POLICY_EXCEPTION';
+
+/** Literal seguro para o `CASE` de `PENDING_SUBJECT_SQL` (texto fixo, sem aposto). */
+const POLICY_EXCEPTION_REASON_SQL = POLICY_EXCEPTION_REASON_CODE.replaceAll("'", "''");
+
+/**
  * Assunto de uma Pendencia acionavel aberta. O orcamento e o comprovante tem
  * tipos proprios; os demais motivos fechados de Handoff caem em condicao,
- * pergunta ou atendimento.
+ * pergunta ou atendimento. O codigo fechado continua reconhecido para linhas
+ * antigas; o texto e o que o Handoff grava hoje.
  */
 export const PENDING_SUBJECT_SQL = `CASE
   WHEN actionable_pendencies.kind = 'QUOTE_REQUEST' THEN 'or\u00e7amento'
   WHEN actionable_pendencies.kind = 'PAYMENT_VERIFICATION' THEN 'comprovante'
   WHEN actionable_pendencies.kind = 'UNANSWERED_QUESTION' THEN 'pergunta'
   WHEN actionable_pendencies.reason_code IN (
-    'COMMERCIAL_POLICY_EXCEPTION', 'COMMERCIAL_CONDITION'
+    '${POLICY_EXCEPTION_CODE}', 'COMMERCIAL_CONDITION', '${POLICY_EXCEPTION_REASON_SQL}'
   ) THEN 'condi\u00e7\u00e3o'
   ELSE 'atendimento'
 END`;

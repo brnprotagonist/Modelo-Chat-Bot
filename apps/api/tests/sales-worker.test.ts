@@ -20,6 +20,7 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
+import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
@@ -1923,6 +1924,126 @@ describeWithDatabase('sales worker tracer', () => {
         monthlyCallLimit: null,
         revision: policy!.revision,
       });
+      await database.close();
+      await pool.end();
+    }
+  });
+
+  it('stops a budget failure without retry, opens AI_PROVIDER_BUDGET and resolves it on the next reply', async () => {
+    const pool = new Pool({ connectionString: databaseUrl! });
+    const database = createDatabase(databaseUrl!);
+    await pool.query(
+      "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
+    );
+    const sends: string[] = [];
+    let calls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        model: 'fake:provider-budget',
+        decide: async () => {
+          calls++;
+          if (calls === 1) throw new AiProviderUnavailableError('BUDGET');
+          return validDecision;
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.budget.reply.${sends.length}` };
+        },
+      },
+    });
+    try {
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110096', [
+              { id: 'wamid.budget.fail', body: 'Quero reformar meu sofá' },
+            ]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(async () =>
+        Boolean(
+          (
+            await pool.query(
+              "SELECT 1 FROM conversation_jobs WHERE latest_external_message_id='wamid.budget.fail' AND processed_generation=generation AND processing_generation IS NULL",
+            )
+          ).rowCount,
+        ),
+      );
+      const job = (
+        await pool.query<{
+          conversation_id: string;
+          retry_count: number;
+          send_state: string;
+          not_scheduled: boolean;
+        }>(
+          `SELECT conversation_id,retry_count,send_state,available_at <= now() AS not_scheduled
+           FROM conversation_jobs WHERE latest_external_message_id='wamid.budget.fail'`,
+        )
+      ).rows[0]!;
+      expect(job).toMatchObject({ retry_count: 0, send_state: 'NONE', not_scheduled: true });
+      expect(calls).toBe(1);
+      expect(sends).toEqual([]);
+      expect(
+        (
+          await pool.query(
+            "SELECT status, reason_code FROM actionable_pendencies WHERE conversation_id=$1 AND kind='CRITICAL_BLOCK'",
+            [job.conversation_id],
+          )
+        ).rows,
+      ).toEqual([{ status: 'OPEN', reason_code: 'AI_PROVIDER_BUDGET' }]);
+      // Diferente de AI_USAGE_LIMIT, o aviso ao dono não é suprimido.
+      expect(await database.claimNotificationDispatches()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            reasonCode: 'AI_PROVIDER_BUDGET',
+            conversationId: job.conversation_id,
+          }),
+        ]),
+      );
+      expect(
+        (
+          await pool.query(
+            'SELECT status FROM ai_usage_calls WHERE tenant_id=$1 ORDER BY reserved_at DESC LIMIT 1',
+            [tenantId],
+          )
+        ).rows[0]?.status,
+      ).toBe('FAILED');
+      expect(
+        (
+          await pool.query('SELECT control_state FROM conversations WHERE id=$1', [
+            job.conversation_id,
+          ])
+        ).rows[0].control_state,
+      ).toBe('AI_ACTIVE');
+
+      expect(
+        (
+          await postWebhook(
+            app,
+            payload('5513991110096', [{ id: 'wamid.budget.next', body: 'E os horários?' }]),
+          )
+        ).statusCode,
+      ).toBe(200);
+      await waitFor(() => sends.length === 1);
+      await waitFor(
+        async () =>
+          (
+            await pool.query(
+              "SELECT status FROM actionable_pendencies WHERE conversation_id=$1 AND reason_code='AI_PROVIDER_BUDGET'",
+              [job.conversation_id],
+            )
+          ).rows[0]?.status === 'RESOLVED',
+      );
+    } finally {
+      await app.close();
       await database.close();
       await pool.end();
     }

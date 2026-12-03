@@ -1,4 +1,5 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
+import { AiProviderUnavailableError } from './ai-provider-error.js';
 import {
   APP_REPLY_PAUSE_REASON,
   missingMandatoryAssistantQuestions,
@@ -154,6 +155,8 @@ export const SALES_JOB_SETTLEMENTS: SalesJobSettlementHandlers = {
   discard: (database, job, outcome) =>
     database.settleSalesJob(job, { outcome: 'discard', reason: outcome.reason }),
   ai_limit: (database, job) => database.settleSalesJob(job, { outcome: 'ai_limit' }),
+  ai_provider_budget: (database, job) =>
+    database.settleSalesJob(job, { outcome: 'ai_provider_budget' }),
   send_uncertain: (database, job, outcome) =>
     database.settleSalesJob(job, { outcome: 'send_uncertain', reason: outcome.reason }),
 };
@@ -551,8 +554,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         // Rejeição do guard e limite de uso têm o próprio caminho e não podem
         // ser mascarados. Uma falha do modelo num turno pós-venda, porém, não
         // pode terminar em silêncio: o cliente recebe o aviso de Handoff (#13).
+        // Do provedor, só o orçamento esgotado bloqueia o turno: ele vira
+        // `AI_PROVIDER_BUDGET` sem retry. Um 429 persistente é falha genérica e,
+        // no pós-venda, entrega o aviso de Handoff como qualquer falha do modelo.
+        const providerBudget =
+          error instanceof AiProviderUnavailableError && error.kind === 'BUDGET';
         const postSale =
-          error instanceof AiUsageLimitError || error instanceof RejectedDecisionError
+          error instanceof AiUsageLimitError ||
+          error instanceof RejectedDecisionError ||
+          providerBudget
             ? null
             : postSaleFallbackDecision(context);
         if (!postSale) throw error;
@@ -777,6 +787,16 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
+      // Sem retry: a chave do provedor é da plataforma e a recusa é a mesma em
+      // todas as empresas. O turno termina sem mensagem ao cliente e o dono
+      // recebe a Pendência própria na hora. `RATE_LIMIT` segue o retry normal.
+      logger?.warn(
+        { event: 'sales_provider_budget_exhausted', ...salesLogBase(job) },
+        'sales turn stopped because the AI provider budget is exhausted',
+      );
+      return { outcome: 'ai_provider_budget' };
+    }
     if (error instanceof AgendaTimeRejectedError) {
       if (!context) return { outcome: 'discard', reason: error.message };
       try {

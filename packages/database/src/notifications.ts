@@ -158,10 +158,14 @@ export async function closeActionablePendencies(
     reasonCodes?: string[];
     /** Só fecha Pendências abertas até este instante. */
     openedAtOrBefore?: Date;
+    /** Fecha só estas Pendências; usado quando o motivo decide quais ficam abertas. */
+    pendencyIds?: string[];
     /**
-     * `false` para ação de pagamento: confirmar ou não identificar um
-     * comprovante fecha só aquela Pendência e não inicia os 15 minutos de
-     * silêncio (jornada real de 02/12/2026, achado B).
+     * `false` para ação de pagamento e para todo fechamento feito pelo sistema:
+     * a ação de pagamento fecha só aquela Pendência e não inicia os 15 minutos
+     * de silêncio (jornada real de 02/12/2026, achado B); a resposta da própria
+     * IA, o retry e a devolução para a IA também não são ação humana (achado G
+     * da mesma jornada).
      */
     startHumanWindow?: boolean;
   },
@@ -175,6 +179,7 @@ export async function closeActionablePendencies(
        AND ($5::uuid IS NULL OR conversation_id = $5)
        AND ($6::text[] IS NULL OR reason_code = ANY($6::text[]))
        AND ($7::timestamptz IS NULL OR opened_at <= $7)
+       AND ($8::uuid[] IS NULL OR id = ANY($8::uuid[]))
      RETURNING conversation_id`,
     [
       input.tenantId,
@@ -184,6 +189,7 @@ export async function closeActionablePendencies(
       input.conversationId ?? null,
       input.reasonCodes ?? null,
       input.openedAtOrBefore ?? null,
+      input.pendencyIds ?? null,
     ],
   );
   // A ação humana que resolveu a Pendência mantém a conversa em silêncio por
@@ -221,6 +227,7 @@ export async function resolveHumanReplyPendencies(
     status: 'RESOLVED',
     kind: 'HUMAN_REQUEST',
     conversationId: input.conversationId,
+    startHumanWindow: true,
     ...openedAtOrBefore,
   });
   await closeActionablePendencies(client, {
@@ -229,6 +236,7 @@ export async function resolveHumanReplyPendencies(
     kind: 'CRITICAL_BLOCK',
     conversationId: input.conversationId,
     reasonCodes: ['KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'],
+    startHumanWindow: true,
     ...openedAtOrBefore,
   });
   // A resposta do dono também resolve a pergunta leve sem calar a IA.
@@ -237,6 +245,7 @@ export async function resolveHumanReplyPendencies(
     status: 'RESOLVED',
     kind: 'UNANSWERED_QUESTION',
     conversationId: input.conversationId,
+    startHumanWindow: true,
     ...openedAtOrBefore,
   });
 }
@@ -264,6 +273,8 @@ export function createNotificationStore(pool: Pool) {
       targetId?: string;
       conversationId?: string;
       reasonCodes?: string[];
+      pendencyIds?: string[];
+      startHumanWindow?: boolean;
     }): Promise<void> {
       await withNotificationWorker(pool, async (client) => {
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [input.tenantId]);
