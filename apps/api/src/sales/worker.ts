@@ -554,10 +554,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         // Rejeição do guard e limite de uso têm o próprio caminho e não podem
         // ser mascarados. Uma falha do modelo num turno pós-venda, porém, não
         // pode terminar em silêncio: o cliente recebe o aviso de Handoff (#13).
+        // Do provedor, só o orçamento esgotado bloqueia o turno: ele vira
+        // `AI_PROVIDER_BUDGET` sem retry. Um 429 persistente é falha genérica e,
+        // no pós-venda, entrega o aviso de Handoff como qualquer falha do modelo.
+        const providerBudget =
+          error instanceof AiProviderUnavailableError && error.kind === 'BUDGET';
         const postSale =
           error instanceof AiUsageLimitError ||
           error instanceof RejectedDecisionError ||
-          error instanceof AiProviderUnavailableError
+          providerBudget
             ? null
             : postSaleFallbackDecision(context);
         if (!postSale) throw error;

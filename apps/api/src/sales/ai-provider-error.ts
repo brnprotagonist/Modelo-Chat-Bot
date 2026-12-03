@@ -35,9 +35,11 @@ function text(value: unknown): string {
 }
 
 // O 402 da Vercel AI Gateway chega como `gatewayType: internal_server_error`;
-// o orçamento aparece no `upstreamType` ou na mensagem do provedor.
+// o orçamento aparece no `upstreamType` ou na mensagem do provedor. Crédito de
+// gateway esgotado também é orçamento: a Eve o classifica como
+// `insufficient_funds` / "A positive credit balance is required".
 const BUDGET_PATTERN =
-  /quota_for_entity_exceeded|insufficient_quota|budget (?:has been |was )?exceeded|exceeds? (?:the )?budget/;
+  /quota_for_entity_exceeded|insufficient_quota|insufficient_funds|a positive credit balance is required|budget (?:has been |was )?exceeded|exceeds? (?:the )?budget/;
 const RATE_LIMIT_PATTERN = /rate_limit_exceeded|rate limit/;
 
 /**

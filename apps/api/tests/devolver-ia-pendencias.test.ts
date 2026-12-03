@@ -138,6 +138,23 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
     expect(audit.rowCount).toBe(1);
   });
 
+  it('devolve e fecha o bloqueio de orçamento esgotado no provedor', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'AI_PROVIDER_BUDGET');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    // O bloqueio do provedor está em RETURN_TO_AI_REASON_CODES: devolver para a
+    // IA encerra o alerta da plataforma e a conversa volta a atender.
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'AI_PROVIDER_BUDGET', status: 'RESOLVED' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
+    ]);
+  });
+
   it('uma falha forçada no fim da transação não fecha nem muda nada', async () => {
     const conversationId = await openConversation('HUMAN_ACTIVE');
     await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');

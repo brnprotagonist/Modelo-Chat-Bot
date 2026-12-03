@@ -1,3 +1,4 @@
+import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
@@ -61,7 +62,7 @@ const closedHandoffPendencies: Readonly<
   },
   COMMERCIAL_POLICY_EXCEPTION: {
     kind: 'HUMAN_REQUEST',
-    reason: 'Condição fora da política comercial',
+    reason: POLICY_EXCEPTION_REASON_CODE,
   },
   UNANSWERED_QUESTION: {
     kind: 'UNANSWERED_QUESTION',
@@ -79,7 +80,7 @@ const closedHandoffReasonTexts: Readonly<Record<HandoffReasonCode, string>> = {
   CUSTOMER_ASKED_PERSON: 'Cliente pediu para falar com uma pessoa',
   COMPLAINT_OR_REFUND: 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
   PAID_RESCHEDULE_OR_CANCEL: 'Cliente quer remarcar ou cancelar depois do pagamento',
-  COMMERCIAL_POLICY_EXCEPTION: 'Condição fora da política comercial',
+  COMMERCIAL_POLICY_EXCEPTION: POLICY_EXCEPTION_REASON_CODE,
   PAYMENT_RECEIPT: 'Cliente enviou comprovante para conferir',
   UNCATALOGUED_QUOTE: 'Orçamento de algo fora do catálogo',
   UNANSWERED_QUESTION: 'Pergunta sem resposta',

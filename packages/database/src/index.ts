@@ -201,7 +201,11 @@ export type {
   PublishedAssistantProfile,
 } from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
-export { WAITING_MESSAGE_INTERVAL_MS } from './handoff.js';
+export {
+  POLICY_EXCEPTION_CODE,
+  POLICY_EXCEPTION_REASON_CODE,
+  WAITING_MESSAGE_INTERVAL_MS,
+} from './handoff.js';
 export type { ConversationSilence } from './handoff.js';
 export type { HandoffTarget, OpenPendency, PendingSubject } from './handoff.js';
 import { createConfiguratorStore } from './assistant-configurator.js';
