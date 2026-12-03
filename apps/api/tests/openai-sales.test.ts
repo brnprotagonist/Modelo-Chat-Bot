@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { buildContextPack } from '../src/sales/context.js';
+import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 import {
   createOpenAISalesDecider,
   salesDecisionSchemaForContext,
@@ -67,6 +68,57 @@ describe('OpenAI sales decision schema', () => {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );
+    }
+  });
+
+  it('classifies provider budget and rate limit responses without retrying', async () => {
+    const context = buildContextPack({
+      tenant: { id: 'test', name: 'Test' },
+      contact: { name: null },
+      playbookVersion: 'test',
+      playbookMarkdown: '# Test',
+      approvedSources: [],
+      opportunitySummary: null,
+      recentMessages: [],
+    });
+    for (const [statusCode, kind] of [
+      [402, 'BUDGET'],
+      [429, 'RATE_LIMIT'],
+    ] as const) {
+      let calls = 0;
+      const server = createServer((_request, response) => {
+        calls++;
+        response.writeHead(statusCode, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            error: {
+              message:
+                statusCode === 402
+                  ? 'API key budget exceeded. Current spend: $3.00, limit: $3.00'
+                  : 'Rate limit reached',
+            },
+          }),
+        );
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('missing_test_port');
+      try {
+        const decide = createOpenAISalesDecider({
+          apiKey: 'test-only',
+          baseURL: `http://127.0.0.1:${address.port}/v1`,
+          model: 'test-only',
+        });
+        const failure = await decide(context).catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(AiProviderUnavailableError);
+        expect((failure as AiProviderUnavailableError).kind).toBe(kind);
+        expect(calls).toBe(1);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      }
     }
   });
 

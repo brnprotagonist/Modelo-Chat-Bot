@@ -183,6 +183,41 @@ test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
   await page.unroute('**/api/action-center');
 });
 
+test('IA sem crédito no provedor aparece com o motivo e a ação do dono', async ({ page }) => {
+  await page.route('**/api/action-center', (route) =>
+    route.fulfill({
+      json: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: {
+          count: 1,
+          items: [
+            {
+              id: 'budget-1',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-budget',
+              reasonCode: 'AI_PROVIDER_BUDGET',
+              openedAt: new Date().toISOString(),
+            },
+          ],
+        },
+        hotLeadsWithoutNextStep: { count: 0, items: [] },
+        confirmedValueCents: 0,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/#pendencias');
+  const item = page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'A IA está sem crédito no provedor e parou de responder' });
+  await expect(item).toBeVisible();
+  await expect(item).toContainText('Responda os clientes pelo WhatsApp até o crédito voltar.');
+  await expect(page.getByText('AI_PROVIDER_BUDGET')).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  await page.unroute('**/api/action-center');
+});
+
 test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page }) => {
   let fail = true;
   await page.route('**/api/action-center', async (route) => {

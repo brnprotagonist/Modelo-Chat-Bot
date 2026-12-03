@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { createEveSalesDecider } from '../src/sales/eve.js';
+import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 
 const context: ContextPack = {
   assistant_profile: {
@@ -104,6 +105,89 @@ describe('Eve sales decider', () => {
 
     await expect(decide(context)).rejects.toThrow('Eve sales turn failed');
     expect(reset).toHaveBeenCalledOnce();
+  });
+
+  /** Dublê do cliente Eve com um turno que termina em falha e traz eventos. */
+  function failedWith(events: unknown[]) {
+    return createEveSalesDecider({
+      host: 'http://127.0.0.1:3002',
+      username: 'pulso-api',
+      password: 'secret',
+      client: {
+        sessions: {
+          create: async () => ({
+            session: { reset: async () => ({ status: 'reset' }) },
+            response: {
+              result: async () => ({ status: 'failed' as const, data: undefined, events }),
+            },
+          }),
+        },
+      },
+    });
+  }
+
+  async function failureOf(decide: (context: ContextPack) => Promise<unknown>) {
+    return decide(context).catch((error: unknown) => error);
+  }
+
+  it('classifies a 402 quota failure as exhausted provider budget', async () => {
+    const failure = await failureOf(
+      failedWith([
+        {
+          type: 'step.failed',
+          data: {
+            code: 'provider_error',
+            message: 'API key budget exceeded. Current spend: $3.00, limit: $3.00',
+            details: {
+              statusCode: 402,
+              gatewayType: 'internal_server_error',
+              upstreamType: 'quota_for_entity_exceeded',
+              apiErrorMessage: 'API key budget exceeded. Current spend: $3.00, limit: $3.00',
+            },
+          },
+        },
+      ]),
+    );
+
+    expect(failure).toBeInstanceOf(AiProviderUnavailableError);
+    expect((failure as AiProviderUnavailableError).kind).toBe('BUDGET');
+  });
+
+  it('classifies an HTTP 429 failure as provider rate limit', async () => {
+    const failure = await failureOf(
+      failedWith([
+        {
+          type: 'turn.failed',
+          data: {
+            code: 'provider_error',
+            message: 'Too many requests',
+            details: { statusCode: 429, gatewayType: 'rate_limit_exceeded' },
+          },
+        },
+      ]),
+    );
+
+    expect(failure).toBeInstanceOf(AiProviderUnavailableError);
+    expect((failure as AiProviderUnavailableError).kind).toBe('RATE_LIMIT');
+  });
+
+  it('keeps the generic failure for any other provider error', async () => {
+    const failure = await failureOf(
+      failedWith([
+        {
+          type: 'session.failed',
+          data: {
+            code: 'invalid_request_error',
+            message: 'Invalid request',
+            details: { statusCode: 400, gatewayType: 'invalid_request_error' },
+          },
+        },
+      ]),
+    );
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(AiProviderUnavailableError);
+    expect((failure as Error).message).toBe('Eve sales turn failed without a structured decision');
   });
 });
 
