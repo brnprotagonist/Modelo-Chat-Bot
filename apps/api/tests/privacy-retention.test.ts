@@ -354,6 +354,89 @@ describeWithDatabase('privacy request tracer', () => {
     }
   });
 
+  it('fecha as Pendências na exclusão aprovada sem registrar ação humana de 15 minutos', async () => {
+    // A conversa estava com a IA e tem assuntos abertos: a exclusão aprovada
+    // encerra todos.
+    await pool.query(
+      `UPDATE conversations SET control_state = 'AI_ACTIVE', control_mode = 'AI',
+         human_owner_auth_subject = NULL
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'HUMAN_REQUEST', 'privacy-deletion-human-window', 'CONVERSATION',
+                 $2, $2, 'ASSUMIR_CHAT', 'Cliente pediu para falar com uma pessoa')`,
+      [tenantId, conversationId],
+    );
+
+    // Cada escrita em `conversations` dentro da transação da exclusão é
+    // observada. A exclusão toma a conversa para uma pessoa (takeover) para
+    // nenhum turno em voo falar depois da anonimização; fechar as Pendências
+    // não pode somar uma segunda escrita — a janela de 15 minutos.
+    await pool.query('DROP TRIGGER IF EXISTS conversation_update_probe ON conversations');
+    await pool.query('DROP FUNCTION IF EXISTS conversation_update_probe_fn()');
+    await pool.query('DROP TABLE IF EXISTS conversation_update_probe');
+    await pool.query('CREATE TABLE conversation_update_probe (id uuid NOT NULL)');
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION conversation_update_probe_fn() RETURNS trigger AS $$
+      BEGIN
+        INSERT INTO conversation_update_probe (id) VALUES (NEW.id);
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+      CREATE TRIGGER conversation_update_probe
+      AFTER UPDATE ON conversations
+      FOR EACH ROW EXECUTE FUNCTION conversation_update_probe_fn()
+    `);
+
+    const app = await buildApp(appOptions(authServer.baseUrl));
+    try {
+      await approveDeletion(app, await signIn(app, 'privacy-owner@example.test'));
+      const counted = await pool.query<{ total: string }>(
+        'SELECT count(*)::text AS total FROM conversation_update_probe',
+      );
+      expect(counted.rows[0]!.total).toBe('1');
+    } finally {
+      await app.close();
+      await pool.query('DROP TRIGGER IF EXISTS conversation_update_probe ON conversations');
+      await pool.query('DROP FUNCTION IF EXISTS conversation_update_probe_fn()');
+      await pool.query('DROP TABLE IF EXISTS conversation_update_probe');
+    }
+    // O takeover da exclusão é permanente (`HUMAN_TAKEOVER`), não a janela de
+    // 15 minutos (`HUMAN_ACTIVITY`): o fechamento do sistema não inicia silêncio.
+    const control = await pool.query<{ control_state: string; control_mode: string }>(
+      'SELECT control_state, control_mode FROM conversations WHERE tenant_id = $1 AND id = $2',
+      [tenantId, conversationId],
+    );
+    expect(control.rows[0]).toEqual({
+      control_state: 'HUMAN_ACTIVE',
+      control_mode: 'HUMAN_TAKEOVER',
+    });
+    const pendencies = await pool.query<{
+      kind: string;
+      reason_code: string | null;
+      status: string;
+    }>(
+      `SELECT kind, reason_code, status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2
+       ORDER BY kind, reason_code`,
+      [tenantId, conversationId],
+    );
+    expect(pendencies.rows).toEqual([
+      {
+        kind: 'HUMAN_REQUEST',
+        reason_code: 'Cliente pediu para falar com uma pessoa',
+        status: 'RESOLVED',
+      },
+      { kind: 'QUOTE_REQUEST', reason_code: null, status: 'RESOLVED' },
+    ]);
+  });
+
   it('denies raw media immediately after approved deletion while storage cleanup is pending', async () => {
     const app = await buildApp(appOptions(authServer.baseUrl));
     try {

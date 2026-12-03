@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { POLICY_EXCEPTION_CODE, POLICY_EXCEPTION_REASON_CODE } from './handoff.js';
 import type { ActorScope } from './principal.js';
 import { PUSH_ATTEND_PERMISSION } from './push-subscriptions.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
@@ -161,8 +162,10 @@ function requestedConditionFor(requestText: string | null): string | null {
 export function isPolicyException(reasonCode: string | null): boolean {
   if (!reasonCode) return false;
   return (
-    reasonCode === 'COMMERCIAL_POLICY_EXCEPTION' ||
-    reasonCode.toLocaleLowerCase('pt-BR').includes('condição fora')
+    reasonCode === POLICY_EXCEPTION_CODE ||
+    reasonCode
+      .toLocaleLowerCase('pt-BR')
+      .includes(POLICY_EXCEPTION_REASON_CODE.toLocaleLowerCase('pt-BR'))
   );
 }
 

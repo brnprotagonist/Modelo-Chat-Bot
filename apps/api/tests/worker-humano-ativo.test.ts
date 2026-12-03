@@ -4,6 +4,7 @@ import {
   configureWhatsAppIntegration,
   createDatabase,
   migrate,
+  POLICY_EXCEPTION_REASON_CODE,
   publishPlaybookVersion,
   type AgendaSettings,
   type CalendarReservation,
@@ -1070,5 +1071,69 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(sends[0]).toBe('Fechado.');
     expect(sends[1]).toContain('Perfeito, reservei sexta, 27/11 às 09:30');
     expect(sends[1]).toContain('A reserva fica segura por 30 minutos');
+  });
+
+  it('mostra a condição fora da política criada pelo Handoff como assunto condição (#A3)', async () => {
+    const from = '5513997700031';
+    await ingest(from, 'wamid.worker-condicao.1', 'Consigo em 6x sem juros?');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    const firstJob = await claimJobFor(conversationId);
+    const firstSends: string[] = [];
+    const firstOutcome = await processSalesJob({
+      database,
+      job: firstJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () =>
+          validDecision({
+            proposed_action: 'HANDOFF',
+            reply_parts: ['Consigo sim, sem problema.'],
+            handoff: {
+              requested: true,
+              reason: 'Cliente pediu 6x; a política permite 3x.',
+              reason_code: 'COMMERCIAL_POLICY_EXCEPTION',
+            },
+          }),
+        sendWhatsAppText: async ({ body }) => {
+          firstSends.push(body);
+          return { messageId: `wamid.worker-condicao.${firstSends.length}` };
+        },
+      },
+    });
+    expect(firstOutcome.outcome).toBe('delivered');
+
+    // O caminho real do Handoff grava a frase, não o código fechado.
+    const pendency = await pool.query<{ kind: string; reason_code: string }>(
+      `SELECT kind, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, conversationId],
+    );
+    expect(pendency.rows).toEqual([
+      { kind: 'HUMAN_REQUEST', reason_code: POLICY_EXCEPTION_REASON_CODE },
+    ]);
+
+    // Na próxima mensagem, o Context Pack precisa classificar a mesma linha
+    // como assunto `condição`; antes o `CASE` só conhecia o código fechado e
+    // caía em `atendimento`, com uma espera genérica.
+    await ingest(from, 'wamid.worker-condicao.2', 'E aí, consegue?');
+    const secondJob = await claimJobFor(conversationId);
+    let context: ContextPack | null = null;
+    const secondOutcome = await processSalesJob({
+      database,
+      job: secondJob,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (current) => {
+          context = current;
+          return validDecision({ reply_parts: ['Deixa eu confirmar com a equipe.'] });
+        },
+        sendWhatsAppText: async ({ body }) => {
+          return { messageId: `wamid.worker-condicao.reply.${body.length}` };
+        },
+      },
+    });
+
+    expect(secondOutcome.outcome).toBe('delivered');
+    expect(context!.open_pendencies).toEqual([expect.objectContaining({ subject: 'condição' })]);
   });
 });
