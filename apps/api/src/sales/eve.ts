@@ -2,6 +2,12 @@ import { reportedCostMicroUsd } from '../ai-usage.js';
 import { Client } from 'eve/client';
 import type { AiUsageMeasurement } from '@pulso/database';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
+import {
+  AiProviderUnavailableError,
+  aiProviderFailureFromError,
+  classifyAiProviderFailure,
+  type AiProviderFailureKind,
+} from './ai-provider-error.js';
 import { salesDecisionSchemaForContext } from './openai.js';
 
 type EveMessageResult = {
@@ -77,9 +83,16 @@ export function createEveSalesDecider(input: {
       const result = await created.response.result();
       telemetry?.onUsage(eveReportedUsage(result.events));
       if (result.status === 'failed' || result.data === undefined) {
+        const kind = eveFailureKind(result.events);
+        if (kind) throw new AiProviderUnavailableError(kind);
         throw new Error('Eve sales turn failed without a structured decision');
       }
       return result.data;
+    } catch (error) {
+      if (error instanceof AiProviderUnavailableError) throw error;
+      const kind = aiProviderFailureFromError(error);
+      if (kind) throw new AiProviderUnavailableError(kind);
+      throw error;
     } finally {
       clearTimeout(timeout);
       if (session) {
@@ -97,6 +110,38 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function tokenCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * Lê as falhas de modelo da Eve. O detalhe do Vercel AI Gateway
+ * (`statusCode`, `upstreamType`, `gatewayType`, `apiErrorMessage`) vem em
+ * `step.failed`, `turn.failed` ou `session.failed`, não no status do turno.
+ */
+function eveFailureKind(events: readonly unknown[] | undefined): AiProviderFailureKind | null {
+  let rateLimit: AiProviderFailureKind | null = null;
+  for (const raw of events ?? []) {
+    const event = record(raw);
+    if (!event) continue;
+    const type = String(event.type);
+    if (type !== 'step.failed' && type !== 'turn.failed' && type !== 'session.failed') continue;
+    const data = record(event.data);
+    if (!data) continue;
+    const details = record(data.details);
+    const message = [data.message, details?.apiErrorMessage, details?.upstreamMessage]
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      .join(' ');
+    const kind = classifyAiProviderFailure({
+      statusCode: details?.statusCode,
+      upstreamStatusCode: details?.upstreamStatusCode,
+      gatewayType: details?.gatewayType,
+      upstreamType: details?.upstreamType,
+      code: data.code,
+      message,
+    });
+    if (kind === 'BUDGET') return kind;
+    rateLimit = rateLimit ?? kind;
+  }
+  return rateLimit;
 }
 
 function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasurement {

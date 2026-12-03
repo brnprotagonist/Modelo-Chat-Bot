@@ -1,7 +1,11 @@
 import { generateVAPIDKeys } from 'web-push';
 import { describe, expect, it } from 'vitest';
 import { createWebPushAdapter } from '../src/notifications/push.js';
-import { pushPayloadFor, pushSubjectFor } from '../src/notifications/worker.js';
+import {
+  AI_PROVIDER_BUDGET_NOTICE,
+  pushPayloadFor,
+  pushSubjectFor,
+} from '../src/notifications/worker.js';
 import { parseWebPushConfig } from '../src/push-config.js';
 
 const vapid = generateVAPIDKeys();
@@ -82,6 +86,27 @@ describe('push payload', () => {
     expect(pushSubjectFor('UNANSWERED_QUESTION', null)).toBe('uma resposta');
     expect(pushSubjectFor('CRITICAL_BLOCK', 'KNOWLEDGE_GAP')).toBe('uma resposta');
     expect(pushSubjectFor('CRITICAL_BLOCK', 'SALES_DECISION_REJECTED')).toBe('uma condição');
+    expect(pushSubjectFor('CRITICAL_BLOCK', 'AI_PROVIDER_BUDGET')).toBe('uma IA sem crédito');
+
+    expect(
+      pushPayloadFor({
+        tenantId: 'tenant-1',
+        pendencyId: 'pendency-budget',
+        kind: 'CRITICAL_BLOCK',
+        conversationId: 'conversation-9',
+        contactName: 'Talita',
+        reasonCode: 'AI_PROVIDER_BUDGET',
+        sequence: 0,
+        recipients: [],
+      }),
+    ).toEqual({
+      title: `🔔 ${AI_PROVIDER_BUDGET_NOTICE}`,
+      url: '/?conversa=conversation-9',
+      tag: 'pendency-budget',
+    });
+    expect(AI_PROVIDER_BUDGET_NOTICE).toBe(
+      'A IA está sem crédito no provedor e parou de responder. Responda os clientes pelo WhatsApp até o crédito voltar.',
+    );
 
     expect(
       pushPayloadFor({

@@ -385,6 +385,7 @@ export type SalesJobSettlement =
   | { outcome: 'retry'; reason: string }
   | { outcome: 'discard'; reason: string }
   | { outcome: 'ai_limit' }
+  | { outcome: 'ai_provider_budget' }
   | { outcome: 'send_uncertain'; reason: string };
 
 export function createSalesStore(pool: Pool) {
@@ -413,6 +414,9 @@ export function createSalesStore(pool: Pool) {
         return;
       case 'ai_limit':
         await pauseSalesGenerationForAiLimit(job);
+        return;
+      case 'ai_provider_budget':
+        await pauseSalesGenerationForProviderBudget(job);
         return;
       case 'send_uncertain':
         await markSalesSendUncertain(job, settlement.reason);
@@ -443,6 +447,39 @@ export function createSalesStore(pool: Pool) {
         conversationId: job.conversationId,
         requiredPermission: 'ASSUMIR_CHAT',
         reasonCode: 'AI_USAGE_LIMIT',
+      });
+    });
+  }
+
+  /**
+   * Orçamento do provedor esgotado: o turno termina sem retry e o dono recebe
+   * uma Pendência própria. Repetir a chamada só gasta tempo com a mesma recusa
+   * e, ao contrário de `AI_USAGE_LIMIT`, a chave do provedor é da plataforma:
+   * todas as empresas param juntas.
+   */
+  async function pauseSalesGenerationForProviderBudget(job: ClaimedSalesJob): Promise<void> {
+    await transactions.asWorker('sales', null, async (client) => {
+      await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+      const paused = await client.query<{ generation: string }>(
+        `UPDATE conversation_jobs
+          SET processed_generation=GREATEST(processed_generation,$2),
+              processing_generation=NULL,claim_token=NULL,lease_until=NULL,send_state='NONE',
+              last_error='AI provider budget exhausted',updated_at=now()
+          WHERE id=$1 AND processing_generation=$2 AND claim_token=$3
+            AND tenant_id=$4 AND conversation_id=$5 AND send_state<>'SENDING'
+          RETURNING generation`,
+        [job.id, job.generation, job.claimToken, job.tenantId, job.conversationId],
+      );
+      if (Number(paused.rows[0]?.generation) !== job.generation) return;
+      await ensureActionablePendency(client, {
+        tenantId: job.tenantId,
+        kind: 'CRITICAL_BLOCK',
+        dedupeKey: 'ai-provider-budget:' + job.conversationId,
+        targetType: 'CONVERSATION',
+        targetId: job.conversationId,
+        conversationId: job.conversationId,
+        requiredPermission: 'ASSUMIR_CHAT',
+        reasonCode: 'AI_PROVIDER_BUDGET',
       });
     });
   }
@@ -1595,6 +1632,7 @@ export function createSalesStore(pool: Pool) {
               'SALES_RETRY_BLOCKED',
               'SALES_SEND_UNCERTAIN',
               'AI_USAGE_LIMIT',
+              'AI_PROVIDER_BUDGET',
             ],
             startHumanWindow: false,
           });

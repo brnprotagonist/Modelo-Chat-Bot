@@ -41,6 +41,7 @@ export function pushSubjectFor(kind: ActionablePendencyKind, reasonCode: string 
     case 'UNANSWERED_QUESTION':
       return 'uma resposta';
     case 'CRITICAL_BLOCK':
+      if (reasonCode === 'AI_PROVIDER_BUDGET') return 'uma IA sem crédito';
       return reasonCode === 'KNOWLEDGE_GAP' || reasonCode === 'KNOWLEDGE_CONFLICT'
         ? 'uma resposta'
         : 'uma condição';
@@ -49,13 +50,30 @@ export function pushSubjectFor(kind: ActionablePendencyKind, reasonCode: string 
   }
 }
 
+/**
+ * Aviso de orçamento do provedor esgotado. Vale para todas as empresas ao mesmo
+ * tempo: a chave é da plataforma, então o dono precisa agir pelo WhatsApp.
+ */
+export const AI_PROVIDER_BUDGET_NOTICE =
+  'A IA está sem crédito no provedor e parou de responder. Responda os clientes pelo WhatsApp até o crédito voltar.';
+
 export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload {
+  const url = dispatch.conversationId
+    ? `/?conversa=${encodeURIComponent(dispatch.conversationId)}`
+    : '/';
+  // O aviso padrão diz que um cliente espera; aqui o bloqueio é da plataforma
+  // inteira e a ação é responder os clientes pelo WhatsApp.
+  if (dispatch.reasonCode === 'AI_PROVIDER_BUDGET') {
+    return {
+      title: `🔔 ${AI_PROVIDER_BUDGET_NOTICE}`,
+      url,
+      tag: dispatch.pendencyId,
+    };
+  }
   const client = dispatch.contactName?.trim() || 'Um cliente';
   return {
     title: `🔔 ${client} aguarda ${pushSubjectFor(dispatch.kind, dispatch.reasonCode)}`,
-    url: dispatch.conversationId
-      ? `/?conversa=${encodeURIComponent(dispatch.conversationId)}`
-      : '/',
+    url,
     // O lembrete substitui o aviso anterior no aparelho, não vira uma pilha.
     tag: dispatch.pendencyId,
   };

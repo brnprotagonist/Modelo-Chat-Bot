@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
+import { AiProviderUnavailableError, aiProviderFailureFromError } from './ai-provider-error.js';
 import {
   AI_CONTACT_STAGES,
   HANDOFF_REASON_CODES,
@@ -91,16 +92,22 @@ export function createOpenAISalesDecider(input: {
   });
 
   return async (context: ContextPack, telemetry?: SalesDecisionTelemetry): Promise<unknown> => {
-    const response = await client.responses.parse({
-      model: input.model,
-      input: [
-        { role: 'system', content: input.instructions ?? salesInstructions },
-        { role: 'user', content: JSON.stringify(context) },
-      ],
-      text: {
-        format: zodTextFormat(salesDecisionSchemaForContext(context), 'sales_turn_decision'),
-      },
-    });
+    const response = await client.responses
+      .parse({
+        model: input.model,
+        input: [
+          { role: 'system', content: input.instructions ?? salesInstructions },
+          { role: 'user', content: JSON.stringify(context) },
+        ],
+        text: {
+          format: zodTextFormat(salesDecisionSchemaForContext(context), 'sales_turn_decision'),
+        },
+      })
+      .catch((error: unknown) => {
+        const kind = aiProviderFailureFromError(error);
+        if (kind) throw new AiProviderUnavailableError(kind);
+        throw error;
+      });
 
     const usage = {
       inputTokens: response.usage?.input_tokens ?? null,

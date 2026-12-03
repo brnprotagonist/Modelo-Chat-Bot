@@ -1,4 +1,5 @@
 import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
+import { AiProviderUnavailableError } from './ai-provider-error.js';
 import {
   APP_REPLY_PAUSE_REASON,
   missingMandatoryAssistantQuestions,
@@ -154,6 +155,8 @@ export const SALES_JOB_SETTLEMENTS: SalesJobSettlementHandlers = {
   discard: (database, job, outcome) =>
     database.settleSalesJob(job, { outcome: 'discard', reason: outcome.reason }),
   ai_limit: (database, job) => database.settleSalesJob(job, { outcome: 'ai_limit' }),
+  ai_provider_budget: (database, job) =>
+    database.settleSalesJob(job, { outcome: 'ai_provider_budget' }),
   send_uncertain: (database, job, outcome) =>
     database.settleSalesJob(job, { outcome: 'send_uncertain', reason: outcome.reason }),
 };
@@ -552,7 +555,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         // ser mascarados. Uma falha do modelo num turno pós-venda, porém, não
         // pode terminar em silêncio: o cliente recebe o aviso de Handoff (#13).
         const postSale =
-          error instanceof AiUsageLimitError || error instanceof RejectedDecisionError
+          error instanceof AiUsageLimitError ||
+          error instanceof RejectedDecisionError ||
+          error instanceof AiProviderUnavailableError
             ? null
             : postSaleFallbackDecision(context);
         if (!postSale) throw error;
@@ -777,6 +782,16 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     }
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
+    if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
+      // Sem retry: a chave do provedor é da plataforma e a recusa é a mesma em
+      // todas as empresas. O turno termina sem mensagem ao cliente e o dono
+      // recebe a Pendência própria na hora. `RATE_LIMIT` segue o retry normal.
+      logger?.warn(
+        { event: 'sales_provider_budget_exhausted', ...salesLogBase(job) },
+        'sales turn stopped because the AI provider budget is exhausted',
+      );
+      return { outcome: 'ai_provider_budget' };
+    }
     if (error instanceof AgendaTimeRejectedError) {
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
