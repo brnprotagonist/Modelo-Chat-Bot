@@ -9,7 +9,8 @@ const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'd1000000-0000-4000-8000-000000000001';
 const tenantB = 'd2000000-0000-4000-8000-000000000002';
 const platformCookie = fakeNeonSessionCookie('auth-platform-admin');
-const ownerCookie = fakeNeonSessionCookie('auth-ai-budget-owner');
+/** Identidade comum do e2e de API: existe no servidor falso e não é admin. */
+const ownerCookie = fakeNeonSessionCookie('auth-daniel');
 const budgetUsd = 100;
 
 /** Custo somado de todas as empresas, em micro-USD, no mês corrente em UTC. */
@@ -43,9 +44,8 @@ describeWithDatabase('orçamento mensal de IA da plataforma', () => {
     await migrate(databaseUrl);
     pool = new Pool({ connectionString: databaseUrl });
     await pool.query(
-      `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
-         ('auth-platform-admin', 'platform@example.test', 'Pulso Platform'),
-         ('auth-ai-budget-owner', 'ai-budget-owner@example.test', 'Owner Orçamento')
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ('auth-platform-admin', 'platform@example.test', 'Pulso Platform')
        ON CONFLICT (auth_subject) DO NOTHING`,
     );
     // A unique index permite um único PLATFORM_ADMIN ativo no banco de teste.
@@ -60,12 +60,6 @@ describeWithDatabase('orçamento mensal de IA da plataforma', () => {
          ($2, 'ai-budget-tenant-b', 'Orçamento Empresa B')
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, operational_status = 'ACTIVE'`,
       [tenantA, tenantB],
-    );
-    await pool.query(
-      `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
-       VALUES ($1, 'auth-ai-budget-owner', 'OWNER', true)
-       ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
-      [tenantA],
     );
     authServer = await startFakeNeonAuth();
     const shared = {

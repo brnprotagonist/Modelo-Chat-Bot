@@ -9,9 +9,7 @@ function markup(summary: Parameters<typeof PlatformAiBudgetBanner>[0]['summary']
 
 describe('orçamento de IA na administração da plataforma', () => {
   it('avisa em atenção quando o gasto passa de 50% do orçamento do mês', () => {
-    expect(
-      aiBudgetNotice({ budgetUsd: 10, spentUsd: 5.5, percent: 55, level: 'warn50' }),
-    ).toEqual({
+    expect(aiBudgetNotice({ budgetUsd: 10, spentUsd: 5.5, percent: 55, level: 'warn50' })).toEqual({
       tone: 'attention',
       text: 'Gasto de IA passou de 50% do orçamento do mês (US$ 5,50 de US$ 10,00)',
     });
@@ -21,9 +19,7 @@ describe('orçamento de IA na administração da plataforma', () => {
   });
 
   it('usa o estilo de perigo quando o gasto passa de 80% do orçamento do mês', () => {
-    expect(
-      aiBudgetNotice({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' }),
-    ).toEqual({
+    expect(aiBudgetNotice({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' })).toEqual({
       tone: 'danger',
       text: 'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
     });

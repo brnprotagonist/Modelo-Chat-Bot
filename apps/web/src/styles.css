@@ -1328,7 +1328,9 @@ select {
   justify-content: space-between;
   gap: 20px;
   margin-bottom: 22px;
-}.platform-title-row h1 {
+}
+
+.platform-title-row h1 {
   margin: 4px 0 6px;
   font-size: clamp(1.8rem, 4vw, 2.6rem);
   letter-spacing: -0.045em;
