@@ -720,6 +720,58 @@ function normalizeAgendaAction(value: unknown): unknown {
 }
 
 /**
+ * Fontes citadas pelo modelo são referência, não decisão: uma citação
+ * malformada ou inventada não pode derrubar o turno inteiro e calar a IA.
+ * Cada entrada é aparada e perde o espaço ao redor do primeiro dois-pontos;
+ * uma citação a qualquer parte do Playbook vira a versão que está no Context
+ * Pack, e o resto que não está na lista permitida é descartado. Só as
+ * contagens entram no log, nunca os valores citados.
+ */
+function normalizeKnowledgeSources(decision: Record<string, unknown>, context: ContextPack): void {
+  const items = decision.knowledge_sources_used;
+  if (!Array.isArray(items)) return;
+  const playbookSource = `playbook:${context.playbook.version}`;
+  const allowedSources = new Set([playbookSource, ...context.approved_sources]);
+  const seen = new Set<string>();
+  const normalized: unknown[] = [];
+  let mapped = 0;
+  let dropped = 0;
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      normalized.push(item);
+      continue;
+    }
+    const source = item.trim().replace(/\s*:\s*/u, ':');
+    let resolved: string;
+    if (allowedSources.has(source)) {
+      resolved = source;
+    } else if (source.startsWith('playbook:')) {
+      resolved = playbookSource;
+      mapped++;
+    } else {
+      dropped++;
+      continue;
+    }
+    if (seen.has(resolved)) {
+      dropped++;
+      continue;
+    }
+    seen.add(resolved);
+    normalized.push(resolved);
+  }
+  decision.knowledge_sources_used = normalized;
+  if (mapped > 0 || dropped > 0) {
+    console.warn(
+      JSON.stringify({
+        event: 'sales_decision_knowledge_sources_normalized',
+        mapped,
+        dropped,
+      }),
+    );
+  }
+}
+
+/**
  * Prepara a decisão bruta do modelo para o parse estrito: aplica os limites de
  * texto, descarta chaves que o schema não conhece e corta o excesso das listas.
  *
@@ -728,7 +780,7 @@ function normalizeAgendaAction(value: unknown): unknown {
  * schema estrito recusaria. Nada disso é decisão: descartar o excesso mantém o
  * turno sem inventar conteúdo.
  */
-function normalizeDecisionForParse(input: unknown): unknown {
+function normalizeDecisionForParse(input: unknown, context: ContextPack): unknown {
   const clamped = clampDecisionTextFields(input);
   if (!isDecisionRecord(clamped)) return clamped;
   const decision = keepKnownKeys(clamped, DECISION_KEYS) as Record<string, unknown>;
@@ -762,6 +814,7 @@ function normalizeDecisionForParse(input: unknown): unknown {
     const items = decision[key];
     if (Array.isArray(items) && items.length > max) decision[key] = items.slice(0, max);
   }
+  normalizeKnowledgeSources(decision, context);
   return decision;
 }
 
@@ -781,7 +834,7 @@ function logDecisionSchemaIssues(
 }
 
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
-  const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input));
+  const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
     logDecisionSchemaIssues(parsed.error.issues);
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
