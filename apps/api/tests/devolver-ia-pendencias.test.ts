@@ -20,6 +20,12 @@ import { configureWhatsAppIntegration, createDatabase, migrate } from '@pulso/da
  * assunto continua com o dono e a IA volta a atender o resto. Só um envio em
  * curso e o envio incerto de um orçamento (`QUOTE_SEND_UNCERTAIN`) recusam a
  * devolução: alguém precisa conferir se a mensagem chegou ao cliente.
+ *
+ * Achado de produção de 08/12/2026: devolver uma conversa cuja última mensagem
+ * do cliente tinha mais de 24 horas pagava uma inferência que a Meta recusava
+ * em 422 (131047, "re-engagement message") e abria um novo bloqueio. Fora da
+ * janela de atendimento a devolução encerra os bloqueios e não enfileira o
+ * turno: `replyQueued` volta `false` e o painel explica a espera.
  */
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
