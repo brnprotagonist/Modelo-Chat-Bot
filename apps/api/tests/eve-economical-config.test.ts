@@ -23,4 +23,17 @@ describe('Eve economical runtime contract', () => {
       access(new URL('apps/eve-agent/agent/tools/load_skill.ts', root)),
     ).rejects.toThrow();
   });
+
+  it('keeps the static instruction between 8.000 and 10.000 characters', async () => {
+    const instructions = await readFile(
+      new URL('apps/eve-agent/agent/instructions.md', root),
+      'utf8',
+    );
+    // Faixa econômica da fase 2 (docs/engineering/eve-instrucao-enxuta-20261208.md).
+    // A instrução fixa é o começo do prompt e precisa caber no orçamento de
+    // entrada sem expulsar as regras que o backend não garante.
+    const characterCount = [...instructions].length;
+    expect(characterCount).toBeGreaterThanOrEqual(8_000);
+    expect(characterCount).toBeLessThanOrEqual(10_000);
+  });
 });
