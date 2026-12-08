@@ -1,7 +1,7 @@
 import type { ZodString } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { buildContextPack } from '../src/sales/context.js';
-import { DECISION_TEXT_LIMIT } from '../src/sales/contracts.js';
+import { DECISION_TEXT_LIMIT, QUOTE_REQUEST_TEXT_LIMIT } from '../src/sales/contracts.js';
 import { validateSalesDecision } from '../src/sales/decision.js';
 import { salesDecisionSchemaForContext } from '../src/sales/openai.js';
 
@@ -100,6 +100,21 @@ const limitedFields: Array<{ name: string; field: ZodString; limit: number }> = 
     name: 'quote_request.item',
     field: shape.quote_request.unwrap().unwrap().shape.item,
     limit: DECISION_TEXT_LIMIT.LABEL,
+  },
+  {
+    name: 'quote_request.quantity',
+    field: shape.quote_request.unwrap().unwrap().shape.quantity.unwrap(),
+    limit: QUOTE_REQUEST_TEXT_LIMIT,
+  },
+  {
+    name: 'quote_request.measurements',
+    field: shape.quote_request.unwrap().unwrap().shape.measurements.unwrap(),
+    limit: QUOTE_REQUEST_TEXT_LIMIT,
+  },
+  {
+    name: 'quote_request.desired_date',
+    field: shape.quote_request.unwrap().unwrap().shape.desired_date.unwrap(),
+    limit: QUOTE_REQUEST_TEXT_LIMIT,
   },
 ];
 

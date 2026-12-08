@@ -121,13 +121,16 @@ export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
  * por turno e repete o que o cliente já respondeu; o backend monta o resumo do
  * orçamento só a partir daqui, sem inferir nada (#461).
  */
+/** Dado curto do orçamento (quantidade, medida, data): um valor, não uma frase. */
+export const QUOTE_REQUEST_TEXT_LIMIT = 80;
+
 export const quoteRequestSchema = z
   .object({
     item: limitedText(DECISION_TEXT_LIMIT.LABEL, { trim: true, min: 1 }),
-    quantity: z.string().trim().min(1).max(80).nullable(),
-    measurements: z.string().trim().min(1).max(80).nullable(),
+    quantity: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
+    measurements: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
     photo_received: z.boolean(),
-    desired_date: z.string().trim().min(1).max(80).nullable(),
+    desired_date: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
   })
   .strict();
 
