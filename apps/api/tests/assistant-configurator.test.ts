@@ -841,7 +841,8 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(configuratorCostUsd({ usage: { input_tokens: 1, output_tokens: 1 } }, 'x/y')).toBeNull();
   });
 
-  it('does not retry a provider failure', async () => {    const fetcher = vi.fn().mockResolvedValue(
+  it('does not retry a provider failure', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: { message: 'Unavailable' } }), {
         status: 503,
         headers: { 'content-type': 'application/json' },
