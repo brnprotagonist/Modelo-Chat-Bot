@@ -356,9 +356,16 @@ export type ContextPack = {
 /**
  * Resultado do seam do remetente WhatsApp. O adapter traduz a resposta da Meta
  * para este resultado; `failure` descreve a falha sem expor a classe concreta.
+ * `outsideWindow` marca a recusa pela janela de 24 horas: fora dela nenhuma
+ * mensagem livre pode sair, então não há geração a retentar.
  */
 export type WhatsAppSendResult =
-  { messageId: string } | { failure: 'retryable' | 'permanent' | 'uncertain'; reason: string };
+  | { messageId: string }
+  | {
+      failure: 'retryable' | 'permanent' | 'uncertain';
+      reason: string;
+      outsideWindow?: boolean;
+    };
 
 export type WhatsAppTextSender = (input: {
   phoneNumberId: string;

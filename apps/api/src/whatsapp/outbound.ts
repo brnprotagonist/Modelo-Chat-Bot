@@ -16,6 +16,7 @@ type SalesSendStore = Pick<
   | 'discardSalesGeneration'
   | 'markSalesSendUncertain'
   | 'retrySalesGeneration'
+  | 'settleSalesJob'
 >;
 
 type QuoteSendStore = Pick<
@@ -40,17 +41,24 @@ export type OutboundMessage =
 
 export type OutboundSendKind = 'ai_reply' | 'human_message' | 'quote';
 
-export type OutboundFailure = 'retryable' | 'permanent' | 'uncertain';
+/**
+ * Classe de falha do envio. `outside_window` não é um erro da Meta a retentar:
+ * é a recusa por janela de 24 horas fechada, que nenhuma retentativa resolve.
+ */
+export type OutboundFailure = 'retryable' | 'permanent' | 'uncertain' | 'outside_window';
 
 export type OutboundSettlement =
   | { outcome: 'sent'; messageId: string }
   | { outcome: 'failed'; failure: 'retryable' | 'permanent'; reason: string }
-  | { outcome: 'uncertain'; reason: string };
+  | { outcome: 'uncertain'; reason: string }
+  | { outcome: 'without_send'; reason: string };
 
 export type OutboundSendOutcome = OutboundSettlement | { outcome: 'not_reserved' };
 
 export type OutboundFailureSettlement =
-  { outcome: 'failed'; failure: 'retryable' | 'permanent' } | { outcome: 'uncertain' };
+  | { outcome: 'failed'; failure: 'retryable' | 'permanent' }
+  | { outcome: 'uncertain' }
+  | { outcome: 'without_send' };
 
 /**
  * Política por tipo de envio (#322).
@@ -58,6 +66,11 @@ export type OutboundFailureSettlement =
  * A resposta da IA e a mensagem humana tratam falha retryable/permanente como
  * `failed`. O Orçamento aprovado trata qualquer falha como `uncertain`: um
  * preço nunca é reenviado sozinho, mesmo quando a Meta devolve erro permanente.
+ *
+ * Fora da janela de 24 horas nada livre pode sair. A resposta da IA encerra o
+ * turno sem Pendência: não há decisão a tomar nem geração a retentar, e repetir
+ * "Devolver para a IA" viraria um loop de inferência paga e erro da Meta
+ * (achado de produção de 08/12/2026).
  */
 export const OUTBOUND_FAILURE_POLICY: Readonly<
   Record<OutboundSendKind, Readonly<Record<OutboundFailure, OutboundFailureSettlement>>>
@@ -66,16 +79,19 @@ export const OUTBOUND_FAILURE_POLICY: Readonly<
     retryable: { outcome: 'failed', failure: 'retryable' },
     permanent: { outcome: 'failed', failure: 'permanent' },
     uncertain: { outcome: 'uncertain' },
+    outside_window: { outcome: 'without_send' },
   },
   human_message: {
     retryable: { outcome: 'failed', failure: 'retryable' },
     permanent: { outcome: 'failed', failure: 'permanent' },
     uncertain: { outcome: 'uncertain' },
+    outside_window: { outcome: 'failed', failure: 'permanent' },
   },
   quote: {
     retryable: { outcome: 'uncertain' },
     permanent: { outcome: 'uncertain' },
     uncertain: { outcome: 'uncertain' },
+    outside_window: { outcome: 'uncertain' },
   },
 };
 
@@ -85,6 +101,7 @@ function settleFailure(
   reason: string,
 ): OutboundSettlement {
   const settlement = OUTBOUND_FAILURE_POLICY[kind][failure];
+  if (settlement.outcome === 'without_send') return { outcome: 'without_send', reason };
   return settlement.outcome === 'failed'
     ? { outcome: 'failed', failure: settlement.failure, reason }
     : { outcome: 'uncertain', reason };
@@ -95,11 +112,20 @@ export function classifyOutboundSend(
   result: WhatsAppSendResult,
 ): OutboundSettlement {
   if ('messageId' in result) return { outcome: 'sent', messageId: result.messageId };
-  return settleFailure(kind, result.failure, result.reason);
+  return settleFailure(
+    kind,
+    result.outsideWindow ? 'outside_window' : result.failure,
+    result.reason,
+  );
 }
 
 function failureFromError(error: unknown): { failure: OutboundFailure; reason: string } {
-  if (error instanceof MetaSendError) return { failure: error.outcome, reason: error.message };
+  if (error instanceof MetaSendError) {
+    return {
+      failure: error.outsideWindow ? 'outside_window' : error.outcome,
+      reason: error.message,
+    };
+  }
   return {
     failure: 'uncertain',
     reason: error instanceof Error ? error.message : 'WhatsApp send outcome is uncertain',
@@ -188,6 +214,16 @@ export async function sendSalesReplyPart(input: {
           message.type === 'reply_buttons' ? 'interactive' : 'text',
           Boolean(input.markEntryFlowSent && input.isLast),
         );
+        return;
+      }
+      if (settlement.outcome === 'without_send') {
+        // Nada foi enviado e nada há a decidir: o turno termina com o motivo
+        // legível em `conversation_jobs.last_error`, sem abrir
+        // SALES_DECISION_REJECTED e sem pedir nova inferência paga.
+        await input.database.settleSalesJob(input.job, {
+          outcome: 'without_send',
+          reason: settlement.reason,
+        });
         return;
       }
       if (settlement.outcome === 'failed') {

@@ -8,6 +8,21 @@ import {
 
 const META_SEND_TIMEOUT_MS = 15_000;
 
+/**
+ * Motivo único quando a Meta recusa por estar fora da janela de 24 horas do
+ * atendimento (código 131047, "re-engagement message"). Fora dela só template
+ * aprovado pode sair, e reativação outbound está fora do MVP (AGENTS.md).
+ */
+export const WHATSAPP_WINDOW_CLOSED_REASON = 'Fora da janela de 24 horas do WhatsApp';
+
+/**
+ * Marcas da recusa por janela fechada no corpo de erro da Meta, que o proxy da
+ * Kapso repassa: o código `131047`, a mensagem "Re-engagement message" ou o
+ * detalhe "more than 24 hours have passed".
+ */
+const OUTSIDE_WINDOW_PATTERN =
+  /\b131047\b|re-?engagement|more than 24 hours|outside (?:the )?(?:24[ -]?hour|service) window|fora da janela de 24 horas/i;
+
 const metaResponseSchema = z.object({
   messages: z.array(z.object({ id: z.string().min(1) })).min(1),
 });
@@ -16,9 +31,28 @@ export class MetaSendError extends Error {
   constructor(
     message: string,
     readonly outcome: 'retryable' | 'permanent' | 'uncertain',
+    /** A recusa é a janela de 24 horas: nada mais a reenviar e nada a decidir. */
+    readonly outsideWindow = false,
   ) {
     super(message);
   }
+}
+
+/** Corpo do erro da Meta, sem deixar uma leitura quebrada virar outro erro. */
+async function readErrorBody(response: Response): Promise<string> {
+  try {
+    return (await response.text()).slice(0, 2_000);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Só o 422 com a marca no corpo é a janela fechada. Outros 422 continuam o
+ * caminho de hoje: descarte da geração e bloqueio para o dono decidir.
+ */
+function isOutsideWindowRejection(status: number, body: string): boolean {
+  return status === 422 && OUTSIDE_WINDOW_PATTERN.test(body);
 }
 
 type MetaMessageSender = (
@@ -67,9 +101,14 @@ function createMetaMessageSender(input: {
 
     if (!response.ok) {
       const retryable = response.status === 429 || response.status >= 500;
+      const outsideWindow =
+        !retryable && isOutsideWindowRejection(response.status, await readErrorBody(response));
       throw new MetaSendError(
-        `Meta rejected message with HTTP ${response.status}`,
+        outsideWindow
+          ? WHATSAPP_WINDOW_CLOSED_REASON
+          : `Meta rejected message with HTTP ${response.status}`,
         retryable ? 'retryable' : 'permanent',
+        outsideWindow,
       );
     }
 
@@ -97,7 +136,11 @@ function createMetaResultSender(input: {
       return await send(phoneNumberId, payload);
     } catch (error) {
       if (error instanceof MetaSendError) {
-        return { failure: error.outcome, reason: error.message };
+        return {
+          failure: error.outcome,
+          reason: error.message,
+          ...(error.outsideWindow ? { outsideWindow: true } : {}),
+        };
       }
       return {
         failure: 'uncertain',

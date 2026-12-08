@@ -681,6 +681,18 @@
   background: var(--ui-danger-soft);
 }
 
+/* Devolução sem resposta: explica a janela de 24 horas sem parecer erro. */
+.conv-return-notice {
+  flex: none;
+  margin: 8px 14px 0;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: var(--ui-warning-soft);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-warning-ink);
+}
+
 .conv-page-error {
   display: flex;
   align-items: center;

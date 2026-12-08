@@ -12,6 +12,7 @@ describe('outbound send failure policy', () => {
       retryable: { outcome: 'uncertain' },
       permanent: { outcome: 'uncertain' },
       uncertain: { outcome: 'uncertain' },
+      outside_window: { outcome: 'uncertain' },
     });
     for (const failure of ['retryable', 'permanent', 'uncertain'] as const) {
       expect(classifyOutboundSend('quote', { failure, reason: 'Meta rejected message' })).toEqual({
@@ -31,6 +32,37 @@ describe('outbound send failure policy', () => {
         reason: 'Meta rejected message',
       });
     }
+  });
+
+  it('finishes the AI reply without send outside the 24 hour window, without a block', () => {
+    // Fora da janela a Meta recusa mensagem livre: não há geração a retentar
+    // nem decisão a tomar, então o turno termina sem Pendência.
+    expect(
+      classifyOutboundSend('ai_reply', {
+        failure: 'permanent',
+        reason: 'Fora da janela de 24 horas do WhatsApp',
+        outsideWindow: true,
+      }),
+    ).toEqual({ outcome: 'without_send', reason: 'Fora da janela de 24 horas do WhatsApp' });
+    // A mensagem humana e o orçamento continuam a política de hoje.
+    expect(
+      classifyOutboundSend('human_message', {
+        failure: 'permanent',
+        reason: 'Fora da janela de 24 horas do WhatsApp',
+        outsideWindow: true,
+      }),
+    ).toEqual({
+      outcome: 'failed',
+      failure: 'permanent',
+      reason: 'Fora da janela de 24 horas do WhatsApp',
+    });
+    expect(
+      classifyOutboundSend('quote', {
+        failure: 'permanent',
+        reason: 'Fora da janela de 24 horas do WhatsApp',
+        outsideWindow: true,
+      }),
+    ).toEqual({ outcome: 'uncertain', reason: 'Fora da janela de 24 horas do WhatsApp' });
   });
 
   it('classifies the seam result once for each kind', () => {

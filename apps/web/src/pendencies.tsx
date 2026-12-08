@@ -4,6 +4,7 @@ import { notifyConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
 import { pendencyDetail, pendencyTitle } from './pendency-labels.js';
 import { useNow } from './relative-time.js';
+import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
 import './today.css';
 import './pendencies.css';
@@ -179,10 +180,13 @@ function QueueRow({
   item,
   onOpen,
   onRetry,
+  onReturnNotice,
 }: {
   item: QueueItem;
   onOpen: (id: string) => void;
   onRetry: () => void;
+  /** Avisa a lista quando a devolução não pediu resposta à IA (janela de 24 h). */
+  onReturnNotice: (text: string) => void;
 }) {
   const [returning, setReturning] = useState(false);
   const [returnError, setReturnError] = useState('');
@@ -193,6 +197,7 @@ function QueueRow({
     if (returning) return;
     setReturning(true);
     setReturnError('');
+    onReturnNotice('');
     try {
       const response = await apiFetch(`/api/conversations/${item.conversationId}/return-to-ai`, {
         method: 'POST',
@@ -204,6 +209,10 @@ function QueueRow({
         );
         return;
       }
+      const body = (await response.json().catch(() => null)) as ReturnToAiResponse | null;
+      // Sem resposta pedida à IA, a explicação fica na lista: a pendência fecha
+      // e a linha da conversa pode sair da tela junto com a devolução.
+      onReturnNotice(returnToAiNotice(body));
       notifyConversationChanged(item.conversationId);
       onRetry();
     } catch {
@@ -279,6 +288,7 @@ export function PendencyList({
 }: PendencyListProps) {
   const now = useNow(60_000);
   const queue = buildQueue(actionCenter, conversations, now);
+  const [returnNotice, setReturnNotice] = useState('');
   return (
     <>
       {error && actionCenter ? (
@@ -291,6 +301,7 @@ export function PendencyList({
           </Button>
         </div>
       ) : null}
+      <ReturnToAiNotice className="today-queue-notice" text={returnNotice} />
       {loading && !actionCenter ? (
         <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
           {Array.from({ length: 3 }, (_, index) => (
@@ -311,7 +322,13 @@ export function PendencyList({
       ) : queue.length ? (
         <ul className="today-queue" aria-label="Pendências abertas" data-tour="today-queue">
           {queue.map((item) => (
-            <QueueRow key={item.key} item={item} onOpen={onOpenConversation} onRetry={onRetry} />
+            <QueueRow
+              key={item.key}
+              item={item}
+              onOpen={onOpenConversation}
+              onRetry={onRetry}
+              onReturnNotice={setReturnNotice}
+            />
           ))}
         </ul>
       ) : actionCenter ? (

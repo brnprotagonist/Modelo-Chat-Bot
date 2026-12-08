@@ -187,7 +187,7 @@ test('IA sem crédito no provedor aparece com o motivo e a ação do dono', asyn
   const returned: string[] = [];
   await page.route('**/api/conversations/conversation-budget/return-to-ai', async (route) => {
     returned.push(route.request().method());
-    await route.fulfill({ json: { controlState: 'AI_ACTIVE' } });
+    await route.fulfill({ json: { controlState: 'AI_ACTIVE', replyQueued: true } });
   });
   await page.route('**/api/action-center', (route) =>
     route.fulfill({
@@ -224,9 +224,66 @@ test('IA sem crédito no provedor aparece com o motivo e a ação do dono', asyn
   await item.getByRole('button', { name: /Devolver para a IA/ }).click();
   await expect.poll(() => returned).toEqual(['POST']);
   await expect(page).toHaveURL(/#pendencias$/);
+  // A IA foi chamada para responder: nenhuma explicação de janela fechada.
+  await expect(page.getByText('A última mensagem do cliente tem mais de 24 horas.')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   await page.unroute('**/api/action-center');
   await page.unroute('**/api/conversations/conversation-budget/return-to-ai');
+});
+
+test('devolver sem resposta explica a janela de 24 horas do WhatsApp', async ({ page }) => {
+  await page.route('**/api/conversations/conversation-window/return-to-ai', (route) =>
+    route.fulfill({ json: { controlState: 'AI_ACTIVE', replyQueued: false } }),
+  );
+  await page.route('**/api/action-center', (route) =>
+    route.fulfill({
+      json: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: {
+          count: 1,
+          items: [
+            {
+              id: 'window-1',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-window',
+              reasonCode: 'SALES_DECISION_REJECTED',
+              openedAt: new Date().toISOString(),
+            },
+          ],
+        },
+        hotLeadsWithoutNextStep: { count: 0, items: [] },
+        confirmedValueCents: 0,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/#pendencias');
+  const item = page
+    .getByTestId('today-queue-item')
+    .filter({ hasText: 'A IA preparou uma resposta que não pôde ser enviada' });
+  await expect(item).toBeVisible();
+
+  // Fora da janela a IA não é chamada: o painel explica em vez de prometer
+  // resposta, e continua sem caixa de envio livre.
+  await item.getByRole('button', { name: /Devolver para a IA/ }).click();
+  const notice = page.getByRole('status').filter({
+    hasText: 'A última mensagem do cliente tem mais de 24 horas.',
+  });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(
+    'O WhatsApp só permite responder quando o cliente escrever de novo.',
+  );
+  await expect(page).toHaveURL(/#pendencias$/);
+  await expectNoHorizontalOverflow(page);
+
+  await page.screenshot({
+    path: 'docs/engineering/evidence/pendencias-janela-24h-390.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.unroute('**/api/action-center');
+  await page.unroute('**/api/conversations/conversation-window/return-to-ai');
 });
 
 test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page }) => {
