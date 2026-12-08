@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { PlatformAiBudgetBanner, type AiBudgetSummary } from './platform-ai-budget.js';
 import { PlatformKapsoAccounts } from './platform-kapso-accounts.js';
 import { PlatformConnectionFailures } from './platform-connection-failures.js';
 import { ProfileMenu } from './profile-menu.js';
@@ -42,6 +43,7 @@ export function PlatformPage({
   onSignOut: () => Promise<void>;
 }) {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
+  const [aiBudget, setAiBudget] = useState<AiBudgetSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [statusBusyTenantId, setStatusBusyTenantId] = useState<string | null>(null);
@@ -67,8 +69,23 @@ export function PlatformPage({
     }
   }
 
+  /** Leitura separada: uma falha no orçamento não esconde as empresas. */
+  async function refreshAiBudget() {
+    try {
+      const response = await apiFetch('/api/platform/ai-budget');
+      if (!response.ok) {
+        setAiBudget(null);
+        return;
+      }
+      setAiBudget((await response.json()) as AiBudgetSummary);
+    } catch {
+      setAiBudget(null);
+    }
+  }
+
   useEffect(() => {
     void refresh();
+    void refreshAiBudget();
   }, []);
 
   async function createTenant(event: FormEvent<HTMLFormElement>) {
@@ -289,6 +306,7 @@ export function PlatformPage({
 
         {view === 'tenants' ? (
           <>
+            <PlatformAiBudgetBanner summary={aiBudget} />
             <div className="platform-title-row">
               <div>
                 <span className="eyebrow">Pulso</span>
