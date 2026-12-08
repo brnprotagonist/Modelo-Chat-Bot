@@ -325,8 +325,9 @@ describeWithDatabase('worker responde depois da venda em vez de ficar em silênc
       job,
       catalogTenantSlug: '*',
       adapters: {
-        // Um 429 persistente segue o retry normal; o turno pós-venda não pode
-        // terminar em silêncio, então o aviso de Handoff sai como antes (#13).
+        // Um 429 não ganha retry nem outra inferência paga; o turno pós-venda
+        // não pode terminar em silêncio, então o aviso de Handoff sai no
+        // fallback determinístico, como antes (#13).
         decide: async () => {
           throw new AiProviderUnavailableError('RATE_LIMIT');
         },

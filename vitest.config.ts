@@ -36,6 +36,15 @@ export default defineConfig({
           testTimeout,
         },
       },
+      {
+        test: {
+          name: 'eve-agent',
+          root: './apps/eve-agent',
+          include: ['tests/**/*.test.ts'],
+          hookTimeout,
+          testTimeout,
+        },
+      },
     ],
   },
 });

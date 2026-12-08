@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { createEveSalesDecider } from '../src/sales/eve.js';
+import { createEveSalesDecider, SalesTurnCapReachedError } from '../src/sales/eve.js';
+import { RejectedDecisionError } from '../src/sales/decision.js';
 import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 
 const context: ContextPack = {
@@ -188,6 +189,101 @@ describe('Eve sales decider', () => {
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(AiProviderUnavailableError);
     expect((failure as Error).message).toBe('Eve sales turn failed without a structured decision');
+  });
+
+  it('classifies a turn parked on the session cap as a rejected decision, without retry', async () => {
+    const decide = createEveSalesDecider({
+      host: 'http://127.0.0.1:3002',
+      username: 'pulso-api',
+      password: 'secret',
+      client: {
+        sessions: {
+          create: async () => ({
+            session: { reset: async () => ({ status: 'reset' }) },
+            response: {
+              result: async () => ({
+                status: 'waiting' as const,
+                data: undefined,
+                inputRequests: [{ kind: 'session-limit', requestId: 'req-cap' }],
+                events: [
+                  {
+                    type: 'input.requested',
+                    data: {
+                      sequence: 3,
+                      stepIndex: 1,
+                      turnId: 'turn-cap',
+                      requests: [{ kind: 'session-limit', requestId: 'req-cap' }],
+                    },
+                  },
+                ],
+              }),
+            },
+          }),
+        },
+      },
+    });
+
+    const failure = await failureOf(decide);
+    expect(failure).toBeInstanceOf(SalesTurnCapReachedError);
+    expect(failure).toBeInstanceOf(RejectedDecisionError);
+    expect(failure).not.toBeInstanceOf(AiProviderUnavailableError);
+  });
+
+  it('classifies a turn stopped by the session cost cap as a rejected decision, without retry', async () => {
+    const failure = await failureOf(
+      failedWith([
+        {
+          type: 'step.failed',
+          data: {
+            code: 'provider_error',
+            message: 'upstream failed',
+            details: { statusCode: 500 },
+          },
+        },
+        {
+          type: 'step.failed',
+          data: {
+            sequence: 5,
+            stepIndex: 1,
+            turnId: 'turn-cost-cap',
+            code: 'SESSION_TOKEN_COST_LIMIT_REACHED',
+            message: 'The session reached its configured model token-cost limit.',
+          },
+        },
+      ]),
+    );
+
+    expect(failure).toBeInstanceOf(SalesTurnCapReachedError);
+    expect(failure).not.toBeInstanceOf(AiProviderUnavailableError);
+  });
+
+  it('classifies a decision truncated by the provider as a rejected decision, without retry', async () => {
+    const failure = await failureOf(
+      failedWith([
+        {
+          type: 'step.completed',
+          data: {
+            finishReason: 'length',
+            sequence: 2,
+            stepIndex: 0,
+            turnId: 'turn-truncated',
+            usage: { inputTokens: 9000, outputTokens: 1200, costUsd: 0.002 },
+          },
+        },
+        {
+          type: 'turn.failed',
+          data: {
+            sequence: 3,
+            turnId: 'turn-truncated',
+            code: 'structured_output_parse_failed',
+            message: 'Structured output did not match the schema',
+          },
+        },
+      ]),
+    );
+
+    expect(failure).toBeInstanceOf(SalesTurnCapReachedError);
+    expect(failure).not.toBeInstanceOf(AiProviderUnavailableError);
   });
 });
 
