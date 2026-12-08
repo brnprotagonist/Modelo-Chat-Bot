@@ -2,7 +2,7 @@ import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { salesTurnDecisionSchema } from './contracts.js';
+import { DECISION_TEXT_LIMIT, salesTurnDecisionSchema } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 export class RejectedDecisionError extends Error {}
@@ -98,7 +98,7 @@ const blockedMemoryValue =
   /(?:R\$\s*\d|\b\d+(?:[.,]\d+)?\s*%|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{13,19}\b|\b(?:senha|password|token|secret)\b)/i;
 
 const MAX_PERSISTENT_MEMORY_ITEMS = 12;
-const MAX_PERSISTENT_MEMORY_VALUE_CHARS = 500;
+const MAX_PERSISTENT_MEMORY_VALUE_CHARS = DECISION_TEXT_LIMIT.NOTE;
 const MAX_REPLY_PART_CHARS = 140;
 const MAX_REPLY_TOTAL_CHARS = 240;
 const MAX_OWNER_SUMMARY_CHARS = 280;
@@ -548,8 +548,87 @@ export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPa
   );
 }
 
+/**
+ * Corta um texto no limite da última palavra antes de `limit` e marca o corte
+ * com "…". Um campo limitado nunca recusa o turno: recusar custaria um fallback
+ * ou uma segunda chamada ao modelo.
+ */
+function truncateAtWordBoundary(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  const head = value.slice(0, Math.max(1, limit - 1));
+  const next = value.charAt(head.length);
+  const midWord = next !== '' && !/[\s.,;:!?)]/u.test(next);
+  const boundary = midWord ? head.search(/\s+\S*$/u) : -1;
+  const cut = boundary > 0 ? head.slice(0, boundary) : head;
+  return `${cut.trimEnd()}…`;
+}
+
+function clampTextField(record: Record<string, unknown>, key: string, limit: number): void {
+  const value = record[key];
+  if (typeof value === 'string') record[key] = truncateAtWordBoundary(value, limit);
+}
+
+function clampTextItems(record: Record<string, unknown>, key: string, limit: number): void {
+  const items = record[key];
+  if (!Array.isArray(items)) return;
+  record[key] = items.map((item) =>
+    typeof item === 'string' ? truncateAtWordBoundary(item, limit) : item,
+  );
+}
+
+function clampKeyValueValues(record: Record<string, unknown>, key: string, limit: number): void {
+  const items = record[key];
+  if (!Array.isArray(items)) return;
+  record[key] = items.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    const entry = { ...(item as Record<string, unknown>) };
+    clampTextField(entry, 'value', limit);
+    return entry;
+  });
+}
+
+/** Cópia editável do objeto aninhado, ou `null` quando o campo não é objeto. */
+function clampObjectField(
+  record: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> | null {
+  const value = record[key];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const copy = { ...(value as Record<string, unknown>) };
+  record[key] = copy;
+  return copy;
+}
+
+/**
+ * Aplica os limites de `DECISION_TEXT_LIMIT` nos textos livres da decisão antes
+ * do parse. O schema informa o limite ao modelo, mas nem todo provedor de
+ * structured output aplica `maxLength`; o backend trunca o excesso em vez de
+ * recusar o turno.
+ */
+export function clampDecisionTextFields(input: unknown): unknown {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  const decision = { ...(input as Record<string, unknown>) };
+  clampTextField(decision, 'intent', DECISION_TEXT_LIMIT.LABEL);
+  clampTextField(decision, 'commercial_stage', DECISION_TEXT_LIMIT.LABEL);
+  clampTextField(decision, 'classification_reason', DECISION_TEXT_LIMIT.LABEL);
+  clampTextField(decision, 'objection', DECISION_TEXT_LIMIT.LABEL);
+  clampTextField(decision, 'next_best_action', DECISION_TEXT_LIMIT.LABEL);
+  clampTextItems(decision, 'signals', DECISION_TEXT_LIMIT.LABEL);
+  clampTextItems(decision, 'media_observations', DECISION_TEXT_LIMIT.NOTE);
+  clampTextItems(decision, 'missing_required_fields', DECISION_TEXT_LIMIT.LABEL);
+  clampTextItems(decision, 'knowledge_sources_used', DECISION_TEXT_LIMIT.NOTE);
+  clampKeyValueValues(decision, 'facts_learned', DECISION_TEXT_LIMIT.NOTE);
+  clampKeyValueValues(decision, 'memory_updates', DECISION_TEXT_LIMIT.NOTE);
+  clampKeyValueValues(decision, 'opportunity_updates', DECISION_TEXT_LIMIT.NOTE);
+  const handoff = clampObjectField(decision, 'handoff');
+  if (handoff) clampTextField(handoff, 'reason', DECISION_TEXT_LIMIT.LABEL);
+  const quoteRequest = clampObjectField(decision, 'quote_request');
+  if (quoteRequest) clampTextField(quoteRequest, 'item', DECISION_TEXT_LIMIT.LABEL);
+  return decision;
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
-  const parsed = salesTurnDecisionSchema.safeParse(input);
+  const parsed = salesTurnDecisionSchema.safeParse(clampDecisionTextFields(input));
   if (!parsed.success)
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
 

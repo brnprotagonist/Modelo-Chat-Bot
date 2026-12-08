@@ -121,7 +121,9 @@ describe('sales decision guardrails', () => {
 
     expect(decision.memory_updates).toHaveLength(12);
     expect(decision.memory_updates[0]?.key).toBe('preference_0');
-    expect(decision.memory_updates[0]?.value).toHaveLength(500);
+    // O texto livre é cortado no limite do schema, com "…" marcando o corte.
+    expect(decision.memory_updates[0]?.value.length).toBeLessThanOrEqual(300);
+    expect(decision.memory_updates[0]?.value.endsWith('…')).toBe(true);
   });
 
   it('accepts and trims an owner summary up to 280 characters', () => {
