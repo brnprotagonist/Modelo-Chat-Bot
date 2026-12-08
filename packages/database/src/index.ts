@@ -2135,6 +2135,14 @@ export function createDatabase(
             row.phone_number_id &&
             row.latest_message_external_id
           ) {
+            // Devolver é explícito: a pausa de 15 minutos de uma resposta
+            // recente pelo app não pode descartar o turno que a IA vai
+            // responder agora — a mesma regra do caminho HUMANO.
+            await client.query(
+              `UPDATE conversations SET last_app_echo_at = NULL
+               WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, conversationId],
+            );
             await enqueueConversationJob(client, {
               tenantId,
               conversationId,

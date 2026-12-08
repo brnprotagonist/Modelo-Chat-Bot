@@ -356,6 +356,11 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
     await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
     await addMessage(conversationId, 'OUTBOUND', 'wamid.w2b.ai.1', '2026-12-08T12:00:00.000Z');
     await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.1', '2026-12-08T12:01:00.000Z');
+    // Uma resposta recente do dono pelo app não pode descartar o turno pedido.
+    await pool.query(
+      `UPDATE conversations SET last_app_echo_at = now() WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
 
     const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
 
@@ -370,6 +375,11 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       processed_generation: '0',
       latest_external_message_id: 'wamid.w2b.cliente.1',
     });
+    const pause = await pool.query<{ last_app_echo_at: Date | null }>(
+      `SELECT last_app_echo_at FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(pause.rows[0]?.last_app_echo_at).toBeNull();
     const audit = await pool.query(
       `SELECT 1 FROM audit_events
        WHERE tenant_id = $1 AND target_id = $2 AND action = 'CONVERSATION_RETURNED_TO_AI'`,
