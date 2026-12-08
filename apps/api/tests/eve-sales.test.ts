@@ -182,10 +182,11 @@ describe('Eve sales decider', () => {
       JSON.stringify(schemaValue(schema, 'properties', 'knowledge_sources_used')),
     ).not.toContain('"enum"');
 
-    // Campos obrigatórios e descrições sobrevivem ao relaxamento.
+    // Campos obrigatórios e descrições sobrevivem ao relaxamento. `reply_parts`
+    // e `objection` continuam no formato, mas um Handoff fechado sem eles é
+    // aceito: o backend preenche a mensagem fixa do motivo (decision.ts).
     expect(schemaValue(schema, 'required')).toEqual(
       expect.arrayContaining([
-        'reply_parts',
         'intent',
         'contact_stage',
         'owner_summary',
@@ -193,6 +194,10 @@ describe('Eve sales decider', () => {
         'handoff',
       ]),
     );
+    expect(schemaValue(schema, 'required')).not.toContain('reply_parts');
+    expect(schemaValue(schema, 'required')).not.toContain('objection');
+    expect(Object.keys(schemaObject(schema, 'properties'))[0]).toBe('reply_parts');
+    expect(schemaValue(schema, 'properties', 'objection')).toBeDefined();
     expect(schemaValue(schema, 'properties', 'intent', 'description')).toBe('Até 120 caracteres.');
     expect(schemaValue(schema, 'properties', 'owner_summary', 'description')).toBe(
       'Até 280 caracteres.',
