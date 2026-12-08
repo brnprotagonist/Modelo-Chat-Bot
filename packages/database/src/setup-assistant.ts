@@ -155,6 +155,7 @@ async function readProgress(
     ai_enabled: boolean;
     self_service: boolean;
     name: string;
+    billing_exempt: boolean;
     trial_started_at: Date | null;
     explained: boolean;
     published: boolean;
@@ -170,6 +171,7 @@ async function readProgress(
     `SELECT t.ai_enabled,
             t.created_by_auth_subject IS NOT NULL AS self_service,
             t.name,
+            t.billing_exempt,
             t.trial_started_at,
             (
               EXISTS (SELECT 1 FROM assistant_drafts d WHERE d.tenant_id = t.id)
@@ -214,6 +216,7 @@ async function readProgress(
   const status = row.subscription_status;
   const access = {
     selfService: row.self_service,
+    billingExempt: row.billing_exempt,
     trialStartedAt: row.trial_started_at,
     status,
     currentPeriodEnd: row.current_period_end,
@@ -230,7 +233,7 @@ async function readProgress(
     simulatorTested: row.tested > 0,
     subscriptionActive: status === 'active',
     subscriptionAllowsAi: billingAllowsAi(access, now, legacyAllowsAi),
-    trial: billingTrial(row.trial_started_at, now),
+    trial: billingTrial(row.trial_started_at, now, row.billing_exempt),
     whatsappConnected: row.connected,
     aiEnabled: row.ai_enabled,
     firstConversation: row.first_conversation,

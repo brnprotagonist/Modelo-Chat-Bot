@@ -199,4 +199,35 @@ withDatabase('assistant publication history', () => {
     expect(listingB.publishedVersion).toBe(1);
     expect(listingB.publishedProfile.publishedBy).toBe('Bruno Publicador');
   });
+
+  it('publishing Meu Assistente never rewrites the billing exemption or the trial start', async () => {
+    const day0 = new Date('2026-10-01T12:00:00.000Z');
+    await pool.query(
+      `UPDATE tenants SET billing_exempt = true, billing_exempt_changed_at = $2,
+         billing_exempt_changed_by = 'auth-assistant-owner', trial_started_at = $2
+       WHERE id = $1`,
+      [tenantA, day0],
+    );
+
+    await saveAndPublish(ownerA, 'Assistente Isento');
+
+    const stored = await pool.query<{
+      billing_exempt: boolean;
+      billing_exempt_changed_at: Date;
+      trial_started_at: Date;
+    }>(
+      `SELECT billing_exempt, billing_exempt_changed_at, trial_started_at
+       FROM tenants WHERE id = $1`,
+      [tenantA],
+    );
+    expect(stored.rows[0]?.billing_exempt).toBe(true);
+    expect(stored.rows[0]?.billing_exempt_changed_at.toISOString()).toBe(day0.toISOString());
+    expect(stored.rows[0]?.trial_started_at.toISOString()).toBe(day0.toISOString());
+
+    await pool.query(
+      `UPDATE tenants SET billing_exempt = false, billing_exempt_changed_at = NULL,
+         billing_exempt_changed_by = NULL WHERE id = $1`,
+      [tenantA],
+    );
+  });
 });

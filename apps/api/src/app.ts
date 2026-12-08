@@ -1038,6 +1038,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     setPlatformTenantStatus(request, reply, 'ACTIVE'),
   );
 
+  const platformBillingExemptionSchema = z.object({ exempt: z.boolean() }).strict();
+
+  app.post('/api/platform/tenants/:tenantId/billing-exemption', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformBillingExemptionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_billing_exemption' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantBillingExemption(user.id, tenantId, parsed.data.exempt))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  });
+
   async function platformInvitationManager(authSubject: string, invitationId: string) {
     const tenants = await database.listPlatformTenants(authSubject);
     const tenant = tenants.find((candidate) => candidate.pendingOwnerInvite?.id === invitationId);

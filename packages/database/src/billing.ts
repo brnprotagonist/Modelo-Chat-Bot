@@ -43,6 +43,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type BillingAccess = {
   /** Empresa criada pelo cadastro público; só ela tem teste grátis. */
   selfService: boolean;
+  /** Isenção da plataforma: teste grátis sem prazo, independente da assinatura. */
+  billingExempt: boolean;
   trialStartedAt: Date | null;
   status: SubscriptionState | null;
   currentPeriodEnd: Date | null;
@@ -53,13 +55,20 @@ export type BillingTrial = {
   endsAt: Date | null;
   active: boolean;
   expired: boolean;
+  /** Isenção da plataforma: o teste não tem prazo. */
+  exempt: boolean;
 };
 
-export function billingTrial(startedAt: Date | null, now: Date): BillingTrial {
-  if (!startedAt) return { startedAt: null, endsAt: null, active: false, expired: false };
+export function billingTrial(startedAt: Date | null, now: Date, exempt = false): BillingTrial {
+  if (exempt) {
+    return { startedAt, endsAt: null, active: true, expired: false, exempt: true };
+  }
+  if (!startedAt) {
+    return { startedAt: null, endsAt: null, active: false, expired: false, exempt: false };
+  }
   const endsAt = new Date(startedAt.getTime() + TRIAL_PERIOD_MS);
   const active = now.getTime() < endsAt.getTime();
-  return { startedAt, endsAt, active, expired: !active };
+  return { startedAt, endsAt, active, expired: !active, exempt: false };
 }
 
 /** Assinatura cobrada: ativa ou pendente dentro da tolerância de 5 dias. */
@@ -74,15 +83,18 @@ export function subscriptionPeriodAllowsAi(
 }
 
 /**
- * Regra única de cobrança para a IA. A empresa do cadastro responde durante o
- * teste grátis, ainda não iniciado ou dentro dos 7 dias, ou com assinatura
- * válida. Fora do cadastro vale a resposta legada de cada ponto.
+ * Regra única de cobrança para a IA. A empresa isenta pela plataforma responde
+ * sem prazo, antes de qualquer recorte de teste ou assinatura. A empresa do
+ * cadastro responde durante o teste grátis, ainda não iniciado ou dentro dos 7
+ * dias, ou com assinatura válida. Fora do cadastro vale a resposta legada de
+ * cada ponto.
  */
 export function billingAllowsAi(
   access: BillingAccess,
   now: Date,
   legacyAllowsAi: boolean,
 ): boolean {
+  if (access.billingExempt) return true;
   if (!access.selfService) return legacyAllowsAi;
   if (access.trialStartedAt === null) return true;
   if (now.getTime() < access.trialStartedAt.getTime() + TRIAL_PERIOD_MS) return true;
@@ -170,11 +182,13 @@ export function createBillingStore(pool: Pool) {
   ): Promise<BillingAccess | null> {
     const result = await client.query<{
       self_service: boolean;
+      billing_exempt: boolean;
       trial_started_at: Date | null;
       status: SubscriptionState | null;
       current_period_end: Date | null;
     }>(
       `SELECT t.created_by_auth_subject IS NOT NULL AS self_service,
+              t.billing_exempt,
               t.trial_started_at,
               b.status,
               b.current_period_end
@@ -187,6 +201,7 @@ export function createBillingStore(pool: Pool) {
     if (!row) return null;
     return {
       selfService: row.self_service,
+      billingExempt: row.billing_exempt,
       trialStartedAt: row.trial_started_at,
       status: row.status,
       currentPeriodEnd: row.current_period_end,
@@ -324,7 +339,7 @@ export function createBillingStore(pool: Pool) {
         if (!access) return { status: 'forbidden' as const };
         return {
           status: 'ok' as const,
-          trial: billingTrial(access.trialStartedAt, now),
+          trial: billingTrial(access.trialStartedAt, now, access.billingExempt),
           allowsAi: billingAllowsAi(access, now, access.status === 'active'),
         };
       });

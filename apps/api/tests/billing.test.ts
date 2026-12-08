@@ -206,7 +206,7 @@ describeWithDatabase('billing routes', () => {
       subscription: null,
       cardCheckoutAvailable: false,
       billingEnabled: true,
-      trial: { startedAt: null, endsAt: null, active: false, expired: false },
+      trial: { startedAt: null, endsAt: null, active: false, expired: false, exempt: false },
     });
 
     const own = await app.inject({
@@ -493,6 +493,32 @@ describeWithDatabase('billing routes', () => {
     });
     expect(afterReplay.json()).toEqual({ status: 'duplicate' });
     expect(releases).toEqual([tenantA]);
+  });
+
+  it('returns the exemption flag from the subscription read even with billing off', async () => {
+    const tenantB = 'c4200000-0000-4000-8000-000000000002';
+    await pool.query(
+      `UPDATE tenants SET billing_exempt = true, trial_started_at = now() - interval '10 days'
+       WHERE id = $1`,
+      [tenantB],
+    );
+    try {
+      const read = await disabledApp.inject({
+        method: 'GET',
+        url: '/api/billing/subscription',
+        headers: { cookie: ownerBCookie },
+      });
+      expect(read.statusCode).toBe(200);
+      expect(read.json()).toMatchObject({
+        billingEnabled: false,
+        trial: { exempt: true, active: true, expired: false, endsAt: null },
+      });
+    } finally {
+      await pool.query(
+        `UPDATE tenants SET billing_exempt = false, trial_started_at = NULL WHERE id = $1`,
+        [tenantB],
+      );
+    }
   });
 
   it('serves the subscription read with billing disabled and refuses to create charges', async () => {

@@ -181,6 +181,122 @@ describeWithDatabase('platform tenant operational status audit', () => {
     expect(afterRepeat.rows[0]?.total).toBe('2');
   });
 
+  it('toggles the billing exemption with one audit row per real change', async () => {
+    const platform = createPlatformStore(rlsPool);
+    await admin.query(`UPDATE tenants SET billing_exempt = false WHERE id = $1`, [
+      suspendedTenantId,
+    ]);
+    await admin.query(`DELETE FROM audit_events WHERE tenant_id = $1`, [suspendedTenantId]);
+
+    await expect(
+      platform.setTenantBillingExemption(platformAdminSubject, suspendedTenantId, true),
+    ).resolves.toBe(true);
+
+    const enabled = await admin.query<{
+      billing_exempt: boolean;
+      billing_exempt_changed_at: Date | null;
+      billing_exempt_changed_by: string | null;
+      action: string;
+      actor_auth_subject: string;
+      actor_scope: string;
+      target_type: string;
+      target_id: string;
+    }>(
+      `SELECT tenants.billing_exempt,
+              tenants.billing_exempt_changed_at,
+              tenants.billing_exempt_changed_by,
+              audit_events.action,
+              audit_events.actor_auth_subject,
+              audit_events.actor_scope,
+              audit_events.target_type,
+              audit_events.target_id
+       FROM tenants
+       JOIN audit_events ON audit_events.tenant_id = tenants.id
+       WHERE tenants.id = $1`,
+      [suspendedTenantId],
+    );
+    expect(enabled.rows).toHaveLength(1);
+    expect(enabled.rows[0]).toMatchObject({
+      billing_exempt: true,
+      billing_exempt_changed_by: platformAdminSubject,
+      action: 'tenant.billing_exemption.enabled',
+      actor_auth_subject: platformAdminSubject,
+      actor_scope: 'PLATFORM',
+      target_type: 'TENANT',
+      target_id: suspendedTenantId,
+    });
+    expect(enabled.rows[0]!.billing_exempt_changed_at).not.toBeNull();
+
+    // Repetir o mesmo valor responde sucesso e não grava segunda linha.
+    await expect(
+      platform.setTenantBillingExemption(platformAdminSubject, suspendedTenantId, true),
+    ).resolves.toBe(true);
+    let audit = await admin.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM audit_events WHERE tenant_id = $1`,
+      [suspendedTenantId],
+    );
+    expect(audit.rows[0]?.total).toBe('1');
+
+    await expect(
+      platform.setTenantBillingExemption(platformAdminSubject, suspendedTenantId, false),
+    ).resolves.toBe(true);
+    audit = await admin.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM audit_events WHERE tenant_id = $1`,
+      [suspendedTenantId],
+    );
+    expect(audit.rows[0]?.total).toBe('2');
+    const actions = await admin.query<{ action: string }>(
+      `SELECT action FROM audit_events WHERE tenant_id = $1 ORDER BY created_at`,
+      [suspendedTenantId],
+    );
+    expect(actions.rows.map((row) => row.action)).toEqual([
+      'tenant.billing_exemption.enabled',
+      'tenant.billing_exemption.disabled',
+    ]);
+
+    await expect(
+      platform.setTenantBillingExemption(platformAdminSubject, otherTargetId, true),
+    ).resolves.toBe(false);
+  });
+
+  it('keeps the billing exemption out of every tenant-writable path', async () => {
+    await admin.query(`UPDATE tenants SET billing_exempt = false WHERE id = $1`, [
+      suspendedTenantId,
+    ]);
+
+    const setExemption = (client: PoolClient) =>
+      client.query(`UPDATE tenants SET billing_exempt = true WHERE id = $1`, [suspendedTenantId]);
+
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        setExemption,
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // O worker de cobrança só lê `tenants`; não tem política de UPDATE.
+    const workerUpdate = await tenantTransaction.asWorker(
+      'billing',
+      suspendedTenantId,
+      setExemption,
+    );
+    expect(workerUpdate.rowCount).toBe(0);
+    const afterWorker = await admin.query<{ billing_exempt: boolean }>(
+      `SELECT billing_exempt FROM tenants WHERE id = $1`,
+      [suspendedTenantId],
+    );
+    expect(afterWorker.rows[0]?.billing_exempt).toBe(false);
+
+    // O principal de catálogo sem autoridade de plataforma não alcança a linha.
+    const nonAdmin = await tenantTransaction.asPulsoOperator(nonAdminSubject, setExemption);
+    expect(nonAdmin.rowCount).toBe(0);
+    const unchanged = await admin.query<{ billing_exempt: boolean }>(
+      `SELECT billing_exempt FROM tenants WHERE id = $1`,
+      [suspendedTenantId],
+    );
+    expect(unchanged.rows[0]?.billing_exempt).toBe(false);
+  });
+
   it('rejects tenant status audit rows from principals that cannot suspend', async () => {
     await expect(
       tenantTransaction.asTenantActor(
@@ -257,6 +373,25 @@ describeWithDatabase('platform tenant operational status audit', () => {
           actorAuthSubject: ownerSubject,
           action: 'TENANT_REACTIVATED',
         }),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // A isenção de cobrança também não é forjada por integrante nem por suporte.
+    const insertBillingExemptionAudit = (client: PoolClient, actor: string) =>
+      client.query(
+        `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+         VALUES ($1, $2, 'tenant.billing_exemption.enabled', 'TENANT', $1)`,
+        [suspendedTenantId, actor],
+      );
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) => insertBillingExemptionAudit(client, ownerSubject),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      tenantTransaction.asPulsoSupport(platformAdminSubject, suspendedTenantId, (client) =>
+        insertBillingExemptionAudit(client, platformAdminSubject),
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });
