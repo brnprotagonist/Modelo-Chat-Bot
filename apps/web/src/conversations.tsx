@@ -7,6 +7,7 @@ import {
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
+import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
 import { aiGateHint, aiGateText, useAiGate, type AiGate } from './subscription-panel.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
 import './conversations.css';
@@ -552,12 +553,14 @@ export function ConversationChat({
   const copy = stateCopy(state, gate);
   const [returning, setReturning] = useState(false);
   const [returnError, setReturnError] = useState('');
+  const [returnNotice, setReturnNotice] = useState('');
 
   /** Devolve a conversa para a IA direto do detalhe (#A4) e avisa a tela. */
   async function returnToAi() {
     if (!conversationId || returning) return;
     setReturning(true);
     setReturnError('');
+    setReturnNotice('');
     try {
       const response = await apiFetch(`/api/conversations/${conversationId}/return-to-ai`, {
         method: 'POST',
@@ -569,6 +572,10 @@ export function ConversationChat({
         );
         return;
       }
+      const body = (await response.json().catch(() => null)) as ReturnToAiResponse | null;
+      // Fora da janela de 24 horas a IA não é chamada: a tela explica que a
+      // resposta fica esperando o cliente escrever de novo.
+      setReturnNotice(returnToAiNotice(body));
       notifyConversationChanged(conversationId);
     } catch {
       setReturnError('Não foi possível devolver a conversa para a IA. Tente de novo.');
@@ -669,6 +676,7 @@ export function ConversationChat({
           {returnError}
         </p>
       ) : null}
+      <ReturnToAiNotice className="conv-return-notice" text={returnNotice} />
       {!detail ? (
         error ? (
           <div className="conv-feedback">

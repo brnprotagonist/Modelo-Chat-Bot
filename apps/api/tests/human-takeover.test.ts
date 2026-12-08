@@ -383,7 +383,7 @@ describeWithDatabase('human handoff control without panel takeover', () => {
         headers: { cookie: fakeNeonSessionCookie('auth-daniel') },
       });
       expect(returned.statusCode).toBe(200);
-      expect(returned.json()).toEqual({ controlState: 'AI_ACTIVE' });
+      expect(returned.json()).toEqual({ controlState: 'AI_ACTIVE', replyQueued: true });
       expect(await controlState(conversationId)).toBe('AI_ACTIVE');
       expect(await openPendencies(conversationId)).toBe(0);
 

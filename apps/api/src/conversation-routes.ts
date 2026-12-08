@@ -73,7 +73,7 @@ export function registerConversationRoutes(
             error: 'conversation_sending',
             message: 'Uma mensagem ainda está sendo enviada. Tente de novo em instantes.',
           });
-        return { controlState: result.controlState };
+        return { controlState: result.controlState, replyQueued: result.replyQueued };
       },
     }),
   );

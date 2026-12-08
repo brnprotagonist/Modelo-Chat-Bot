@@ -21,3 +21,14 @@
   font-weight: 600;
   color: var(--ui-danger-ink);
 }
+
+/* Devolução sem resposta: explica a janela de 24 horas acima da lista. */
+.today-queue-notice {
+  margin: 0 0 var(--ui-space-2);
+  padding: 8px 11px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-warning-soft);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-warning-ink);
+}
