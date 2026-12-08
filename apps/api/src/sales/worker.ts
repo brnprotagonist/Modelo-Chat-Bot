@@ -39,8 +39,12 @@ import {
   rejectedDecisionFallback,
 } from './fallback.js';
 import { handoffPendencyForDecision, openHandoffPendency } from './handoff.js';
+import { WHATSAPP_WINDOW_CLOSED_REASON } from './meta.js';
 import { heldReservationOwnerState, releasedReservationOwnerState } from './post-reservation.js';
-import { deliverReservationExpiryNotice } from './reservation-notice.js';
+import {
+  CUSTOMER_SERVICE_WINDOW_MS,
+  deliverReservationExpiryNotice,
+} from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
 import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
@@ -505,6 +509,33 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   if ('failure' in evidence) return evidence.failure;
   /** A verificação de pagamento já nasceu no registro da mensagem. */
   const paymentVerificationOpened = evidence.verificationId !== null;
+
+  // Janela de atendimento de 24 horas do WhatsApp: fora dela a Meta só aceita
+  // template aprovado, e reativação outbound está fora do MVP (AGENTS.md). O
+  // turno termina antes da inferência paga e sem bloqueio — não há decisão a
+  // tomar nem resposta a enviar, e pagar a IA para receber 422 transformava
+  // "Devolver para a IA" num loop de custo e erro (achado de produção de
+  // 08/12/2026).
+  let lastInbound: Awaited<ReturnType<Database['getConversationLastInbound']>>;
+  try {
+    lastInbound = await database.getConversationLastInbound(job.tenantId, job.conversationId);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Customer service window read failed',
+    };
+  }
+  if (!lastInbound || Date.now() - lastInbound.receivedAt.getTime() > CUSTOMER_SERVICE_WINDOW_MS) {
+    logger?.info(
+      {
+        event: 'sales_turn_outside_customer_service_window',
+        ...salesLogBase(job),
+        lastInboundAt: lastInbound?.receivedAt.toISOString() ?? null,
+      },
+      'sales turn skipped outside the 24 hour customer service window',
+    );
+    return { outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON };
+  }
 
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;

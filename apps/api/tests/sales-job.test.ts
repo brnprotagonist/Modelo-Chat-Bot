@@ -10,6 +10,7 @@ import {
 } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { WHATSAPP_WINDOW_CLOSED_REASON } from '../src/sales/meta.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { webhookHelpers } from './test-helpers.js';
 
@@ -152,6 +153,20 @@ async function openPendencyReasonCodes(conversationId: string) {
   }
 }
 
+/** Chamadas de IA registradas do tenant, para provar que o turno não pagou inferência. */
+async function aiUsageCalls() {
+  const pool = new Pool({ connectionString: databaseUrl! });
+  try {
+    const result = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM ai_usage_calls WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    return Number(result.rows[0]?.count ?? '0');
+  } finally {
+    await pool.end();
+  }
+}
+
 async function clearPendingSalesJobs() {
   const pool = new Pool({ connectionString: databaseUrl! });
   try {
@@ -222,6 +237,55 @@ describeWithDatabase('sales job interface', () => {
       retry_count: 0,
       last_error: 'Contact is outside the controlled test allowlist',
     });
+  });
+
+  it('finishes without the AI call when the newest inbound is older than 24 hours', async () => {
+    await ingestInbound('5513992000003', 'wamid.job.window-closed', 'Oi, ainda tem?');
+    // O webhook registra a chegada agora; o cliente escreveu há 25 horas e a
+    // Meta só aceitaria template aprovado. O relógio do turno é o do banco.
+    const pool = new Pool({ connectionString: databaseUrl! });
+    try {
+      await pool.query(
+        `UPDATE messages SET received_at = now() - interval '25 hours'
+         WHERE tenant_id = $1 AND external_message_id = 'wamid.job.window-closed'`,
+        [tenantId],
+      );
+    } finally {
+      await pool.end();
+    }
+    const usageBefore = await aiUsageCalls();
+    const job = await claimNextJob();
+
+    const database = createDatabase(databaseUrl!);
+    let decideCalls = 0;
+    try {
+      const outcome = await processSalesJob({
+        database,
+        job,
+        adapters: {
+          decide: async () => {
+            decideCalls += 1;
+            throw new Error('the model must not be called outside the 24 hour window');
+          },
+          sendWhatsAppText: async () => ({ messageId: 'should-not-send-outside-window' }),
+        },
+      });
+
+      // Fora da janela não há resposta a pagar nem decisão a tomar: o turno
+      // termina sem bloqueio para o dono (achado de produção de 08/12/2026).
+      expect(outcome).toEqual({ outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON });
+      expect(decideCalls).toBe(0);
+    } finally {
+      await database.close();
+    }
+
+    expect(await salesJobRow(job.id)).toMatchObject({
+      processing_generation: null,
+      send_state: 'NONE',
+      last_error: WHATSAPP_WINDOW_CLOSED_REASON,
+    });
+    expect(await openPendencyReasonCodes(job.conversationId)).toEqual([]);
+    expect(await aiUsageCalls()).toBe(usageBefore);
   });
 
   it('marks an interrupted send as uncertain instead of resending it', async () => {

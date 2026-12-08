@@ -22,6 +22,7 @@ import {
 import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
 import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 import { SalesTurnCapReachedError } from '../src/sales/eve.js';
+import { createMetaWhatsAppSender, WHATSAPP_WINDOW_CLOSED_REASON } from '../src/sales/meta.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
@@ -353,7 +354,9 @@ describe('sales decision guardrails', () => {
         return {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
-          handoff_reason: 'campo extra não permitido',
+          // Chave extra é descartada na normalização; o enum fechado de ação
+          // continua recusando a decisão.
+          proposed_action: 'COMPRAR' as never,
         };
       }, guardrailContext),
     ).rejects.toThrow(/schema validation/i);
@@ -1131,7 +1134,7 @@ describeWithDatabase('sales worker tracer', () => {
         decide: async () => validDecision,
         sendWhatsAppText: async () => {
           sendCalls += 1;
-          return { failure: 'permanent', reason: 'Meta rejected message with HTTP 400' };
+          return { failure: 'permanent', reason: 'Meta rejected message with HTTP 422' };
         },
       },
     });
@@ -1167,7 +1170,7 @@ describeWithDatabase('sales worker tracer', () => {
     );
     expect(job.rows[0]).toMatchObject({
       send_state: 'NONE',
-      last_error: 'Meta rejected message with HTTP 400',
+      last_error: 'Meta rejected message with HTTP 422',
     });
     expect(sendCalls).toBe(1);
 
@@ -1183,6 +1186,88 @@ describeWithDatabase('sales worker tracer', () => {
       [tenantId, job.rows[0]!.conversation_id],
     );
     expect(pendency.rows.map((row) => row.reason_code)).toContain('SALES_DECISION_REJECTED');
+    await pool.end();
+    await app.close();
+  });
+
+  it('finishes without a block when Meta rejects the reply outside the 24 hour window', async () => {
+    const from = '5513991414142';
+    // O corpo é o da Meta (código 131047) e o proxy da Kapso o repassa em 422.
+    const sender = createMetaWhatsAppSender({
+      accessToken: 'unused-global-token',
+      graphApiVersion: 'v26.0',
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: '(#131047) Re-engagement message',
+              type: 'OAuthException',
+              code: 131047,
+              error_data: {
+                messaging_product: 'whatsapp',
+                details:
+                  'Message failed to send because more than 24 hours have passed since the customer last replied to this number.',
+              },
+            },
+          }),
+          { status: 422, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => validDecision,
+        sendWhatsAppText: sender,
+      },
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.ticket49.window', body: 'Quero saber como funciona' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    const pool = new Pool({ connectionString: databaseUrl! });
+    await waitFor(async () => {
+      const result = await pool.query<{ settled: boolean }>(
+        `SELECT processed_generation = generation AND processing_generation IS NULL AS settled
+         FROM conversation_jobs
+         WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.window'`,
+        [tenantId],
+      );
+      return result.rows[0]?.settled === true;
+    });
+    const job = await pool.query<{
+      send_state: string;
+      last_error: string | null;
+      conversation_id: string;
+    }>(
+      `SELECT send_state, last_error, conversation_id
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND latest_external_message_id = 'wamid.ticket49.window'`,
+      [tenantId],
+    );
+    // Fora da janela não há decisão a tomar: o turno termina com o motivo
+    // legível e sem bloqueio para o dono (achado de produção de 08/12/2026).
+    expect(job.rows[0]).toMatchObject({
+      send_state: 'NONE',
+      last_error: WHATSAPP_WINDOW_CLOSED_REASON,
+    });
+
+    const pendency = await pool.query<{ reason_code: string }>(
+      `SELECT reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenantId, job.rows[0]!.conversation_id],
+    );
+    expect(pendency.rows).toEqual([]);
     await pool.end();
     await app.close();
   });

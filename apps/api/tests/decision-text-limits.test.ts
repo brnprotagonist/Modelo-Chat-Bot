@@ -1,8 +1,8 @@
 import type { ZodString } from 'zod';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildContextPack } from '../src/sales/context.js';
 import { DECISION_TEXT_LIMIT, QUOTE_REQUEST_TEXT_LIMIT } from '../src/sales/contracts.js';
-import { validateSalesDecision } from '../src/sales/decision.js';
+import { RejectedDecisionError, validateSalesDecision } from '../src/sales/decision.js';
 import { salesDecisionSchemaForContext } from '../src/sales/openai.js';
 
 const context = buildContextPack({
@@ -168,5 +168,52 @@ describe('limites dos textos livres da decisão', () => {
     expect(replyPart.safeParse('a'.repeat(600)).success).toBe(true);
     expect(replyPart.safeParse('a'.repeat(601)).success).toBe(false);
     expect(replyPart.description).toBeUndefined();
+  });
+
+  it('aceita texto longo, chave extra e lista acima do máximo depois de normalizar', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision,
+        classification_reason: `${'palavra '.repeat(40)}fim`,
+        signals: Array.from({ length: 15 }, (_, index) => `sinal ${index}`),
+        facts_learned: Array.from({ length: 21 }, (_, index) => ({
+          key: `fato ${index}`,
+          value: `valor ${index}`,
+          extra: 'ignorado',
+        })),
+        extra_key: 'ignorado',
+        handoff: { requested: false, reason: null, reason_code: null, extra_key: 'ignorado' },
+      },
+      context,
+    );
+
+    expect(decision.classification_reason.length).toBeLessThanOrEqual(DECISION_TEXT_LIMIT.LABEL);
+    expect(decision.signals).toHaveLength(12);
+    expect(decision.facts_learned).toHaveLength(20);
+    expect(decision.facts_learned[0]).toEqual({ key: 'fato 0', value: 'valor 0' });
+    expect(decision).not.toHaveProperty('extra_key');
+    expect(decision.handoff).not.toHaveProperty('extra_key');
+    expect(decision.reply_parts).toEqual(baseDecision.reply_parts);
+  });
+
+  it('recusa enum de ação inválido e loga apenas caminho e código do problema', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() =>
+        validateSalesDecision({ ...baseDecision, proposed_action: 'COMPRAR' }, context),
+      ).toThrow(RejectedDecisionError);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line).not.toContain('\n');
+      expect(JSON.parse(line)).toEqual({
+        event: 'sales_decision_schema_rejected',
+        issues: [{ path: 'proposed_action', code: expect.any(String) }],
+      });
+      // O valor recebido nunca entra no log.
+      expect(line).not.toContain('COMPRAR');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

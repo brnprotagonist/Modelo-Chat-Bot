@@ -10,6 +10,7 @@ type SalesDeliveryStore = Pick<
   | 'discardSalesGeneration'
   | 'markSalesSendUncertain'
   | 'retrySalesGeneration'
+  | 'settleSalesJob'
 >;
 
 /**

@@ -1041,7 +1041,7 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(silencedDecideCalls).toBe(0);
 
     const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
-    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE', replyQueued: true });
 
     const job = await claimJobFor(conversationId);
     const agenda = fakeAgenda();

@@ -2018,6 +2018,12 @@ export function createDatabase(
      * mesmos bloqueios da própria IA e, se o cliente falou por último, enfileira
      * o turno para responder agora. Sem bloqueio aberto, continua um no-op.
      *
+     * O turno só é enfileirado quando a última mensagem do cliente tem menos de
+     * 24 horas: fora da janela de atendimento do WhatsApp a Meta recusa
+     * mensagem livre (código 131047, "re-engagement message") e reativação
+     * outbound está fora do MVP. Sem resposta, `replyQueued` vem `false` e o
+     * painel explica que a IA espera o cliente escrever de novo.
+     *
      * Orçamento, pagamento e condição fora da política abertos continuam com as
      * próprias ações e permanecem abertos; eles não impedem a volta da IA
      * (achado G da jornada real de 02/12/2026). Só o envio incerto de um
@@ -2039,16 +2045,21 @@ export function createDatabase(
           control_state: ConversationControlState;
           phone_number_id: string | null;
           latest_external_message_id: string | null;
+          latest_inbound_within_window: boolean | null;
           latest_message_direction: 'INBOUND' | 'OUTBOUND' | null;
           latest_message_external_id: string | null;
         }>(
           `SELECT conversations.control_state, conversations.phone_number_id,
                   latest_inbound.external_message_id AS latest_external_message_id,
+                  -- Janela de atendimento do WhatsApp: 24 horas desde a última
+                  -- mensagem do cliente. O relógio é o do banco.
+                  latest_inbound.received_at > now() - interval '24 hours'
+                    AS latest_inbound_within_window,
                   latest_message.direction AS latest_message_direction,
                   latest_message.external_message_id AS latest_message_external_id
            FROM conversations
            LEFT JOIN LATERAL (
-             SELECT messages.external_message_id
+             SELECT messages.external_message_id, messages.received_at
              FROM messages
              WHERE messages.tenant_id = conversations.tenant_id
                AND messages.conversation_id = conversations.id
@@ -2121,7 +2132,11 @@ export function createDatabase(
             [tenantId, conversationId, [...RETURN_TO_AI_REASON_CODES]],
           );
           if (!openAiBlocks.rowCount) {
-            return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+            return {
+              status: 'ok' as const,
+              controlState: 'AI_ACTIVE' as const,
+              replyQueued: false,
+            };
           }
           await closeActionablePendencies(client, {
             tenantId,
@@ -2131,26 +2146,35 @@ export function createDatabase(
             reasonCodes: [...RETURN_TO_AI_REASON_CODES],
             startHumanWindow: false,
           });
-          // Nada a responder quando a última mensagem é da própria IA.
+          // Devolver é explícito: a pausa de 15 minutos de uma resposta
+          // recente pelo app não pode descartar o turno que a IA vai
+          // responder agora — a mesma regra do caminho HUMANO. A pausa cai
+          // mesmo sem turno enfileirado: fora da janela de 24 horas o cliente
+          // que escrever de novo precisa ser atendido na hora (AGENTS.md).
+          await client.query(
+            `UPDATE conversations SET last_app_echo_at = NULL
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, conversationId],
+          );
+          let replyQueued = false;
+          // Nada a responder quando a última mensagem é da própria IA ou quando
+          // o cliente não escreve há mais de 24 horas: fora da janela a Meta só
+          // aceita template aprovado e reativação outbound está fora do MVP
+          // (AGENTS.md). Devolver encerra o bloqueio, mas não pede um turno que
+          // não pode sair (achado de produção de 08/12/2026).
           if (
+            row.latest_inbound_within_window &&
             row.latest_message_direction === 'INBOUND' &&
             row.phone_number_id &&
             row.latest_message_external_id
           ) {
-            // Devolver é explícito: a pausa de 15 minutos de uma resposta
-            // recente pelo app não pode descartar o turno que a IA vai
-            // responder agora — a mesma regra do caminho HUMANO.
-            await client.query(
-              `UPDATE conversations SET last_app_echo_at = NULL
-               WHERE tenant_id = $1 AND id = $2`,
-              [tenantId, conversationId],
-            );
             await enqueueConversationJob(client, {
               tenantId,
               conversationId,
               phoneNumberId: row.phone_number_id,
               latestExternalMessageId: row.latest_message_external_id,
             });
+            replyQueued = true;
           }
           await client.query(
             `INSERT INTO audit_events (
@@ -2158,7 +2182,11 @@ export function createDatabase(
              ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
             [tenantId, authSubject, conversationId, correlationId],
           );
-          return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+          return {
+            status: 'ok' as const,
+            controlState: 'AI_ACTIVE' as const,
+            replyQueued,
+          };
         }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
@@ -2201,19 +2229,32 @@ export function createDatabase(
         });
         await markConversationAiActive(client, { tenantId, conversationId });
         // Devolver é explícito: a pausa de 15 minutos de uma resposta recente
-        // pelo app não pode descartar o job que a IA vai responder agora.
+        // pelo app cai na devolução, com ou sem turno enfileirado. Fora da
+        // janela de 24 horas a IA não responde agora, mas o cliente que
+        // escrever de novo dentro da pausa precisa ser atendido na hora
+        // (AGENTS.md: nenhuma Etapa cala a IA).
         await client.query(
           `UPDATE conversations SET last_app_echo_at = NULL
            WHERE tenant_id = $1 AND id = $2`,
           [tenantId, conversationId],
         );
-        if (row.phone_number_id && row.latest_external_message_id) {
+        let replyQueued = false;
+        // Só um inbound recente tem o que responder: fora da janela de 24
+        // horas a Meta recusa mensagem livre (código 131047) e reativação
+        // outbound está fora do MVP (AGENTS.md). A devolução sem resposta
+        // encerra os bloqueios e a IA espera o cliente escrever de novo.
+        if (
+          row.latest_inbound_within_window &&
+          row.phone_number_id &&
+          row.latest_external_message_id
+        ) {
           await enqueueConversationJob(client, {
             tenantId,
             conversationId,
             phoneNumberId: row.phone_number_id,
             latestExternalMessageId: row.latest_external_message_id,
           });
+          replyQueued = true;
         }
         await client.query(
           `INSERT INTO audit_events (
@@ -2221,7 +2262,7 @@ export function createDatabase(
            ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
           [tenantId, authSubject, conversationId, correlationId],
         );
-        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+        return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const, replyQueued };
       });
     },
     async resumeResolvedHandoffs(limit = 100) {
