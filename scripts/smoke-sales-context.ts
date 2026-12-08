@@ -3,7 +3,7 @@ import { simulateAssistant } from '../apps/api/src/assistant-simulation.js';
 import { parseSalesProviderEnv, useAgenticSalesRuntime } from '../apps/api/src/config/env.js';
 import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
 import { createOpenAISalesDecider } from '../apps/api/src/sales/openai.js';
-import { salesTurnDecisionSchema } from '../apps/api/src/sales/contracts.js';
+import { validateSalesDecision } from '../apps/api/src/sales/decision.js';
 
 // One explicit paid turn, synthetic history, no database or external sender.
 const env = parseSalesProviderEnv();
@@ -58,14 +58,16 @@ try {
       model: env.AI_GATEWAY_MODEL,
       decide: async (context) => {
         calls++;
-        const decision = salesTurnDecisionSchema.parse(await decide(context));
+        // Mesmo caminho do worker: normaliza e valida estrito depois.
+        const raw = await decide(context);
+        const decision = validateSalesDecision(raw, context);
         action = decision.proposed_action;
         const facts = JSON.stringify([...decision.facts_learned, ...decision.opportunity_updates]);
         contextualFacts =
           /treinamento|seguran[çc]a/i.test(facts) &&
           /tempo|conversa|qualifica/i.test(facts) &&
           /50/.test(facts);
-        return decision;
+        return raw;
       },
     },
   });
