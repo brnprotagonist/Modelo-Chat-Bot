@@ -2,7 +2,7 @@ import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import { mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { DECISION_TEXT_LIMIT, salesTurnDecisionSchema } from './contracts.js';
+import { DECISION_TEXT_LIMIT, quoteRequestSchema, salesTurnDecisionSchema } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 export class RejectedDecisionError extends Error {}
@@ -627,10 +627,117 @@ export function clampDecisionTextFields(input: unknown): unknown {
   return decision;
 }
 
+/** Chaves que o schema estrito conhece em cada nível da decisão. */
+const DECISION_KEYS = Object.keys(salesTurnDecisionSchema.shape);
+const QUOTE_REQUEST_KEYS = Object.keys(quoteRequestSchema.shape);
+const HANDOFF_KEYS = ['requested', 'reason', 'reason_code'] as const;
+const KEY_VALUE_KEYS = ['key', 'value'] as const;
+const AGENDA_ACTION_KEYS: Record<string, readonly string[]> = {
+  reserve: ['type', 'catalogItemId', 'slotStart'],
+  cancel: ['type'],
+  reschedule: ['type', 'catalogItemId', 'slotStart'],
+};
+
+/**
+ * Máximo de itens de cada lista da decisão, o mesmo de `contracts.ts`. O
+ * excesso é cortado antes do parse em vez de recusar o turno.
+ */
+const DECISION_ARRAY_LIMITS = {
+  reply_parts: 3,
+  signals: 12,
+  facts_learned: 20,
+  media_observations: 20,
+  knowledge_sources_used: 20,
+  missing_required_fields: 20,
+  memory_updates: 20,
+  opportunity_updates: 20,
+} as const;
+
+function isDecisionRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Cópia com só as chaves que o schema estrito conhece. */
+function keepKnownKeys(value: unknown, keys: readonly string[]): unknown {
+  if (!isDecisionRecord(value)) return value;
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (Object.hasOwn(value, key)) copy[key] = value[key];
+  }
+  return copy;
+}
+
+function replaceWithKnownKeys(
+  record: Record<string, unknown>,
+  key: string,
+  keys: readonly string[],
+): void {
+  if (Object.hasOwn(record, key)) record[key] = keepKnownKeys(record[key], keys);
+}
+
+/** Corta as chaves sobrantes de cada item `{ key, value }`. */
+function normalizeKeyValueItems(record: Record<string, unknown>, key: string): void {
+  const items = record[key];
+  if (!Array.isArray(items)) return;
+  record[key] = items.map((item) => keepKnownKeys(item, KEY_VALUE_KEYS));
+}
+
+/** Corta as chaves sobrantes da ação de agenda, conforme o tipo declarado. */
+function normalizeAgendaAction(value: unknown): unknown {
+  if (!isDecisionRecord(value)) return value;
+  const keys = AGENDA_ACTION_KEYS[String(value.type)];
+  return keys ? keepKnownKeys(value, keys) : value;
+}
+
+/**
+ * Prepara a decisão bruta do modelo para o parse estrito: aplica os limites de
+ * texto, descarta chaves que o schema não conhece e corta o excesso das listas.
+ *
+ * A Eve entrega a decisão com o schema relaxado (`openai.ts`,
+ * `salesDecisionOutputSchemaForEve`), então chegam aqui chaves e tamanhos que o
+ * schema estrito recusaria. Nada disso é decisão: descartar o excesso mantém o
+ * turno sem inventar conteúdo.
+ */
+function normalizeDecisionForParse(input: unknown): unknown {
+  const clamped = clampDecisionTextFields(input);
+  if (!isDecisionRecord(clamped)) return clamped;
+  const decision = keepKnownKeys(clamped, DECISION_KEYS) as Record<string, unknown>;
+  replaceWithKnownKeys(decision, 'handoff', HANDOFF_KEYS);
+  replaceWithKnownKeys(decision, 'quote_request', QUOTE_REQUEST_KEYS);
+  if (Object.hasOwn(decision, 'agendaAction')) {
+    decision.agendaAction = normalizeAgendaAction(decision.agendaAction);
+  }
+  for (const key of ['facts_learned', 'memory_updates', 'opportunity_updates']) {
+    normalizeKeyValueItems(decision, key);
+  }
+  for (const [key, max] of Object.entries(DECISION_ARRAY_LIMITS)) {
+    const items = decision[key];
+    if (Array.isArray(items) && items.length > max) decision[key] = items.slice(0, max);
+  }
+  return decision;
+}
+
+/**
+ * Loga uma linha com o caminho e o código de cada problema do schema. O valor
+ * recebido nunca entra no log: pode conter texto do cliente.
+ */
+function logDecisionSchemaIssues(
+  issues: ReadonlyArray<{ path: readonly PropertyKey[]; code: string }>,
+): void {
+  console.warn(
+    JSON.stringify({
+      event: 'sales_decision_schema_rejected',
+      issues: issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
+    }),
+  );
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
-  const parsed = salesTurnDecisionSchema.safeParse(clampDecisionTextFields(input));
-  if (!parsed.success)
+  const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input));
+  if (!parsed.success) {
+    logDecisionSchemaIssues(parsed.error.issues);
     throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
+  }
 
   let decision = repairStyleDeterministically({
     ...parsed.data,

@@ -50,11 +50,11 @@ Quando o cliente aceitar avançar, pedir proposta ou quando proposed_action for 
 Não use com o cliente jargões internos como lead, handoff, context pack, próxima ação, oportunidade ou qualificação, salvo se ele perguntar sobre o funcionamento técnico.
 A resposta deve continuar compatível com o tom e os limites do Playbook.`;
 
-export function salesDecisionSchemaForContext(
-  context: Pick<ContextPack, 'approved_sources'> & {
-    playbook: Pick<ContextPack['playbook'], 'version'>;
-  },
-) {
+type DecisionSchemaContext = Pick<ContextPack, 'approved_sources'> & {
+  playbook: Pick<ContextPack['playbook'], 'version'>;
+};
+
+export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
   const allowedSources = [`playbook:${context.playbook.version}`, ...context.approved_sources] as [
     string,
     ...string[],
@@ -82,6 +82,52 @@ export function salesDecisionSchemaForContext(
       })
       .strict(),
   });
+}
+
+/**
+ * Converte o schema zod do modelo em JSON Schema para o `outputSchema` da Eve.
+ *
+ * A Eve entrega o formato estruturado como a ferramenta `final_output`: um
+ * argumento que não passa na validação do provedor é descartado em silêncio e a
+ * sessão termina sem decisão, porque a sessão efêmera aceita uma única chamada
+ * ao modelo. Por isso o schema que o modelo vê não repete os limites que o
+ * backend aplica: sem `maxLength`, sem `maxItems`/`max` e sem
+ * `additionalProperties: false`. Nomes, tipos, campos obrigatórios, descrições
+ * ("Até N caracteres.") e os enums fechados de ação, Etapa, temperatura, status
+ * de conhecimento e motivo de Handoff continuam no schema. `validateSalesDecision`
+ * normaliza e valida a decisão com o schema estrito depois.
+ *
+ * O único enum aberto é o de `knowledge_sources_used`: a lista permitida muda a
+ * cada turno (`playbook:<versão>` + fontes aprovadas) e o backend confere cada
+ * fonte citada contra o Context Pack (decision.ts, `validateSalesDecision`),
+ * recusando o turno com fonte fora do pack.
+ */
+export function salesDecisionOutputSchemaForEve(
+  context: DecisionSchemaContext,
+): Record<string, unknown> {
+  const json = z.toJSONSchema(salesDecisionSchemaForContext(context), {
+    target: 'draft-7',
+    io: 'output',
+  }) as Record<string, unknown>;
+  delete json.$schema;
+  const relaxed = withoutModelOnlyConstraints(json) as Record<string, unknown>;
+  const properties = relaxed.properties as Record<string, unknown> | undefined;
+  const sources = properties?.knowledge_sources_used as Record<string, unknown> | undefined;
+  if (sources) sources.items = { type: 'string' };
+  return relaxed;
+}
+
+/** Remove as restrições que descartariam o turno da Eve sem decisão. */
+function withoutModelOnlyConstraints(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutModelOnlyConstraints);
+  if (value === null || typeof value !== 'object') return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'maxLength' || key === 'maxItems' || key === 'max') continue;
+    if (key === 'additionalProperties' && child === false) continue;
+    copy[key] = withoutModelOnlyConstraints(child);
+  }
+  return copy;
 }
 
 export function createOpenAISalesDecider(input: {
